@@ -29,6 +29,15 @@
 - 일조와 기온은 하루 값이고 기울기는 10~15시 평균 z로 낸 것이라, 저녁에 걸린 시간도 그날 낮의 날씨로 본다.
   태양광 발전실적과 대조한 것이 아니므로 「일조 몫이 큼」을 「태양광 때문」으로 읽지 않는다
 
+방법 W(--method W, 선택)
+- 값마다 그 시각을 가운데 둔 168시간(한 주) 평균으로 나눈 비율에 위 방법 A를 그대로 돌린다.
+  한 주 168시간 가운데 120시간까지 비어도 주 평균을 낸다(--week-gap · 17일차 check_week_gap.py가 LEAD 튜닝용에서 고른 값)
+- 한 주가 통째로 내려가는 휴가철을 「이상」으로 덜 낸다. 표의 값 · 기준선 · 차이는 사용량이 아니라 그 주 평균에 대한 비율이다
+- 검증: LEAD 검증용 건물 100개 F1 0.397 → 0.441(check_week_gap.py) · UCR 이탈리아 전력 학습끝 뒤 최대가 표시 구간 안 2/9 → 6/9 ·
+  1편 데이터 판정 불가 0 → 0(check_week_more.py). 1편 데이터에서는 「이상」이 75 → 191시간으로 늘었고,
+  공휴일이 낀 주에는 주 평균이 내려가 그 주의 다른 날이 「높음」으로 걸릴 수 있다
+- 기본값은 A다. 진단 화면과 아래 한계 수치가 A에 맞춰져 있다
+
 한계(2편 검증용 건물 100개 기준): 사람이 이상으로 표시한 시간 중 43%를 잡았고,
 이 도구가 이상으로 낸 시간 중 37%가 사람도 이상으로 본 시간이었다.
 기준선과 거의 차이가 없는 이상(하루 모양만 다른 경우 등)은 잡지 못한다.
@@ -43,6 +52,8 @@ import pandas as pd
 
 K = 2.5
 WEEKS = 4
+WEEK_HOURS = 168
+WEEK_GAP = 120  # 방법 W: 한 주 168시간 중 이만큼까지 비어도 주 평균을 냄(17일차 · LEAD 튜닝용에서 고름)
 MIN_WEEKS = 3
 # split_weather.py가 2025년 전국 평일 244일에서 낸 기울기(낮 z 단위). 3일차 결과를 고정해 쓴다.
 SUN_SLOPE = -0.270
@@ -52,6 +63,9 @@ SEASON = {12: "겨울", 1: "겨울", 2: "겨울", 3: "봄", 4: "봄", 5: "봄",
 LIMIT_NOTE = ("한계: 2편 검증(건물 100개)에서 사람이 표시한 이상의 43%를 잡았고, "
               "이 도구가 이상으로 낸 시간의 37%만 사람도 이상으로 봤습니다. "
               "기준선과 차이가 거의 없는 이상은 잡지 못합니다.")
+W_NOTE = ("방법 W: 값 · 기준선 · 차이는 그 주(168시간) 평균에 대한 비율입니다. "
+          "LEAD 검증용 건물 100개에서 F1 0.441(정밀도 0.434 · 재현율 0.449)이었고, "
+          "공휴일이 낀 주에는 그 주의 다른 날이 「높음」으로 걸릴 수 있습니다.")
 
 
 # ---------- 읽기 ----------
@@ -114,6 +128,11 @@ def holiday_names(index: pd.DatetimeIndex, country: str, subdiv=None) -> pd.Seri
     years = range(index.min().year, index.max().year + 1)
     cal = holidays.country_holidays(country, subdiv=subdiv, years=years)
     return pd.Series([cal.get(t.date(), "") for t in index], index=index)
+
+
+def weekly_ratio(x: pd.Series, gap: int = WEEK_GAP) -> pd.Series:
+    """방법 W: 그 시각을 가운데 둔 168시간 평균으로 나눈 비율. 168 - gap시간 이상 있어야 평균을 낸다."""
+    return x / x.rolling(WEEK_HOURS, center=True, min_periods=WEEK_HOURS - gap).mean()
 
 
 def classify(x: pd.Series, country: str = "KR", subdiv=None, k: float = K,
@@ -204,16 +223,25 @@ def main() -> None:
     p.add_argument("--k", type=float, default=K, help="임계값. 2편 검증값 2.5에서 바꾸면 위 한계 수치가 맞지 않는다")
     p.add_argument("--asos", type=Path, default=None,
                    help="기상청 ASOS 일자료 CSV. 주면 평일 「이상 · 높음」에 일조 몫 · 기온 몫 이유를 붙인다")
+    p.add_argument("--method", choices=["A", "W"], default="A",
+                   help="A: 사용량 그대로(기본) · W: 그 주 평균에 대한 비율로 나눈 뒤 A")
+    p.add_argument("--week-gap", type=int, default=WEEK_GAP,
+                   help="방법 W에서 한 주 168시간 중 몇 시간까지 비어도 주 평균을 낼지(17일차 고른 값 120)")
     a = p.parse_args()
+    if a.method == "W" and a.asos:
+        p.error("--asos의 기울기는 방법 A의 z로 낸 값이라 --method W와 함께 쓸 수 없습니다")
 
     x = to_series(read_any(a.csv), a.time, a.value)
+    if a.method == "W":
+        x = weekly_ratio(x, a.week_gap)
     d = classify(x, a.country, a.subdiv, a.k)
     if a.asos:
         d = add_weather(d, a.asos)
     seg = segments(d)
 
     stem = a.csv.with_suffix("")
-    hours = d[d["분류"].isin(["이상", "공휴일(정상)"])].round({"값": 1, "기준선": 1, "차이": 1, "z": 2})
+    nd = 1 if a.method == "A" else 4
+    hours = d[d["분류"].isin(["이상", "공휴일(정상)"])].round({"값": nd, "기준선": nd, "차이": nd, "z": 2})
     cols = ["값", "기준선", "차이", "z", "방향", "분류", "이유"]
     if a.asos:
         hours = hours.round({"일조차": 2, "기온차": 1, "일조 몫": 2, "기온 몫": 2})
@@ -233,7 +261,7 @@ def main() -> None:
               " · ".join(f"{k} {v}일" for k, v in per_day.value_counts().items()))
         print("기울기는 2025년 전국 데이터에서 낸 고정값입니다. 다른 데이터에는 split_weather.py로 다시 냅니다.")
     print(f"\n저장: {stem}_시간별.csv · {stem}_구간별.csv")
-    print(LIMIT_NOTE)
+    print(LIMIT_NOTE if a.method == "A" else W_NOTE)
 
 
 if __name__ == "__main__":
