@@ -85,6 +85,13 @@
         </select>
       </div>
       <div>
+        <label for="method">판정 방법</label>
+        <select id="method">
+          <option value="A">A · 사용량 그대로(기본)</option>
+          <option value="W">W · 그 주 평균에 견줌</option>
+        </select>
+      </div>
+      <div>
         <label for="contract">계약전력 kW (선택)</label>
         <input id="contract" type="number" min="0" step="any" placeholder="예: 300" style="width:9em">
       </div>
@@ -95,7 +102,8 @@
       <button id="run" disabled>진단하기</button>
       <button id="sample" class="ghost" disabled>가상 데이터로 먼저 보기</button>
     </div>
-    <p class="note" style="margin-top:12px">받는 형식은 둘입니다. ① 시각 열 하나와 값 열 하나(세로형) ② 날짜 열 하나와 「1시」~「24시」 열(한국전력거래소 시간별 전력수요량 형식). 최소 4주치가 있어야 판정합니다. 한 시간보다 촘촘한 값은 받지 않습니다.</p>
+    <p class="note" style="margin-top:12px">판정 방법 W는 값마다 그 시각을 가운데 둔 한 주(168시간) 평균으로 나눈 뒤 A와 같이 판정합니다. 한 주가 통째로 내려가는 휴가철을 덜 걸지만, 공휴일이 낀 주에는 그 주의 다른 날이 「높음」으로 걸릴 수 있습니다. 피크 진단은 어느 방법이든 사용량 그대로 셉니다.</p>
+    <p class="note">받는 형식은 둘입니다. ① 시각 열 하나와 값 열 하나(세로형) ② 날짜 열 하나와 「1시」~「24시」 열(한국전력거래소 시간별 전력수요량 형식). 최소 4주치가 있어야 판정합니다. 한 시간보다 촘촘한 값은 받지 않습니다.</p>
     <div id="status" class="status" role="status" aria-live="polite">계산 도구를 불러오는 중입니다(처음 한 번, 10~30초).</div>
   </section>
 
@@ -142,6 +150,7 @@
       <li>값과 기준선의 차이를 그 데이터 전체의 차이 표준편차로 나눈 것이 2.5 이상이면 걸린 시간입니다.</li>
       <li>걸린 시간이 공휴일이면 「공휴일(정상)」로 따로 둡니다. 고장을 찾는 사람에게는 정상이고, 사용량 변화를 보는 사람에게는 이상이라 지우지 않고 나눠 보여 줍니다.</li>
       <li>값이 없거나 견줄 같은 요일·같은 시각이 3주 미만이면 「판정 불가」입니다.</li>
+      <li>방법 W를 고르면 위 계산을 사용량이 아니라 「값 ÷ 그 시각을 가운데 둔 168시간 평균」에 돌립니다. 그 168시간 가운데 120시간까지 비어도 평균을 냅니다. 명령줄의 <code>detect.py --method W</code>와 같은 계산입니다.</li>
     </ul>
     <p class="note" style="margin-top:12px">피크 진단은 <code>part3_tool/peak.py</code>를 불러 씁니다. 검증 과정과 한계는 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소 README</a>에 있습니다. 이 페이지는 저장소의 <code>part3_tool/detect.py</code>를 그대로 불러 씁니다.</p>
   </section>
@@ -167,34 +176,37 @@ import peak
 def clean(df):
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
-def run(path, country, contract=None, price=None):
+def run(path, country, contract=None, price=None, method="A"):
     raw = detect.read_any(Path(path))
     x = detect.to_series(raw)
     n_val = int(x.notna().sum())
     if n_val < 24 * 28:
         raise ValueError(f"값이 있는 시간이 {n_val:,}개뿐입니다. 최소 4주치(672시간)가 필요합니다.")
-    d = detect.classify(x, country or "")
+    # 명령줄 detect.py --method W와 같은 계산. 피크 진단(peak.*)은 방법과 상관없이 사용량 x를 쓴다
+    y = detect.weekly_ratio(x) if method == "W" else x
+    d = detect.classify(y, country or "")
     seg = detect.segments(d)
     counts = d["분류"].value_counts()
-    hours = d[d["분류"].isin(["이상", "공휴일(정상)"])].round({"값": 1, "기준선": 1, "차이": 1, "z": 2})
+    nd = 1 if method == "A" else 4
+    hours = d[d["분류"].isin(["이상", "공휴일(정상)"])].round({"값": nd, "기준선": nd, "차이": nd, "z": 2})
     cols = ["값", "기준선", "차이", "z", "방향", "분류", "이유"]
     seg_out = seg.copy()
     if len(seg_out):
         seg_out["시작"] = seg_out["시작"].dt.strftime("%Y-%m-%d %H시")
         seg_out["끝"] = seg_out["끝"].dt.strftime("%Y-%m-%d %H시")
-    vals = d["값"].where(d["값"].notna(), None)
     return json.dumps({
+        "method": method,
         "start": f"{d.index.min():%Y-%m-%d %H시}", "end": f"{d.index.max():%Y-%m-%d %H시}", "n": len(d),
         "counts": {k: int(counts.get(k, 0)) for k in ["이상", "공휴일(정상)", "판정 불가", "정상"]},
         "nseg": {"이상": int((seg["분류"] == "이상").sum()) if len(seg) else 0,
                  "공휴일(정상)": int((seg["분류"] == "공휴일(정상)").sum()) if len(seg) else 0},
         "segs": seg_out.to_dict("records"),
-        "values": [None if v is None or v != v else float(v) for v in d["값"].tolist()],
+        "values": [None if v is None or v != v else float(v) for v in x.tolist()],  # 그래프는 방법과 상관없이 사용량
         "marks": [[int(i), c, dirn] for i, (c, dirn) in enumerate(zip(d["분류"], d["방향"])) if c in ("이상", "공휴일(정상)")],
         "t0": d.index.min().isoformat(),
         "hours_csv": hours[cols].to_csv(encoding="utf-8"),
         "segs_csv": seg.to_csv(index=False, encoding="utf-8"),
-        "limit": detect.LIMIT_NOTE,
+        "limit": detect.LIMIT_NOTE if method == "A" else detect.W_NOTE,
         "peak_month": peak.monthly(x).to_dict("records"),
         "peak_shave": clean(peak.shave(x, peak.CAPS, country or "", None, peak.OFF_PEAK, contract, price)),
         "peak_season": peak.season_max(x),
@@ -253,7 +265,7 @@ async function analyze(bytes, name) {
     py.FS.writeFile("input.csv", bytes);
     const fn = py.globals.get("run");
     const opt = (id) => { const v = parseFloat($(id).value); return v > 0 ? v : null; };
-    const out = JSON.parse(fn("input.csv", $("country").value, opt("contract"), opt("price")));
+    const out = JSON.parse(fn("input.csv", $("country").value, opt("contract"), opt("price"), $("method").value));
     fn.destroy();
     last = { ...out, name };
     render(last);
@@ -272,7 +284,8 @@ const num = (n) => Number(n).toLocaleString("ko-KR");
 
 function render(r) {
   $("result").hidden = false;
-  $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간`;
+  $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간 · 방법 ${r.method}` +
+    (r.method === "W" ? " · 아래 표의 값 · 기준선 · 차이는 그 주 평균에 대한 비율이고, 그래프는 사용량입니다" : "");
   const c = r.counts;
   $("cards").innerHTML = [
     ["이상", c["이상"], `${r.nseg["이상"]}구간`],
@@ -384,8 +397,8 @@ $("sample").addEventListener("click", () => {
   $("country").value = "KR";
   analyze(new TextEncoder().encode(sampleCsv()), "가상 데이터(9주 · 지어낸 값)");
 });
-$("dl-seg").addEventListener("click", () => last && download("구간별.csv", last.segs_csv));
-$("dl-hour").addEventListener("click", () => last && download("시간별.csv", last.hours_csv));
+$("dl-seg").addEventListener("click", () => last && download(`구간별_${last.method}.csv`, last.segs_csv));
+$("dl-hour").addEventListener("click", () => last && download(`시간별_${last.method}.csv`, last.hours_csv));
 boot();
 </script>
 </body>
