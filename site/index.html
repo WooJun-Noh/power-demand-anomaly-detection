@@ -185,6 +185,8 @@ def run(path, country, contract=None, price=None, method="A"):
     # 명령줄 detect.py --method W와 같은 계산. 피크 진단(peak.*)은 방법과 상관없이 사용량 x를 쓴다
     y = detect.weekly_ratio(x) if method == "W" else x
     d = detect.classify(y, country or "")
+    if method == "W":
+        d = detect.note_week_holiday(d)  # 명령줄과 같이 이유 칸에만 그 주 공휴일을 덧붙인다
     seg = detect.segments(d)
     counts = d["분류"].value_counts()
     nd = 1 if method == "A" else 4

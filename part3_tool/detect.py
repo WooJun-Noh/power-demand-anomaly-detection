@@ -36,6 +36,8 @@
 - 검증: LEAD 검증용 건물 100개 F1 0.397 → 0.441(check_week_gap.py) · UCR 이탈리아 전력 학습끝 뒤 최대가 표시 구간 안 2/9 → 6/9 ·
   1편 데이터 판정 불가 0 → 0(check_week_more.py). 1편 데이터에서는 「이상」이 75 → 191시간으로 늘었고,
   공휴일이 낀 주에는 주 평균이 내려가 그 주의 다른 날이 「높음」으로 걸릴 수 있다
+- 그래서 W로 「이상 · 높음」이 된 시간은, 그 시각을 가운데 둔 168시간(주 평균을 낸 바로 그 범위) 안에 공휴일이 있으면
+  이유에 「그 주에 공휴일(이름)이 있어 주 평균이 낮아졌을 수 있음」을 덧붙인다. 분류는 바꾸지 않는다(check_week_note.py)
 - 기본값은 A다. 아래 한계 수치가 A에 맞춰져 있다. 진단 화면(site/index.html)에서도 「판정 방법」으로 W를 고를 수 있다(기본 A)
 
 한계(2편 검증용 건물 100개 기준): 사람이 이상으로 표시한 시간 중 43%를 잡았고,
@@ -166,6 +168,24 @@ def classify(x: pd.Series, country: str = "KR", subdiv=None, k: float = K,
     return d
 
 
+def note_week_holiday(d: pd.DataFrame) -> pd.DataFrame:
+    """방법 W: 「이상 · 높음」 시간의 이유에, 그 시각을 가운데 둔 168시간 안 공휴일을 덧붙인다.
+
+    범위는 weekly_ratio의 rolling(168, center=True)와 같다 — 그 시각 앞 84시간부터 뒤 83시간까지.
+    분류 · 방향 · 값은 건드리지 않고 이유 칸만 바꾼다.
+    """
+    d = d.copy()
+    names = d["공휴일"].to_numpy()
+    half = WEEK_HOURS // 2
+    target = np.flatnonzero(((d["분류"] == "이상") & (d["방향"] == "높음")).to_numpy())
+    col = d.columns.get_loc("이유")
+    for i in target:
+        found = list(dict.fromkeys(n for n in names[max(0, i - half):i + half] if n))
+        if found:
+            d.iat[i, col] = d.iat[i, col] + f" · 그 주에 공휴일({' · '.join(found)})이 있어 주 평균이 낮아졌을 수 있음"
+    return d
+
+
 def add_weather(d: pd.DataFrame, asos_path: Path) -> pd.DataFrame:
     """평일 「이상 · 높음」 시간에 그날의 일조 몫 · 기온 몫과 큰 쪽을 이유로 덧붙인다."""
     from check_weather import compare, read_asos  # --asos를 줄 때만 필요하다
@@ -235,6 +255,8 @@ def main() -> None:
     if a.method == "W":
         x = weekly_ratio(x, a.week_gap)
     d = classify(x, a.country, a.subdiv, a.k)
+    if a.method == "W":
+        d = note_week_holiday(d)
     if a.asos:
         d = add_weather(d, a.asos)
     seg = segments(d)
