@@ -38,6 +38,8 @@
   공휴일이 낀 주에는 주 평균이 내려가 그 주의 다른 날이 「높음」으로 걸릴 수 있다
 - 그래서 W로 「이상 · 높음」이 된 시간은, 그 시각을 가운데 둔 168시간(주 평균을 낸 바로 그 범위) 안에 공휴일이 있으면
   이유에 「그 주에 공휴일(이름)이 있어 주 평균이 낮아졌을 수 있음」을 덧붙인다. 분류는 바꾸지 않는다(check_week_note.py)
+- --asos를 함께 주면, W로 「이상 · 높음」이 된 시간에 그날 일조가 앞뒤 4주 같은 요일보다 적었을 때
+  「그날 일조가 … N시간 적음」을 덧붙인다. A의 z로 낸 기울기(일조 몫 · 기온 몫)는 W에 쓰지 않는다(check_week_sun_note.py)
 - 기본값은 A다. 아래 한계 수치가 A에 맞춰져 있다. 진단 화면(site/index.html)에서도 「판정 방법」으로 W를 고를 수 있다(기본 A)
 
 한계(2편 검증용 건물 100개 기준): 사람이 이상으로 표시한 시간 중 43%를 잡았고,
@@ -186,6 +188,30 @@ def note_week_holiday(d: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
+def note_week_sun(d: pd.DataFrame, day: pd.DataFrame) -> pd.DataFrame:
+    """방법 W: 「이상 · 높음」 시간의 이유에, 그날 일조가 앞뒤 4주 같은 요일보다 적었으면 그 차이를 덧붙인다.
+
+    day는 check_weather.read_asos가 돌려주는 날짜별 일조 · 기온 표다. 일조차는 check_weather.compare와 같고,
+    일조차 < 0 일 때만 붙인다(25일차 check_week_sun_note.py). 기울기를 쓰지 않으므로 W에도 쓸 수 있다.
+    분류 · 방향 · 값은 건드리지 않고 이유 칸만 바꾼다.
+    """
+    from check_weather import compare  # --asos를 줄 때만 필요하다
+
+    d = d.copy()
+    target = (d["분류"] == "이상") & (d["방향"] == "높음")
+    col = d.columns.get_loc("이유")
+    for dd in sorted(set(d.index[target].normalize())):
+        if dd not in day.index:
+            continue
+        ds, _, _ = compare(day, dd)
+        if np.isnan(ds) or ds >= 0:
+            continue
+        for i in np.flatnonzero((target & (d.index.normalize() == dd)).to_numpy()):
+            d.iat[i, col] = d.iat[i, col] + (f" · 그날 일조가 앞뒤 4주 같은 요일보다 {-ds:.1f}시간 적음"
+                                             f"(흐린 날 낮 수요가 높게 보였을 수 있음)")
+    return d
+
+
 def add_weather(d: pd.DataFrame, asos_path: Path) -> pd.DataFrame:
     """평일 「이상 · 높음」 시간에 그날의 일조 몫 · 기온 몫과 큰 쪽을 이유로 덧붙인다."""
     from check_weather import compare, read_asos  # --asos를 줄 때만 필요하다
@@ -242,14 +268,13 @@ def main() -> None:
     p.add_argument("--value", default=None, help="값 열 이름(세로형)")
     p.add_argument("--k", type=float, default=K, help="임계값. 2편 검증값 2.5에서 바꾸면 위 한계 수치가 맞지 않는다")
     p.add_argument("--asos", type=Path, default=None,
-                   help="기상청 ASOS 일자료 CSV. 주면 평일 「이상 · 높음」에 일조 몫 · 기온 몫 이유를 붙인다")
+                   help="기상청 ASOS 일자료 CSV. A: 평일 「이상 · 높음」에 일조 몫 · 기온 몫 이유를 붙인다 · "
+                        "W: 「이상 · 높음」에 그날 일조가 앞뒤 4주 같은 요일보다 적었으면 그 차이를 붙인다")
     p.add_argument("--method", choices=["A", "W"], default="A",
                    help="A: 사용량 그대로(기본) · W: 그 주 평균에 대한 비율로 나눈 뒤 A")
     p.add_argument("--week-gap", type=int, default=WEEK_GAP,
                    help="방법 W에서 한 주 168시간 중 몇 시간까지 비어도 주 평균을 낼지(17일차 고른 값 120)")
     a = p.parse_args()
-    if a.method == "W" and a.asos:
-        p.error("--asos의 기울기는 방법 A의 z로 낸 값이라 --method W와 함께 쓸 수 없습니다")
 
     x = to_series(read_any(a.csv), a.time, a.value)
     if a.method == "W":
@@ -257,7 +282,10 @@ def main() -> None:
     d = classify(x, a.country, a.subdiv, a.k)
     if a.method == "W":
         d = note_week_holiday(d)
-    if a.asos:
+        if a.asos:  # W에는 A의 z로 낸 기울기(일조 몫 · 기온 몫)를 쓰지 않고 그날 일조차만 적는다
+            from check_weather import read_asos
+            d = note_week_sun(d, read_asos(a.asos)[0])
+    elif a.asos:
         d = add_weather(d, a.asos)
     seg = segments(d)
 
@@ -265,7 +293,7 @@ def main() -> None:
     nd = 1 if a.method == "A" else 4
     hours = d[d["분류"].isin(["이상", "공휴일(정상)"])].round({"값": nd, "기준선": nd, "차이": nd, "z": 2})
     cols = ["값", "기준선", "차이", "z", "방향", "분류", "이유"]
-    if a.asos:
+    if a.asos and a.method == "A":
         hours = hours.round({"일조차": 2, "기온차": 1, "일조 몫": 2, "기온 몫": 2})
         cols += ["일조차", "기온차", "일조 몫", "기온 몫", "날씨"]
     hours[cols].to_csv(f"{stem}_시간별.csv", encoding="utf-8-sig")
@@ -276,7 +304,7 @@ def main() -> None:
     print(f"\n구간 {len(seg)}개 (이상 {int((seg['분류'] == '이상').sum())} · 공휴일 {int((seg['분류'] == '공휴일(정상)').sum())})")
     if len(seg):
         print(seg.sort_values("최대 |z|", ascending=False).head(10).to_string(index=False))
-    if a.asos:
+    if a.asos and a.method == "A":
         w = d[d["날씨"] != ""]
         per_day = w.groupby(w.index.normalize())["날씨"].first()
         print(f"\n날씨 이유(평일 이상 · 높음 {len(per_day)}일): " +
