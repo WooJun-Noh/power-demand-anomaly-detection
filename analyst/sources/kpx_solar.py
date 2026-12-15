@@ -1,0 +1,15 @@
+"""한국전력거래소 지역별 시간별 태양광 발전량(공공데이터포털 15103243) — 하루치를 날짜로 받는다."""
+
+from .base import fetch_all_pages, http_get_json, now_kst, save_raw
+
+NAME = "kpx_solar"
+URL = "https://apis.data.go.kr/B552115/PvAmountByLocHr"
+
+
+def collect(root, key, day, get=http_get_json):
+    """day: datetime.date (KST 기준 그날)."""
+    ymd = day.strftime("%Y%m%d")
+    pages = fetch_all_pages(URL, {"serviceKey": key, "dataType": "json", "tradeYmd": ymd}, get=get)
+    rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "pages": pages}
+    path = save_raw(root, NAME, day.isoformat(), rec)
+    return f"{NAME}: 저장 {path}"

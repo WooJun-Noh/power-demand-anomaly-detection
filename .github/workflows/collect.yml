@@ -1,0 +1,79 @@
+# 공공데이터를 예약 실행으로 받아 data 브랜치에 쌓는다.
+# 코드는 main, 수집된 자료는 data 브랜치 — main의 이력을 자료 커밋으로 채우지 않으려는 것이다.
+#
+# 필요한 설정 (저장소 Settings > Secrets and variables > Actions)
+#   Secrets   DATA_GO_KR_KEY  공공데이터포털 일반 인증키(Decoding)
+#   Variables KPX_NOW_URL     현재전력수급현황 요청 주소(활용신청 뒤 마이페이지에서 확인)
+# 키가 없으면 수집을 건너뛰고 성공으로 끝난다.
+
+name: collect
+
+on:
+  schedule:
+    - cron: "7 * * * *"    # 매시 7분(UTC = KST 같은 분): 현재 수요
+    - cron: "40 0 * * *"   # 매일 09:40 KST: 어제 태양광 · ASOS
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "hourly 또는 daily"
+        required: true
+        default: "hourly"
+      date:
+        description: "daily에서 받을 날짜 YYYY-MM-DD (비우면 어제)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect   # 두 실행이 data 브랜치에 동시에 쓰지 않게
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: data 브랜치 열기(없으면 만들기)
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch origin data
+            git worktree add store FETCH_HEAD
+            git -C store checkout -B data
+          else
+            git worktree add --detach store
+            git -C store checkout --orphan data
+            git -C store rm -rqf .
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 수집
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KPX_NOW_URL: ${{ vars.KPX_NOW_URL }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_DATE: ${{ inputs.date }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then MODE="$IN_MODE";
+          elif [ "$SCHEDULE" = "40 0 * * *" ]; then MODE=daily; else MODE=hourly; fi
+          ARGS=("$MODE" --out store)
+          if [ "$MODE" = daily ] && [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
+          python -m analyst.collect "${ARGS[@]}"
+
+      - name: data 브랜치에 올리기
+        if: always()
+        run: |
+          cd store
+          git add -A
+          if git diff --cached --quiet; then echo "새 자료 없음"; exit 0; fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "collect: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          git push origin data

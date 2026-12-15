@@ -1,0 +1,99 @@
+"""가짜 응답으로 수집기를 시험한다(네트워크 없음).
+
+    python -m unittest discover -s tests
+"""
+
+import json
+import os
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from analyst import collect
+from analyst.sources import base, kma_asos, kpx_now, kpx_solar
+
+
+def fake_response(items, total, code="00"):
+    return {"response": {"header": {"resultCode": code, "resultMsg": "NORMAL_SERVICE"},
+                         "body": {"items": {"item": items}, "totalCount": total}}}
+
+
+class FakeGet:
+    """페이지 번호에 맞춰 응답을 돌려주고, 받은 요청을 기록한다."""
+
+    def __init__(self, total, code="00"):
+        self.total, self.code, self.calls = total, code, []
+
+    def __call__(self, url, params):
+        self.calls.append((url, dict(params)))
+        return fake_response([{"pageNo": params["pageNo"]}], self.total, self.code)
+
+
+class TestBase(unittest.TestCase):
+    def test_paging_reads_every_page(self):
+        get = FakeGet(total=250)
+        pages = base.fetch_all_pages("u", {}, rows=100, get=get)
+        self.assertEqual(len(pages), 3)
+        self.assertEqual([c[1]["pageNo"] for c in get.calls], [1, 2, 3])
+
+    def test_error_code_stops(self):
+        with self.assertRaises(RuntimeError):
+            base.fetch_all_pages("u", {}, get=FakeGet(total=1, code="30"))
+
+    def test_no_total_count_means_one_page(self):
+        pages = base.fetch_all_pages("u", {}, get=lambda u, p: {"anything": 1})
+        self.assertEqual(len(pages), 1)
+
+
+class TestSources(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        os.environ.pop(kpx_now.URL_ENV, None)
+
+    def read_lines(self, source, day):
+        path = Path(self.root) / "raw" / source / f"{day}.jsonl"
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+
+    def test_solar_requests_the_day(self):
+        get = FakeGet(total=1)
+        kpx_solar.collect(self.root, "K", date(2026, 12, 15), get=get)
+        self.assertEqual(get.calls[0][1]["tradeYmd"], "20261215")
+        rec = self.read_lines("kpx_solar", "2026-12-15")[0]
+        self.assertEqual(rec["date"], "20261215")
+
+    def test_asos_asks_every_station_for_24_hours(self):
+        get = FakeGet(total=24)
+        kma_asos.collect(self.root, "K", date(2026, 12, 15), get=get)
+        self.assertEqual(len(get.calls), 97)
+        p = get.calls[0][1]
+        self.assertEqual((p["startDt"], p["startHh"], p["endDt"], p["endHh"]),
+                         ("20261215", "00", "20261215", "23"))
+        rec = self.read_lines("kma_asos", "2026-12-15")[0]
+        self.assertEqual(len(rec["stations"]), 97)
+
+    def test_now_skips_without_url(self):
+        msg = kpx_now.collect(self.root, "K", get=FakeGet(total=1))
+        self.assertIn("건너뜀", msg)
+
+    def test_now_appends_one_line_per_run(self):
+        os.environ[kpx_now.URL_ENV] = "https://example.invalid/now"
+        for _ in range(2):
+            kpx_now.collect(self.root, "K", get=FakeGet(total=1))
+        files = list((Path(self.root) / "raw" / "kpx_now").glob("*.jsonl"))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(len(files[0].read_text(encoding="utf-8").splitlines()), 2)
+
+
+class TestCli(unittest.TestCase):
+    def test_no_key_exits_ok(self):
+        os.environ.pop(base.KEY_ENV, None)
+        self.assertEqual(collect.main(["daily", "--out", tempfile.gettempdir()]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
