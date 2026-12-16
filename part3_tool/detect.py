@@ -212,11 +212,16 @@ def note_week_sun(d: pd.DataFrame, day: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
-def add_weather(d: pd.DataFrame, asos_path: Path) -> pd.DataFrame:
-    """평일 「이상 · 높음」 시간에 그날의 일조 몫 · 기온 몫과 큰 쪽을 이유로 덧붙인다."""
+def add_weather(d: pd.DataFrame, asos_path: Path = None, day: pd.DataFrame = None) -> pd.DataFrame:
+    """평일 「이상 · 높음」 시간에 그날의 일조 몫 · 기온 몫과 큰 쪽을 이유로 덧붙인다.
+
+    day를 주면(check_weather.read_asos가 돌려주는 날짜별 표) 파일을 읽지 않고 그것을 쓴다.
+    analyst/의 어제 보고서가 그날까지의 날씨만 넘길 때 쓴다.
+    """
     from check_weather import compare, read_asos  # --asos를 줄 때만 필요하다
 
-    day, _ = read_asos(asos_path)
+    if day is None:
+        day, _ = read_asos(asos_path)
     d = d.copy()
     for c in ["일조차", "기온차", "일조 몫", "기온 몫"]:
         d[c] = np.nan
