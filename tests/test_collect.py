@@ -46,10 +46,37 @@ class TestBase(unittest.TestCase):
         self.assertEqual(len(pages), 1)
 
 
+class TestRetry(unittest.TestCase):
+    def test_remote_disconnect_is_retried(self):
+        import http.client
+        from unittest import mock
+        calls = []
+
+        class Res:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"ok": 1}'
+
+        def fake_open(url, timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                raise http.client.RemoteDisconnected("Remote end closed connection without response")
+            return Res()
+        with mock.patch("urllib.request.urlopen", fake_open), mock.patch("time.sleep"):
+            self.assertEqual(base.http_get_json("u", {}), {"ok": 1})
+        self.assertEqual(len(calls), 2)
+
+
 class TestSources(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
+        kma_asos.PAUSE = 0
 
     def tearDown(self):
         self.tmp.cleanup()

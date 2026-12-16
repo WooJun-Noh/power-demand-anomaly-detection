@@ -5,6 +5,7 @@
 해석은 실제 응답을 본 뒤 2단계에서 붙인다.
 """
 
+import http.client
 import json
 import os
 import time
@@ -47,8 +48,9 @@ def http_get_json(url, params, timeout=60, retries=4):
             last = f"HTTP {err.code} — {text!r}"
             if err.code < 500:
                 break  # 4xx는 다시 시도해도 같다
-        except (urllib.error.URLError, TimeoutError) as err:
-            last = err
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as err:
+            # 시간 초과 · 연결 끊김(RemoteDisconnected · ConnectionReset)은 잠시 뒤 다시 시도한다
+            last = f"{type(err).__name__}: {err}"
         if attempt < retries - 1:
             time.sleep(5 * 2 ** attempt)  # 5 · 10 · 20초
     raise RuntimeError(f"요청 실패: {url} ({last})")
