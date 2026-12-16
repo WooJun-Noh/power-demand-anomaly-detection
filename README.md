@@ -328,6 +328,19 @@
 
 ---
 
+## 매일 혼자 도는 분석 프로그램(analyst)
+
+1편 · 2편 · 첫 판 도구는 이미 받아 둔 1년치 파일을 분석했습니다. 그다음으로, 자료를 스스로 모으고 매일 판정하고 물으면 답하는 프로그램을 같은 저장소에 만들었습니다(2026-12-16부터 운영). 전국 시간별 수요를 날짜로 골라 받는 API는 찾지 못해, 공공데이터포털의 「오늘전력수급현황」 5분 값을 GitHub Actions가 매시간 받아 직접 쌓습니다. 판정은 첫 판 도구의 `detect.py`를 그대로 쓰고, 어제는 앞 4주만 본 「잠정」, 4주 뒤에는 앞뒤 4주로 다시 본 「확정」으로 나눠 냅니다. 2025년 자료로 견주면 앞 4주만 볼 때 이상이 196시간으로 1년 전체 실행(75시간)보다 많았고 7월 · 9월에 몰려, 확정 판정을 따로 둔 것입니다.
+
+- 수집: 수요(매시간) · 태양광 · 기상청 ASOS(매일) → 저장소의 `data` 브랜치
+- 어제 보고서: 매일 아침 `data` 브랜치 `reports/`
+- 대시보드: https://woojun-noh.github.io/power-demand-anomaly-detection/site/dashboard.html
+- 질문: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.
+
+같은 요일이 3주 쌓이는 2027년 1월 초부터 판정이 나옵니다. 쓰는 법과 설계는 [`analyst/README.md`](analyst/README.md)에 있습니다.
+
+---
+
 ## 파일 구성
 
 ```
@@ -339,7 +352,8 @@ power-demand-anomaly-detection/
 │   └── 03_sunday_scatter.png
 ├── part2_building/            # 2편: 건물 단위 이상 판별 (스크립트 01~07, README)
 ├── part3_tool/                # 첫 판 도구: detect.py(--asos로 날씨 이유 · --method W로 그 주 평균에 견줌), 2편과 같은지 확인하는 check_lead.py, 날씨와 대조하는 check_weather.py, 일조와 기온을 나누는 split_weather.py, 하루 모양 방법을 시험한 check_shape.py, 표시 이상과 빈 값의 거리를 센 check_gap.py, NAB 뉴욕 택시에 돌려 본 check_nab.py, 공휴일 앞뒤 날을 센 check_holiday_near.py, 그 날을 빼는 규칙을 LEAD로 시험한 check_holiday_lead.py, 이탈리아 전력 수요(UCR)에 돌려 본 check_ucr.py, 주 단위 수준으로 나눠 본 check_week.py, 그 빈 값 허용 범위를 고른 check_week_gap.py, 고른 값을 두 전력 데이터에 다시 돌린 check_week_more.py, W의 「높음」에 그 주 공휴일을 적어도 판정이 같은지 보는 check_week_note.py, 그 문구가 붙은 구간을 A z로 견준 check_week_note_az.py, 문구 없이 W에서만 높게 걸린 구간의 까닭을 센 check_week_note_reason.py, 그 구간을 하루 모양과 그날 수준으로 나눈 check_week_shape.py, 그 날들의 일조를 견준 check_week_sun.py, W의 「높음」에 그날 일조를 적어도 판정이 같은지 보는 check_week_sun_note.py, W에서 낮 시간에 낮게 걸린 날의 일조를 견준 check_week_sun_low.py, 일조로 나눈 날에서 W가 낮에 높게 건 비율을 견준 check_week_sun_rate.py, 흐렸던 날 안에서 걸린 날과 안 걸린 날의 흐린 정도를 견준 check_week_sun_depth.py, 같은 두 묶음의 기온을 견준 check_week_sun_temp.py, 많이 흐렸는데 안 걸린 날을 달 · 요일로 센 check_week_sun_when.py, 진단 화면이 명령줄과 같은지 보는 check_site.py, 피크(최대수요)를 진단하는 peak.py, README
-├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html). 파일은 브라우저 밖으로 나가지 않는다
+├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
+├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html)
 └── README.md
 ```
 
