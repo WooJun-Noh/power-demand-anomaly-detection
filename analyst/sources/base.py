@@ -1,0 +1,97 @@
+"""수집기 플러그인의 공통 틀.
+
+공공데이터포털(apis.data.go.kr) API는 응답 모양이 서비스마다 조금씩 다르다.
+그래서 1단계에서는 응답을 해석하지 않고 원본 그대로 저장한다(raw).
+해석은 실제 응답을 본 뒤 2단계에서 붙인다.
+"""
+
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+KST = timezone(timedelta(hours=9))
+KEY_ENV = "DATA_GO_KR_KEY"
+
+
+def now_kst():
+    return datetime.now(KST)
+
+
+def service_key():
+    """공공데이터포털 일반 인증키(Decoding). 없으면 None."""
+    key = os.environ.get(KEY_ENV, "").strip()
+    return key or None
+
+
+def http_get_json(url, params, timeout=30, retries=3):
+    """GET 요청 뒤 JSON으로 읽는다. 실패하면 몇 번 다시 시도한다."""
+    query = urllib.parse.urlencode(params)
+    full = f"{url}?{query}"
+    last = None
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(full, timeout=timeout) as res:
+                body = res.read().decode("utf-8")
+            return json.loads(body)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+            last = err
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"요청 실패: {url} ({last})")
+
+
+def find_key(obj, name):
+    """중첩된 응답 안에서 name 키의 값을 처음 찾은 것으로 돌려준다."""
+    if isinstance(obj, dict):
+        if name in obj:
+            return obj[name]
+        for v in obj.values():
+            found = find_key(v, name)
+            if found is not None:
+                return found
+    elif isinstance(obj, list):
+        for v in obj:
+            found = find_key(v, name)
+            if found is not None:
+                return found
+    return None
+
+
+def check_result(resp):
+    """resultCode가 정상(00 또는 0)이 아니면 오류로 멈춘다."""
+    code = find_key(resp, "resultCode")
+    if code is not None and str(code) not in ("00", "0"):
+        msg = find_key(resp, "resultMsg")
+        raise RuntimeError(f"API 오류 resultCode={code} resultMsg={msg}")
+
+
+def fetch_all_pages(url, params, rows=1000, get=http_get_json):
+    """totalCount를 보고 모든 페이지를 받아 응답 원본의 목록으로 돌려준다."""
+    pages = []
+    page = 1
+    while True:
+        resp = get(url, {**params, "pageNo": page, "numOfRows": rows})
+        check_result(resp)
+        pages.append(resp)
+        total = find_key(resp, "totalCount")
+        try:
+            total = int(total)
+        except (TypeError, ValueError):
+            break  # totalCount가 없으면 한 페이지로 본다
+        if page * rows >= total:
+            break
+        page += 1
+    return pages
+
+
+def save_raw(root, source, day, record):
+    """data/raw/<원천>/<YYYY-MM-DD>.jsonl 에 한 줄을 덧붙인다."""
+    path = Path(root) / "raw" / source / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return path
