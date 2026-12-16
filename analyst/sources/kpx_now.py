@@ -10,6 +10,7 @@ import os
 from .base import fetch_all_pages, http_get_json, now_kst, save_raw
 
 NAME = "kpx_now"
+SCHEDULE = "hourly"  # collect.py가 이 값으로 hourly/daily에 넣는다
 URL_ENV = "KPX_NOW_URL"
 URL = "https://apis.data.go.kr/B552115/sukub5mMaxDatetime2/getSukub5mMaxDatetime2"
 

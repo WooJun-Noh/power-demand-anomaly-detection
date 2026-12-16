@@ -6,14 +6,30 @@
 
 인증키(DATA_GO_KR_KEY)가 없으면 아무것도 받지 않고 정상 종료한다.
 키를 넣기 전에 예약 실행이 매번 실패로 뜨지 않게 하려는 것이다.
+
+원천은 analyst/sources/ 안에서 NAME · SCHEDULE("hourly" 또는 "daily") · collect()를 가진 모듈을 저절로 찾는다.
+새 원천은 파일 하나를 더하면 되고 이 파일은 고치지 않는다(설계도 5단계 완성 기준).
+hourly 원천은 collect(root, key), daily 원천은 collect(root, key, day)를 갖는다.
 """
 
 import argparse
+import importlib
+import pkgutil
 import sys
 from datetime import date, timedelta
 
-from .sources import kma_asos, kpx_now, kpx_solar, kpx_today
+from . import sources
 from .sources.base import KEY_ENV, now_kst, service_key
+
+
+def plugins(schedule):
+    """SCHEDULE이 schedule인 원천 모듈을 이름 순으로."""
+    out = []
+    for info in pkgutil.iter_modules(sources.__path__):
+        mod = importlib.import_module(f"{sources.__name__}.{info.name}")
+        if getattr(mod, "SCHEDULE", None) == schedule and hasattr(mod, "collect"):
+            out.append(mod)
+    return sorted(out, key=lambda m: m.NAME)
 
 
 def main(argv=None):
@@ -30,11 +46,10 @@ def main(argv=None):
 
     failed = []
     if a.mode == "hourly":
-        jobs = [lambda: kpx_now.collect(a.out, key), lambda: kpx_today.collect(a.out, key)]
+        jobs = [lambda m=m: m.collect(a.out, key) for m in plugins("hourly")]
     else:
         day = date.fromisoformat(a.date) if a.date else now_kst().date() - timedelta(days=1)
-        jobs = [lambda: kpx_solar.collect(a.out, key, day),
-                lambda: kma_asos.collect(a.out, key, day)]
+        jobs = [lambda m=m: m.collect(a.out, key, day) for m in plugins("daily")]
 
     for job in jobs:  # 한 원천이 실패해도 나머지는 받는다
         try:

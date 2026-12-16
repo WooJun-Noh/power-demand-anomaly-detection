@@ -97,3 +97,13 @@ ASOS는 2026-12-17 수집분부터 지점마다 시각 · 기온 · 강수 · �
 
   둘째 묶음은 규칙을 고치기 전에 적었지만 고칠 때 그 질문들을 보았으므로 완전히 처음 보는 시험은 아닙니다. 실제로 들어오는 질문에서 틀린 것을 모아 다음 묶음으로 씁니다.
 - Claude API(선택): Secrets `ANTHROPIC_API_KEY`를 넣으면 계획과 문장을 Claude가 맡고(`ClaudePlanner` · `ClaudeNarrator`), 숫자는 똑같이 코드가 냅니다. 모델은 Variables `ANALYST_MODEL`(기본 `claude-opus-5-5`). 2026-12-16 현재는 키 없이 규칙으로만 씁니다.
+
+## 5단계 — 원천 늘리기
+
+`analyst/collect.py`는 `analyst/sources/` 안에서 `NAME` · `SCHEDULE`(`"hourly"` 또는 `"daily"`) · `collect()`를 가진 모듈을 저절로 찾습니다. 새 원천은 파일 하나(+ 테스트)를 더하면 되고 수집 입구와 워크플로는 고치지 않습니다.
+
+- hourly: `collect(root, key)` — 매시 7분
+- daily: `collect(root, key, day)` — 매일 09:40 KST, `day`는 어제
+- 공통 도구: `sources/base.py`의 `http_get_json`(재시도) · `fetch_all_pages` · `save_raw`
+
+다음 후보: KPX SMP · 하루전 수요예측(공공데이터포털 15131225, 활용신청 완료). 요청 주소의 상세기능 이름을 포털에서 확인해야 붙일 수 있습니다.

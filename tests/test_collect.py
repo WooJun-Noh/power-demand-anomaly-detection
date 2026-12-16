@@ -159,6 +159,10 @@ class TestCli(unittest.TestCase):
         os.environ.pop(base.KEY_ENV, None)
         self.assertEqual(collect.main(["daily", "--out", tempfile.gettempdir()]), 0)
 
+    def test_plugins_are_found_by_schedule(self):
+        self.assertEqual([m.NAME for m in collect.plugins("hourly")], ["kpx_now", "kpx_today"])
+        self.assertEqual([m.NAME for m in collect.plugins("daily")], ["kma_asos", "kpx_solar"])
+
 
 if __name__ == "__main__":
     unittest.main()

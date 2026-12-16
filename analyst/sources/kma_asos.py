@@ -10,6 +10,7 @@ from pathlib import Path
 from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw
 
 NAME = "kma_asos"
+SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
 URL = "https://apis.data.go.kr/1360000/AsosHourlyInfoService/getWthrDataList"
 STATIONS_FILE = Path(__file__).with_name("asos_stations.csv")
 # 저장하는 칸: 시각 · 기온 · 강수 · 풍속 · 습도 · 일조 · 일사 · 적설. 응답 전체(지점당 60여 칸)는 하루 1.3MB가 넘어

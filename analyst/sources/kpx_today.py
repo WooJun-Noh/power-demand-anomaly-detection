@@ -10,6 +10,7 @@ from pathlib import Path
 from .base import fetch_all_pages, http_get_json, now_kst
 
 NAME = "kpx_today"
+SCHEDULE = "hourly"  # collect.py가 이 값으로 hourly/daily에 넣는다
 URL = "https://apis.data.go.kr/B552115/Sukub5mToday/getSukub5mToday"
 
 
