@@ -28,7 +28,7 @@ def service_key():
     return key or None
 
 
-def http_get_json(url, params, timeout=30, retries=3):
+def http_get_json(url, params, timeout=60, retries=4):
     """GET 요청 뒤 JSON으로 읽는다. 실패하면 몇 번 다시 시도한다."""
     query = urllib.parse.urlencode(params)
     full = f"{url}?{query}"
@@ -49,7 +49,8 @@ def http_get_json(url, params, timeout=30, retries=3):
                 break  # 4xx는 다시 시도해도 같다
         except (urllib.error.URLError, TimeoutError) as err:
             last = err
-        time.sleep(2 * (attempt + 1))
+        if attempt < retries - 1:
+            time.sleep(5 * 2 ** attempt)  # 5 · 10 · 20초
     raise RuntimeError(f"요청 실패: {url} ({last})")
 
 

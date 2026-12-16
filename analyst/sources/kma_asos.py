@@ -11,6 +11,7 @@ from .base import fetch_all_pages, http_get_json, now_kst, save_raw
 NAME = "kma_asos"
 URL = "https://apis.data.go.kr/1360000/AsosHourlyInfoService/getWthrDataList"
 STATIONS_FILE = Path(__file__).with_name("asos_stations.csv")
+MAX_STREAK = 5  # 이만큼 잇달아 실패하면 멈춤
 
 
 def stations():
@@ -21,16 +22,29 @@ def stations():
 def collect(root, key, day, get=http_get_json):
     """day 하루(00~23시)를 지점마다 받는다."""
     ymd = day.strftime("%Y%m%d")
-    out = []
+    out, failed, streak = [], [], 0
     for stn in stations():
+        if streak >= MAX_STREAK:  # 서버가 막힌 것으로 보고 나머지 지점은 건너뜀
+            failed.append(stn)
+            continue
         params = {
             "serviceKey": key, "dataType": "JSON",
             "dataCd": "ASOS", "dateCd": "HR",
             "startDt": ymd, "startHh": "00", "endDt": ymd, "endHh": "23",
             "stnIds": stn,
         }
-        pages = fetch_all_pages(URL, params, rows=24, get=get)
+        try:
+            pages = fetch_all_pages(URL, params, rows=24, get=get)
+        except RuntimeError:  # 한 지점이 실패해도 나머지 지점은 받는다
+            failed.append(stn)
+            streak += 1
+            continue
+        streak = 0
         out.append({"stnId": stn, "pages": pages})
-    rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "stations": out}
+    if not out:
+        raise RuntimeError(f"{NAME}: 모든 지점 실패 ({len(failed)}개)")
+    rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd,
+           "stations": out, "failed": failed}
     path = save_raw(root, NAME, day.isoformat(), rec)
-    return f"{NAME}: 저장 {path} ({len(out)}개 지점)"
+    note = f", 실패 {len(failed)}개: {' '.join(failed[:10])}" if failed else ""
+    return f"{NAME}: 저장 {path} ({len(out)}개 지점{note})"

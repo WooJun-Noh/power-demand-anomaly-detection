@@ -9,7 +9,7 @@ URL = "https://apis.data.go.kr/B552115/PvAmountByLocHr/getPvAmountByLocHr"
 def collect(root, key, day, get=http_get_json):
     """day: datetime.date (KST 기준 그날)."""
     ymd = day.strftime("%Y%m%d")
-    pages = fetch_all_pages(URL, {"serviceKey": key, "dataType": "json", "tradeYmd": ymd}, get=get)
+    pages = fetch_all_pages(URL, {"serviceKey": key, "dataType": "json", "tradeYmd": ymd}, rows=500, get=get)
     rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "pages": pages}
     path = save_raw(root, NAME, day.isoformat(), rec)
     return f"{NAME}: 저장 {path}"
