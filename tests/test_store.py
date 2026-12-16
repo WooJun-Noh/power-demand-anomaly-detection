@@ -45,6 +45,16 @@ class TestStore(unittest.TestCase):
         self.assertAlmostEqual(w.loc["2026-12-15", "일조"], 12.0)  # 빈 값 지점은 일조 평균에서 빠짐
         self.assertAlmostEqual(w.loc["2026-12-15", "기온"], 3.0)
 
+    def test_weather_reads_slim_items_too(self):
+        items = [{"tm": f"2026-12-16 {h:02d}:00", "ss": "1.0", "ta": "5.0"} for h in range(24)]
+        rec = {"stations": [{"stnId": "90", "items": items}]}
+        d = self.root / "raw" / "kma_asos"
+        d.mkdir(parents=True)
+        (d / "2026-12-16.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        w = store.load_weather(self.root)
+        self.assertAlmostEqual(w.loc["2026-12-16", "일조"], 24.0)
+        self.assertAlmostEqual(w.loc["2026-12-16", "기온"], 5.0)
+
     def test_with_history_keeps_one_hourly_axis(self):
         h = pd.Series(1.0, index=pd.date_range("2025-12-30", periods=48, freq="h"))
         c = pd.Series(2.0, index=pd.date_range("2026-01-02", periods=24, freq="h"))

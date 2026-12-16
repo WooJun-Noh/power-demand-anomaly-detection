@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전력수요 매일 보고 — 대시보드</title>
+<meta name="description" content="공공데이터로 매시간 모은 전국 전력수요를 앞 4주 같은 요일·같은 시각과 견줘, 평소와 다르게 쓴 시간과 매일 보고서를 보여 줍니다.">
+<style>
+  .viz-root {
+    color-scheme: light;
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1c1b19; --sub: #5f5c55; --line: #dedbd2; --grid: #ecebe6;
+    --accent: #0b5d4f;
+    --series-1: #257de0;  /* 실제 수요 */
+    --series-2: #f47230;  /* 이상 · 높음 */
+    --series-3: #00b894;  /* 이상 · 낮음 */
+    --base: #8a8577;      /* 기준선 · 공휴일(맥락) */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --bg: #151513; --panel: #1f1e1b; --ink: #ecebe6; --sub: #a5a196; --line: #36342f; --grid: #2b2a26;
+      --accent: #4fb8a4; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --base: #8f8b80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root { background: var(--bg); color: var(--ink); min-height: 100vh;
+    font: 16px/1.6 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 36px 18px 72px; }
+  h1 { font-size: 1.75rem; line-height: 1.3; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; }
+  p { margin: 0 0 10px; }
+  .lead, .note { color: var(--sub); }
+  .note { font-size: .88rem; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .tile .k { font-size: .85rem; color: var(--sub); }
+  .tile .n { font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .tile .s { font-size: .82rem; color: var(--sub); }
+  .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; justify-content: space-between; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: .85rem; background: transparent; color: var(--sub); border: 0; padding: 5px 12px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); font-weight: 600; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: .85rem; color: var(--sub); margin: 4px 0 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .legend svg { flex: none; }
+  .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; font-size: .84rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; z-index: 2; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+  td.num, th.num { text-align: right; }
+  td.reason { white-space: normal; min-width: 16em; }
+  th { color: var(--sub); font-weight: 600; }
+  .tag { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: .78rem; border: 1px solid var(--line); color: var(--sub); }
+  .mark { font-weight: 700; }
+  .status { color: var(--sub); }
+  .status.err { color: var(--series-2); }
+  a { color: var(--accent); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>전력수요 매일 보고</h1>
+  <p class="lead">공공데이터포털에서 매시간 전국 전력수요를 모아, 앞 4주 같은 요일·같은 시각과 견줘 평소와 다르게 쓴 시간을 찾습니다. 매일 아침 어제 보고서를 냅니다.</p>
+  <p class="status" id="status" role="status">자료를 불러오는 중…</p>
+
+  <div class="tiles" id="tiles" hidden></div>
+
+  <section class="panel" aria-labelledby="h-chart" id="chartPanel" hidden>
+    <div class="head">
+      <h2 id="h-chart">시간별 수요와 기준선</h2>
+      <div class="seg" role="group" aria-label="기간">
+        <button type="button" data-days="7" aria-pressed="false">7일</button>
+        <button type="button" data-days="30" aria-pressed="true">30일</button>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="chart"></div>
+    <p class="note" id="chartNote"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-seg" id="segPanel" hidden>
+    <h2 id="h-seg">평소와 다르게 쓴 구간</h2>
+    <div class="scroll"><table id="segTable"></table></div>
+    <p class="note">잠정: 그날까지의 자료만 본 판정(앞 4주). 확정: 28일 뒤 앞뒤 4주로 다시 본 판정. 계절이 바뀌는 때는 잠정 판정이 많이 걸리고 확정에서 빠질 수 있습니다.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-days" id="dayPanel" hidden>
+    <h2 id="h-days">날마다</h2>
+    <div class="scroll"><table id="dayTable"></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-about">
+    <h2 id="h-about">이 화면에 대해</h2>
+    <ul class="note">
+      <li>수요: 한국전력거래소 「오늘전력수급현황」 5분 값을 시간마다 평균(한 시간에 10개 미만이면 비움). 날씨: 기상청 ASOS 97개 지점 평균.</li>
+      <li>판정은 detect.py 방법 A(같은 요일·같은 시각 중앙값 기준선, |z| ≥ 2.5, 공휴일은 따로). 비교할 같은 요일이 3주 모이기 전까지는 「판정 불가」입니다.</li>
+      <li>자료는 GitHub Actions가 저장소의 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection/tree/data">data 브랜치</a>에 쌓고, 이 화면은 그 요약(dashboard/summary.json)만 읽습니다.</li>
+      <li>CSV를 직접 넣어 진단하는 화면은 <a href="./">여기</a>에 있습니다.</li>
+    </ul>
+  </section>
+</main>
+</div>
+<script>
+"use strict";
+const REPO = "WooJun-Noh/power-demand-anomaly-detection";
+const SRC = new URLSearchParams(location.search).get("src")
+  || `https://raw.githubusercontent.com/${REPO}/data/dashboard/summary.json`;
+const REPORT_URL = d => `https://github.com/${REPO}/blob/data/reports/${d}.md`;
+const WD = "일월화수목금토";
+const $ = id => document.getElementById(id);
+const fmt = v => v == null ? "–" : Math.round(v).toLocaleString("ko-KR");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const parseT = s => { const [d, h] = s.split("T"); const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd, Number(h)); };
+const dayLabel = d => { const t = parseT(d + "T00"); return `${t.getMonth() + 1}/${t.getDate()}(${WD[t.getDay()]})`; };
+
+let DATA = null, RANGE = innerWidth < 600 ? 7 : 30;  // 좁은 화면은 7일부터
+document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.days) === RANGE)));
+
+async function load() {
+  try {
+    const r = await fetch(SRC, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    DATA = await r.json();
+  } catch (e) {
+    $("status").textContent = `요약 파일을 읽지 못했습니다(${e.message}). 첫 요약은 다음 수집 실행 뒤에 생깁니다.`;
+    $("status").classList.add("err");
+    return;
+  }
+  const up = DATA["갱신"] ? DATA["갱신"].replace("T", " ").replace("+09:00", "") : "?";
+  $("status").textContent = `마지막 갱신 ${up} (KST)`;
+  if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; return; }
+  tiles(); chart(); segTable(); dayTable();
+}
+
+function tiles() {
+  const days = DATA["날"], last = days[days.length - 1];
+  const full = [...days].reverse().find(d => d["자료"] === 24) || last;
+  const anomalies = days.reduce((a, d) => a + d["이상"], 0);
+  const judged = days.filter(d => d["판정불가"] < 24).length;
+  const t = [
+    { k: `${dayLabel(full["날짜"])} 최대`, n: `${fmt(full["최대"])}`, s: `MW · ${full["최대시"]}시 · 자료 ${full["자료"]}/24시간` },
+    { k: `${dayLabel(full["날짜"])} 평균`, n: `${fmt(full["평균"])}`, s: `MW · 최소 ${fmt(full["최소"])}MW` },
+    { k: `최근 ${days.length}일 이상 시간`, n: `${anomalies}`, s: `시간 · 구간 ${DATA["구간"].filter(g => g["분류"] === "이상").length}개` },
+    { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 3주가 모인 날부터" : "같은 요일 자료가 3주 모이면 시작" },
+  ];
+  $("tiles").innerHTML = t.map(x => `<div class="tile"><div class="k">${esc(x.k)}</div><div class="n">${esc(x.n)}</div><div class="s">${esc(x.s)}</div></div>`).join("");
+  $("tiles").hidden = false;
+}
+
+function chart() {
+  $("chartPanel").hidden = false;
+  $("legend").innerHTML = [
+    `<span><svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--series-1)" stroke-width="2"/></svg>실제 수요</span>`,
+    `<span><svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3"/></svg>기준선(같은 요일·같은 시각 중앙값)</span>`,
+    `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 10 L1 10 Z" fill="var(--series-2)"/></svg>이상 · 높음</span>`,
+    `<span><svg width="12" height="12" aria-hidden="true"><path d="M1 2 L11 2 L6 11 Z" fill="var(--series-3)"/></svg>이상 · 낮음</span>`,
+    `<span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--base)" stroke-width="2"/></svg>공휴일(정상)</span>`,
+  ].join("");
+  draw();
+}
+
+function draw() {
+  const all = DATA["시간"];
+  const lastDay = all[all.length - 1][0].slice(0, 10);
+  const cut = parseT(lastDay + "T00").getTime() - (RANGE - 1) * 864e5;
+  const rows = all.filter(r => parseT(r[0]).getTime() >= cut);
+  const box = $("chart");
+  const W = Math.max(320, box.clientWidth), H = W < 560 ? 260 : 320;
+  const m = { l: 56, r: 12, t: 10, b: 30 };
+  const t0 = parseT(rows[0][0]).getTime(), t1 = parseT(rows[rows.length - 1][0]).getTime() + 36e5;
+  const vals = rows.flatMap(r => [r[1], r[2]]).filter(v => v != null);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const step = niceStep((hi - lo) / 4 || 1000);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const X = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r);
+  const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const path = idx => {
+    let d = "", pen = false;
+    for (const r of rows) {
+      if (r[idx] == null) { pen = false; continue; }
+      d += `${pen ? "L" : "M"}${X(parseT(r[0]).getTime() + 18e5).toFixed(1)} ${Y(r[idx]).toFixed(1)}`; pen = true;
+    }
+    return d;
+  };
+  let g = "";
+  for (let v = lo; v <= hi + 1e-6; v += step) {
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/>`;
+    g += `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
+  }
+  const days = Math.round((t1 - t0) / 864e5);
+  const every = days > 14 ? 7 : days > 7 ? 2 : 1;
+  for (let i = 0; i <= days; i++) {
+    const t = t0 + i * 864e5, x = X(t);
+    if (i % every === 0 && x < W - m.r - 10) {
+      const d = new Date(t);
+      g += `<line x1="${x}" x2="${x}" y1="${H - m.b}" y2="${H - m.b + 4}" stroke="var(--sub)"/>`;
+      g += `<text x="${x}" y="${H - m.b + 17}" text-anchor="middle" font-size="11" fill="var(--sub)">${d.getMonth() + 1}/${d.getDate()}</text>`;
+    }
+  }
+  let marks = "";
+  for (const r of rows) {
+    if (r[1] == null) continue;
+    const x = X(parseT(r[0]).getTime() + 18e5), y = Y(r[1]);
+    if (r[4] === "이상" && r[3] > 0) marks += `<path d="M${x} ${y - 7} L${x + 5.5} ${y + 3} L${x - 5.5} ${y + 3} Z" fill="var(--series-2)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
+    else if (r[4] === "이상") marks += `<path d="M${x - 5.5} ${y - 3} L${x + 5.5} ${y - 3} L${x} ${y + 7} Z" fill="var(--series-3)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
+    else if (r[4] === "공휴일(정상)") marks += `<circle cx="${x}" cy="${y}" r="4" fill="var(--panel)" stroke="var(--base)" stroke-width="2"/>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="최근 ${RANGE}일 시간별 전력수요와 기준선. 숫자는 아래 날마다 표에 있습니다.">
+    ${g}
+    <line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--line)"/>
+    <path d="${path(2)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
+    <path d="${path(1)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+    ${marks}
+    <line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" stroke-width="1" visibility="hidden"/>
+    <circle id="xd" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2" visibility="hidden"/>
+    <rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
+  </svg><div class="tip" id="tip" hidden></div>`;
+  const svg = box.querySelector("svg"), tip = $("tip"), xh = svg.querySelector("#xh"), xd = svg.querySelector("#xd");
+  const move = ev => {
+    const rect = svg.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) * W / rect.width;
+    const t = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+    const i = Math.max(0, Math.min(rows.length - 1, Math.floor((t - t0) / 36e5)));
+    const r = rows[i], x = X(parseT(r[0]).getTime() + 18e5);
+    xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.setAttribute("visibility", "visible");
+    if (r[1] != null) { xd.setAttribute("cx", x); xd.setAttribute("cy", Y(r[1])); xd.setAttribute("visibility", "visible"); }
+    else xd.setAttribute("visibility", "hidden");
+    const tt = parseT(r[0]);
+    tip.innerHTML = `${tt.getMonth() + 1}/${tt.getDate()}(${WD[tt.getDay()]}) ${tt.getHours()}시<br>`
+      + `실제 <b>${fmt(r[1])}</b> MW<br>기준선 <b>${fmt(r[2])}</b> MW<br>`
+      + `z <b>${r[3] == null ? "–" : r[3].toFixed(2)}</b> · ${esc(r[4])}`;
+    tip.hidden = false;
+    const left = x * rect.width / W;
+    tip.style.left = `${left + 12 + tip.offsetWidth > rect.width ? left - tip.offsetWidth - 12 : left + 12}px`;
+    tip.style.top = "8px";
+  };
+  const hide = () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); xd.setAttribute("visibility", "hidden"); };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", hide);
+  const nNA = rows.filter(r => r[4] === "판정 불가").length;
+  $("chartNote").textContent = nNA === rows.length
+    ? "아직 비교할 같은 요일 자료가 3주 모이지 않아 기준선이 없습니다. 판정은 2027년 1월 6일 무렵부터 나옵니다."
+    : `판정 불가 ${nNA}시간(값이 없거나 같은 요일이 3주 미만). 빈 구간은 수집되지 않은 시간입니다.`;
+}
+
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+
+function segTable() {
+  const segs = DATA["구간"].slice().reverse();
+  $("segPanel").hidden = false;
+  if (!segs.length) { $("segTable").innerHTML = `<tr><td class="note">최근 ${DATA["날"].length}일에 평소와 2.5표준편차 넘게 다른 구간이 없었습니다.</td></tr>`; return; }
+  $("segTable").innerHTML = `<thead><tr><th>날짜</th><th>시간</th><th>분류</th><th>방향</th><th class="num">최대 z(절댓값)</th><th>판정</th><th>이유</th></tr></thead><tbody>`
+    + segs.map(s => {
+      const a = parseT(s["시작"]), b = parseT(s["끝"]);
+      const span = s["시간 수"] > 1 ? `${a.getHours()}~${b.getHours()}시` : `${a.getHours()}시`;
+      const icon = s["분류"] !== "이상" ? "○" : s["방향"] === "높음" ? "▲" : "▼";
+      const col = s["분류"] !== "이상" ? "var(--base)" : s["방향"] === "높음" ? "var(--series-2)" : "var(--series-3)";
+      return `<tr><td>${dayLabel(s["시작"].slice(0, 10))}</td><td>${span}</td><td><span class="mark" style="color:${col}" aria-hidden="true">${icon}</span> ${esc(s["분류"])}</td>`
+        + `<td>${esc(s["방향"])}</td><td class="num">${s["최대z"].toFixed(2)}</td><td><span class="tag">${esc(s["판정"])}</span></td><td class="reason">${esc(s["이유"])}</td></tr>`;
+    }).join("") + "</tbody>";
+}
+
+function dayTable() {
+  const rep = new Set(DATA["보고서"]);
+  $("dayPanel").hidden = false;
+  $("dayTable").innerHTML = `<thead><tr><th>날짜</th><th class="num">최대(MW)</th><th class="num">최소(MW)</th><th class="num">평균(MW)</th><th class="num">자료</th><th class="num">이상 시간</th><th>판정</th><th>보고서</th></tr></thead><tbody>`
+    + DATA["날"].slice().reverse().map(d => `<tr><td>${dayLabel(d["날짜"])}${d["공휴일"] ? ` <span class="tag">${esc(d["공휴일"])}</span>` : ""}</td>`
+      + `<td class="num">${fmt(d["최대"])}</td><td class="num">${fmt(d["최소"])}</td><td class="num">${fmt(d["평균"])}</td>`
+      + `<td class="num">${d["자료"]}/24</td><td class="num">${d["판정불가"] === 24 ? "–" : d["이상"]}</td>`
+      + `<td>${d["판정불가"] === 24 ? "판정 불가" : esc(d["판정"])}</td>`
+      + `<td>${rep.has(d["날짜"]) ? `<a href="${REPORT_URL(d["날짜"])}">보기</a>` : "–"}</td></tr>`).join("") + "</tbody>";
+}
+
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  RANGE = Number(b.dataset.days);
+  document.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+  if (DATA) draw();
+}));
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && draw(), 150); });
+load();
+</script>
+</body>
+</html>

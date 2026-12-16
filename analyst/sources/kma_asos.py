@@ -7,11 +7,14 @@ import csv
 import time
 from pathlib import Path
 
-from .base import fetch_all_pages, http_get_json, now_kst, save_raw
+from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw
 
 NAME = "kma_asos"
 URL = "https://apis.data.go.kr/1360000/AsosHourlyInfoService/getWthrDataList"
 STATIONS_FILE = Path(__file__).with_name("asos_stations.csv")
+# 저장하는 칸: 시각 · 기온 · 강수 · 풍속 · 습도 · 일조 · 일사 · 적설. 응답 전체(지점당 60여 칸)는 하루 1.3MB가 넘어
+# data 브랜치가 1년에 0.5GB 가까이 커지므로 분석에 쓸 만한 칸만 남긴다.
+KEEP = ("tm", "ta", "rn", "ws", "hm", "ss", "icsr", "dsnw")
 MAX_STREAK = 5  # 이만큼 잇달아 실패하면 멈춤
 PAUSE = 0.5  # 지점 사이 쉬는 초 — 서버가 연결을 끊지 않게
 
@@ -19,6 +22,16 @@ PAUSE = 0.5  # 지점 사이 쉬는 초 — 서버가 연결을 끊지 않게
 def stations():
     with STATIONS_FILE.open(encoding="utf-8") as f:
         return [row["stnId"] for row in csv.DictReader(f)]
+
+
+def slim(pages):
+    """응답 쪽들 → KEEP 칸만 남긴 시간별 줄 목록."""
+    rows = []
+    for page in pages:
+        item = find_key(page, "item") or []
+        for it in item if isinstance(item, list) else [item]:
+            rows.append({k: it.get(k) for k in KEEP})
+    return rows
 
 
 def collect(root, key, day, get=http_get_json):
@@ -44,7 +57,7 @@ def collect(root, key, day, get=http_get_json):
             streak += 1
             continue
         streak = 0
-        out.append({"stnId": stn, "pages": pages})
+        out.append({"stnId": stn, "items": slim(pages)})
     if not out:
         raise RuntimeError(f"{NAME}: 모든 지점 실패 ({len(failed)}개)")
     rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd,

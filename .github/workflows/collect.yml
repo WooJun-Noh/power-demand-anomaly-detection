@@ -1,4 +1,5 @@
 # 공공데이터를 예약 실행으로 받아 data 브랜치에 쌓고, 매일 아침 어제 보고서를 data 브랜치 reports/에 낸다.
+# 실행마다 대시보드 요약(dashboard/summary.json)을 새로 내고, site/dashboard.html이 그것을 읽는다.
 # 코드는 main, 수집된 자료는 data 브랜치 — main의 이력을 자료 커밋으로 채우지 않으려는 것이다.
 #
 # 필요한 설정 (저장소 Settings > Secrets and variables > Actions)
@@ -80,6 +81,10 @@ jobs:
           ARGS=(--collected store --history analyst/history/kpx_2025.csv --out store/reports)
           if [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
           python -m analyst.report "${ARGS[@]}"
+
+      - name: 대시보드 요약
+        if: always()
+        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard
 
       - name: data 브랜치에 올리기
         if: always()
