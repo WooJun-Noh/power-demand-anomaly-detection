@@ -3,7 +3,7 @@
 from .base import fetch_all_pages, http_get_json, now_kst, save_raw
 
 NAME = "kpx_solar"
-URL = "https://apis.data.go.kr/B552115/PvAmountByLocHr"
+URL = "https://apis.data.go.kr/B552115/PvAmountByLocHr/getPvAmountByLocHr"
 
 
 def collect(root, key, day, get=http_get_json):
