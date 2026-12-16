@@ -4,6 +4,7 @@
 """
 
 import csv
+import time
 from pathlib import Path
 
 from .base import fetch_all_pages, http_get_json, now_kst, save_raw
@@ -12,6 +13,7 @@ NAME = "kma_asos"
 URL = "https://apis.data.go.kr/1360000/AsosHourlyInfoService/getWthrDataList"
 STATIONS_FILE = Path(__file__).with_name("asos_stations.csv")
 MAX_STREAK = 5  # 이만큼 잇달아 실패하면 멈춤
+PAUSE = 0.5  # 지점 사이 쉬는 초 — 서버가 연결을 끊지 않게
 
 
 def stations():
@@ -33,6 +35,8 @@ def collect(root, key, day, get=http_get_json):
             "startDt": ymd, "startHh": "00", "endDt": ymd, "endHh": "23",
             "stnIds": stn,
         }
+        if out or failed:
+            time.sleep(PAUSE)
         try:
             pages = fetch_all_pages(URL, params, rows=24, get=get)
         except RuntimeError:  # 한 지점이 실패해도 나머지 지점은 받는다
