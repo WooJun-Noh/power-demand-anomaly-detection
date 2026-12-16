@@ -1,6 +1,6 @@
 """수집 입구. GitHub Actions가 예약 실행으로 부른다.
 
-    python -m analyst.collect hourly --out data          # 매시간: 현재 수요
+    python -m analyst.collect hourly --out data          # 매시간: 현재 수요 · 오늘 5분 값
     python -m analyst.collect daily  --out data          # 매일: 어제(KST)의 태양광 · ASOS
     python -m analyst.collect daily  --out data --date 2026-12-15
 
@@ -12,7 +12,7 @@ import argparse
 import sys
 from datetime import date, timedelta
 
-from .sources import kma_asos, kpx_now, kpx_solar
+from .sources import kma_asos, kpx_now, kpx_solar, kpx_today
 from .sources.base import KEY_ENV, now_kst, service_key
 
 
@@ -30,7 +30,7 @@ def main(argv=None):
 
     failed = []
     if a.mode == "hourly":
-        jobs = [lambda: kpx_now.collect(a.out, key)]
+        jobs = [lambda: kpx_now.collect(a.out, key), lambda: kpx_today.collect(a.out, key)]
     else:
         day = date.fromisoformat(a.date) if a.date else now_kst().date() - timedelta(days=1)
         jobs = [lambda: kpx_solar.collect(a.out, key, day),

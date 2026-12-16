@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from analyst import collect
-from analyst.sources import base, kma_asos, kpx_now, kpx_solar
+from analyst.sources import base, kma_asos, kpx_now, kpx_solar, kpx_today
 
 
 def fake_response(items, total, code="00"):
@@ -80,6 +80,14 @@ class TestSources(unittest.TestCase):
         get = FakeGet(total=1)
         kpx_now.collect(self.root, "K", get=get)
         self.assertEqual(get.calls[0][0], kpx_now.URL)
+
+    def test_today_overwrites_the_day_file(self):
+        for n in (1, 2):
+            kpx_today.collect(self.root, "K", get=FakeGet(total=n))
+        files = list((Path(self.root) / "raw" / "kpx_today").glob("*.json"))
+        self.assertEqual(len(files), 1)
+        rec = json.loads(files[0].read_text(encoding="utf-8"))
+        self.assertEqual(base.find_key(rec, "totalCount"), 2)
 
     def test_now_appends_one_line_per_run(self):
         os.environ[kpx_now.URL_ENV] = "https://example.invalid/now"

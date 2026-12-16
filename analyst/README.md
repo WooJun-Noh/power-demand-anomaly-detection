@@ -19,6 +19,7 @@
 | 원천 | 모듈 | 언제 | 비고 |
 | --- | --- | --- | --- |
 | 한국전력거래소 현재전력수급현황 | `sources/kpx_now.py` | 매시 7분 | 날짜로 과거를 받는 API가 없어 직접 쌓음 |
+| 한국전력거래소 오늘전력수급현황 | `sources/kpx_today.py` | 매시 7분 · 23:57 | 오늘 0시부터의 5분 값. 그날 파일을 덮어씀 |
 | 한국전력거래소 지역별 시간별 태양광 발전량 | `sources/kpx_solar.py` | 매일 09:40 KST, 어제 | |
 | 기상청 ASOS 시간자료 | `sources/kma_asos.py` | 매일 09:40 KST, 어제 | 1편과 같은 97개 지점(`sources/asos_stations.csv`) |
 
