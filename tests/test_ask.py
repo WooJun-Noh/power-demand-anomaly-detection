@@ -55,6 +55,22 @@ class AskTest(unittest.TestCase):
         self.assertEqual((st["종류"], st["시작"], st["끝"], st["비교_시작"], st["비교_끝"]),
                          ("비교", "2025-03-01", "2025-03-31", "2025-02-01", "2025-02-28"))
 
+    def test_rule_planner_periods(self):
+        last, today = date(2026, 12, 16), date(2026, 12, 16)
+        cases = {"2025년 2분기": (date(2025, 4, 1), date(2025, 6, 30)),
+                 "2025년 11월 둘째 주": (date(2025, 11, 8), date(2025, 11, 14)),
+                 "2025년 6~8월": (date(2025, 6, 1), date(2025, 8, 31)),
+                 "작년 하반기": (date(2025, 7, 1), date(2025, 12, 31)),
+                 "지난달": (date(2026, 11, 1), date(2026, 11, 30)),
+                 "2025년 최대 수요": (date(2025, 1, 1), date(2025, 12, 31)),
+                 "2025년 겨울(1~2월)": (date(2025, 1, 1), date(2025, 2, 28))}
+        for q, want in cases.items():
+            self.assertEqual(planner._periods(q, today, last)[0], want, q)
+
+    def test_rule_planner_says_when_it_cannot(self):
+        p = planner.RulePlanner().plan("삼성전자 주가 알려줘", fake_data(), date(2026, 12, 16))
+        self.assertFalse(p["답할_수_있음"])
+
     def test_guard_rejects_numbers_not_in_results(self):
         body = "- 평균 71,849MW · 최대 80,950MW(2026-12-16 09시)"
         self.assertEqual(narrator.unknown_numbers("평균은 71,849MW였습니다.", body), [])

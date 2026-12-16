@@ -1,6 +1,6 @@
 """① 계획기 — 질문을 {분석 종류, 기간} 목록으로 바꾼다.
 
-ClaudePlanner는 Claude API(구조화 출력)로, StubPlanner는 키 없이 낱말과 날짜 규칙으로 고른다.
+RulePlanner(본 경로)는 키 없이 낱말과 날짜 꼴 규칙으로, ClaudePlanner는 Claude API(구조화 출력)로 고른다(키를 넣을 때만).
 어느 쪽이든 결과는 check()를 거쳐 자료가 있는 기간으로 맞춘다.
 """
 
@@ -60,59 +60,113 @@ class ClaudePlanner:
         return llm.ask_json(self.cl, self.usage, SYSTEM, prompt(question, data, today), SCHEMA)
 
 
-# ---------- 키 없이 도는 대역 ----------
+# ---------- 규칙 계획기(키 없이 도는 본 경로) ----------
 
-SEASON = {"봄": (3, 5), "여름": (6, 8), "가을": (9, 11)}
+SEASON = {"봄": (3, 5), "여름": (6, 8), "가을": (9, 11), "겨울": (12, 12)}
+ORD = {"첫째": 1, "첫": 1, "둘째": 2, "셋째": 3, "넷째": 4, "다섯째": 5, "마지막": -1}
+Y = r"(?:(?P<{n}>\d{{4}})년\s*|(?P<{n}r>작년|올해|지난해|금년)\s*)?"
+
+PATTERNS = [  # 앞의 것이 먼저. 이름 있는 묶음으로 어떤 꼴인지 가른다
+    ("iso_range", r"(?P<a>\d{4}-\d{1,2}-\d{1,2})\s*(?:~|부터|-|에서)\s*(?P<b>\d{4}-\d{1,2}-\d{1,2})"),
+    ("iso", r"(?P<a>\d{4}-\d{1,2}-\d{1,2})"),
+    ("day_range", Y.format(n="y") + r"(?P<m>\d{1,2})월\s*(?P<d>\d{1,2})일\s*(?:~|부터|-|에서)\s*(?:(?P<m2>\d{1,2})월\s*)?(?P<d2>\d{1,2})일"),
+    ("day", Y.format(n="y") + r"(?P<m>\d{1,2})월\s*(?P<d>\d{1,2})일"),
+    ("week", Y.format(n="y") + r"(?P<m>\d{1,2})월\s*(?P<o>첫째|첫|둘째|셋째|넷째|다섯째|마지막)\s*주"),
+    ("month_range", Y.format(n="y") + r"(?P<m>\d{1,2})(?:월)?\s*(?:~|-|부터)\s*(?P<m2>\d{1,2})월"),
+    ("quarter", Y.format(n="y") + r"(?P<q>[1-4])\s*분기"),
+    ("half", Y.format(n="y") + r"(?P<h>상반기|하반기)"),
+    ("month", Y.format(n="y") + r"(?P<m>\d{1,2})월"),
+    ("season", Y.format(n="y") + r"(?P<s>봄|여름|가을|겨울)(?!\s*\(\s*\d)"),  # 「겨울(1~2월)」은 괄호 속 달을 따름
+    ("rel_month", r"(?P<rm>지난\s*달|지난달|이번\s*달|이달)"),
+    ("recent", r"최근\s*(?P<n>\d+)\s*(?P<u>일|주|개월|달)"),
+    ("year", r"(?P<y>\d{4})년|(?P<yr>작년|올해|지난해|금년)"),
+]
+SCAN = re.compile("|".join(f"(?P<_{k}>{p.replace('(?P<', '(?P<' + k + '_')})" for k, p in PATTERNS))
 
 
 def _month_range(y, m):
     a = date(y, m, 1)
-    b = (pd.Timestamp(a) + pd.offsets.MonthEnd(0)).date()
-    return a, b
+    return a, (pd.Timestamp(a) + pd.offsets.MonthEnd(0)).date()
 
 
 def _periods(q, today, last):
-    """질문에서 기간을 순서대로 뽑는다. 해가 없으면 자료의 마지막 해."""
-    out = []
-    pat = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})|(?:(\d{4})년\s*)?(\d{1,2})월(?:\s*(\d{1,2})일)?|(?:(\d{4})년\s*)?(봄|여름|가을|겨울)")
-    year = last.year
-    for m in pat.finditer(q):
-        if m.group(1):
-            d = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    """질문에서 기간을 나온 순서대로 뽑는다. 해를 말하지 않으면 앞에서 말한 해, 그것도 없으면 자료의 마지막 해."""
+    out, year, whole = [], last.year, None
+    for m in SCAN.finditer(q):
+        kind = m.lastgroup[1:]
+        g = {k[len(kind) + 1:]: v for k, v in m.groupdict().items() if k.startswith(kind + "_") and v}
+        if g.get("y"):
+            year = int(g["y"])
+        elif g.get("yr"):
+            year = today.year - 1 if g["yr"] in ("작년", "지난해") else today.year
+        y = year
+        if kind == "iso_range":
+            out.append((date.fromisoformat(_iso(g["a"])), date.fromisoformat(_iso(g["b"]))))
+        elif kind == "iso":
+            d = date.fromisoformat(_iso(g["a"]))
             out.append((d, d))
-        elif m.group(5):
-            y = int(m.group(4)) if m.group(4) else year
-            year = y
-            if m.group(6):
-                d = date(y, int(m.group(5)), int(m.group(6)))
-                out.append((d, d))
+            year = d.year
+        elif kind == "day_range":
+            out.append((date(y, int(g["m"]), int(g["d"])), date(y, int(g.get("m2", g["m"])), int(g["d2"]))))
+        elif kind == "day":
+            d = date(y, int(g["m"]), int(g["d"]))
+            out.append((d, d))
+        elif kind == "week":
+            a, b = _month_range(y, int(g["m"]))
+            k = ORD[g["o"]]
+            if k == -1:
+                out.append((b - timedelta(days=6), b))
             else:
-                out.append(_month_range(y, int(m.group(5))))
-        else:
-            y = int(m.group(7)) if m.group(7) else year
-            year = y
-            if m.group(8) == "겨울":
-                out.append((date(y, 12, 1), date(y, 12, 31)))
-            else:
-                a, b = SEASON[m.group(8)]
-                out.append((date(y, a, 1), _month_range(y, b)[1]))
-    if not out and "작년" in q:
-        out.append((date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)))
-    return out
+                s = a + timedelta(days=7 * (k - 1))
+                out.append((s, min(s + timedelta(days=6), b)))
+        elif kind == "month_range":
+            out.append((_month_range(y, int(g["m"]))[0], _month_range(y, int(g["m2"]))[1]))
+        elif kind == "quarter":
+            qn = int(g["q"])
+            out.append((_month_range(y, 3 * qn - 2)[0], _month_range(y, 3 * qn)[1]))
+        elif kind == "half":
+            out.append((date(y, 1, 1), date(y, 6, 30)) if g["h"] == "상반기" else (date(y, 7, 1), date(y, 12, 31)))
+        elif kind == "month":
+            out.append(_month_range(y, int(g["m"])))
+        elif kind == "season":
+            a, b = SEASON[g["s"]]
+            out.append((_month_range(y, a)[0], _month_range(y, b)[1]))
+        elif kind == "rel_month":
+            t = last.replace(day=1) - timedelta(days=1) if g["rm"].startswith("지난") else last
+            out.append(_month_range(t.year, t.month))
+        elif kind == "recent":
+            n = int(g["n"]) * {"일": 1, "주": 7, "개월": 30, "달": 30}[g["u"]]
+            out.append((last - timedelta(days=n - 1), last))
+        elif kind == "year":
+            whole = whole or (date(year, 1, 1), date(year, 12, 31))
+    return out or ([whole] if whole else [])  # 해만 말하고 다른 기간이 없으면 그해 전체
 
 
-class StubPlanner:
-    name = "대역(규칙)"
+def _iso(s):
+    y, m, d = s.split("-")
+    return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+
+
+DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상"
+
+
+class RulePlanner:
+    """키 없이 도는 계획기 — 낱말로 분석을 고르고 날짜 꼴로 기간을 뽑는다. 지금 프로그램의 본 경로."""
+    name = "규칙"
 
     def plan(self, question, data, today):
         last = data.demand.dropna().index.max().date()
-        ps = _periods(question, today, last) or [(last - timedelta(days=27), last)]
         q = question
-        if re.search(r"비교|대비|보다|차이", q) and len(ps) >= 2:
+        found = _periods(q, today, last)
+        if not found and not re.search(DOMAIN, q):
+            return {"이해": q, "답할_수_있음": False, "분석": [],
+                    "못_하는_이유": "전력수요 · 날씨에 대한 질문으로 읽지 못했습니다. 지금 답할 수 있는 것: " + ", ".join(KINDS) + "."}
+        ps = found or [(last - timedelta(days=27), last)]
+        if len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s", q):
             kind = "비교"
-        elif re.search(r"날씨|기온|온도|일조|햇빛|더위|추위", q):
+        elif re.search(r"날씨|기온|온도|일조|햇빛|햇볕|더위|추위|더울|추울", q):
             kind = "날씨관계"
-        elif re.search(r"이상|평소|특이|튀|벗어", q):
+        elif re.search(r"이상|평소|특이|튀|벗어|달랐|다르", q):
             kind = "이상"
         else:
             kind = "요약"
@@ -120,6 +174,9 @@ class StubPlanner:
         a2, b2 = ps[1] if kind == "비교" else ("", "")
         return {"이해": question, "답할_수_있음": True, "못_하는_이유": "",
                 "분석": [{"종류": kind, "시작": str(a), "끝": str(b), "비교_시작": str(a2), "비교_끝": str(b2)}]}
+
+
+StubPlanner = RulePlanner  # 예전 이름
 
 
 def check(plan, data):

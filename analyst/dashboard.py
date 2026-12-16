@@ -71,6 +71,15 @@ def build(collected, history=None, weather=None, days=DAYS, reports=()):
             "구간": segs, "보고서": sorted(reports)}
 
 
+def answers(root, n=20):
+    """answers/ 의 질문 답 보고서 — 최근 n개의 파일 이름과 질문."""
+    out = []
+    for f in sorted((Path(root) / "answers").glob("*.md"), reverse=True)[:n]:
+        first = f.read_text(encoding="utf-8").split("\n", 1)[0]
+        out.append({"파일": f.name, "질문": first.removeprefix("# 질문: ")})
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="대시보드 요약 JSON")
     p.add_argument("--collected", type=Path, required=True)
@@ -81,6 +90,7 @@ def main(argv=None):
     weather = store.load_weather(a.collected)
     reports = [f.stem for f in (a.collected / "reports").glob("*.md")]
     data = build(store.load_demand(a.collected), hist, None if weather.empty else weather, reports=reports)
+    data["답"] = answers(a.collected)
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / "summary.json"
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

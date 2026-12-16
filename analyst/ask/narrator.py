@@ -38,10 +38,47 @@ def unknown_numbers(answer, allowed_text):
     return sorted(n for n in numbers(answer) if n not in allowed)
 
 
+def _mw(v):
+    return f"{v:,}MW"
+
+
+def sentence(st, f, lines):
+    """분석 하나의 사실(dict)로 정해진 틀의 문장을 만든다. 숫자는 모두 f에 있는 값."""
+    k, span = st["종류"], f"{st['시작']}~{st['끝']}"
+    if f is None:
+        return lines[0]
+    if k == "요약":
+        s = (f"{span} 전국 수요는 평균 {_mw(f['평균'])}였고, 가장 많이 쓴 때는 {f['최대 시각']}({_mw(f['최대'])}), "
+             f"가장 적게 쓴 때는 {f['최소 시각']}({_mw(f['최소'])})입니다.")
+        if "평일 평균" in f and "주말 평균" in f:
+            s += f" 평일 평균은 {_mw(f['평일 평균'])}, 주말 평균은 {_mw(f['주말 평균'])}입니다."
+        return s
+    if k == "이상":
+        if not f["이상 시간"]:
+            s = f"{span}에는 앞뒤 4주 같은 요일·같은 시각보다 2.5표준편차 넘게 벗어난 시간(공휴일 제외)이 없었습니다."
+        else:
+            top = next(g for g in f["구간"] if g["분류"] == "이상")
+            s = (f"{span}에 평소와 다르게 쓴 시간은 {f['이상 시간']}시간({f['이상 구간 수']}개 구간)이고, "
+                 f"가장 크게 벗어난 이상 구간은 {top['시작']}~{top['끝']}({top['방향']}, 최대 z {top['최대 z']:.2f})입니다.")
+        if f["공휴일(정상) 시간"]:
+            s += f" 공휴일이라 평소와 달랐던 시간은 {f['공휴일(정상) 시간']}시간으로 따로 셌습니다."
+        return s
+    if k == "비교":
+        f1, f2, d = f["기간"], f["비교 기간"], f["평균 차이"]
+        more = "많았" if d > 0 else "적었"
+        return (f"{span} 평균은 {_mw(f1['평균'])}, {st['비교_시작']}~{st['비교_끝']} 평균은 {_mw(f2['평균'])}로, "
+                f"앞 기간이 {abs(d):,}MW({abs(f['평균 차이(%)']):.1f}%) {more}습니다. "
+                f"최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다.")
+    if k == "날씨관계":
+        return (f"{span} 평일 {f['평일 수']}일을 보면 하루 평균 수요와 기온의 상관계수는 {f['기온 상관계수']:.2f}"
+                f"(1°C에 {f['기온 기울기(MW/°C)']:+,}MW), 일조와의 상관계수는 {f['일조 상관계수']:.2f}"
+                f"(1시간에 {f['일조 기울기(MW/시간)']:+,}MW)입니다. 상관은 원인을 말하지 않습니다.")
+    return lines[0]
+
+
 def template(question, sections):
-    """키가 없거나 Claude 문장이 대조에 걸렸을 때: 각 분석의 첫 사실 줄을 잇는다."""
-    firsts = [next((l[2:] for l in lines if l.startswith("- ")), lines[0]) for _, lines in sections]
-    return " ".join(firsts)
+    """규칙 경로 · Claude 문장이 대조에 걸렸을 때의 답."""
+    return " ".join(sentence(st, f, lines) for st, f, lines in sections)
 
 
 class ClaudeNarrator:
@@ -49,7 +86,7 @@ class ClaudeNarrator:
         self.cl, self.usage = cl, usage
 
     def write(self, question, sections):
-        body = "\n\n".join("\n".join(lines) for _, lines in sections)
+        body = "\n\n".join("\n".join(lines) for _, _, lines in sections)
         ans = llm.ask_json(self.cl, self.usage, SYSTEM, f"질문: {question}\n\n분석 결과:\n{body}", SCHEMA)["답"]
         bad = unknown_numbers(ans, body + "\n" + question)
         if bad:

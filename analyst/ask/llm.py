@@ -31,7 +31,7 @@ class Usage:
 
     def text(self, model=MODEL):
         if not self.calls:
-            return "Claude API를 부르지 않음(키 없음 → 대역 계획기 · 정해진 문장)"
+            return "Claude API를 부르지 않음(규칙 계획기 · 정해진 문장)"
         d = self.dollars(model)
         cost = f" · 약 ${d:.4f}" if d is not None else ""
         return f"{model} {self.calls}회 · 입력 {self.inp:,} · 출력 {self.out:,} 토큰{cost}"
