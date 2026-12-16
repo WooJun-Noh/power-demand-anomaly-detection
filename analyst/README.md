@@ -12,7 +12,7 @@
 | 4 | 질문하면 답한다 | Claude API가 원천 · 기간 · 분석을 고르고, 숫자는 코드가 냄 |
 | 5 | 원천 늘리기 | 수집기 플러그인을 더해도 다른 코드는 그대로 |
 
-지금은 3단계까지 만들었습니다(판정은 자료가 쌓이는 2027-01-06 무렵부터).
+지금은 4단계(질문 기능)를 만들고 있습니다. 1~3단계는 매일 돌고, 판정은 자료가 쌓이는 2027-01-06 무렵부터 나옵니다.
 
 ## 1단계 — 수집
 
@@ -74,3 +74,20 @@ python -m analyst.check_report 수요.csv     # 어제 판정과 1년 전체 판
 - `?src=다른.json`을 붙이면 다른 요약 파일로 화면을 시험할 수 있습니다.
 
 ASOS는 2026-12-17 수집분부터 지점마다 시각 · 기온 · 강수 · 풍속 · 습도 · 일조 · 일사 · 적설만 저장합니다(응답 전체는 하루 1.3MB를 넘어 1년이면 0.5GB 가까이 됨). 그 전 파일은 응답 전체 그대로 두고 둘 다 읽습니다.
+
+## 4단계 — 질문하면 답한다
+
+```
+질문 ─▶ 계획기 ─▶ 분석(코드) ─▶ 답 쓰기 ─▶ answers/<시각>-<질문>.md
+        Claude API(구조화 출력)  요약 · 이상 · 비교 · 날씨관계   Claude는 문장만, 숫자는 대조
+        키 없으면 규칙 대역       analyst/ask/analyses.py       없는 숫자가 섞이면 정해진 문장
+```
+
+- 돌리기: 저장소 Actions › **ask** › Run workflow › 질문 입력. 답은 그 실행의 Summary 화면과 `data` 브랜치 `answers/`에 남습니다.
+- 명령줄: `python -m analyst.ask "2025년 7월에 평소와 다르게 쓴 시간이 있었어?" --collected <data 폴더> [--stub]`
+- 자료: 2025년 연간 수요(`analyst/history/kpx_2025.csv`) · 2025년 날씨(`analyst/history/weather_2025.csv`, 1편 ASOS 일자료 97개 지점 평균) + `data` 브랜치에 쌓인 것.
+- 계획기는 분석 종류와 기간만 고르고, 그 기간은 자료가 있는 범위로 코드가 다시 맞춥니다(`planner.check`).
+- 답 쓰기에서 Claude 문장 속 숫자가 분석 결과나 질문에 없는 숫자면 그 문장을 버립니다(`narrator.unknown_numbers`).
+- 완성 기준(설계도): 미리 적은 질문 10개(`analyst/ask/questions.json`)에서 맞는 분석 · 기간을 고른 수. `python -m analyst.ask.check_plans`. 규칙 대역은 7/10(2026-12-16). Claude 계획기는 키를 넣은 뒤 잽니다.
+- 설정: Secrets `ANTHROPIC_API_KEY`(없으면 대역), Variables `ANALYST_MODEL`(기본 `claude-opus-5-5`).
+- 비용: 질문 1건에 API 2회(계획 · 문장). 실제 토큰과 달러는 답 보고서 맨 끝 「실행」 줄에 찍힙니다.

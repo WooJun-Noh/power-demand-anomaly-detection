@@ -1,0 +1,68 @@
+# 질문하면 답한다(4단계). Actions 탭 › ask › Run workflow 에 질문을 적어 돌린다.
+# 답은 이 실행의 요약 화면(Summary)에 바로 나오고, data 브랜치 answers/ 에도 남는다.
+#
+# 필요한 설정: Secrets ANTHROPIC_API_KEY (Anthropic Console에서 발급, 결제 등록 필요)
+#             Variables ANALYST_MODEL (선택, 기본 claude-opus-5-5)
+# 키가 없으면 Claude API 없이 규칙 대역으로 돈다(분석 숫자는 같고, 계획과 문장만 단순).
+
+name: ask
+
+on:
+  workflow_dispatch:
+    inputs:
+      question:
+        description: "질문"
+        required: true
+      stub:
+        description: "Claude API를 쓰지 않음(시험용)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect   # data 브랜치에 쓰는 다른 실행과 겹치지 않게
+  cancel-in-progress: false
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: data 브랜치 열기
+        run: |
+          git fetch origin data
+          git worktree add store FETCH_HEAD
+          git -C store checkout -B data
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 패키지
+        run: pip install -q pandas numpy holidays anthropic
+
+      - name: 답하기
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANALYST_MODEL: ${{ vars.ANALYST_MODEL || 'claude-opus-5-5' }}
+          QUESTION: ${{ inputs.question }}
+          STUB: ${{ inputs.stub }}
+        run: |
+          ARGS=("$QUESTION" --collected store --out store/answers)
+          if [ "$STUB" = "true" ]; then ARGS+=(--stub); fi
+          python -m analyst.ask "${ARGS[@]}" | tee answer.txt
+          sed '$d' answer.txt >> "$GITHUB_STEP_SUMMARY"   # 마지막 줄(저장 경로)만 빼고
+
+      - name: data 브랜치에 올리기
+        run: |
+          cd store
+          git add answers
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "ask: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          git push origin data
