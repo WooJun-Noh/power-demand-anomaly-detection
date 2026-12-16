@@ -33,7 +33,7 @@ python -m unittest discover -s tests      # 가짜 응답으로 시험
 ### 설정 (저장소 Settings › Secrets and variables › Actions)
 
 - Secret `DATA_GO_KR_KEY`: 공공데이터포털 일반 인증키(Decoding)
-- Variable `KPX_NOW_URL`(선택): 현재전력수급현황 요청 주소가 바뀌었을 때만 넣습니다. 기본값은 `https://apis.data.go.kr/B552115/sukub5mMaxDatetime2`입니다.
+- Variable `KPX_NOW_URL`(선택): 현재전력수급현황 요청 주소가 바뀌었을 때만 넣습니다. 기본값은 `https://apis.data.go.kr/B552115/sukub5mMaxDatetime2/getSukub5mMaxDatetime2`입니다.
 
 키가 없으면 수집을 건너뛰고 성공으로 끝납니다.
 

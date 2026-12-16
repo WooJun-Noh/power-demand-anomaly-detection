@@ -11,7 +11,7 @@ from .base import fetch_all_pages, http_get_json, now_kst, save_raw
 
 NAME = "kpx_now"
 URL_ENV = "KPX_NOW_URL"
-URL = "https://apis.data.go.kr/B552115/sukub5mMaxDatetime2"
+URL = "https://apis.data.go.kr/B552115/sukub5mMaxDatetime2/getSukub5mMaxDatetime2"
 
 
 def collect(root, key, get=http_get_json):
