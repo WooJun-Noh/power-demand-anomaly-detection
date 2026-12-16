@@ -1,0 +1,45 @@
+"""질문에 쓸 자료 — 연간 파일(2025)과 data 브랜치에 쌓인 자료를 한 시간축으로 잇는다."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from .. import store
+from ..analyses import anomaly
+
+HISTORY = Path(__file__).resolve().parents[1] / "history"
+
+
+@dataclass
+class Data:
+    demand: pd.Series   # 시각 → MW
+    weather: pd.DataFrame  # 날짜 → 일조(시간) · 기온(°C), 97개 지점 평균
+
+    def ranges(self, s):
+        """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""
+        days = pd.Series(s.dropna().index.normalize().unique())
+        if days.empty:
+            return []
+        gap = days.diff() != pd.Timedelta(days=1)
+        return [(g.iloc[0].date(), g.iloc[-1].date()) for _, g in days.groupby(gap.cumsum())]
+
+    def coverage_text(self):
+        def fmt(rs):
+            return ", ".join(f"{a}~{b}" for a, b in rs) or "없음"
+        return (f"- 전국 시간별 전력수요(MW): {fmt(self.ranges(self.demand))}\n"
+                f"- 전국 날씨(하루 일조시간 합 · 평균기온, 기상청 ASOS 97개 지점 평균): "
+                f"{fmt(self.ranges(self.weather['기온']))}")
+
+
+def load(collected=None):
+    hist = anomaly.load_year_csv(HISTORY / "kpx_2025.csv")
+    w = pd.read_csv(HISTORY / "weather_2025.csv", index_col=0, parse_dates=True)
+    if collected is not None and Path(collected).exists():
+        x = store.with_history(store.load_demand(collected), hist)
+        cw = store.load_weather(collected)
+        if not cw.empty:
+            w = pd.concat([w[~w.index.isin(cw.index)], cw]).sort_index()
+    else:
+        x = hist
+    return Data(x, w)
