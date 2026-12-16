@@ -76,6 +76,28 @@ class TestSources(unittest.TestCase):
         rec = self.read_lines("kma_asos", "2026-12-15")[0]
         self.assertEqual(len(rec["stations"]), 97)
 
+    def test_asos_keeps_going_when_some_stations_fail(self):
+        good = FakeGet(total=24)
+
+        def get(url, params):
+            if params["stnIds"] in ("90", "93"):
+                raise RuntimeError("timed out")
+            return good(url, params)
+        msg = kma_asos.collect(self.root, "K", date(2026, 12, 15), get=get)
+        self.assertIn("실패 2개: 90 93", msg)
+        rec = self.read_lines("kma_asos", "2026-12-15")[0]
+        self.assertEqual(len(rec["stations"]), 95)
+
+    def test_asos_stops_after_five_failures_in_a_row(self):
+        calls = []
+
+        def get(url, params):
+            calls.append(1)
+            raise RuntimeError("timed out")
+        with self.assertRaises(RuntimeError):
+            kma_asos.collect(self.root, "K", date(2026, 12, 15), get=get)
+        self.assertEqual(len(calls), 5)
+
     def test_now_uses_default_url(self):
         get = FakeGet(total=1)
         kpx_now.collect(self.root, "K", get=get)
