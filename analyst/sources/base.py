@@ -36,11 +36,20 @@ def http_get_json(url, params, timeout=30, retries=3):
     for attempt in range(retries):
         try:
             with urllib.request.urlopen(full, timeout=timeout) as res:
-                body = res.read().decode("utf-8")
-            return json.loads(body)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+                body = res.read().decode("utf-8", errors="replace")
+            try:
+                return json.loads(body)
+            except json.JSONDecodeError:
+                # 인증키 오류 등은 JSON이 아니라 XML이나 글로 온다. 다시 시도해도 같다.
+                raise RuntimeError(f"JSON이 아닌 응답: {url} — {body[:300]!r}") from None
+        except urllib.error.HTTPError as err:
+            text = err.read().decode("utf-8", errors="replace")[:300]
+            last = f"HTTP {err.code} — {text!r}"
+            if err.code < 500:
+                break  # 4xx는 다시 시도해도 같다
+        except (urllib.error.URLError, TimeoutError) as err:
             last = err
-            time.sleep(2 * (attempt + 1))
+        time.sleep(2 * (attempt + 1))
     raise RuntimeError(f"요청 실패: {url} ({last})")
 
 
