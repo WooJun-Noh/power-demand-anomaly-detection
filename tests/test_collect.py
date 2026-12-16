@@ -103,6 +103,13 @@ class TestSources(unittest.TestCase):
         rec = self.read_lines("kma_asos", "2026-12-15")[0]
         self.assertEqual(len(rec["stations"]), 97)
 
+    def test_asos_keeps_only_listed_fields(self):
+        page = {"response": {"header": {"resultCode": "00"}, "body": {"totalCount": 1, "items": {"item": [
+            {"tm": "2026-12-15 00:00", "ta": "1.0", "ss": "", "stnNm": "서울", "pa": "1020"}]}}}}
+        rows = kma_asos.slim([page])
+        self.assertEqual(rows, [{k: ({"tm": "2026-12-15 00:00", "ta": "1.0", "ss": ""}).get(k)
+                                 for k in kma_asos.KEEP}])
+
     def test_asos_keeps_going_when_some_stations_fail(self):
         good = FakeGet(total=24)
 

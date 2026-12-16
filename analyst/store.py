@@ -4,7 +4,7 @@
   h시 값 = h:00 ~ h:55 의 12개 평균. 10개 미만이면 그 시간은 비워 둔다.
   2025년 연간 파일(analyst/history/kpx_2025.csv)의 「1시」(= 0시)와 같은 날 같은 시각을 견주면
   모양과 크기가 거의 같았다(2026-12-16 확인, 정의가 같은지는 2026년 연간 파일이 나오면 다시 본다).
-- 날씨: raw/kma_asos/<날짜>.jsonl 의 지점별 시간 값을 하루로 모은다.
+- 날씨: raw/kma_asos/<날짜>.jsonl 의 지점별 시간 값(items, 예전 파일은 pages)을 하루로 모은다.
   지점마다 일조(ss)는 합, 기온(ta)은 평균을 낸 뒤 지점끼리 단순 평균한다(1편 · check_weather와 같은 방식).
 """
 
@@ -57,9 +57,10 @@ def load_weather(root):
         for line in path.read_text(encoding="utf-8").splitlines():
             rec = json.loads(line)
             for st in rec["stations"]:
-                for page in st["pages"]:
-                    for it in _items(page):
-                        rows.append({"stn": str(it.get("stnId", st["stnId"])),
+                # 2026-12-16까지는 응답 쪽(pages)을 통째로, 그 뒤로는 줄인 줄(items)을 저장했다
+                items = st["items"] if "items" in st else [i for pg in st["pages"] for i in _items(pg)]
+                for it in items:
+                    rows.append({"stn": str(it.get("stnId", st["stnId"])),
                                      "tm": pd.to_datetime(it["tm"]),
                                      "ss": _num(it.get("ss")), "ta": _num(it.get("ta"))})
     if not rows:

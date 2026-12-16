@@ -1,0 +1,39 @@
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from analyst import dashboard  # noqa: E402
+
+
+def demand(start, days):
+    idx = pd.date_range(start, periods=days * 24, freq="h")
+    return pd.Series(60000 + 10000 * np.sin(idx.hour / 24 * 2 * np.pi) + (idx.dayofweek >= 5) * -8000.0
+                     + np.random.default_rng(0).normal(0, 300, len(idx)), index=idx)
+
+
+class DashboardTest(unittest.TestCase):
+    def test_empty(self):
+        d = dashboard.build(pd.Series(dtype=float))
+        self.assertEqual((d["시간"], d["날"]), ([], []))
+
+    def test_last_30_days_with_provisional_and_confirmed(self):
+        x = demand("2026-09-01", 100)
+        x[pd.Timestamp("2026-12-08 10:00")] += 20000  # 앞 4주 안의 날에 넣은 이상
+        d = dashboard.build(x[pd.Timestamp("2026-10-01"):], history=x[:pd.Timestamp("2026-09-30 23:00")])
+        self.assertEqual(len(d["날"]), 30)
+        self.assertEqual(len(d["시간"]), 30 * 24)
+        status = {r["날짜"]: r["판정"] for r in d["날"]}
+        self.assertEqual(status["2026-12-09"], "잠정")
+        self.assertEqual(status["2026-11-10"], "확정")  # 마지막 날(12-09)에서 29일 전
+        hit = [r for r in d["시간"] if r[0] == "2026-12-08T10"][0]
+        self.assertEqual(hit[4], "이상")
+        self.assertTrue(any(s["시작"] == "2026-12-08T10" and s["판정"] == "잠정" for s in d["구간"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
