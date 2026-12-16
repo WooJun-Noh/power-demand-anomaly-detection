@@ -3,6 +3,7 @@
 from .base import fetch_all_pages, http_get_json, now_kst, save_raw
 
 NAME = "kpx_solar"
+SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
 URL = "https://apis.data.go.kr/B552115/PvAmountByLocHr/getPvAmountByLocHr"
 
 
