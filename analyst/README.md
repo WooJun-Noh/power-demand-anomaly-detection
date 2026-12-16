@@ -79,15 +79,21 @@ ASOS는 2026-12-17 수집분부터 지점마다 시각 · 기온 · 강수 · �
 
 ```
 질문 ─▶ 계획기 ─▶ 분석(코드) ─▶ 답 쓰기 ─▶ answers/<시각>-<질문>.md
-        Claude API(구조화 출력)  요약 · 이상 · 비교 · 날씨관계   Claude는 문장만, 숫자는 대조
-        키 없으면 규칙 대역       analyst/ask/analyses.py       없는 숫자가 섞이면 정해진 문장
+        규칙(본 경로)            요약 · 이상 · 비교 · 날씨관계   정해진 틀의 문장(숫자는 분석 결과 그대로)
+        Claude API(선택)        analyst/ask/analyses.py       Claude 문장은 숫자 대조, 어긋나면 틀 문장
 ```
 
-- 돌리기: 저장소 Actions › **ask** › Run workflow › 질문 입력. 답은 그 실행의 Summary 화면과 `data` 브랜치 `answers/`에 남습니다.
-- 명령줄: `python -m analyst.ask "2025년 7월에 평소와 다르게 쓴 시간이 있었어?" --collected <data 폴더> [--stub]`
+- 돌리기: 저장소 Actions › **ask** › Run workflow › 질문 입력. 답은 그 실행의 Summary 화면과 `data` 브랜치 `answers/`, 대시보드 「질문과 답」에 남습니다.
+- 명령줄: `python -m analyst.ask "2025년 7월에 평소와 다르게 쓴 시간이 있었어?" [--collected <data 폴더>]`
+- 규칙 계획기(`planner.RulePlanner`)가 본 경로입니다. 낱말로 분석을 고르고(비교 · 대비 · 차이 → 비교, 기온 · 일조 → 날씨관계, 평소 · 특이 · 달랐 → 이상, 그 밖 → 요약), 날짜 꼴로 기간을 뽑습니다: `YYYY-MM-DD`, `M월 D일(부터 D일)`, `M월 첫째~마지막 주`, `M~N월`, `N분기`, `상반기/하반기`, `봄/여름/가을/겨울`, `지난달/이번 달`, `최근 N일/주/달`, `작년/올해`, `YYYY년`(그해 전체). 기간이 없으면 마지막 4주, 전력·날씨 질문으로 읽히지 않으면 답할 수 없다고 답합니다.
+- 기간은 자료가 있는 범위로 코드가 다시 맞춥니다(`planner.check`).
 - 자료: 2025년 연간 수요(`analyst/history/kpx_2025.csv`) · 2025년 날씨(`analyst/history/weather_2025.csv`, 1편 ASOS 일자료 97개 지점 평균) + `data` 브랜치에 쌓인 것.
-- 계획기는 분석 종류와 기간만 고르고, 그 기간은 자료가 있는 범위로 코드가 다시 맞춥니다(`planner.check`).
-- 답 쓰기에서 Claude 문장 속 숫자가 분석 결과나 질문에 없는 숫자면 그 문장을 버립니다(`narrator.unknown_numbers`).
-- 완성 기준(설계도): 미리 적은 질문 10개(`analyst/ask/questions.json`)에서 맞는 분석 · 기간을 고른 수. `python -m analyst.ask.check_plans`. 규칙 대역은 7/10(2026-12-16). Claude 계획기는 키를 넣은 뒤 잽니다.
-- 설정: Secrets `ANTHROPIC_API_KEY`(없으면 대역), Variables `ANALYST_MODEL`(기본 `claude-opus-5-5`).
-- 비용: 질문 1건에 API 2회(계획 · 문장). 실제 토큰과 달러는 답 보고서 맨 끝 「실행」 줄에 찍힙니다.
+- 완성 기준(설계도): 미리 적은 질문 10개에서 맞는 분석 · 기간을 고른 수. `python -m analyst.ask.check_plans [--holdout]`.
+
+| 질문 묶음 | 규칙을 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| `questions.json` (설계 때 적은 10개) | 7/10 | 10/10 |
+| `questions_holdout.json` (규칙을 고치기 전에 새로 적은 10개) | 2/10 | 10/10 |
+
+  둘째 묶음은 규칙을 고치기 전에 적었지만 고칠 때 그 질문들을 보았으므로 완전히 처음 보는 시험은 아닙니다. 실제로 들어오는 질문에서 틀린 것을 모아 다음 묶음으로 씁니다.
+- Claude API(선택): Secrets `ANTHROPIC_API_KEY`를 넣으면 계획과 문장을 Claude가 맡고(`ClaudePlanner` · `ClaudeNarrator`), 숫자는 똑같이 코드가 냅니다. 모델은 Variables `ANALYST_MODEL`(기본 `claude-opus-5-5`). 2026-12-16 현재는 키 없이 규칙으로만 씁니다.

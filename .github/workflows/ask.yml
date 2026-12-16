@@ -1,9 +1,8 @@
 # 질문하면 답한다(4단계). Actions 탭 › ask › Run workflow 에 질문을 적어 돌린다.
 # 답은 이 실행의 요약 화면(Summary)에 바로 나오고, data 브랜치 answers/ 에도 남는다.
 #
-# 필요한 설정: Secrets ANTHROPIC_API_KEY (Anthropic Console에서 발급, 결제 등록 필요)
-#             Variables ANALYST_MODEL (선택, 기본 claude-opus-5-5)
-# 키가 없으면 Claude API 없이 규칙 대역으로 돈다(분석 숫자는 같고, 계획과 문장만 단순).
+# 기본은 규칙 계획기(키 필요 없음). 선택: Secrets ANTHROPIC_API_KEY를 넣으면 계획 · 문장을 Claude가 맡는다
+# (Variables ANALYST_MODEL, 기본 claude-opus-5-5). 숫자는 어느 쪽이든 코드가 낸다.
 
 name: ask
 
@@ -14,7 +13,7 @@ on:
         description: "질문"
         required: true
       stub:
-        description: "Claude API를 쓰지 않음(시험용)"
+        description: "키가 있어도 Claude API를 쓰지 않음"
         type: boolean
         default: false
 

@@ -62,7 +62,8 @@ def anomalies(data, a, b, **_):
     n = d["분류"].value_counts().to_dict()
     seg = anomaly.segments(d)
     f = {"이상 시간": int(n.get("이상", 0)), "공휴일(정상) 시간": int(n.get("공휴일(정상)", 0)),
-         "판정 불가 시간": int(n.get("판정 불가", 0)), "전체 시간": int(len(d)), "구간 수": int(len(seg))}
+         "판정 불가 시간": int(n.get("판정 불가", 0)), "전체 시간": int(len(d)), "구간 수": int(len(seg)),
+         "이상 구간 수": int((seg["분류"] == "이상").sum()) if len(seg) else 0}
     lines = [f"**{a}~{b} 이상 판정** (전체 {f['전체 시간']}시간)", "",
              f"- 이상 {f['이상 시간']}시간 · 공휴일(정상) {f['공휴일(정상) 시간']}시간 · 판정 불가 {f['판정 불가 시간']}시간"]
     if len(seg):

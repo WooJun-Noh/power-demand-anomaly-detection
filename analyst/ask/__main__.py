@@ -27,7 +27,7 @@ def answer(question, data, today, cl=None):
     sections = []
     for st in steps:
         facts, lines = RUN[st["종류"]](data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
-        sections.append((st, lines))
+        sections.append((st, facts, lines))
     lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST · 계획: {planner.name}_", "", "## 답", ""]
     if not plan.get("답할_수_있음", True):
         lines.append(f"지금 있는 자료로는 답할 수 없습니다. {plan.get('못_하는_이유', '')}")
@@ -46,7 +46,7 @@ def answer(question, data, today, cl=None):
     lines += [f"- 메모: {n}" for n in notes]
     if sections:
         lines += ["", "## 숫자(코드가 계산)", ""]
-        for _, sec in sections:
+        for _, _, sec in sections:
             lines += sec + [""]
     lines += ["## 자료와 한계", "", data.coverage_text(),
               "- 2026년 1월~12월 15일 수요는 아직 없음(2026년 연간 파일이 나오면 채움).",

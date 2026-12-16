@@ -98,6 +98,12 @@
     <div class="scroll"><table id="dayTable"></table></div>
   </section>
 
+  <section class="panel" aria-labelledby="h-ask">
+    <h2 id="h-ask">질문과 답</h2>
+    <p class="note">저장소 <a id="askLink" href="#">Actions › ask › Run workflow</a>에 질문을 적으면 답 보고서가 생깁니다. 예: 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」 「2025년 상반기와 하반기 수요 차이」 「2025년 여름 기온과 수요 관계」</p>
+    <ul id="answers"><li class="note">아직 질문이 없습니다.</li></ul>
+  </section>
+
   <section class="panel" aria-labelledby="h-about">
     <h2 id="h-about">이 화면에 대해</h2>
     <ul class="note">
@@ -115,6 +121,8 @@ const REPO = "WooJun-Noh/power-demand-anomaly-detection";
 const SRC = new URLSearchParams(location.search).get("src")
   || `https://raw.githubusercontent.com/${REPO}/data/dashboard/summary.json`;
 const REPORT_URL = d => `https://github.com/${REPO}/blob/data/reports/${d}.md`;
+const ANSWER_URL = f => `https://github.com/${REPO}/blob/data/answers/${encodeURIComponent(f)}`;
+document.getElementById("askLink").href = `https://github.com/${REPO}/actions/workflows/ask.yml`;
 const WD = "일월화수목금토";
 const $ = id => document.getElementById(id);
 const fmt = v => v == null ? "–" : Math.round(v).toLocaleString("ko-KR");
@@ -137,6 +145,8 @@ async function load() {
   }
   const up = DATA["갱신"] ? DATA["갱신"].replace("T", " ").replace("+09:00", "") : "?";
   $("status").textContent = `마지막 갱신 ${up} (KST)`;
+  const ans = DATA["답"] || [];
+  if (ans.length) $("answers").innerHTML = ans.map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].slice(0, 16))}</span></li>`).join("");
   if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; return; }
   tiles(); chart(); segTable(); dayTable();
 }
