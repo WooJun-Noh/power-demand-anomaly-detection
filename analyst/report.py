@@ -1,6 +1,7 @@
 """어제 보고서 — 그날의 수요 · 이상 구간 · 날씨로 본 이유를 마크다운 한 장으로 낸다.
 
     python -m analyst.report --demand 수요.csv --asos ASOS_일자료.csv --date 2025-05-04 --out reports
+    python -m analyst.report --collected data --history analyst/history/kpx_2025.csv --out data/reports
 
 --date를 비우면 어제(KST)다. 숫자는 모두 detect.py가 낸 값이고 문장은 정해진 틀로 만든다.
 """
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import store
 from .analyses import anomaly
 from .sources.base import now_kst
 
@@ -42,11 +44,11 @@ def judgement(d):
 def build(x, day, weather=None):
     """마크다운 문자열을 돌려준다."""
     day = pd.Timestamp(day).normalize()
+    title = f"# {day:%Y-%m-%d}({WEEKDAY[day.dayofweek]}) 전력수요 보고서"
+    if x[day:day + pd.Timedelta(hours=23)].notna().sum() == 0:
+        return f"{title}\n\n그날 수요 자료가 없습니다.\n"
     d = anomaly.judge_day(x, day, weather)
     v = d["값"]
-    title = f"# {day:%Y-%m-%d}({WEEKDAY[day.dayofweek]}) 전력수요 보고서"
-    if v.notna().sum() == 0:
-        return f"{title}\n\n그날 수요 자료가 없습니다.\n"
 
     lines = [title, ""]
     if d["공휴일"].iloc[0]:
@@ -77,15 +79,25 @@ def build(x, day, weather=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="어제 전력수요 보고서")
-    p.add_argument("--demand", type=Path, required=True, help="한국전력거래소 시간별 수요 CSV")
+    p.add_argument("--demand", type=Path, help="한국전력거래소 시간별 수요 CSV")
+    p.add_argument("--collected", type=Path, help="수집된 자료 폴더(data 브랜치). 수요 · 날씨를 여기서 읽음")
+    p.add_argument("--history", type=Path, help="쌓인 자료 앞에 이을 연간 수요 CSV(z의 분모를 안정시킴)")
     p.add_argument("--asos", type=Path, help="기상청 ASOS 일자료 CSV(날씨 이유)")
     p.add_argument("--date", help="YYYY-MM-DD. 기본은 어제(KST)")
     p.add_argument("--out", type=Path, default=Path("reports"))
     a = p.parse_args(argv)
 
     day = a.date or (now_kst().date() - timedelta(days=1)).isoformat()
-    x = anomaly.load_year_csv(a.demand)
-    weather = anomaly.load_weather(a.asos) if a.asos else None
+    if a.collected:
+        hist = anomaly.load_year_csv(a.history) if a.history else None
+        x = store.with_history(store.load_demand(a.collected), hist)
+        weather = store.load_weather(a.collected)
+        weather = None if weather.empty else weather
+    elif a.demand:
+        x = anomaly.load_year_csv(a.demand)
+        weather = anomaly.load_weather(a.asos) if a.asos else None
+    else:
+        p.error("--demand 또는 --collected 가 필요합니다")
     text = build(x, day, weather)
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / f"{day}.md"

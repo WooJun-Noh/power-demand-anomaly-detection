@@ -1,4 +1,4 @@
-# 공공데이터를 예약 실행으로 받아 data 브랜치에 쌓는다.
+# 공공데이터를 예약 실행으로 받아 data 브랜치에 쌓고, 매일 아침 어제 보고서를 data 브랜치 reports/에 낸다.
 # 코드는 main, 수집된 자료는 data 브랜치 — main의 이력을 자료 커밋으로 채우지 않으려는 것이다.
 #
 # 필요한 설정 (저장소 Settings > Secrets and variables > Actions)
@@ -53,6 +53,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 패키지
+        run: pip install -q pandas numpy holidays
+
       - name: 수집
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
@@ -66,7 +69,17 @@ jobs:
           elif [ "$SCHEDULE" = "40 0 * * *" ]; then MODE=daily; else MODE=hourly; fi
           ARGS=("$MODE" --out store)
           if [ "$MODE" = daily ] && [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
+          echo "MODE=$MODE" >> "$GITHUB_ENV"
           python -m analyst.collect "${ARGS[@]}"
+
+      - name: 어제 보고서
+        if: always() && env.MODE == 'daily'
+        env:
+          IN_DATE: ${{ inputs.date }}
+        run: |
+          ARGS=(--collected store --history analyst/history/kpx_2025.csv --out store/reports)
+          if [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
+          python -m analyst.report "${ARGS[@]}"
 
       - name: data 브랜치에 올리기
         if: always()

@@ -1,0 +1,81 @@
+"""data 브랜치에 쌓인 원본(raw)을 분석기가 쓰는 표로 바꾼다.
+
+- 수요: raw/kpx_today/<날짜>.json 의 5분 값(currPwrTot, MW)을 시간마다 평균한다.
+  h시 값 = h:00 ~ h:55 의 12개 평균. 10개 미만이면 그 시간은 비워 둔다.
+  2025년 연간 파일(analyst/history/kpx_2025.csv)의 「1시」(= 0시)와 같은 날 같은 시각을 견주면
+  모양과 크기가 거의 같았다(2026-12-16 확인, 정의가 같은지는 2026년 연간 파일이 나오면 다시 본다).
+- 날씨: raw/kma_asos/<날짜>.jsonl 의 지점별 시간 값을 하루로 모은다.
+  지점마다 일조(ss)는 합, 기온(ta)은 평균을 낸 뒤 지점끼리 단순 평균한다(1편 · check_weather와 같은 방식).
+"""
+
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from .sources.base import find_key
+
+MIN_SAMPLES = 10
+
+
+def _items(page):
+    item = find_key(page, "item")
+    if item is None:
+        return []
+    return item if isinstance(item, list) else [item]
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def load_demand(root):
+    """시각(KST, 시간 단위) → 수요 MW. 자료가 없으면 빈 시리즈."""
+    rows = []
+    for path in sorted((Path(root) / "raw" / "kpx_today").glob("*.json")):
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        for page in rec["pages"]:
+            for it in _items(page):
+                rows.append((pd.to_datetime(str(it["baseDatetime"]), format="%Y%m%d%H%M%S"),
+                             _num(it.get("currPwrTot"))))
+    if not rows:
+        return pd.Series(dtype=float)
+    s = pd.Series(dict(rows)).sort_index()
+    g = s.groupby(s.index.floor("h"))
+    hourly = g.mean()
+    hourly[g.count() < MIN_SAMPLES] = float("nan")
+    return hourly
+
+
+def load_weather(root):
+    """날짜 → 전국 평균 일조(시간) · 기온(°C). check_weather.read_asos와 같은 모양."""
+    rows = []
+    for path in sorted((Path(root) / "raw" / "kma_asos").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            for st in rec["stations"]:
+                for page in st["pages"]:
+                    for it in _items(page):
+                        rows.append({"stn": str(it.get("stnId", st["stnId"])),
+                                     "tm": pd.to_datetime(it["tm"]),
+                                     "ss": _num(it.get("ss")), "ta": _num(it.get("ta"))})
+    if not rows:
+        return pd.DataFrame(columns=["일조", "기온"])
+    a = pd.DataFrame(rows).drop_duplicates(["stn", "tm"], keep="last")
+    a["일시"] = a["tm"].dt.normalize()
+    per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"))
+    return per.groupby("일시")[["일조", "기온"]].mean()
+
+
+def with_history(collected, history):
+    """연간 파일(과거)과 쌓인 자료를 한 시간축으로 잇는다. 겹치면 쌓인 자료를 쓴다."""
+    if history is None or history.empty:
+        return collected
+    if collected.empty:
+        return history
+    s = pd.concat([history[~history.index.isin(collected.index)], collected]).sort_index()
+    full = pd.date_range(s.index.min().floor("D"), s.index.max().floor("D") + pd.Timedelta(hours=23), freq="h")
+    return s.reindex(full)
