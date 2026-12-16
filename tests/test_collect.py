@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from analyst import collect
-from analyst.sources import base, kma_asos, kpx_now, kpx_solar, kpx_today
+from analyst.sources import base, kma_asos, kpx_now, kpx_smp, kpx_solar, kpx_today
 
 
 def fake_response(items, total, code="00"):
@@ -93,6 +93,13 @@ class TestSources(unittest.TestCase):
         rec = self.read_lines("kpx_solar", "2026-12-15")[0]
         self.assertEqual(rec["date"], "20261215")
 
+    def test_smp_asks_yesterday_and_today(self):
+        get = FakeGet(total=1)
+        kpx_smp.collect(self.root, "K", date(2026, 12, 15), get=get)
+        self.assertEqual([c[1]["date"] for c in get.calls], ["20261215", "20261216"])
+        self.assertTrue(get.calls[0][0].endswith("/getSmpWithForecastDemand"))
+        self.assertEqual(self.read_lines("kpx_smp", "2026-12-16")[0]["date"], "20261216")
+
     def test_asos_asks_every_station_for_24_hours(self):
         get = FakeGet(total=24)
         kma_asos.collect(self.root, "K", date(2026, 12, 15), get=get)
@@ -161,7 +168,8 @@ class TestCli(unittest.TestCase):
 
     def test_plugins_are_found_by_schedule(self):
         self.assertEqual([m.NAME for m in collect.plugins("hourly")], ["kpx_now", "kpx_today"])
-        self.assertEqual([m.NAME for m in collect.plugins("daily")], ["kma_asos", "kpx_solar"])
+        self.assertEqual([m.NAME for m in collect.plugins("daily")], ["kma_asos", "kpx_smp", "kpx_solar"])
+
 
 
 if __name__ == "__main__":

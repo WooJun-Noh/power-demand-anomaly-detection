@@ -106,4 +106,4 @@ ASOS는 2026-12-17 수집분부터 지점마다 시각 · 기온 · 강수 · �
 - daily: `collect(root, key, day)` — 매일 09:40 KST, `day`는 어제
 - 공통 도구: `sources/base.py`의 `http_get_json`(재시도) · `fetch_all_pages` · `save_raw`
 
-다음 후보: KPX SMP · 하루전 수요예측(공공데이터포털 15131225, 활용신청 완료). 요청 주소의 상세기능 이름을 포털에서 확인해야 붙일 수 있습니다.
+붙인 원천: `kpx_smp` — KPX 시간별 SMP · 수요예측(15131225, 상세기능 `getSmpWithForecastDemand`). 매일 09:40 회차에서 어제와 오늘 두 날을 받아 `raw/kpx_smp/`에 둡니다. 서비스 이름(`SmpWithForecastDemand`)과 날짜 변수(`date`)는 다른 KPX API 꼴로 정한 것이라[추론], 첫 실행이 실패하면 Variables `SMP_URL` · `SMP_DATE_PARAM`으로 바꿉니다. 응답 칸을 확인한 뒤 「예측 대비 실제」 분석을 붙입니다.
