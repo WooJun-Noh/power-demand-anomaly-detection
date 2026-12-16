@@ -10,7 +10,8 @@ name: collect
 
 on:
   schedule:
-    - cron: "7 * * * *"    # 매시 7분(UTC = KST 같은 분): 현재 수요
+    - cron: "7 * * * *"    # 매시 7분(UTC = KST 같은 분): 현재 수요 · 오늘 5분 값
+    - cron: "57 14 * * *"  # 매일 23:57 KST: 그날 마지막 5분 값까지
     - cron: "40 0 * * *"   # 매일 09:40 KST: 어제 태양광 · ASOS
   workflow_dispatch:
     inputs:
