@@ -13,7 +13,9 @@ on:
   schedule:
     - cron: "7 * * * *"    # 매시 7분(UTC = KST 같은 분): 현재 수요 · 오늘 5분 값
     - cron: "57 14 * * *"  # 매일 23:57 KST: 그날 마지막 5분 값까지
-    - cron: "40 0 * * *"   # 매일 09:40 KST: 어제 태양광 · ASOS
+    - cron: "40 0 * * *"   # 매일 09:40 KST: 어제 태양광 · ASOS · SMP
+    - cron: "40 4 * * *"   # 13:40 KST: 앞 회차에서 못 받은 원천만 다시
+    - cron: "40 9 * * *"   # 18:40 KST: 그래도 못 받은 원천만 다시
   workflow_dispatch:
     inputs:
       mode:
@@ -69,7 +71,7 @@ jobs:
           IN_DATE: ${{ inputs.date }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ]; then MODE="$IN_MODE";
-          elif [ "$SCHEDULE" = "40 0 * * *" ]; then MODE=daily; else MODE=hourly; fi
+          elif [[ "$SCHEDULE" == "40 "* ]]; then MODE=daily; else MODE=hourly; fi
           ARGS=("$MODE" --out store)
           if [ "$MODE" = daily ] && [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
           echo "MODE=$MODE" >> "$GITHUB_ENV"

@@ -9,7 +9,7 @@
 import os
 from datetime import timedelta
 
-from .base import fetch_all_pages, http_get_json, now_kst, save_raw
+from .base import fetch_all_pages, http_get_json, now_kst, save_raw, saved
 
 NAME = "kpx_smp"
 SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
@@ -17,11 +17,18 @@ URL = "https://apis.data.go.kr/B552115/SmpWithForecastDemand/getSmpWithForecastD
 DATE_PARAM = "date"
 
 
+def done(root, day):
+    """오늘(day+1) 예측까지 받았으면 끝."""
+    return saved(root, NAME, (day + timedelta(days=1)).isoformat())
+
+
 def collect(root, key, day, get=http_get_json):
     url = os.environ.get("SMP_URL") or URL
     param = os.environ.get("SMP_DATE_PARAM") or DATE_PARAM
     out = []
     for d in (day, day + timedelta(days=1)):
+        if saved(root, NAME, d.isoformat()):
+            continue
         ymd = d.strftime("%Y%m%d")
         pages = fetch_all_pages(url, {"serviceKey": key, "dataType": "json", param: ymd}, rows=100, get=get)
         rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "pages": pages}

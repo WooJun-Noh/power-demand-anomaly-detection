@@ -100,6 +100,11 @@ def fetch_all_pages(url, params, rows=1000, get=http_get_json):
     return pages
 
 
+def saved(root, source, day):
+    """그날 파일이 이미 있으면 True — 매일 원천을 다시 돌 때 받은 것은 건너뛴다."""
+    return (Path(root) / "raw" / source / f"{day}.jsonl").exists()
+
+
 def save_raw(root, source, day, record):
     """data/raw/<원천>/<YYYY-MM-DD>.jsonl 에 한 줄을 덧붙인다."""
     path = Path(root) / "raw" / source / f"{day}.jsonl"
