@@ -3,7 +3,7 @@
 #
 # 필요한 설정 (저장소 Settings > Secrets and variables > Actions)
 #   Secrets   DATA_GO_KR_KEY  공공데이터포털 일반 인증키(Decoding)
-#   Variables KPX_NOW_URL     현재전력수급현황 요청 주소(활용신청 뒤 마이페이지에서 확인)
+#   Variables KPX_NOW_URL     (선택) 현재전력수급현황 요청 주소가 바뀌었을 때만
 # 키가 없으면 수집을 건너뛰고 성공으로 끝난다.
 
 name: collect

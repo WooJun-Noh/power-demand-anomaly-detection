@@ -76,9 +76,10 @@ class TestSources(unittest.TestCase):
         rec = self.read_lines("kma_asos", "2026-12-15")[0]
         self.assertEqual(len(rec["stations"]), 97)
 
-    def test_now_skips_without_url(self):
-        msg = kpx_now.collect(self.root, "K", get=FakeGet(total=1))
-        self.assertIn("건너뜀", msg)
+    def test_now_uses_default_url(self):
+        get = FakeGet(total=1)
+        kpx_now.collect(self.root, "K", get=get)
+        self.assertEqual(get.calls[0][0], kpx_now.URL)
 
     def test_now_appends_one_line_per_run(self):
         os.environ[kpx_now.URL_ENV] = "https://example.invalid/now"
