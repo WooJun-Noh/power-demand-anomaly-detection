@@ -40,7 +40,11 @@ def main(argv=None):
         try:
             print(job())
         except Exception as err:  # noqa: BLE001 — 원천마다 오류 종류가 다름
-            print(f"실패: {err}", file=sys.stderr)
+            # 휴대폰 로그 화면은 긴 줄을 자르므로 공백을 줄이고 60자씩 나눠 찍는다
+            text = " ".join(str(err).replace("\\n", " ").split())
+            print("실패:", file=sys.stderr)
+            for i in range(0, len(text), 60):
+                print("  " + text[i:i + 60], file=sys.stderr)
             failed.append(err)
     return 1 if failed else 0
 
