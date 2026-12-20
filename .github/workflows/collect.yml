@@ -33,7 +33,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: collect   # 두 실행이 data 브랜치에 동시에 쓰지 않게
+  # 같은 종류(매시간 · 매일)끼리만 줄을 세운다. 한 묶음으로 두면 기다리던 실행이 새 실행에 밀려 취소된다
+  # (12/20 수동 daily 실행이 cron-job.org 매시간 실행에 밀려 cancelled). 다른 종류가 동시에 올리면 아래에서 다시 얹는다.
+  group: collect-${{ inputs.mode || 'schedule' }}
   cancel-in-progress: false
 
 jobs:
@@ -102,4 +104,12 @@ jobs:
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -qm "collect: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
-          git push origin data
+          for i in 1 2 3 4 5; do
+            if git push origin data; then exit 0; fi
+            # 다른 실행이 먼저 올렸으면 그 위에 다시 얹는다. 겹치는 파일(요약 등)은 이 실행 것을 쓴다
+            git fetch origin data && git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              rebase -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
