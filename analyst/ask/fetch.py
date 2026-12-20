@@ -6,6 +6,9 @@
 - 시간별 전력수요는 날짜로 받는 API가 없어(현재값만 줌) 받지 못한다. 2025년 연간 파일과 매시간 쌓은 자료만 쓴다.
 
 원천이 그날 값을 0건으로 주면 저장하지 않는다 — 다음 질문 때 다시 시도한다.
+
+답을 기다리는 실행이므로 수집보다 짧게 기다린다: 요청 하나 TIMEOUT초 · RETRIES번,
+STOP_AFTER번 잇달아 실패하면 포털이 응답하지 않는 것으로 보고 나머지는 건너뛴다(있는 자료로 답함).
 """
 
 from datetime import date, timedelta
@@ -13,12 +16,17 @@ from datetime import date, timedelta
 import pandas as pd
 
 from ..sources import kma_asos, kpx_smp
-from ..sources.base import saved
+from ..sources.base import http_get_json, saved
 
 MAX_SMP_DAYS = 62
 MAX_ASOS_DAYS = 7
 SMP_KINDS = ("가격", "예측")
 WEATHER_KINDS = ("날씨관계", "이상")
+TIMEOUT, RETRIES, STOP_AFTER = 15, 2, 3
+
+
+def quick_get(url, params):
+    return http_get_json(url, params, timeout=TIMEOUT, retries=RETRIES)
 
 
 def _days(a, b):
@@ -68,21 +76,25 @@ def fill(plan, data, root, key, today, smp_get=None, asos_get=None):
         return False, notes
     if key is None:
         return False, notes + [f"빠진 날 {len(jobs)}일을 받으려 했지만 공공데이터 인증키가 없어 받지 않았습니다."]
-    got, empty, failed = {"kpx_smp": 0, "kma_asos": 0}, [], []
-    for src, d in jobs:
+    got, empty, failed, streak, skipped = {"kpx_smp": 0, "kma_asos": 0}, [], [], 0, 0
+    for i, (src, d) in enumerate(jobs):
+        if streak >= STOP_AFTER:
+            skipped = len(jobs) - i
+            break
         try:
             if src == "kpx_smp":
-                kw = {"get": smp_get} if smp_get else {}
-                path = kpx_smp.fetch_day(root, key, d, keep_empty=False, **kw)
+                path = kpx_smp.fetch_day(root, key, d, get=smp_get or quick_get, keep_empty=False)
                 if path is None:
                     empty.append(d)
+                    streak = 0
                     continue
             else:
-                kw = {"get": asos_get} if asos_get else {}
-                kma_asos.collect(root, key, d, **kw)
+                kma_asos.collect(root, key, d, get=asos_get or quick_get)
             got[src] += 1
+            streak = 0
         except Exception as err:  # noqa: BLE001 — 한 날이 실패해도 나머지는 받는다
             failed.append(f"{src} {d}({type(err).__name__})")
+            streak += 1
     if got["kpx_smp"]:
         notes.append(f"질문 기간에 없던 SMP {got['kpx_smp']}일을 방금 받아 저장했습니다.")
     if got["kma_asos"]:
@@ -91,4 +103,6 @@ def fill(plan, data, root, key, today, smp_get=None, asos_get=None):
         notes.append(f"SMP API가 {len(empty)}일({empty[0]}~{empty[-1]})은 0건으로 답해 받지 못했습니다.")
     if failed:
         notes.append("받기 실패: " + ", ".join(failed[:5]) + (" …" if len(failed) > 5 else ""))
+    if skipped:
+        notes.append(f"공공데이터포털이 {STOP_AFTER}번 잇달아 응답하지 않아 나머지 {skipped}일은 받지 않고 있는 자료로 답했습니다.")
     return bool(got["kpx_smp"] or got["kma_asos"]), notes
