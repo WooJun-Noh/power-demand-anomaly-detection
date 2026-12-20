@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from analyst.ask import llm, narrator, planner  # noqa: E402
 from analyst.ask.__main__ import answer  # noqa: E402
+from analyst.ask import fetch  # noqa: E402
 from analyst.ask.data import Data  # noqa: E402
+from analyst import store  # noqa: E402
 
 
 def fake_data():
@@ -95,6 +97,76 @@ class AskTest(unittest.TestCase):
         plan = {"이해": "", "답할_수_있음": False, "못_하는_이유": "주가 자료가 없습니다.", "분석": []}
         text, _ = answer("삼성전자 주가는?", fake_data(), date(2026, 12, 16), FakeClient([plan]))
         self.assertIn("답할 수 없습니다. 주가 자료가 없습니다.", text)
+
+
+def smp_page(day, base=100.0):
+    items = []
+    for h in range(1, 25):
+        for area in ("육지", "제주"):
+            items.append({"areaName": area, "date": day.replace("-", ""), "hour": f"{h:02d}", "smp": base + h,
+                          "mlfd": 60000.0 + h, "jlfd": 600.0, "slfd": 60600.0 + h})
+    return {"response": {"header": {"resultCode": "00"},
+                         "body": {"items": {"item": items}, "totalCount": "48"}}}
+
+
+class FetchTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_planner_picks_price_and_forecast(self):
+        d = fake_data()
+        self.assertEqual(planner.RulePlanner().plan("2025년 3월 SMP 어땠어?", d, date(2026, 12, 20))["분석"][0]["종류"], "가격")
+        self.assertEqual(planner.RulePlanner().plan("2025년 3월 예측수요는 맞았어?", d, date(2026, 12, 20))["분석"][0]["종류"], "예측")
+
+    def test_question_fetches_missing_smp_then_answers(self):
+        calls = []
+
+        def get(url, params):
+            calls.append(params["date"])
+            if params["date"] == "20250303":
+                return {"response": {"header": {"resultCode": "00"}, "body": {"items": "", "totalCount": "0"}}}
+            return smp_page(f"{params['date'][:4]}-{params['date'][4:6]}-{params['date'][6:]}")
+
+        today = date(2026, 12, 20)
+
+        def fetcher(plan, data):
+            changed, notes = fetch.fill(plan, data, self.root, "KEY", today, smp_get=get)
+            return (Data(data.demand, data.weather, store.load_smp(self.root)) if changed else None), notes
+
+        text, _ = answer("2025년 3월 1일~3일 SMP 어땠어?", fake_data(), today, fetcher=fetcher)
+        self.assertEqual(calls, ["20250301", "20250302", "20250303"])
+        self.assertIn("SMP 2일을 방금 받아", text)
+        self.assertIn("0건으로 답해", text)
+        self.assertIn("2025-03-01~2025-03-02", text)  # 받은 이틀로 줄여 답함
+        self.assertIn("평균 112.50원/kWh", text)  # 101~124의 평균
+        # 0건인 날은 저장하지 않아 다음 질문 때 다시 시도
+        self.assertFalse((self.root / "raw" / "kpx_smp" / "2025-03-03.jsonl").exists())
+        # 받은 날은 다시 부르지 않음
+        calls.clear()
+        fetch.fill({"분석": [{"종류": "가격", "시작": "2025-03-01", "끝": "2025-03-02"}]},
+                   fake_data(), self.root, "KEY", today, smp_get=get)
+        self.assertEqual(calls, [])
+
+    def test_no_key_no_fetch(self):
+        changed, notes = fetch.fill({"분석": [{"종류": "가격", "시작": "2025-03-01", "끝": "2025-03-02"}]},
+                                    fake_data(), self.root, None, date(2026, 12, 20))
+        self.assertFalse(changed)
+        self.assertIn("인증키가 없어", notes[0])
+
+    def test_forecast_error(self):
+        from analyst.sources.base import save_raw
+        save_raw(self.root, "kpx_smp", "2025-03-03", {"pages": [smp_page("2025-03-03")]})
+        data = fake_data()
+        data = Data(data.demand, data.weather, store.load_smp(self.root))
+        self.assertEqual(data.smp.index[0], pd.Timestamp("2025-03-03 00:00"))  # 「01」은 0시 칸
+        text, _ = answer("2025년 3월 3일 예측은 얼마나 맞았어?", data, date(2026, 12, 20))
+        self.assertIn("하루 전 예측수요는 실제와 평균", text)
+        self.assertIn("둘 다 있는 24시간", text)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@
   모양과 크기가 거의 같았다(2026-12-16 확인, 정의가 같은지는 2026년 연간 파일이 나오면 다시 본다).
 - 날씨: raw/kma_asos/<날짜>.jsonl 의 지점별 시간 값(items, 예전 파일은 pages)을 하루로 모은다.
   지점마다 일조(ss)는 합, 기온(ta)은 평균을 낸 뒤 지점끼리 단순 평균한다(1편 · check_weather와 같은 방식).
+- SMP · 수요예측: raw/kpx_smp/<날짜>.jsonl 의 육지 줄. hour 「01」은 연간 파일의 「1시」처럼 0시 칸에 둔다.
+  slfd(= 육지 mlfd + 제주 jlfd)를 전국 예측수요로 본다[추론 — 응답에서 slfd가 두 값의 합인 것만 확인].
 """
 
 import json
@@ -69,6 +71,23 @@ def load_weather(root):
     a["일시"] = a["tm"].dt.normalize()
     per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"))
     return per.groupby("일시")[["일조", "기온"]].mean()
+
+
+def load_smp(root):
+    """시각 → SMP(육지, 원/kWh) · 예측수요(MW). 자료가 없으면 빈 표."""
+    rows = {}
+    for path in sorted((Path(root) / "raw" / "kpx_smp").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            for page in rec.get("pages", []):
+                for it in _items(page):
+                    if it.get("areaName") != "육지":
+                        continue
+                    t = pd.Timestamp(str(it["date"])) + pd.Timedelta(hours=int(it["hour"]) - 1)
+                    rows[t] = (_num(it.get("smp")), _num(it.get("slfd")))  # 같은 시각은 나중 줄
+    if not rows:
+        return pd.DataFrame(columns=["SMP", "예측수요"], dtype=float)
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["SMP", "예측수요"]).sort_index()
 
 
 def with_history(collected, history):
