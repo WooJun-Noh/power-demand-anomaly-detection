@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 from .. import store
+from ..sources.kpx_gen import FUELS
 from ..analyses import anomaly
 
 HISTORY = Path(__file__).resolve().parents[1] / "history"
@@ -16,6 +17,7 @@ class Data:
     demand: pd.Series   # 시각 → MW
     weather: pd.DataFrame  # 날짜 → 일조(시간) · 기온(°C), 97개 지점 평균
     smp: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=["SMP", "예측수요"], dtype=float))
+    gen: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(FUELS.values()), dtype=float))
 
     def ranges(self, s):
         """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""
@@ -32,7 +34,8 @@ class Data:
         return (f"- 전국 시간별 전력수요(MW): {fmt(self.ranges(self.demand))}\n"
                 f"- 전국 날씨(하루 일조시간 합 · 평균기온, 기상청 ASOS 97개 지점 평균): "
                 f"{fmt(self.ranges(self.weather['기온']))}\n"
-                f"- SMP(육지, 원/kWh) · 하루 전 예측수요(MW): {fmt(self.ranges(self.smp['SMP']))}")
+                f"- SMP(육지, 원/kWh) · 하루 전 예측수요(MW): {fmt(self.ranges(self.smp['SMP']))}\n"
+                f"- 발전원별 발전량(원자력 · 석탄 · 가스 · 태양광 등 9가지): {fmt(self.ranges(self.gen.sum(axis=1, min_count=1)))}")
 
 
 def load(collected=None):
@@ -43,5 +46,5 @@ def load(collected=None):
         cw = store.load_weather(collected)
         if not cw.empty:
             w = pd.concat([w[~w.index.isin(cw.index)], cw]).sort_index()
-        return Data(x, w, store.load_smp(collected))
+        return Data(x, w, store.load_smp(collected), store.load_gen(collected))
     return Data(hist, w)

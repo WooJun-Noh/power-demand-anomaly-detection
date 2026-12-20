@@ -147,7 +147,8 @@ def _iso(s):
     return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
 
 
-DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측"
+GEN = r"발전원|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광|발전량|비중"
+DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측|" + GEN
 
 
 class RulePlanner:
@@ -159,6 +160,8 @@ class RulePlanner:
         last = data.demand.dropna().index.max().date()
         if re.search(r"SMP|smp|가격|단가|요금|예측", q) and not data.smp["SMP"].dropna().empty:
             last = max(last, data.smp["SMP"].dropna().index.max().date())
+        if re.search(GEN, q) and not data.gen.dropna(how="all").empty:
+            last = max(last, data.gen.dropna(how="all").index.max().date())
         found = _periods(q, today, last)
         if not found and not re.search(DOMAIN, q):
             return {"이해": q, "답할_수_있음": False, "분석": [],
@@ -166,6 +169,8 @@ class RulePlanner:
         ps = found or [(last - timedelta(days=27), last)]
         if re.search(r"예측|전망", q):
             kind = "예측"
+        elif re.search(GEN, q):
+            kind = "발전원"
         elif re.search(r"SMP|smp|가격|단가|요금|비쌌|비싼|쌌", q):
             kind = "가격"
         elif len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s", q):
@@ -189,6 +194,8 @@ def span(data, kind):
     """그 분석에 쓰는 자료의 (처음, 끝) 날짜. 없으면 None."""
     if kind == "가격":
         s = data.smp["SMP"].dropna()
+    elif kind == "발전원":
+        s = data.gen.sum(axis=1, min_count=1).dropna()
     elif kind == "예측":
         s = pd.concat([data.smp["예측수요"], data.demand], axis=1, join="inner").dropna().iloc[:, 0]
     else:
@@ -210,7 +217,7 @@ def check(plan, data):
         if a > b:
             a, b = b, a
         rng = span(data, st["종류"])
-        what = {"가격": "SMP", "예측": "예측·실제 수요"}.get(st["종류"], "수요")
+        what = {"가격": "SMP", "예측": "예측·실제 수요", "발전원": "발전원별 발전량"}.get(st["종류"], "수요")
         if rng is None:
             notes.append(f"{st['종류']} {a}~{b}: {what} 자료가 아직 없어 뺌")
             continue

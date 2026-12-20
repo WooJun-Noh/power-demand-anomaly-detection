@@ -165,6 +165,35 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(len(calls), fetch.STOP_AFTER)
         self.assertIn("나머지 27일은 받지 않고", " ".join(notes))
 
+    def test_generation_mix_fetched_and_answered(self):
+        def get(url, params):
+            day = params["baseDate"]
+            items = [{"baseDatetime": f"{day}{h:02d}{m:02d}00", "fuelPwr1": 500, "fuelPwr2": 100, "fuelPwr3": 20000,
+                      "fuelPwr4": 22000, "fuelPwr5": 0, "fuelPwr6": 15000, "fuelPwr7": 300, "fuelPwr8": 2000,
+                      "fuelPwr9": 8000 if 10 <= h <= 14 else 0}
+                     for h in range(24) for m in range(0, 60, 5)]
+            return {"response": {"header": {"resultCode": "00"},
+                                 "body": {"items": {"item": items}, "totalCount": str(len(items))}}}
+
+        today = date(2026, 12, 20)
+
+        def fetcher(plan, data):
+            changed, notes = fetch.fill(plan, data, self.root, "KEY", today, gen_get=get)
+            return (Data(data.demand, data.weather, data.smp, store.load_gen(self.root)) if changed else None), notes
+
+        p = planner.RulePlanner().plan("2025년 3월 2일 원자력 비중은?", fake_data(), today)
+        self.assertEqual(p["분석"][0]["종류"], "발전원")
+        text, _ = answer("2025년 3월 2일 원자력 비중은?", fake_data(), today, fetcher=fetcher)
+        self.assertIn("발전원별 발전량 1일을 방금 받아", text)
+        self.assertIn("원자력", text)
+        self.assertIn("(자료 24시간", text)
+        self.assertIn("2025-03-02 10시", text)  # 태양광 최대 시각(첫 시각)
+
+    def test_gen_time_from_hhmm(self):
+        from analyst.store import _when
+        self.assertEqual(_when({"baseDate": "20250302", "baseTime": "1305"}, pd.Timestamp("2025-03-02")),
+                         pd.Timestamp("2025-03-02 13:05"))
+
     def test_no_key_no_fetch(self):
         changed, notes = fetch.fill({"분석": [{"종류": "가격", "시작": "2025-03-01", "끝": "2025-03-02"}]},
                                     fake_data(), self.root, None, date(2026, 12, 20))

@@ -8,6 +8,8 @@
   지점마다 일조(ss)는 합, 기온(ta)은 평균을 낸 뒤 지점끼리 단순 평균한다(1편 · check_weather와 같은 방식).
 - SMP · 수요예측: raw/kpx_smp/<날짜>.jsonl 의 육지 줄. hour 「01」은 연간 파일의 「1시」처럼 0시 칸에 둔다.
   slfd(= 육지 mlfd + 제주 jlfd)를 전국 예측수요로 본다[추론 — 응답에서 slfd가 두 값의 합인 것만 확인].
+- 발전원별 발전량: raw/kpx_gen/<날짜>.jsonl 의 5분 값(fuelPwr1~9)을 시간마다 평균한다. 시각 칸 이름은 응답을
+  보기 전이라 _when()이 흔한 이름과 숫자 꼴(YYYYMMDDHHMM[SS])로 찾는다.
 """
 
 import json
@@ -88,6 +90,43 @@ def load_smp(root):
     if not rows:
         return pd.DataFrame(columns=["SMP", "예측수요"], dtype=float)
     return pd.DataFrame.from_dict(rows, orient="index", columns=["SMP", "예측수요"]).sort_index()
+
+
+TIME_KEYS = ("baseDatetime", "tradeDatetime", "baseDtm", "datetime", "dateTime", "baseTime", "time")
+
+
+def _when(it, day):
+    """응답 줄의 시각. 이름 있는 칸 → 12·14자리 숫자 칸 → 그날 + HHMM(4자리) 순으로 찾는다."""
+    vals = [str(it[k]) for k in TIME_KEYS if it.get(k) not in (None, "")]
+    vals += [str(v) for k, v in it.items() if k not in TIME_KEYS and not str(k).startswith("fuelPwr")]
+    for v in vals:
+        d = "".join(c for c in v if c.isdigit())
+        if len(d) in (12, 14) and d.startswith("20"):
+            return pd.to_datetime(d[:12], format="%Y%m%d%H%M")
+    for v in vals:
+        d = "".join(c for c in v if c.isdigit())
+        if len(d) == 4 and int(d[:2]) <= 24 and int(d[2:]) < 60:
+            return pd.Timestamp(day) + pd.Timedelta(hours=int(d[:2]), minutes=int(d[2:]))
+    return None
+
+
+def load_gen(root):
+    """시각(시간 단위) → 발전원별 평균 출력(MW 가정). 자료가 없으면 빈 표."""
+    from .sources.kpx_gen import FUELS
+    rows = {}
+    for path in sorted((Path(root) / "raw" / "kpx_gen").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            day = pd.Timestamp(str(rec.get("date", path.stem.replace("-", ""))))
+            for page in rec.get("pages", []):
+                for it in _items(page):
+                    t = _when(it, day)
+                    if t is not None:
+                        rows[t] = [_num(it.get(k)) for k in FUELS]
+    if not rows:
+        return pd.DataFrame(columns=list(FUELS.values()), dtype=float)
+    g = pd.DataFrame.from_dict(rows, orient="index", columns=list(FUELS.values())).sort_index()
+    return g.groupby(g.index.floor("h")).mean()
 
 
 def with_history(collected, history):
