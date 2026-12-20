@@ -152,6 +152,19 @@ class FetchTest(unittest.TestCase):
                    fake_data(), self.root, "KEY", today, smp_get=get)
         self.assertEqual(calls, [])
 
+    def test_stops_when_portal_is_down(self):
+        calls = []
+
+        def down(url, params):
+            calls.append(params["date"])
+            raise RuntimeError("timed out")
+
+        changed, notes = fetch.fill({"분석": [{"종류": "가격", "시작": "2025-03-01", "끝": "2025-03-30"}]},
+                                    fake_data(), self.root, "KEY", date(2026, 12, 20), smp_get=down)
+        self.assertFalse(changed)
+        self.assertEqual(len(calls), fetch.STOP_AFTER)
+        self.assertIn("나머지 27일은 받지 않고", " ".join(notes))
+
     def test_no_key_no_fetch(self):
         changed, notes = fetch.fill({"분석": [{"종류": "가격", "시작": "2025-03-01", "끝": "2025-03-02"}]},
                                     fake_data(), self.root, None, date(2026, 12, 20))
