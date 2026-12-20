@@ -70,6 +70,8 @@ jobs:
           KPX_NOW_URL: ${{ vars.KPX_NOW_URL }}
           SMP_URL: ${{ vars.SMP_URL }}
           SMP_DATE_PARAM: ${{ vars.SMP_DATE_PARAM }}
+          GEN_URL: ${{ vars.GEN_URL }}
+          GEN_DATE_PARAM: ${{ vars.GEN_DATE_PARAM }}
           EVENT: ${{ github.event_name }}
           SCHEDULE: ${{ github.event.schedule }}
           IN_MODE: ${{ inputs.mode }}

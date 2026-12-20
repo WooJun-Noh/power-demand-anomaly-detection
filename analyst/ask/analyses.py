@@ -6,6 +6,7 @@
 날씨관계  날마다 평균 수요와 기온 · 일조의 상관(평일만)
 가격     기간의 SMP(육지) 평균 · 최고 · 최저와 하루 중 시간대별 평균
 예측     하루 전 예측수요와 실제 수요의 차이(평균 절대 오차 · 가장 크게 빗나간 시각)
+발전원   발전원 9가지의 평균 출력과 비중, 태양광이 가장 많았던 시각
 """
 
 import numpy as np
@@ -20,6 +21,7 @@ KINDS = {
     "날씨관계": "기간의 평일마다 평균 수요와 평균기온 · 일조시간의 상관계수와 기울기",
     "가격": "기간의 계통한계가격(SMP, 육지) 평균 · 최고(시각) · 최저(시각) · 평일/주말 평균 · 가장 비싼/싼 시간대",
     "예측": "기간의 하루 전 예측수요와 실제 수요의 차이 — 평균 절대 오차(MW · %) · 가장 크게 빗나간 시각",
+    "발전원": "기간의 발전원별(원자력 · 유연탄 · 국내탄 · 가스 · 유류 · 수력 · 양수 · 신재생 · 태양광) 평균 출력과 비중, 태양광 최대 시각",
 }
 
 WD = "월화수목금토일"
@@ -172,5 +174,29 @@ def forecast(data, a, b, **_):
     return f, lines
 
 
+def generation(data, a, b, **_):
+    g = _slice(data.gen, a, b).dropna(how="all")
+    if g.empty:
+        return None, [f"{a}~{b}에는 발전원별 발전량 자료가 없습니다."]
+    avg = g.mean().fillna(0)
+    total = float(avg.sum())
+    share = (avg / total * 100) if total else avg * 0
+    order = avg.sort_values(ascending=False)
+    f = {"자료 시간": int(len(g)), "합계 평균": round(total),
+         "발전원": [{"이름": k, "평균": round(float(v)), "비중": round(float(share[k]), 1)} for k, v in order.items()]}
+    f["1위"] = f["발전원"][0]
+    if g["태양광"].notna().any():
+        t = g["태양광"].idxmax()
+        f["태양광 최대 시각"], f["태양광 최대"] = f"{t:%Y-%m-%d %H}시", round(float(g.loc[t, "태양광"]))
+    lines = [f"**{a}~{b} 발전원별 발전량** (자료 {f['자료 시간']}시간, 시간 평균 출력)", "",
+             "| 발전원 | 평균 | 비중 |", "| --- | --- | --- |"]
+    lines += [f"| {r['이름']} | {mw(r['평균'])} | {r['비중']:.1f}% |" for r in f["발전원"]]
+    lines += ["", f"- 합계 평균 {mw(f['합계 평균'])}"]
+    if "태양광 최대" in f:
+        lines.append(f"- 태양광이 가장 많았던 때 {f['태양광 최대 시각']}({mw(f['태양광 최대'])})")
+    lines.append("- 계통기준(전력시장에 들어온 발전)이라 자가소비 태양광은 빠집니다. 단위는 응답 그대로(MW로 가정)입니다.")
+    return f, lines
+
+
 RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation,
-       "가격": price, "예측": forecast}
+       "가격": price, "예측": forecast, "발전원": generation}

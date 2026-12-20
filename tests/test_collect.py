@@ -175,7 +175,7 @@ class TestCli(unittest.TestCase):
 
     def test_daily_skips_sources_already_saved(self):
         root = tempfile.mkdtemp()
-        for name, day in (("kma_asos", "2026-12-15"), ("kpx_solar", "2026-12-15"), ("kpx_smp", "2026-12-16")):
+        for name, day in (("kma_asos", "2026-12-15"), ("kpx_solar", "2026-12-15"), ("kpx_smp", "2026-12-16"), ("kpx_gen", "2026-12-15")):
             p = Path(root) / "raw" / name
             p.mkdir(parents=True)
             (p / f"{day}.jsonl").write_text("{}\n", encoding="utf-8")
@@ -187,7 +187,7 @@ class TestCli(unittest.TestCase):
 
     def test_plugins_are_found_by_schedule(self):
         self.assertEqual([m.NAME for m in collect.plugins("hourly")], ["kpx_now", "kpx_today"])
-        self.assertEqual([m.NAME for m in collect.plugins("daily")], ["kma_asos", "kpx_smp", "kpx_solar"])
+        self.assertEqual([m.NAME for m in collect.plugins("daily")], ["kma_asos", "kpx_gen", "kpx_smp", "kpx_solar"])
 
 
 
