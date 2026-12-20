@@ -93,7 +93,7 @@ def fill(plan, data, root, key, today, smp_get=None, asos_get=None):
             got[src] += 1
             streak = 0
         except Exception as err:  # noqa: BLE001 — 한 날이 실패해도 나머지는 받는다
-            failed.append(f"{src} {d}({type(err).__name__})")
+            failed.append(f"{src} {d}({' '.join(str(err).split())[:160]})")
             streak += 1
     if got["kpx_smp"]:
         notes.append(f"질문 기간에 없던 SMP {got['kpx_smp']}일을 방금 받아 저장했습니다.")
@@ -102,7 +102,7 @@ def fill(plan, data, root, key, today, smp_get=None, asos_get=None):
     if empty:
         notes.append(f"SMP API가 {len(empty)}일({empty[0]}~{empty[-1]})은 0건으로 답해 받지 못했습니다.")
     if failed:
-        notes.append("받기 실패: " + ", ".join(failed[:5]) + (" …" if len(failed) > 5 else ""))
+        notes.append("받기 실패: " + " / ".join(failed[:3]) + (" …" if len(failed) > 3 else ""))
     if skipped:
         notes.append(f"공공데이터포털이 {STOP_AFTER}번 잇달아 응답하지 않아 나머지 {skipped}일은 받지 않고 있는 자료로 답했습니다.")
     return bool(got["kpx_smp"] or got["kma_asos"]), notes
