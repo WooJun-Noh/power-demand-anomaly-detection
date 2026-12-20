@@ -1,6 +1,6 @@
 """질문에 쓸 자료 — 연간 파일(2025)과 data 브랜치에 쌓인 자료를 한 시간축으로 잇는다."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -15,12 +15,14 @@ HISTORY = Path(__file__).resolve().parents[1] / "history"
 class Data:
     demand: pd.Series   # 시각 → MW
     weather: pd.DataFrame  # 날짜 → 일조(시간) · 기온(°C), 97개 지점 평균
+    smp: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=["SMP", "예측수요"], dtype=float))
 
     def ranges(self, s):
         """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""
-        days = pd.Series(s.dropna().index.normalize().unique())
-        if days.empty:
+        s = s.dropna()
+        if s.empty:
             return []
+        days = pd.Series(s.index.normalize().unique())
         gap = days.diff() != pd.Timedelta(days=1)
         return [(g.iloc[0].date(), g.iloc[-1].date()) for _, g in days.groupby(gap.cumsum())]
 
@@ -29,7 +31,8 @@ class Data:
             return ", ".join(f"{a}~{b}" for a, b in rs) or "없음"
         return (f"- 전국 시간별 전력수요(MW): {fmt(self.ranges(self.demand))}\n"
                 f"- 전국 날씨(하루 일조시간 합 · 평균기온, 기상청 ASOS 97개 지점 평균): "
-                f"{fmt(self.ranges(self.weather['기온']))}")
+                f"{fmt(self.ranges(self.weather['기온']))}\n"
+                f"- SMP(육지, 원/kWh) · 하루 전 예측수요(MW): {fmt(self.ranges(self.smp['SMP']))}")
 
 
 def load(collected=None):
@@ -40,6 +43,5 @@ def load(collected=None):
         cw = store.load_weather(collected)
         if not cw.empty:
             w = pd.concat([w[~w.index.isin(cw.index)], cw]).sort_index()
-    else:
-        x = hist
-    return Data(x, w)
+        return Data(x, w, store.load_smp(collected))
+    return Data(hist, w)

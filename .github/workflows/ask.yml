@@ -27,7 +27,7 @@ concurrency:
 jobs:
   ask:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -47,6 +47,9 @@ jobs:
       - name: 답하기
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}   # 질문 기간에 빠진 SMP · 날씨를 그 자리에서 받음
+          SMP_URL: ${{ vars.SMP_URL }}
+          SMP_DATE_PARAM: ${{ vars.SMP_DATE_PARAM }}
           ANALYST_MODEL: ${{ vars.ANALYST_MODEL || 'claude-opus-5-5' }}
           QUESTION: ${{ inputs.question }}
           STUB: ${{ inputs.stub }}
@@ -59,7 +62,7 @@ jobs:
       - name: data 브랜치에 올리기
         run: |
           cd store
-          git add answers
+          git add answers raw   # raw: 질문 때 새로 받은 원천
           if git diff --cached --quiet; then exit 0; fi
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

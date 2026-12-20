@@ -9,7 +9,7 @@
 import os
 from datetime import timedelta
 
-from .base import fetch_all_pages, http_get_json, now_kst, save_raw, saved
+from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw, saved
 
 NAME = "kpx_smp"
 SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
@@ -22,15 +22,25 @@ def done(root, day):
     return saved(root, NAME, (day + timedelta(days=1)).isoformat())
 
 
-def collect(root, key, day, get=http_get_json):
+def fetch_day(root, key, d, get=http_get_json, keep_empty=True):
+    """d 하루를 받아 저장하고 경로를 돌려준다. keep_empty가 False면 0건일 때 저장하지 않고 None."""
     url = os.environ.get("SMP_URL") or URL
     param = os.environ.get("SMP_DATE_PARAM") or DATE_PARAM
+    ymd = d.strftime("%Y%m%d")
+    pages = fetch_all_pages(url, {"serviceKey": key, "dataType": "json", param: ymd}, rows=100, get=get)
+    try:
+        total = int(find_key(pages, "totalCount") or 0)
+    except ValueError:
+        total = 0
+    if not keep_empty and total == 0:
+        return None
+    rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "pages": pages}
+    return save_raw(root, NAME, d.isoformat(), rec)
+
+
+def collect(root, key, day, get=http_get_json):
     out = []
     for d in (day, day + timedelta(days=1)):
-        if saved(root, NAME, d.isoformat()):
-            continue
-        ymd = d.strftime("%Y%m%d")
-        pages = fetch_all_pages(url, {"serviceKey": key, "dataType": "json", param: ymd}, rows=100, get=get)
-        rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "pages": pages}
-        out.append(str(save_raw(root, NAME, d.isoformat(), rec)))
+        if not saved(root, NAME, d.isoformat()):
+            out.append(str(fetch_day(root, key, d, get=get)))
     return f"{NAME}: 저장 {', '.join(out)}"

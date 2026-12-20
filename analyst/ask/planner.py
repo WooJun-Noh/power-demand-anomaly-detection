@@ -147,7 +147,7 @@ def _iso(s):
     return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
 
 
-DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상"
+DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측"
 
 
 class RulePlanner:
@@ -155,14 +155,20 @@ class RulePlanner:
     name = "규칙"
 
     def plan(self, question, data, today):
-        last = data.demand.dropna().index.max().date()
         q = question
+        last = data.demand.dropna().index.max().date()
+        if re.search(r"SMP|smp|가격|단가|요금|예측", q) and not data.smp["SMP"].dropna().empty:
+            last = max(last, data.smp["SMP"].dropna().index.max().date())
         found = _periods(q, today, last)
         if not found and not re.search(DOMAIN, q):
             return {"이해": q, "답할_수_있음": False, "분석": [],
                     "못_하는_이유": "전력수요 · 날씨에 대한 질문으로 읽지 못했습니다. 지금 답할 수 있는 것: " + ", ".join(KINDS) + "."}
         ps = found or [(last - timedelta(days=27), last)]
-        if len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s", q):
+        if re.search(r"예측|전망", q):
+            kind = "예측"
+        elif re.search(r"SMP|smp|가격|단가|요금|비쌌|비싼|쌌", q):
+            kind = "가격"
+        elif len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s", q):
             kind = "비교"
         elif re.search(r"날씨|기온|온도|일조|햇빛|햇볕|더위|추위|더울|추울", q):
             kind = "날씨관계"
@@ -179,10 +185,19 @@ class RulePlanner:
 StubPlanner = RulePlanner  # 예전 이름
 
 
+def span(data, kind):
+    """그 분석에 쓰는 자료의 (처음, 끝) 날짜. 없으면 None."""
+    if kind == "가격":
+        s = data.smp["SMP"].dropna()
+    elif kind == "예측":
+        s = pd.concat([data.smp["예측수요"], data.demand], axis=1, join="inner").dropna().iloc[:, 0]
+    else:
+        s = data.demand.dropna()
+    return (s.index.min().date(), s.index.max().date()) if len(s) else None
+
+
 def check(plan, data):
     """날짜를 읽고, 자료가 있는 범위로 줄이고, 고친 것을 메모로 남긴다."""
-    first = data.demand.dropna().index.min().date()
-    last = data.demand.dropna().index.max().date()
     out, notes = [], []
     for st in plan.get("분석", [])[:3]:
         try:
@@ -194,8 +209,14 @@ def check(plan, data):
             continue
         if a > b:
             a, b = b, a
+        rng = span(data, st["종류"])
+        what = {"가격": "SMP", "예측": "예측·실제 수요"}.get(st["종류"], "수요")
+        if rng is None:
+            notes.append(f"{st['종류']} {a}~{b}: {what} 자료가 아직 없어 뺌")
+            continue
+        first, last = rng
         if b < first or a > last:
-            notes.append(f"{st['종류']} {a}~{b}: 수요 자료({first}~{last}) 밖이라 뺌")
+            notes.append(f"{st['종류']} {a}~{b}: {what} 자료({first}~{last}) 밖이라 뺌")
             continue
         if a < first or b > last:
             notes.append(f"{st['종류']} {a}~{b} → 자료가 있는 {max(a, first)}~{min(b, last)}로 줄임")

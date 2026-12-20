@@ -4,6 +4,8 @@
 이상     detect.py 방법 A(앞뒤 4주 같은 요일·같은 시각)로 기간의 이상 구간
 비교     두 기간의 평균 · 최대 차이
 날씨관계  날마다 평균 수요와 기온 · 일조의 상관(평일만)
+가격     기간의 SMP(육지) 평균 · 최고 · 최저와 하루 중 시간대별 평균
+예측     하루 전 예측수요와 실제 수요의 차이(평균 절대 오차 · 가장 크게 빗나간 시각)
 """
 
 import numpy as np
@@ -16,7 +18,10 @@ KINDS = {
     "이상": "기간 안에서 앞뒤 4주 같은 요일·같은 시각보다 2.5표준편차 넘게 벗어난 구간(공휴일은 따로)과 날씨로 본 이유",
     "비교": "기간(시작~끝)과 비교 기간(비교_시작~비교_끝)의 평균 · 최대 수요와 차이",
     "날씨관계": "기간의 평일마다 평균 수요와 평균기온 · 일조시간의 상관계수와 기울기",
+    "가격": "기간의 계통한계가격(SMP, 육지) 평균 · 최고(시각) · 최저(시각) · 평일/주말 평균 · 가장 비싼/싼 시간대",
+    "예측": "기간의 하루 전 예측수요와 실제 수요의 차이 — 평균 절대 오차(MW · %) · 가장 크게 빗나간 시각",
 }
+
 WD = "월화수목금토일"
 
 
@@ -118,4 +123,54 @@ def weather_relation(data, a, b, **_):
     return f, lines
 
 
-RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation}
+def won(v):
+    return f"{v:,.2f}원/kWh"
+
+
+def price(data, a, b, **_):
+    s = _slice(data.smp["SMP"], a, b).dropna()
+    if s.empty:
+        return None, [f"{a}~{b}에는 SMP 자료가 없습니다."]
+    f = {"평균": round(float(s.mean()), 2), "최고": round(float(s.max()), 2), "최고 시각": f"{s.idxmax():%Y-%m-%d %H}시",
+         "최저": round(float(s.min()), 2), "최저 시각": f"{s.idxmin():%Y-%m-%d %H}시", "자료 시간": int(len(s))}
+    wk, we = s[s.index.dayofweek < 5], s[s.index.dayofweek >= 5]
+    if len(wk):
+        f["평일 평균"] = round(float(wk.mean()), 2)
+    if len(we):
+        f["주말 평균"] = round(float(we.mean()), 2)
+    by_h = s.groupby(s.index.hour).mean()
+    f["가장 비싼 시간대"], f["가장 비싼 시간대 평균"] = int(by_h.idxmax()), round(float(by_h.max()), 2)
+    f["가장 싼 시간대"], f["가장 싼 시간대 평균"] = int(by_h.idxmin()), round(float(by_h.min()), 2)
+    lines = [f"**{a}~{b} SMP(육지)** (자료 {f['자료 시간']}시간)", "",
+             f"- 평균 {won(f['평균'])} · 최고 {won(f['최고'])}({f['최고 시각']}) · 최저 {won(f['최저'])}({f['최저 시각']})"]
+    if "평일 평균" in f and "주말 평균" in f:
+        lines.append(f"- 평일 평균 {won(f['평일 평균'])} · 주말 평균 {won(f['주말 평균'])}")
+    lines.append(f"- 하루 중 가장 비싼 때 {f['가장 비싼 시간대']}시({won(f['가장 비싼 시간대 평균'])}) · "
+                 f"가장 싼 때 {f['가장 싼 시간대']}시({won(f['가장 싼 시간대 평균'])}) — 시간대별 평균")
+    return f, lines
+
+
+def forecast(data, a, b, **_):
+    j = pd.concat([_slice(data.smp["예측수요"], a, b).rename("예측"), data.demand.rename("실제")],
+                  axis=1, join="inner").dropna()
+    if j.empty:
+        return None, [f"{a}~{b}에는 예측수요와 실제 수요가 함께 있는 시간이 없습니다."]
+    err = j["실제"] - j["예측"]
+    ape = (err.abs() / j["실제"] * 100)
+    worst = err.abs().idxmax()
+    f = {"자료 시간": int(len(j)), "평균 절대 오차": round(float(err.abs().mean())),
+         "평균 절대 오차(%)": round(float(ape.mean()), 1), "평균 오차": round(float(err.mean())),
+         "최대 오차 시각": f"{worst:%Y-%m-%d %H}시", "최대 오차": round(float(err[worst])),
+         "그때 예측": round(float(j.loc[worst, "예측"])), "그때 실제": round(float(j.loc[worst, "실제"]))}
+    side = "실제가 예측보다 많았던" if f["평균 오차"] > 0 else "실제가 예측보다 적었던"
+    lines = [f"**{a}~{b} 하루 전 예측수요와 실제 수요** (둘 다 있는 {f['자료 시간']}시간)", "",
+             f"- 평균 절대 오차 {mw(f['평균 절대 오차'])}({f['평균 절대 오차(%)']:.1f}%) · "
+             f"평균 오차 {f['평균 오차']:+,}MW({side} 쪽)",
+             f"- 가장 크게 빗나간 때 {f['최대 오차 시각']}: 예측 {mw(f['그때 예측'])} · 실제 {mw(f['그때 실제'])} "
+             f"(차이 {f['최대 오차']:+,}MW)",
+             "- 예측은 육지+제주 합(slfd), 실제는 현재수급 API의 전국 값이라 정의가 조금 다를 수 있습니다."]
+    return f, lines
+
+
+RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation,
+       "가격": price, "예측": forecast}
