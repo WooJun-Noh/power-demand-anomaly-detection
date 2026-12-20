@@ -100,6 +100,13 @@ class TestSources(unittest.TestCase):
         self.assertTrue(get.calls[0][0].endswith("/getSmpWithForecastDemand"))
         self.assertEqual(self.read_lines("kpx_smp", "2026-12-16")[0]["date"], "20261216")
 
+    def test_solar_empty_day_also_saves_latest(self):
+        get = FakeGet(total=0)
+        kpx_solar.collect(self.root, "K", date(2026, 12, 15), get=get)
+        self.assertEqual(len(get.calls), 2)
+        self.assertNotIn("tradeYmd", get.calls[1][1])
+        self.assertIn("latest", self.read_lines("kpx_solar", "2026-12-15")[0])
+
     def test_asos_asks_every_station_for_24_hours(self):
         get = FakeGet(total=24)
         kma_asos.collect(self.root, "K", date(2026, 12, 15), get=get)
