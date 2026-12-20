@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: collect   # data 브랜치에 쓰는 다른 실행과 겹치지 않게
+  group: ask   # 수집 실행과 동시에 올려도 아래에서 다시 얹는다
   cancel-in-progress: false
 
 jobs:
@@ -64,4 +64,12 @@ jobs:
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -qm "ask: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
-          git push origin data
+          for i in 1 2 3 4 5; do
+            if git push origin data; then exit 0; fi
+            # 다른 실행이 먼저 올렸으면 그 위에 다시 얹는다. 겹치는 파일(요약 등)은 이 실행 것을 쓴다
+            git fetch origin data && git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              rebase -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
