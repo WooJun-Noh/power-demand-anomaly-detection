@@ -17,6 +17,7 @@ from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
 KEY_ENV = "DATA_GO_KR_KEY"
+HOST = "apis.data.go.kr"
 
 
 def now_kst():
@@ -27,6 +28,20 @@ def service_key():
     """공공데이터포털 일반 인증키(Decoding). 없으면 None."""
     key = os.environ.get(KEY_ENV, "").strip()
     return key or None
+
+
+def reachable(host=HOST, tries=3, timeout=10):
+    """포털과 연결(TLS까지)이 맺어지면 True. 요청은 보내지 않아 하루 한도를 쓰지 않는다."""
+    for _ in range(tries):
+        conn = http.client.HTTPSConnection(host, timeout=timeout)
+        try:
+            conn.connect()
+            return True
+        except OSError as err:  # 시간 초과 · 연결 거부 · TLS 오류 모두 OSError
+            print(f"연결 안 됨: {host} ({type(err).__name__}: {err})")
+        finally:
+            conn.close()
+    return False
 
 
 def http_get_json(url, params, timeout=60, retries=4):

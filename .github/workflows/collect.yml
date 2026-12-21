@@ -38,86 +38,29 @@ concurrency:
   group: collect-${{ inputs.mode || 'schedule' }}
   cancel-in-progress: false
 
+# 포털(apis.data.go.kr)에 닿는지는 실행기마다 갈린다. 12/16~22 실행 기록에서 시간 초과는 AWS 실행기 40번 중 32번,
+# Azure 실행기 228번 중 17번이었고, 안 닿는 실행기에서는 재시도를 다 써도 두 원천 모두 실패했다.
+# 실행기는 고를 수 없으므로, 안 닿으면 바로 그만두고 새 실행기에서 다시 한다(넷까지). 넷 다 막혀야 실패로 끝난다.
 jobs:
-  collect:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: data 브랜치 열기(없으면 만들기)
-        run: |
-          if git ls-remote --exit-code --heads origin data >/dev/null; then
-            git fetch origin data
-            git worktree add store FETCH_HEAD
-            git -C store checkout -B data
-          else
-            git worktree add --detach store
-            git -C store checkout --orphan data
-            git -C store rm -rqf .
-          fi
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: 패키지
-        run: pip install -q pandas numpy holidays
-
-      - name: 수집
-        id: collect
-        env:
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          KPX_NOW_URL: ${{ vars.KPX_NOW_URL }}
-          SMP_URL: ${{ vars.SMP_URL }}
-          SMP_DATE_PARAM: ${{ vars.SMP_DATE_PARAM }}
-          GEN_URL: ${{ vars.GEN_URL }}
-          GEN_DATE_PARAM: ${{ vars.GEN_DATE_PARAM }}
-          EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
-          IN_MODE: ${{ inputs.mode }}
-          IN_DATE: ${{ inputs.date }}
-        run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then MODE="$IN_MODE";
-          elif [[ "$SCHEDULE" == "40 "* ]]; then MODE=daily; else MODE=hourly; fi
-          ARGS=("$MODE" --out store)
-          if [ "$MODE" = daily ] && [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
-          echo "MODE=$MODE" >> "$GITHUB_ENV"
-          python -m analyst.collect "${ARGS[@]}"
-
-      # 수집이 일부 실패해도 받은 자료로 보고서 · 요약은 낸다. 다만 수집 결과를 넘겨 보고서 맨 위와 화면에 실패를 알리고,
-      # 이 실행 자체는 실패로 끝난다(수집 단계가 실패했으므로). 같은 날 뒤 회차가 받으면 보고서를 다시 쓴다.
-      - name: 어제 보고서
-        if: always() && env.MODE == 'daily'
-        env:
-          IN_DATE: ${{ inputs.date }}
-          COLLECT: ${{ steps.collect.outcome }}
-        run: |
-          ARGS=(--collected store --history analyst/history/kpx_2025.csv --out store/reports --collect-status "$COLLECT")
-          if [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
-          python -m analyst.report "${ARGS[@]}"
-
-      - name: 대시보드 요약
-        if: always()
-        env:
-          COLLECT: ${{ steps.collect.outcome }}
-        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
-
-      - name: data 브랜치에 올리기
-        if: always()
-        run: |
-          cd store
-          git add -A
-          if git diff --cached --quiet; then echo "새 자료 없음"; exit 0; fi
-          git -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -qm "collect: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
-          for i in 1 2 3 4 5; do
-            if git push origin data; then exit 0; fi
-            # 다른 실행이 먼저 올렸으면 그 위에 다시 얹는다. 겹치는 파일(요약 등)은 이 실행 것을 쓴다
-            git fetch origin data && git -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              rebase -X theirs FETCH_HEAD || exit 1
-            sleep $((i * 5))
-          done
-          exit 1
+  try1:
+    uses: ./.github/workflows/collect-run.yml
+    with: { mode: "${{ inputs.mode }}", date: "${{ inputs.date }}" }
+    secrets: inherit
+  try2:
+    needs: try1
+    if: needs.try1.outputs.blocked == 'true'
+    uses: ./.github/workflows/collect-run.yml
+    with: { mode: "${{ inputs.mode }}", date: "${{ inputs.date }}" }
+    secrets: inherit
+  try3:
+    needs: try2
+    if: needs.try2.outputs.blocked == 'true'
+    uses: ./.github/workflows/collect-run.yml
+    with: { mode: "${{ inputs.mode }}", date: "${{ inputs.date }}" }
+    secrets: inherit
+  try4:
+    needs: try3
+    if: needs.try3.outputs.blocked == 'true'
+    uses: ./.github/workflows/collect-run.yml
+    with: { mode: "${{ inputs.mode }}", date: "${{ inputs.date }}", last: true }
+    secrets: inherit
