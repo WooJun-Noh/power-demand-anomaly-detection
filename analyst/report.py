@@ -45,6 +45,21 @@ COLLECT_FAILED = ("> 이 보고서를 낸 실행에서 수집이 일부 실패�
                   "같은 날 뒤 회차(13:40 · 18:40 KST)가 받으면 이 보고서를 다시 씁니다.")
 
 
+def compare_lines(base, hour):
+    """비교용 — 시각별 표준편차 판정과 다른 시간만 짧게."""
+    if (base["분류"] == "판정 불가").all():
+        return []
+    ho, go = anomaly.only_hour(base, hour), anomaly.only_global(base, hour)
+    out = ["", "비교용 — z의 분모를 시각마다 따로 낸 판정(기본 판정은 위 표, check_scale.py):"]
+    if ho.empty and go.empty:
+        none = not (base["분류"] == "이상").any()
+        return out + ["- 두 방식 모두 「이상」이 없었습니다." if none else "- 두 방식의 「이상」 시간이 같았습니다."]
+    for name, t in (("시각별 방식에서만 「이상」", ho), ("전체 방식에서만 「이상」", go)):
+        if len(t):
+            out.append(f"- {name}: " + " · ".join(f"{i:%H}시({r['방향']}, z {r['z']:+.2f})" for i, r in t.iterrows()))
+    return out
+
+
 def build(x, day, weather=None, collect_failed=False):
     """마크다운 문자열을 돌려준다. collect_failed면 맨 위에 수집 일부 실패를 알린다."""
     day = pd.Timestamp(day).normalize()
@@ -73,10 +88,15 @@ def build(x, day, weather=None, collect_failed=False):
     lines += ["## 어제 판정(잠정)", "", "앞 4주 같은 요일·같은 시각과 견줬습니다. 계절이 바뀌는 때(2025년 7월·9월)는 "
               "앞쪽만 보는 기준선이 늦게 따라와 이상이 많이 잡히므로, 4주 뒤 앞뒤 4주로 다시 판정합니다.", ""]
     lines += judgement(d)
+    lines += compare_lines(d, anomaly.judge_day(x, day, None, scale="hour"))
     cday, c = anomaly.judge_confirmed(x, day, weather)
     lines += ["", f"## {cday:%Y-%m-%d}({WEEKDAY[cday.dayofweek]}) 확정 판정", "",
               "4주 전 날을 앞뒤 4주 같은 요일·같은 시각과 견줬습니다(detect.py 1년 전체 실행과 같은 기준선).", ""]
-    lines += judgement(c) if c["값"].notna().any() else ["그날 수요 자료가 없습니다."]
+    if c["값"].notna().any():
+        lines += judgement(c)
+        lines += compare_lines(c, anomaly.judge_confirmed(x, day, None, scale="hour")[1])
+    else:
+        lines += ["그날 수요 자료가 없습니다."]
     lines += ["", "## 한계", "", anomaly.LIMIT_NOTE.removeprefix("한계: "),
               "z의 분모(차이의 표준편차)는 그날까지 쌓인 전체 자료로 냅니다. 자료가 1년보다 짧으면 "
               "1년 전체로 낸 값과 달라 판정이 달라질 수 있습니다.", ""]

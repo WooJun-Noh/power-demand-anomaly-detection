@@ -62,6 +62,15 @@ class TestReport(unittest.TestCase):
         with self.assertRaises(ValueError):
             detect.classify(x, "", scale="day")
 
+    def test_hour_scale_comparison_lists_hour_only_hours(self):
+        x = fake_demand(spike_day="2025-05-07")
+        base = anomaly.judge_day(x[:"2025-05-07 23:00"], "2025-05-07", country="")
+        hour = base.copy()
+        hour.loc[pd.Timestamp("2025-05-07 03:00"), ["분류", "방향", "z"]] = ["이상", "낮음", -2.7]
+        lines = report.compare_lines(base, hour)
+        self.assertIn("- 시각별 방식에서만 「이상」: 03시(낮음, z -2.70)", lines)
+        self.assertIn("비교용", report.build(x[:"2025-05-07 23:00"], "2025-05-07"))
+
     def test_too_little_history(self):
         x = fake_demand(weeks=2)
         text = report.build(x, "2025-03-12")
