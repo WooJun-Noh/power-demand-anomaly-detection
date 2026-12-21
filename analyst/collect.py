@@ -3,6 +3,7 @@
     python -m analyst.collect hourly --out data          # 매시간: 현재 수요 · 오늘 5분 값
     python -m analyst.collect daily  --out data          # 매일: 어제(KST)의 태양광 · ASOS
     python -m analyst.collect daily  --out data --date 2026-12-15
+    python -m analyst.collect check                      # 포털에 닿는지만 확인(안 닿으면 종료 코드 1)
 
 인증키(DATA_GO_KR_KEY)가 없으면 아무것도 받지 않고 정상 종료한다.
 키를 넣기 전에 예약 실행이 매번 실패로 뜨지 않게 하려는 것이다.
@@ -19,7 +20,7 @@ import sys
 from datetime import date, timedelta
 
 from . import sources
-from .sources.base import KEY_ENV, now_kst, saved, service_key
+from .sources.base import KEY_ENV, now_kst, reachable, saved, service_key
 
 
 def plugins(schedule):
@@ -34,7 +35,7 @@ def plugins(schedule):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="공공데이터 수집")
-    p.add_argument("mode", choices=["hourly", "daily"])
+    p.add_argument("mode", choices=["hourly", "daily", "check"])
     p.add_argument("--out", default="data", help="저장할 폴더")
     p.add_argument("--date", help="daily에서 받을 날짜(YYYY-MM-DD, KST). 기본은 어제")
     a = p.parse_args(argv)
@@ -43,6 +44,8 @@ def main(argv=None):
     if key is None:
         print(f"건너뜀 — {KEY_ENV} 가 비어 있음")
         return 0
+    if a.mode == "check":
+        return 0 if reachable() else 1
 
     failed = []
     if a.mode == "hourly":

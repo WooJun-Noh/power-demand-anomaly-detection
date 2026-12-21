@@ -72,6 +72,23 @@ class TestRetry(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+class TestReach(unittest.TestCase):
+    def check(self, effects, key="K"):
+        from unittest import mock
+        with mock.patch("http.client.HTTPSConnection.connect", side_effect=effects) as conn, \
+                mock.patch.dict(os.environ, {base.KEY_ENV: key}):
+            return collect.main(["check"]), conn.call_count
+
+    def test_blocked_after_three_timeouts(self):
+        self.assertEqual(self.check(TimeoutError("timed out")), (1, 3))
+
+    def test_one_drop_is_not_blocked(self):
+        self.assertEqual(self.check([ConnectionResetError(), None]), (0, 2))
+
+    def test_no_key_does_not_connect(self):
+        self.assertEqual(self.check(TimeoutError(), key=""), (0, 0))
+
+
 class TestSources(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
