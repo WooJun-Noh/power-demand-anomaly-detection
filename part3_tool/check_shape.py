@@ -44,7 +44,6 @@ def shape_z(x: pd.Series) -> pd.Series:
     mean = m.mean(axis=1, keepdims=True)              # 빠진 값이 있으면 NaN
     ok = np.isfinite(mean[:, 0]) & (mean[:, 0] > 0)
     shp = np.where(ok[:, None], m / np.where(ok[:, None], mean, 1), np.nan)
-    n = len(shp)
     stack = []
     for k in range(1, WEEKS + 1):
         for s in (7 * k, -7 * k):

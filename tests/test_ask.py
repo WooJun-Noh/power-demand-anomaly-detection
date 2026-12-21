@@ -69,6 +69,26 @@ class AskTest(unittest.TestCase):
         for q, want in cases.items():
             self.assertEqual(planner._periods(q, today, last)[0], want, q)
 
+    def test_rule_planner_days_and_weeks_from_today(self):
+        today = date(2026, 12, 16)  # 수요일
+        cases = {"어제 수요": (date(2026, 12, 15), date(2026, 12, 15)),
+                 "오늘 수요": (today, today),
+                 "지난주 SMP": (date(2026, 12, 7), date(2026, 12, 13)),
+                 "이번 주 수요": (date(2026, 12, 14), today)}
+        for q, want in cases.items():
+            self.assertEqual(planner._periods(q, today, date(2026, 12, 10))[0], want, q)
+
+    def test_rule_planner_moves_unsaid_year_back_when_no_data(self):
+        # 2025년 1년 + 2026년 12월 며칠: 「봄」은 2026년 봄에 자료가 없으니 2025년 봄
+        idx = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h").append(
+            pd.date_range("2026-12-10", "2026-12-16 23:00", freq="h"))
+        d = Data(pd.Series(60000.0, index=idx), fake_data().weather)
+        st = planner.RulePlanner().plan("봄과 가을 수요 비교", d, date(2026, 12, 17))["분석"][0]
+        self.assertEqual((st["시작"], st["끝"], st["비교_시작"], st["비교_끝"]),
+                         ("2025-03-01", "2025-05-31", "2025-09-01", "2025-11-30"))
+        st = planner.RulePlanner().plan("2026년 봄 수요", d, date(2026, 12, 17))["분석"][0]
+        self.assertEqual(st["시작"], "2026-03-01")  # 해를 말했으면 옮기지 않음
+
     def test_rule_planner_says_when_it_cannot(self):
         p = planner.RulePlanner().plan("삼성전자 주가 알려줘", fake_data(), date(2026, 12, 16))
         self.assertFalse(p["답할_수_있음"])

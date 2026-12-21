@@ -7,8 +7,6 @@
 - 오탐: 주말, 미국 연방 공휴일, 결측 근처 여부, 방향
 """
 
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 

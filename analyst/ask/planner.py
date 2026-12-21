@@ -77,6 +77,8 @@ PATTERNS = [  # 앞의 것이 먼저. 이름 있는 묶음으로 어떤 꼴인�
     ("half", Y.format(n="y") + r"(?P<h>상반기|하반기)"),
     ("month", Y.format(n="y") + r"(?P<m>\d{1,2})월"),
     ("season", Y.format(n="y") + r"(?P<s>봄|여름|가을|겨울)(?!\s*\(\s*\d)"),  # 「겨울(1~2월)」은 괄호 속 달을 따름
+    ("rel_day", r"(?P<rd>그저께|그제|어제|오늘)"),
+    ("rel_week", r"(?P<rw>지난\s*주|저번\s*주|이번\s*주|금주)(?!\s*말)"),
     ("rel_month", r"(?P<rm>지난\s*달|지난달|이번\s*달|이달)"),
     ("recent", r"최근\s*(?P<n>\d+)\s*(?P<u>일|주|개월|달)"),
     ("year", r"(?P<y>\d{4})년|(?P<yr>작년|올해|지난해|금년)"),
@@ -91,21 +93,30 @@ def _month_range(y, m):
 
 def _periods(q, today, last):
     """질문에서 기간을 나온 순서대로 뽑는다. 해를 말하지 않으면 앞에서 말한 해, 그것도 없으면 자료의 마지막 해."""
-    out, year, whole = [], last.year, None
+    return [(a, b) for a, b, _ in _periods_marked(q, today, last)]
+
+
+IMPLIED = {"day_range", "day", "week", "month_range", "quarter", "half", "month", "season"}  # 해를 안 말하면 해를 짐작하는 꼴
+
+
+def _periods_marked(q, today, last):
+    """_periods와 같되, 해를 짐작한 기간에는 True를 붙인다(plan()이 자료가 없으면 한 해 앞으로 옮김)."""
+    out, year, said, whole = [], last.year, False, None
     for m in SCAN.finditer(q):
         kind = m.lastgroup[1:]
         g = {k[len(kind) + 1:]: v for k, v in m.groupdict().items() if k.startswith(kind + "_") and v}
         if g.get("y"):
-            year = int(g["y"])
+            year, said = int(g["y"]), True
         elif g.get("yr"):
-            year = today.year - 1 if g["yr"] in ("작년", "지난해") else today.year
+            year, said = (today.year - 1 if g["yr"] in ("작년", "지난해") else today.year), True
         y = year
+        n0 = len(out)
         if kind == "iso_range":
             out.append((date.fromisoformat(_iso(g["a"])), date.fromisoformat(_iso(g["b"]))))
         elif kind == "iso":
             d = date.fromisoformat(_iso(g["a"]))
             out.append((d, d))
-            year = d.year
+            year, said = d.year, True
         elif kind == "day_range":
             out.append((date(y, int(g["m"]), int(g["d"])), date(y, int(g.get("m2", g["m"])), int(g["d2"]))))
         elif kind == "day":
@@ -131,6 +142,15 @@ def _periods(q, today, last):
         elif kind == "season":
             a, b = SEASON[g["s"]]
             out.append((_month_range(y, a)[0], _month_range(y, b)[1]))
+        elif kind == "rel_day":
+            d = today - timedelta(days={"오늘": 0, "어제": 1, "그제": 2, "그저께": 2}[g["rd"]])
+            out.append((d, d))
+        elif kind == "rel_week":
+            mon = today - timedelta(days=today.weekday())
+            if g["rw"].startswith(("지난", "저번")):
+                out.append((mon - timedelta(days=7), mon - timedelta(days=1)))
+            else:
+                out.append((mon, today))
         elif kind == "rel_month":
             t = last.replace(day=1) - timedelta(days=1) if g["rm"].startswith("지난") else last
             out.append(_month_range(t.year, t.month))
@@ -139,7 +159,21 @@ def _periods(q, today, last):
             out.append((last - timedelta(days=n - 1), last))
         elif kind == "year":
             whole = whole or (date(year, 1, 1), date(year, 12, 31))
-    return out or ([whole] if whole else [])  # 해만 말하고 다른 기간이 없으면 그해 전체
+        if len(out) > n0:
+            a, b = out[-1]
+            out[-1] = (a, b, kind in IMPLIED and not said)
+    return out or ([(*whole, False)] if whole else [])  # 해만 말하고 다른 기간이 없으면 그해 전체
+
+
+def _year_back(d):
+    try:
+        return d.replace(year=d.year - 1)
+    except ValueError:  # 2월 29일
+        return d.replace(year=d.year - 1, day=28)
+
+
+def _has(s, a, b):
+    return len(s) > 0 and not s[str(a):str(b)].empty
 
 
 def _iso(s):
@@ -162,7 +196,8 @@ class RulePlanner:
             last = max(last, data.smp["SMP"].dropna().index.max().date())
         if re.search(GEN, q) and not data.gen.dropna(how="all").empty:
             last = max(last, data.gen.dropna(how="all").index.max().date())
-        found = _periods(q, today, last)
+        marked = _periods_marked(q, today, last)
+        found = [(a, b) for a, b, _ in marked]
         if not found and not re.search(DOMAIN, q):
             return {"이해": q, "답할_수_있음": False, "분석": [],
                     "못_하는_이유": "전력수요 · 날씨에 대한 질문으로 읽지 못했습니다. 지금 답할 수 있는 것: " + ", ".join(KINDS) + "."}
@@ -181,6 +216,11 @@ class RulePlanner:
             kind = "이상"
         else:
             kind = "요약"
+        # 「봄」「3월」처럼 해를 말하지 않았는데 그해(자료의 마지막 해)에 자료가 없으면 한 해 앞의 같은 때를 본다.
+        # 예: 2026-12에 「봄과 가을 비교」 → 2026년 봄 · 가을은 수요 자료가 없으므로 2025년 봄 · 가을.
+        s = _series(data, kind)
+        ps = [(_year_back(a), _year_back(b)) if implied and not _has(s, a, b) and _has(s, _year_back(a), _year_back(b))
+              else (a, b) for (a, b), (_, _, implied) in zip(ps, marked)] + ps[len(marked):]
         (a, b) = ps[0]
         a2, b2 = ps[1] if kind == "비교" else ("", "")
         return {"이해": question, "답할_수_있음": True, "못_하는_이유": "",
@@ -190,16 +230,20 @@ class RulePlanner:
 StubPlanner = RulePlanner  # 예전 이름
 
 
+def _series(data, kind):
+    """그 분석에 쓰는 자료(시각 색인, 빈 값 뺌)."""
+    if kind == "가격":
+        return data.smp["SMP"].dropna()
+    if kind == "발전원":
+        return data.gen.sum(axis=1, min_count=1).dropna()
+    if kind == "예측":
+        return pd.concat([data.smp["예측수요"], data.demand], axis=1, join="inner").dropna().iloc[:, 0]
+    return data.demand.dropna()
+
+
 def span(data, kind):
     """그 분석에 쓰는 자료의 (처음, 끝) 날짜. 없으면 None."""
-    if kind == "가격":
-        s = data.smp["SMP"].dropna()
-    elif kind == "발전원":
-        s = data.gen.sum(axis=1, min_count=1).dropna()
-    elif kind == "예측":
-        s = pd.concat([data.smp["예측수요"], data.demand], axis=1, join="inner").dropna().iloc[:, 0]
-    else:
-        s = data.demand.dropna()
+    s = _series(data, kind)
     return (s.index.min().date(), s.index.max().date()) if len(s) else None
 
 

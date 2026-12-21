@@ -1,0 +1,9 @@
+# 도구(part3_tool) · 2편 스크립트 · analyst 공통
+pandas
+numpy
+holidays
+# 노트북(전력이상탐지.ipynb)의 그림 · 검정
+matplotlib
+scipy
+# 선택: analyst 질문 기능에서 Claude API를 쓸 때만(ANTHROPIC_API_KEY)
+anthropic

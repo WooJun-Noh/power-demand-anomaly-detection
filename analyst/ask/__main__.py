@@ -78,12 +78,12 @@ def main(argv=None):
     a = p.parse_args(argv)
     cl = None if a.stub else llm.client()
     today = now_kst().date()
-    fetcher = None
-    if a.collected is not None:
-        def fetcher(plan, data):
-            changed, notes = fill(plan, data, a.collected, service_key(), today)
-            return (data_mod.load(a.collected) if changed else None), notes
-    text, _ = answer(a.question, data_mod.load(a.collected), today, cl, fetcher)
+
+    def fetcher(plan, data):
+        changed, notes = fill(plan, data, a.collected, service_key(), today)
+        return (data_mod.load(a.collected) if changed else None), notes
+
+    text, _ = answer(a.question, data_mod.load(a.collected), today, cl, fetcher if a.collected is not None else None)
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / f"{now_kst():%Y-%m-%d-%H%M}-{slug(a.question)}.md"
     path.write_text(text, encoding="utf-8")
