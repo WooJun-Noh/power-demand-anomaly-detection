@@ -34,6 +34,10 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(hit[4], "이상")
         self.assertTrue(any(s["시작"] == "2026-12-08T10" and s["판정"] == "잠정" for s in d["구간"]))
         self.assertEqual(d["마지막 자료"], "2026-12-09T23")  # 화면이 「갱신」과 견줘 멈춘 수집을 알림
+        self.assertEqual(len(hit), 7)  # 끝의 둘은 비교용 시각별 판정(z · 분류)
+        self.assertIn("시각별만 구간", d)
+        self.assertEqual(sum(r["시각별만"] for r in d["날"]),
+                         sum(1 for r in d["시간"] if r[6] == "이상" and r[4] != "이상"))
 
     def test_sources_last_file(self):
         import tempfile

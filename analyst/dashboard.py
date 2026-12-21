@@ -44,24 +44,34 @@ def build(collected, history=None, weather=None, days=DAYS, reports=()):
     """
     if collected.dropna().empty:
         return {"갱신": now_kst().isoformat(timespec="minutes"), "마지막 자료": None, "시간": [], "날": [], "구간": [],
-                "보고서": sorted(reports)}
+                "시각별만 구간": [], "보고서": sorted(reports)}
     x = store.with_history(collected, history)
     last = collected.dropna().index.max().normalize()
     first = max(collected.dropna().index.min().normalize(), last - pd.Timedelta(days=days - 1))
-    full = None  # 확정 판정용(앞뒤 4주), 필요할 때만 한 번 계산
-    hours, day_rows, segs = [], [], []
+    full = fullh = None  # 확정 판정용(앞뒤 4주), 필요할 때만 한 번 계산
+    hours, day_rows, segs, hseg = [], [], [], []
     for day in pd.date_range(first, last, freq="D"):
         if (last - day).days >= anomaly.CONFIRM_DAYS:
             if full is None:
                 full = anomaly.detect.classify(x[:last + pd.Timedelta(hours=23)])
                 if weather is not None:
                     full = anomaly.detect.add_weather(full, day=weather)
+                fullh = anomaly.detect.classify(x[:last + pd.Timedelta(hours=23)], scale="hour")
             d, status = full.loc[day:day + pd.Timedelta(hours=23)], "확정"
+            h = fullh.loc[day:day + pd.Timedelta(hours=23)]
         else:
             d, status = anomaly.judge_day(x, day, weather), "잠정"
+            h = anomaly.judge_day(x, day, None, scale="hour")
         v = d["값"]
+        h = h.reindex(d.index)
         for t, r in d.iterrows():
-            hours.append([f"{t:%Y-%m-%dT%H}", _num(r["값"]), _num(r["기준선"]), _num(r["z"], 2), r["분류"]])
+            # 끝의 둘은 비교용 시각별 표준편차 판정(z · 분류)
+            hours.append([f"{t:%Y-%m-%dT%H}", _num(r["값"]), _num(r["기준선"]), _num(r["z"], 2), r["분류"],
+                          _num(h.at[t, "z"], 2), h.at[t, "분류"]])
+        ho = anomaly.only_hour(d, h)
+        if len(ho):
+            ho = ho.assign(분류="이상")
+            hseg += _segments(ho, status)
         n = int(v.notna().sum())
         day_rows.append({
             "날짜": f"{day:%Y-%m-%d}", "판정": status, "자료": n,
@@ -69,11 +79,12 @@ def build(collected, history=None, weather=None, days=DAYS, reports=()):
             "최소": _num(v.min()) if n else None, "평균": _num(v.mean()) if n else None,
             "이상": int((d["분류"] == "이상").sum()), "공휴일": d["공휴일"].iloc[0] or "",
             "판정불가": int((d["분류"] == "판정 불가").sum()),
+            "시각별만": int(len(ho)),
         })
         segs += _segments(d, status)
     return {"갱신": now_kst().isoformat(timespec="minutes"),
             "마지막 자료": f"{collected.dropna().index.max():%Y-%m-%dT%H}",
-            "시간": hours, "날": day_rows, "구간": segs, "보고서": sorted(reports)}
+            "시간": hours, "날": day_rows, "구간": segs, "시각별만 구간": hseg, "보고서": sorted(reports)}
 
 
 def sources(root):
