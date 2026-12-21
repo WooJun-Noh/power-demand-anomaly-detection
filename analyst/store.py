@@ -1,7 +1,7 @@
 """data 브랜치에 쌓인 원본(raw)을 분석기가 쓰는 표로 바꾼다.
 
 - 수요: raw/kpx_today/<날짜>.json 의 5분 값(currPwrTot, MW)을 시간마다 평균한다.
-  h시 값 = h:00 ~ h:55 의 12개 평균. 10개 미만이면 그 시간은 비워 둔다.
+  h시 값 = h:00 ~ h:55 의 12개 평균. 9개 미만이면 그 시간은 비워 둔다(23시는 자정 전 마지막 실행에 9개가 최대인 날이 있음).
   2025년 연간 파일(analyst/history/kpx_2025.csv)의 「1시」(= 0시)와 같은 날 같은 시각을 견주면
   모양과 크기가 거의 같았다(2026-12-16 확인, 정의가 같은지는 2026년 연간 파일이 나오면 다시 본다).
 - 날씨: raw/kma_asos/<날짜>.jsonl 의 지점별 시간 값(items, 예전 파일은 pages)을 하루로 모은다.
@@ -19,7 +19,7 @@ import pandas as pd
 
 from .sources.base import find_key
 
-MIN_SAMPLES = 10
+MIN_SAMPLES = 9
 
 
 def _items(page):
@@ -39,12 +39,19 @@ def _num(v):
 def load_demand(root):
     """시각(KST, 시간 단위) → 수요 MW. 자료가 없으면 빈 시리즈."""
     rows = []
+    # 현재값(kpx_now)도 같은 5분 값이다. 오늘수급(kpx_today)은 몇 분 늦게 올라와 23시 칸이 자정 전 마지막 실행에서
+    # 9개만 차곤 했다(2026-12-20). 자정 직후 실행의 현재값(23:50 · 23:55)이 그 칸을 채운다.
+    recs = []
+    for path in sorted((Path(root) / "raw" / "kpx_now").glob("*.jsonl")):
+        recs += [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     for path in sorted((Path(root) / "raw" / "kpx_today").glob("*.json")):
-        rec = json.loads(path.read_text(encoding="utf-8"))
-        for page in rec["pages"]:
+        recs.append(json.loads(path.read_text(encoding="utf-8")))
+    for rec in recs:
+        for page in rec.get("pages", []):
             for it in _items(page):
-                rows.append((pd.to_datetime(str(it["baseDatetime"]), format="%Y%m%d%H%M%S"),
-                             _num(it.get("currPwrTot"))))
+                if it.get("baseDatetime"):
+                    rows.append((pd.to_datetime(str(it["baseDatetime"]), format="%Y%m%d%H%M%S"),
+                                 _num(it.get("currPwrTot"))))
     if not rows:
         return pd.Series(dtype=float)
     s = pd.Series(dict(rows)).sort_index()
