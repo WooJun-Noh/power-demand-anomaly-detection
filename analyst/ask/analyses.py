@@ -73,6 +73,11 @@ def anomalies(data, a, b, **_):
          "이상 구간 수": int((seg["분류"] == "이상").sum()) if len(seg) else 0}
     lines = [f"**{a}~{b} 이상 판정** (전체 {f['전체 시간']}시간)", "",
              f"- 이상 {f['이상 시간']}시간 · 공휴일(정상) {f['공휴일(정상) 시간']}시간 · 판정 불가 {f['판정 불가 시간']}시간"]
+    if f["이상 구간 수"]:
+        # 표에는 |z| 상위 10개만 싣는다. 공휴일 구간이 그 10개를 다 채워도 답 문장이 가장 큰 「이상」을 쓸 수 있게 따로 둔다
+        r = seg[seg["분류"] == "이상"].sort_values("최대 |z|", ascending=False).iloc[0]
+        f["가장 큰 이상 구간"] = {"시작": f"{r['시작']:%Y-%m-%d %H}시", "끝": f"{r['끝']:%Y-%m-%d %H}시",
+                             "분류": r["분류"], "방향": r["방향"], "최대 z": float(r["최대 |z|"])}
     if len(seg):
         top = seg.reindex(seg["최대 |z|"].sort_values(ascending=False).index).head(10)
         f["구간"] = []

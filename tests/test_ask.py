@@ -89,6 +89,38 @@ class AskTest(unittest.TestCase):
         st = planner.RulePlanner().plan("2026년 봄 수요", d, date(2026, 12, 17))["분석"][0]
         self.assertEqual(st["시작"], "2026-03-01")  # 해를 말했으면 옮기지 않음
 
+    def test_claude_failure_falls_back_to_rules(self):
+        class Broken:
+            beta = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(RuntimeError("API 529 overloaded"))))
+        text, plan = answer("2025년 3월 수요 요약", fake_data(), date(2026, 12, 16), Broken())
+        self.assertIn("Claude 계획이 실패해 규칙 계획기로 계획함", text)
+        self.assertIn("Claude 문장 쓰기가 실패해 정해진 문장으로 답함", text)
+        self.assertIn("2025-03-01~2025-03-31 전국 수요는 평균", text)
+
+    def test_analysis_error_does_not_stop_answer(self):
+        from analyst.ask import analyses
+        old = analyses.RUN["요약"]
+        import analyst.ask.__main__ as m
+        m.RUN["요약"] = lambda *a, **k: (_ for _ in ()).throw(KeyError("칸"))
+        try:
+            text, _ = answer("2025년 3월 수요 요약", fake_data(), date(2026, 12, 16))
+        finally:
+            m.RUN["요약"] = old
+        self.assertIn("요약 분석(2025-03-01~2025-03-31)이 실패했습니다: KeyError", text)
+
+    def test_biggest_anomaly_outside_top10_table(self):
+        # 공휴일 구간이 |z| 상위 10개를 다 채워도 답 문장은 가장 큰 「이상」 구간을 쓴다(예전에는 멈춤)
+        f = {"이상 시간": 2, "이상 구간 수": 1, "공휴일(정상) 시간": 50,
+             "구간": [{"시작": "2025-01-28 10시", "끝": "2025-01-28 12시", "분류": "공휴일(정상)", "방향": "낮음", "최대 z": 5.0}],
+             "가장 큰 이상 구간": {"시작": "2025-01-09 11시", "끝": "2025-01-09 12시", "분류": "이상", "방향": "높음", "최대 z": 2.6}}
+        st = {"종류": "이상", "시작": date(2025, 1, 1), "끝": date(2025, 1, 31)}
+        self.assertIn("2025-01-09 11시~2025-01-09 12시(높음, 최대 z 2.60)", narrator.sentence(st, f, [""]))
+
+    def test_check_drops_unknown_kind(self):
+        steps, notes = planner.check({"분석": [{"종류": "주가", "시작": "2025-01-01", "끝": "2025-01-02"}]}, fake_data())
+        self.assertEqual(steps, [])
+        self.assertIn("모르는 분석 종류", notes[0])
+
     def test_rule_planner_says_when_it_cannot(self):
         p = planner.RulePlanner().plan("삼성전자 주가 알려줘", fake_data(), date(2026, 12, 16))
         self.assertFalse(p["답할_수_있음"])

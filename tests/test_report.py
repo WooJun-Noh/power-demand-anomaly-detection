@@ -44,6 +44,24 @@ class TestReport(unittest.TestCase):
         self.assertIn("2025-04-09(수) 확정 판정", text)
         self.assertIn("| 10~12시 | 이상 | 높음 |", text)
 
+    def test_collect_failure_is_shown_on_top(self):
+        x = fake_demand(spike_day="2025-05-07")
+        text = report.build(x[:"2025-05-07 23:00"], "2025-05-07", collect_failed=True)
+        self.assertIn("수집이 일부 실패했습니다", text.split("## 하루 요약")[0])
+        self.assertNotIn("수집이 일부 실패", report.build(x[:"2025-05-07 23:00"], "2025-05-07"))
+
+    def test_scale_default_unchanged_and_hour_scale_differs_by_hour(self):
+        # 기본(global)은 전체 기간 차이의 표준편차 하나, hour는 시각마다 다른 값
+        import detect
+        x = fake_demand(spike_day="2025-05-07")
+        g = detect.classify(x, "", scale="global")
+        h = detect.classify(x, "", scale="hour")
+        self.assertEqual((g["차이"] / g["z"]).dropna().round(6).nunique(), 1)
+        self.assertGreater((h["차이"] / h["z"]).dropna().round(6).nunique(), 1)
+        self.assertTrue(g.equals(detect.classify(x, "")))
+        with self.assertRaises(ValueError):
+            detect.classify(x, "", scale="day")
+
     def test_too_little_history(self):
         x = fake_demand(weeks=2)
         text = report.build(x, "2025-03-12")

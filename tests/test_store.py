@@ -22,16 +22,27 @@ class TestStore(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_demand_hour_mean_needs_10_samples(self):
-        items = [{"baseDatetime": f"20261216{h:02d}{m:02d}00", "currPwrTot": 1000 * h + m}
+    def test_demand_hour_mean_needs_9_samples(self):
+        items = [{"baseDatetime": f"20261216{h:02d}{m:02d}00", "currPwrTot": 1000 * (h + 1) + m}
                  for h in (0, 1) for m in range(0, 60, 5)]
         items = items[:12 + 7]  # 1시는 7개뿐
         d = self.root / "raw" / "kpx_today"
         d.mkdir(parents=True)
         (d / "2026-12-16.json").write_text(json.dumps({"pages": [page(items)]}), encoding="utf-8")
         s = store.load_demand(self.root)
-        self.assertAlmostEqual(s[pd.Timestamp("2026-12-16 00:00")], 27.5)
+        self.assertAlmostEqual(s[pd.Timestamp("2026-12-16 00:00")], 1027.5)
         self.assertTrue(pd.isna(s[pd.Timestamp("2026-12-16 01:00")]))
+
+    def test_demand_drops_bad_rows_and_duplicates(self):
+        items = [{"baseDatetime": f"2026121610{m:02d}00", "currPwrTot": 70000} for m in range(0, 60, 5)]
+        items += [{"baseDatetime": "2026121610xx00", "currPwrTot": 1},      # 시각을 못 읽음
+                  {"baseDatetime": "20261216100500", "currPwrTot": 0},      # 0은 값이 아님(같은 시각 앞 줄을 덮지 않음)
+                  {"baseDatetime": "20261216101000", "currPwrTot": None}]   # 빈 값
+        d = self.root / "raw" / "kpx_today"
+        d.mkdir(parents=True)
+        (d / "2026-12-16.json").write_text(json.dumps({"pages": [page(items)]}), encoding="utf-8")
+        s = store.load_demand(self.root)
+        self.assertEqual(s[pd.Timestamp("2026-12-16 10:00")], 70000)
 
     def test_weather_sum_sunshine_mean_temp_then_average_stations(self):
         def st(stn, ss, ta):

@@ -37,9 +37,13 @@ def _segments(d, status):
 
 
 def build(collected, history=None, weather=None, days=DAYS, reports=()):
-    """collected: 쌓인 시간별 수요, history: 앞에 이을 연간 수요(z의 분모용)."""
+    """collected: 쌓인 시간별 수요, history: 앞에 이을 연간 수요(z의 분모용).
+
+    「마지막 자료」는 값이 있는 마지막 시각이다. 화면은 「갱신」(이 파일을 만든 때)과 견줘, 수집이 멈췄는데도
+    옛 자료가 최신처럼 보이지 않게 한다.
+    """
     if collected.dropna().empty:
-        return {"갱신": now_kst().isoformat(timespec="minutes"), "시간": [], "날": [], "구간": [],
+        return {"갱신": now_kst().isoformat(timespec="minutes"), "마지막 자료": None, "시간": [], "날": [], "구간": [],
                 "보고서": sorted(reports)}
     x = store.with_history(collected, history)
     last = collected.dropna().index.max().normalize()
@@ -67,8 +71,19 @@ def build(collected, history=None, weather=None, days=DAYS, reports=()):
             "판정불가": int((d["분류"] == "판정 불가").sum()),
         })
         segs += _segments(d, status)
-    return {"갱신": now_kst().isoformat(timespec="minutes"), "시간": hours, "날": day_rows,
-            "구간": segs, "보고서": sorted(reports)}
+    return {"갱신": now_kst().isoformat(timespec="minutes"),
+            "마지막 자료": f"{collected.dropna().index.max():%Y-%m-%dT%H}",
+            "시간": hours, "날": day_rows, "구간": segs, "보고서": sorted(reports)}
+
+
+def sources(root):
+    """원천마다 가장 최근 파일의 날짜 — 어느 원천이 멈췄는지 화면에서 보이게."""
+    out = {}
+    for d in sorted((Path(root) / "raw").glob("*")):
+        files = sorted(f.stem for f in d.glob("*.json*"))
+        if files:
+            out[d.name] = files[-1]
+    return out
 
 
 def answers(root, n=20):
@@ -85,12 +100,17 @@ def main(argv=None):
     p.add_argument("--collected", type=Path, required=True)
     p.add_argument("--history", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--collect-status", choices=["success", "failure", "cancelled", "skipped"],
+                   help="이번 실행의 수집 단계 결과(워크플로가 넘김). 실패면 화면에 알림")
     a = p.parse_args(argv)
     hist = anomaly.load_year_csv(a.history) if a.history else None
     weather = store.load_weather(a.collected)
     reports = [f.stem for f in (a.collected / "reports").glob("*.md")]
     data = build(store.load_demand(a.collected), hist, None if weather.empty else weather, reports=reports)
     data["답"] = answers(a.collected)
+    data["원천"] = sources(a.collected)
+    if a.collect_status:
+        data["수집"] = a.collect_status
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / "summary.json"
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

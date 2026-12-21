@@ -17,7 +17,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from ..sources import kma_asos, kpx_gen, kpx_smp
-from ..sources.base import http_get_json, saved
+from ..sources.base import http_get_json, saved, saved_rows
 
 MAX_SMP_DAYS = 62
 MAX_ASOS_DAYS = 7
@@ -57,9 +57,9 @@ def wanted(plan, data, root, today):
                 # 예측은 실제 수요와 견줄 수 있는 날만 받는다
                 smp += [d for d in days if d <= today + timedelta(days=1)
                         and (st["종류"] == "가격" or d in have_demand)
-                        and not saved(root, kpx_smp.NAME, d.isoformat())]
+                        and not saved_rows(root, kpx_smp.NAME, d.isoformat())]
             if st["종류"] == "발전원":
-                gen += [d for d in days if d < today and not saved(root, kpx_gen.NAME, d.isoformat())]
+                gen += [d for d in days if d < today and not saved_rows(root, kpx_gen.NAME, d.isoformat())]
             if st["종류"] in WEATHER_KINDS:
                 asos += [d for d in days if d in have_demand and d not in have_weather and d < today
                          and not saved(root, kma_asos.NAME, d.isoformat())]

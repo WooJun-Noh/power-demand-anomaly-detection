@@ -49,9 +49,13 @@ def load_demand(root):
     for rec in recs:
         for page in rec.get("pages", []):
             for it in _items(page):
-                if it.get("baseDatetime"):
-                    rows.append((pd.to_datetime(str(it["baseDatetime"]), format="%Y%m%d%H%M%S"),
-                                 _num(it.get("currPwrTot"))))
+                t = pd.to_datetime(str(it.get("baseDatetime", "")), format="%Y%m%d%H%M%S", errors="coerce")
+                v = _num(it.get("currPwrTot"))
+                # 시각을 읽을 수 없거나 값이 0 이하 · 비어 있는 줄은 버린다(한 줄 때문에 전체 읽기가 멈추거나
+                # 0이 시간 평균을 끌어내려 「이상 · 낮음」으로 보이지 않게). 같은 시각이 여러 번 오면 나중 줄을 쓴다
+                if pd.isna(t) or not v > 0:
+                    continue
+                rows.append((t, v))
     if not rows:
         return pd.Series(dtype=float)
     s = pd.Series(dict(rows)).sort_index()

@@ -255,8 +255,11 @@ def check(plan, data):
             a, b = date.fromisoformat(st["시작"]), date.fromisoformat(st["끝"])
             a2 = date.fromisoformat(st["비교_시작"]) if st.get("비교_시작") else None
             b2 = date.fromisoformat(st["비교_끝"]) if st.get("비교_끝") else None
-        except ValueError:
+        except (ValueError, TypeError, KeyError):
             notes.append(f"날짜를 읽지 못해 뺀 분석: {st}")
+            continue
+        if st.get("종류") not in KINDS:
+            notes.append(f"모르는 분석 종류라 뺌: {st.get('종류')}")
             continue
         if a > b:
             a, b = b, a
