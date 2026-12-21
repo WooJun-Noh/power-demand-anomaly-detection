@@ -18,14 +18,12 @@
 데이터는 part2_building/data/에 있어야 한다(2편 스크립트를 한 번 돌리면 내려받아진다).
 """
 
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
 import detect
 from check_holiday_near import BANDS, day_distance
-from check_lead import COUNTRY, DATA, HOURS, country_of
+from check_lead import DATA, HOURS, country_of
 
 NS = [0, 1, 2, 3]
 SCOPES = ["모두", "주말만"]

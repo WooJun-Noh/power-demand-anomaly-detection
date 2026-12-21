@@ -33,6 +33,15 @@ class DashboardTest(unittest.TestCase):
         hit = [r for r in d["시간"] if r[0] == "2026-12-08T10"][0]
         self.assertEqual(hit[4], "이상")
         self.assertTrue(any(s["시작"] == "2026-12-08T10" and s["판정"] == "잠정" for s in d["구간"]))
+        self.assertEqual(d["마지막 자료"], "2026-12-09T23")  # 화면이 「갱신」과 견줘 멈춘 수집을 알림
+
+    def test_sources_last_file(self):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        for name, day in (("kpx_today", "2026-12-20.json"), ("kpx_today", "2026-12-21.json"), ("kma_asos", "2026-12-19.jsonl")):
+            (root / "raw" / name).mkdir(parents=True, exist_ok=True)
+            (root / "raw" / name / day).write_text("{}", encoding="utf-8")
+        self.assertEqual(dashboard.sources(root), {"kma_asos": "2026-12-19", "kpx_today": "2026-12-21"})
 
 
 if __name__ == "__main__":

@@ -65,6 +65,7 @@ jobs:
         run: pip install -q pandas numpy holidays
 
       - name: 수집
+        id: collect
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KPX_NOW_URL: ${{ vars.KPX_NOW_URL }}
@@ -84,18 +85,23 @@ jobs:
           echo "MODE=$MODE" >> "$GITHUB_ENV"
           python -m analyst.collect "${ARGS[@]}"
 
+      # 수집이 일부 실패해도 받은 자료로 보고서 · 요약은 낸다. 다만 수집 결과를 넘겨 보고서 맨 위와 화면에 실패를 알리고,
+      # 이 실행 자체는 실패로 끝난다(수집 단계가 실패했으므로). 같은 날 뒤 회차가 받으면 보고서를 다시 쓴다.
       - name: 어제 보고서
         if: always() && env.MODE == 'daily'
         env:
           IN_DATE: ${{ inputs.date }}
+          COLLECT: ${{ steps.collect.outcome }}
         run: |
-          ARGS=(--collected store --history analyst/history/kpx_2025.csv --out store/reports)
+          ARGS=(--collected store --history analyst/history/kpx_2025.csv --out store/reports --collect-status "$COLLECT")
           if [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
           python -m analyst.report "${ARGS[@]}"
 
       - name: 대시보드 요약
         if: always()
-        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard
+        env:
+          COLLECT: ${{ steps.collect.outcome }}
+        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
 
       - name: data 브랜치에 올리기
         if: always()

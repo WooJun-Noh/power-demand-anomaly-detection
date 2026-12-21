@@ -7,7 +7,7 @@ GEN_URL · GEN_DATE_PARAM을 넣어 바꾼다. 응답은 해석하지 않고 그
 
 import os
 
-from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw, saved
+from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw, saved_rows
 
 NAME = "kpx_gen"
 SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
@@ -18,7 +18,8 @@ FUELS = {"fuelPwr1": "수력", "fuelPwr2": "유류", "fuelPwr3": "유연탄", "f
 
 
 def done(root, day):
-    return saved(root, NAME, day.isoformat())
+    """행이 든 응답을 받았으면 끝. 0건으로 온 날은 뒤 회차가 다시 받는다."""
+    return saved_rows(root, NAME, day.isoformat())
 
 
 def fetch_day(root, key, d, get=http_get_json, keep_empty=True):

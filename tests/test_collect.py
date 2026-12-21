@@ -175,15 +175,35 @@ class TestCli(unittest.TestCase):
 
     def test_daily_skips_sources_already_saved(self):
         root = tempfile.mkdtemp()
-        for name, day in (("kma_asos", "2026-12-15"), ("kpx_solar", "2026-12-15"), ("kpx_smp", "2026-12-16"), ("kpx_gen", "2026-12-15")):
+        full = json.dumps({"pages": [{"response": {"body": {"totalCount": "3"}}}]})
+        for name, day in (("kma_asos", "2026-12-15"), ("kpx_solar", "2026-12-15"), ("kpx_smp", "2026-12-15"),
+                          ("kpx_smp", "2026-12-16"), ("kpx_gen", "2026-12-15")):
             p = Path(root) / "raw" / name
-            p.mkdir(parents=True)
-            (p / f"{day}.jsonl").write_text("{}\n", encoding="utf-8")
+            p.mkdir(parents=True, exist_ok=True)
+            (p / f"{day}.jsonl").write_text(full + "\n", encoding="utf-8")
         os.environ[base.KEY_ENV] = "K"
         try:
             self.assertEqual(collect.main(["daily", "--out", root, "--date", "2026-12-15"]), 0)
         finally:
             os.environ.pop(base.KEY_ENV, None)
+
+    def test_empty_answer_is_not_done(self):
+        # 아침 회차가 0건을 받아 저장했어도 그날 뒤 회차가 다시 받게 한다
+        from analyst.sources import kpx_gen, kpx_smp, kpx_solar
+        root = tempfile.mkdtemp()
+        empty = json.dumps({"pages": [{"response": {"body": {"totalCount": "0"}}}]})
+        full = json.dumps({"pages": [{"response": {"body": {"totalCount": "288"}}}]})
+        day = date(2026, 12, 15)
+        for name in ("kpx_gen", "kpx_solar", "kpx_smp"):
+            p = Path(root) / "raw" / name
+            p.mkdir(parents=True)
+            (p / "2026-12-15.jsonl").write_text(empty + "\n", encoding="utf-8")
+        self.assertFalse(kpx_gen.done(root, day))
+        self.assertFalse(kpx_solar.done(root, day))
+        self.assertFalse(kpx_smp.done(root, day))
+        with (Path(root) / "raw" / "kpx_gen" / "2026-12-15.jsonl").open("a", encoding="utf-8") as f:
+            f.write(full + "\n")  # 뒤 회차가 행이 든 응답을 덧붙임
+        self.assertTrue(kpx_gen.done(root, day))
 
     def test_plugins_are_found_by_schedule(self):
         self.assertEqual([m.NAME for m in collect.plugins("hourly")], ["kpx_now", "kpx_today"])

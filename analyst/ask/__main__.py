@@ -27,16 +27,28 @@ def answer(question, data, today, cl=None, fetcher=None):
     """
     usage = llm.Usage()
     planner = ClaudePlanner(cl, usage) if cl else StubPlanner()
-    plan = planner.plan(question, data, today)
     got = []
+    try:
+        plan = planner.plan(question, data, today)
+    except Exception as err:  # noqa: BLE001 — Claude API 오류 · 거절 · 잘린 응답이면 규칙 계획기로 계획한다
+        got.append(f"Claude 계획이 실패해 규칙 계획기로 계획함({_short(err)})")
+        planner = StubPlanner()
+        plan = planner.plan(question, data, today)
     if fetcher and plan.get("답할_수_있음", True):
-        new, got = fetcher(plan, data)
-        data = new or data
+        try:
+            new, fetched = fetcher(plan, data)
+            got += fetched
+            data = new or data
+        except Exception as err:  # noqa: BLE001 — 받기가 실패해도 있는 자료로 답한다
+            got.append(f"빠진 날 받기가 실패해 있는 자료로 답함({_short(err)})")
     steps, notes = check(plan, data) if plan.get("답할_수_있음", True) else ([], [])
     notes = got + notes
     sections = []
     for st in steps:
-        facts, lines = RUN[st["종류"]](data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
+        try:
+            facts, lines = RUN[st["종류"]](data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
+        except Exception as err:  # noqa: BLE001 — 한 분석이 실패해도 나머지 분석과 보고서는 낸다
+            facts, lines = None, [f"{st['종류']} 분석({st['시작']}~{st['끝']})이 실패했습니다: {_short(err)}"]
         sections.append((st, facts, lines))
     lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST · 계획: {planner.name}_", "", "## 답", ""]
     if not plan.get("답할_수_있음", True):
@@ -65,6 +77,10 @@ def answer(question, data, today, cl=None, fetcher=None):
     return "\n".join(lines), plan
 
 
+def _short(err):
+    return f"{type(err).__name__}: " + " ".join(str(err).split())[:160]
+
+
 def slug(q):
     return re.sub(r"[^0-9A-Za-z가-힣]+", "-", q).strip("-")[:40]
 
@@ -78,12 +94,12 @@ def main(argv=None):
     a = p.parse_args(argv)
     cl = None if a.stub else llm.client()
     today = now_kst().date()
-    fetcher = None
-    if a.collected is not None:
-        def fetcher(plan, data):
-            changed, notes = fill(plan, data, a.collected, service_key(), today)
-            return (data_mod.load(a.collected) if changed else None), notes
-    text, _ = answer(a.question, data_mod.load(a.collected), today, cl, fetcher)
+
+    def fetcher(plan, data):
+        changed, notes = fill(plan, data, a.collected, service_key(), today)
+        return (data_mod.load(a.collected) if changed else None), notes
+
+    text, _ = answer(a.question, data_mod.load(a.collected), today, cl, fetcher if a.collected is not None else None)
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / f"{now_kst():%Y-%m-%d-%H%M}-{slug(a.question)}.md"
     path.write_text(text, encoding="utf-8")

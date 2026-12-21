@@ -107,7 +107,7 @@
   <section class="panel" aria-labelledby="h-about">
     <h2 id="h-about">이 화면에 대해</h2>
     <ul class="note">
-      <li>수요: 한국전력거래소 「오늘전력수급현황」 5분 값을 시간마다 평균(한 시간에 10개 미만이면 비움). 날씨: 기상청 ASOS 97개 지점 평균.</li>
+      <li>수요: 한국전력거래소 「오늘전력수급현황」 5분 값을 시간마다 평균(한 시간 12개 중 9개 미만이면 비움). 날씨: 기상청 ASOS 97개 지점 평균.</li>
       <li>판정은 detect.py 방법 A(같은 요일·같은 시각 중앙값 기준선, |z| ≥ 2.5, 공휴일은 따로). 비교할 같은 요일이 3주 모이기 전까지는 「판정 불가」입니다.</li>
       <li>자료는 GitHub Actions가 저장소의 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection/tree/data">data 브랜치</a>에 쌓고, 이 화면은 그 요약(dashboard/summary.json)만 읽습니다.</li>
       <li>CSV를 직접 넣어 진단하는 화면은 <a href="./">여기</a>에 있습니다.</li>
@@ -144,7 +144,18 @@ async function load() {
     return;
   }
   const up = DATA["갱신"] ? DATA["갱신"].replace("T", " ").replace("+09:00", "") : "?";
-  $("status").textContent = `마지막 갱신 ${up} (KST)`;
+  // 요약 파일은 실행마다 새로 쓰이므로 「갱신」만 보면 수집이 멈춰도 최신처럼 보인다. 수요 자료의 마지막 시각을 함께 보인다
+  const lastData = DATA["마지막 자료"];
+  const warn = [];
+  let text = `마지막 갱신 ${up} (KST)`;
+  if (lastData) {
+    text += ` · 수요 자료는 ${lastData.replace("T", " ")}시까지`;
+    const lag = (parseT(up.slice(0, 10) + "T" + up.slice(11, 13)) - parseT(lastData)) / 36e5;
+    if (lag >= 3) warn.push(`수요 자료가 ${Math.floor(lag)}시간째 새로 들어오지 않았습니다`);
+  }
+  if (DATA["수집"] === "failure" || DATA["수집"] === "cancelled") warn.push("이번 수집 실행에서 실패한 원천이 있습니다");
+  if (warn.length) { text += " · ⚠ " + warn.join(" · "); $("status").classList.add("err"); }
+  $("status").textContent = text;
   const ans = DATA["답"] || [];
   if (ans.length) $("answers").innerHTML = ans.map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].slice(0, 16))}</span></li>`).join("");
   if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; return; }

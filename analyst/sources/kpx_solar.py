@@ -1,10 +1,15 @@
 """한국전력거래소 지역별 시간별 태양광 발전량(공공데이터포털 15103243) — 하루치를 날짜로 받는다."""
 
-from .base import fetch_all_pages, http_get_json, now_kst, save_raw
+from .base import fetch_all_pages, http_get_json, now_kst, save_raw, saved_rows
 
 NAME = "kpx_solar"
 SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
 URL = "https://apis.data.go.kr/B552115/PvAmountByLocHr/getPvAmountByLocHr"
+
+
+def done(root, day):
+    """행이 든 응답을 받았으면 끝. 0건으로 온 날은 뒤 회차가 다시 받는다(그때마다 줄이 하나 더 붙음)."""
+    return saved_rows(root, NAME, day.isoformat())
 
 
 def _total(pages):

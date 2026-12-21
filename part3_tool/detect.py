@@ -139,13 +139,26 @@ def weekly_ratio(x: pd.Series, gap: int = WEEK_GAP) -> pd.Series:
     return x / x.rolling(WEEK_HOURS, center=True, min_periods=WEEK_HOURS - gap).mean()
 
 
+SCALES = ("global", "hour")  # z의 분모: 전체 기간 차이의 표준편차(기본) · 시각(0~23시)마다 따로 낸 표준편차(비교용)
+
+
+def residual_scale(diff: pd.Series, scale: str = "global") -> pd.Series:
+    """z의 분모. global은 전체 기간 차이의 표준편차 하나(2편 · 1년 실행과 같은 기본값),
+    hour는 같은 시각(0~23시)끼리 낸 표준편차 — 시각마다 흔들림이 다른 것을 따로 재 보려는 비교용(check_scale.py)."""
+    if scale == "global":
+        return pd.Series(diff.std(), index=diff.index)
+    if scale == "hour":
+        return diff.groupby(diff.index.hour).transform("std")
+    raise ValueError(f"모르는 scale: {scale} (global · hour)")
+
+
 def classify(x: pd.Series, country: str = "KR", subdiv=None, k: float = K,
-             weeks: int = WEEKS) -> pd.DataFrame:
-    """시간마다 기준선 · z · 분류 · 이유를 붙인 표를 돌려준다."""
+             weeks: int = WEEKS, scale: str = "global") -> pd.DataFrame:
+    """시간마다 기준선 · z · 분류 · 이유를 붙인 표를 돌려준다. scale은 z의 분모(residual_scale)."""
     d = pd.DataFrame({"값": x})
     d["기준선"] = how_baseline(x, weeks, min(MIN_WEEKS, weeks))
     d["차이"] = d["값"] - d["기준선"]
-    d["z"] = d["차이"] / d["차이"].std()
+    d["z"] = d["차이"] / residual_scale(d["차이"], scale)
     d["공휴일"] = holiday_names(d.index, country, subdiv)
 
     hit = d["z"].abs().ge(k)
@@ -277,6 +290,8 @@ def main() -> None:
                         "W: 「이상 · 높음」에 그날 일조가 앞뒤 4주 같은 요일보다 적었으면 그 차이를 붙인다")
     p.add_argument("--method", choices=["A", "W"], default="A",
                    help="A: 사용량 그대로(기본) · W: 그 주 평균에 대한 비율로 나눈 뒤 A")
+    p.add_argument("--scale", choices=SCALES, default="global",
+                   help="z의 분모. global: 전체 기간 차이의 표준편차(기본 · 검증된 값) · hour: 시각마다 따로(비교용, check_scale.py)")
     p.add_argument("--week-gap", type=int, default=WEEK_GAP,
                    help="방법 W에서 한 주 168시간 중 몇 시간까지 비어도 주 평균을 낼지(17일차 고른 값 120)")
     a = p.parse_args()
@@ -284,7 +299,7 @@ def main() -> None:
     x = to_series(read_any(a.csv), a.time, a.value)
     if a.method == "W":
         x = weekly_ratio(x, a.week_gap)
-    d = classify(x, a.country, a.subdiv, a.k)
+    d = classify(x, a.country, a.subdiv, a.k, scale=a.scale)
     if a.method == "W":
         d = note_week_holiday(d)
         if a.asos:  # W에는 A의 z로 낸 기울기(일조 몫 · 기온 몫)를 쓰지 않고 그날 일조차만 적는다

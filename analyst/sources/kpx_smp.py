@@ -9,7 +9,7 @@
 import os
 from datetime import timedelta
 
-from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw, saved
+from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw, saved_rows
 
 NAME = "kpx_smp"
 SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
@@ -18,8 +18,8 @@ DATE_PARAM = "date"
 
 
 def done(root, day):
-    """오늘(day+1) 예측까지 받았으면 끝."""
-    return saved(root, NAME, (day + timedelta(days=1)).isoformat())
+    """어제와 오늘(day+1) 둘 다 행이 든 응답을 받았으면 끝. 0건으로 온 날은 뒤 회차가 다시 받는다."""
+    return all(saved_rows(root, NAME, d.isoformat()) for d in (day, day + timedelta(days=1)))
 
 
 def fetch_day(root, key, d, get=http_get_json, keep_empty=True):
@@ -41,6 +41,6 @@ def fetch_day(root, key, d, get=http_get_json, keep_empty=True):
 def collect(root, key, day, get=http_get_json):
     out = []
     for d in (day, day + timedelta(days=1)):
-        if not saved(root, NAME, d.isoformat()):
+        if not saved_rows(root, NAME, d.isoformat()):
             out.append(str(fetch_day(root, key, d, get=get)))
     return f"{NAME}: 저장 {', '.join(out)}"

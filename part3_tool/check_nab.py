@@ -73,7 +73,7 @@ def main(folder: Path) -> None:
     print(f"30분 값 {len(raw):,}개({raw.index.min()} ~ {raw.index.max()}) · 30분 빈 값 {int(raw.isna().sum())}개"
           f" · 1시간으로 묶은 {len(d):,}시간 · 1시간 빈 값 {int(miss.sum())}시간")
     print(f"표시 구간 {len(win)}개 · 구간 안 {int(truth.sum()):,}시간({truth.mean():.1%}) · 표시 시각 {len(lab)}개")
-    print(f"A 분류 — " + " · ".join(f"{k} {v:,}" for k, v in d["분류"].value_counts().items()))
+    print("A 분류 — " + " · ".join(f"{k} {v:,}" for k, v in d["분류"].value_counts().items()))
 
     print("\n1) 가장 가까운 빈 값까지의 거리별(check_gap.py와 같은 표)")
     dist = gap_distance(miss)

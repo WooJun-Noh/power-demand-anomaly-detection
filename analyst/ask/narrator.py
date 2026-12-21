@@ -57,7 +57,7 @@ def sentence(st, f, lines):
         if not f["이상 시간"]:
             s = f"{span}에는 앞뒤 4주 같은 요일·같은 시각보다 2.5표준편차 넘게 벗어난 시간(공휴일 제외)이 없었습니다."
         else:
-            top = next(g for g in f["구간"] if g["분류"] == "이상")
+            top = f["가장 큰 이상 구간"]
             s = (f"{span}에 평소와 다르게 쓴 시간은 {f['이상 시간']}시간({f['이상 구간 수']}개 구간)이고, "
                  f"가장 크게 벗어난 이상 구간은 {top['시작']}~{top['끝']}({top['방향']}, 최대 z {top['최대 z']:.2f})입니다.")
         if f["공휴일(정상) 시간"]:
@@ -99,13 +99,20 @@ def template(question, sections):
     return " ".join(sentence(st, f, lines) for st, f, lines in sections)
 
 
+def _short(err):
+    return f"{type(err).__name__}: " + " ".join(str(err).split())[:160]
+
+
 class ClaudeNarrator:
     def __init__(self, cl, usage):
         self.cl, self.usage = cl, usage
 
     def write(self, question, sections):
         body = "\n\n".join("\n".join(lines) for _, _, lines in sections)
-        ans = llm.ask_json(self.cl, self.usage, SYSTEM, f"질문: {question}\n\n분석 결과:\n{body}", SCHEMA)["답"]
+        try:
+            ans = llm.ask_json(self.cl, self.usage, SYSTEM, f"질문: {question}\n\n분석 결과:\n{body}", SCHEMA)["답"]
+        except Exception as err:  # noqa: BLE001 — API 오류 · 거절 · 잘린 응답 · 모양이 다른 JSON
+            return template(question, sections), f"Claude 문장 쓰기가 실패해 정해진 문장으로 답함({_short(err)})"
         bad = unknown_numbers(ans, body + "\n" + question)
         if bad:
             return template(question, sections), f"Claude 문장에 분석 결과에 없는 숫자({', '.join(bad[:5])})가 있어 정해진 문장으로 바꿈"

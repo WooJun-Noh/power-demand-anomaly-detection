@@ -105,6 +105,31 @@ def saved(root, source, day):
     return (Path(root) / "raw" / source / f"{day}.jsonl").exists()
 
 
+def saved_rows(root, source, day):
+    """그날 파일에 행이 하나라도 든 응답이 있으면 True.
+
+    0건 응답만 저장된 날은 False — 그날 뒤 회차(13:40 · 18:40)가 다시 받게 한다.
+    파일만 보고 건너뛰면 아침에 0건으로 온 날을 그날 다시 시도하지 못한다.
+    """
+    path = Path(root) / "raw" / source / f"{day}.jsonl"
+    if not path.exists():
+        return False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        for page in rec.get("pages", []):
+            try:
+                if int(find_key(page, "totalCount") or 0) > 0:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    return False
+
+
 def save_raw(root, source, day, record):
     """data/raw/<원천>/<YYYY-MM-DD>.jsonl 에 한 줄을 덧붙인다."""
     path = Path(root) / "raw" / source / f"{day}.jsonl"

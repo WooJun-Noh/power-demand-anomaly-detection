@@ -60,7 +60,7 @@ def main(power: Path, asos: Path) -> None:
     print(f"걸린 날 |기온차| 중앙값 {ah:.2f}℃ · 안 걸린 날 {am:.2f}℃ · 차 {ah - am:+.2f}℃")
     print(f"판정: {'기온 몫이 있을 수 있음' if ah > am else '기온 몫 안 보임'}")
 
-    print(f"\n보조(판정에 쓰지 않음)")
+    print("\n보조(판정에 쓰지 않음)")
     print(f"- 기온차(부호) 중앙값 걸린 날 {hit['기온차'].median():+.2f}℃ · 안 걸린 날 {miss['기온차'].median():+.2f}℃")
     less["계절"] = pd.to_datetime(less["날짜"]).dt.month.map(season)
     for s in ("여름", "겨울", "나머지"):

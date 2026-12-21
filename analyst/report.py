@@ -41,10 +41,16 @@ def judgement(d):
     return out
 
 
-def build(x, day, weather=None):
-    """마크다운 문자열을 돌려준다."""
+COLLECT_FAILED = ("> 이 보고서를 낸 실행에서 수집이 일부 실패했습니다. 날씨 이유나 일부 시간이 빠졌을 수 있고, "
+                  "같은 날 뒤 회차(13:40 · 18:40 KST)가 받으면 이 보고서를 다시 씁니다.")
+
+
+def build(x, day, weather=None, collect_failed=False):
+    """마크다운 문자열을 돌려준다. collect_failed면 맨 위에 수집 일부 실패를 알린다."""
     day = pd.Timestamp(day).normalize()
     title = f"# {day:%Y-%m-%d}({WEEKDAY[day.dayofweek]}) 전력수요 보고서"
+    if collect_failed:
+        title += "\n\n" + COLLECT_FAILED
     if x[day:day + pd.Timedelta(hours=23)].notna().sum() == 0:
         return f"{title}\n\n그날 수요 자료가 없습니다.\n"
     d = anomaly.judge_day(x, day, weather)
@@ -85,6 +91,8 @@ def main(argv=None):
     p.add_argument("--asos", type=Path, help="기상청 ASOS 일자료 CSV(날씨 이유)")
     p.add_argument("--date", help="YYYY-MM-DD. 기본은 어제(KST)")
     p.add_argument("--out", type=Path, default=Path("reports"))
+    p.add_argument("--collect-status", choices=["success", "failure", "cancelled", "skipped"],
+                   help="이번 실행의 수집 단계 결과(워크플로가 넘김). 실패면 보고서 맨 위에 알림")
     a = p.parse_args(argv)
 
     day = a.date or (now_kst().date() - timedelta(days=1)).isoformat()
@@ -98,7 +106,7 @@ def main(argv=None):
         weather = anomaly.load_weather(a.asos) if a.asos else None
     else:
         p.error("--demand 또는 --collected 가 필요합니다")
-    text = build(x, day, weather)
+    text = build(x, day, weather, collect_failed=a.collect_status in ("failure", "cancelled"))
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / f"{day}.md"
     path.write_text(text, encoding="utf-8")
