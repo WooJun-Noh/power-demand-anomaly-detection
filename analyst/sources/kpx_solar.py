@@ -21,6 +21,7 @@ def collect(root, key, day, get=http_get_json):
     rec = {"fetched_at": now_kst().isoformat(timespec="seconds"), "date": ymd, "pages": pages}
     if _total(pages) == 0:
         # 날짜를 주면 12/15~19 · 12/10 모두 0건이었다(2026-12-20 확인). 날짜 없이 부르면 무엇을 주는지 함께 남긴다
-        rec["latest"] = fetch_all_pages(URL, {"serviceKey": key, "dataType": "json"}, rows=500, get=get)
+        # 첫 쪽(100줄)만 — 모든 쪽을 받다가 하루 요청 한도를 넘겼다(2026-12-21, HTTP 429)
+        rec["latest"] = [get(URL, {"serviceKey": key, "dataType": "json", "pageNo": 1, "numOfRows": 100})]
     path = save_raw(root, NAME, day.isoformat(), rec)
     return f"{NAME}: 저장 {path}"
