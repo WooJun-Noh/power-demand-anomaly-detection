@@ -103,12 +103,25 @@ class TestSources(unittest.TestCase):
         path = Path(self.root) / "raw" / source / f"{day}.jsonl"
         return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
 
-    def test_solar_requests_the_day(self):
-        get = FakeGet(total=1)
-        kpx_solar.collect(self.root, "K", date(2026, 12, 15), get=get)
-        self.assertEqual(get.calls[0][1]["tradeYmd"], "20261215")
-        rec = self.read_lines("kpx_solar", "2026-12-15")[0]
-        self.assertEqual(rec["date"], "20261215")
+    def test_solar_walks_back_and_stops_at_first_empty_day(self):
+        published = {"20261101", "20261102"}
+
+        def get(url, params):
+            get.calls.append(params["tradeYmd"])
+            n = 432 if params["tradeYmd"] in published else 0
+            return fake_response([{"tradeYmd": params["tradeYmd"]}] if n else [], n)
+        get.calls = []
+        kpx_solar.LOOKBACK, old = 3, kpx_solar.LOOKBACK
+        try:
+            msg = kpx_solar.collect(self.root, "K", date(2026, 11, 4), get=get)
+            self.assertEqual(get.calls, ["20261101", "20261102", "20261103"])  # 11-03이 0건이라 11-04는 묻지 않음
+            self.assertIn("2026-11-01~2026-11-02 2일 저장", msg)
+            self.assertFalse((Path(self.root) / "raw" / "kpx_solar" / "2026-11-03.jsonl").exists())
+            get.calls.clear()
+            kpx_solar.collect(self.root, "K", date(2026, 11, 4), get=get)
+            self.assertEqual(get.calls, ["20261103"])  # 받은 날은 다시 묻지 않음
+        finally:
+            kpx_solar.LOOKBACK = old
 
     def test_smp_asks_yesterday_and_today(self):
         get = FakeGet(total=1)
@@ -116,13 +129,6 @@ class TestSources(unittest.TestCase):
         self.assertEqual([c[1]["date"] for c in get.calls], ["20261215", "20261216"])
         self.assertTrue(get.calls[0][0].endswith("/getSmpWithForecastDemand"))
         self.assertEqual(self.read_lines("kpx_smp", "2026-12-16")[0]["date"], "20261216")
-
-    def test_solar_empty_day_also_saves_latest(self):
-        get = FakeGet(total=0)
-        kpx_solar.collect(self.root, "K", date(2026, 12, 15), get=get)
-        self.assertEqual(len(get.calls), 2)
-        self.assertNotIn("tradeYmd", get.calls[1][1])
-        self.assertIn("latest", self.read_lines("kpx_solar", "2026-12-15")[0])
 
     def test_asos_asks_every_station_for_24_hours(self):
         get = FakeGet(total=24)
@@ -193,8 +199,8 @@ class TestCli(unittest.TestCase):
     def test_daily_skips_sources_already_saved(self):
         root = tempfile.mkdtemp()
         full = json.dumps({"pages": [{"response": {"body": {"totalCount": "3"}}}]})
-        for name, day in (("kma_asos", "2026-12-15"), ("kpx_solar", "2026-12-15"), ("kpx_smp", "2026-12-15"),
-                          ("kpx_smp", "2026-12-16"), ("kpx_gen", "2026-12-15")):
+        for name, day in (("kma_asos", "2026-12-15"), ("kpx_smp", "2026-12-15"),
+                          ("kpx_smp", "2026-12-16"), ("kpx_gen", "2026-12-15"), ("kpx_solar", "2026-12-15")):
             p = Path(root) / "raw" / name
             p.mkdir(parents=True, exist_ok=True)
             (p / f"{day}.jsonl").write_text(full + "\n", encoding="utf-8")
