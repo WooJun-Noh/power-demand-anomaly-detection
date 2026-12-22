@@ -15,9 +15,11 @@ hourly 원천은 collect(root, key), daily 원천은 collect(root, key, day)를 
 
 import argparse
 import importlib
+import json
 import pkgutil
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from . import sources
 from .sources.base import KEY_ENV, now_kst, reachable, saved, service_key
@@ -31,6 +33,27 @@ def plugins(schedule):
         if getattr(mod, "SCHEDULE", None) == schedule and hasattr(mod, "collect"):
             out.append(mod)
     return sorted(out, key=lambda m: m.NAME)
+
+
+# 포털은 현재 · 오늘 수요를 서비스마다 하루 100번까지만 준다. 2026-12-22에 12분마다 100번 받은 뒤 19:48부터
+# 자정까지 HTTP 429로 막혔다. 20분 안에 받은 원천은 건너뛰어 12분 주기 실행에서 24분마다(하루 60번쯤) 받는다.
+# 실패하면 받은 기록이 없으므로 다음 실행이 바로 다시 받는다.
+MIN_GAP = timedelta(minutes=20)
+DAY_END = (23, 40)  # 이 시각부터는 그날 마지막 값을 놓치지 않게 늘 받는다
+
+
+def fetched_recently(root, name, now):
+    """오늘 파일의 마지막 fetched_at이 MIN_GAP 안이면 True."""
+    if (now.hour, now.minute) >= DAY_END:
+        return False
+    for path in (Path(root) / "raw" / name).glob(f"{now:%Y-%m-%d}.json*"):
+        try:
+            last = json.loads(path.read_text(encoding="utf-8").strip().splitlines()[-1])
+            if timedelta(0) <= now - datetime.fromisoformat(last["fetched_at"]) < MIN_GAP:
+                return True
+        except (ValueError, KeyError, IndexError, TypeError):
+            continue  # 읽지 못하면 받는다
+    return False
 
 
 def main(argv=None):
@@ -49,7 +72,12 @@ def main(argv=None):
 
     failed = []
     if a.mode == "hourly":
-        jobs = [lambda m=m: m.collect(a.out, key) for m in plugins("hourly")]
+        jobs = []
+        for m in plugins("hourly"):
+            if fetched_recently(a.out, m.NAME, now_kst()):
+                print(f"{m.NAME}: {MIN_GAP.seconds // 60}분 안에 받음 — 건너뜀(하루 요청 한도)")
+            else:
+                jobs.append(lambda m=m: m.collect(a.out, key))
     else:
         day = date.fromisoformat(a.date) if a.date else now_kst().date() - timedelta(days=1)
         jobs = []

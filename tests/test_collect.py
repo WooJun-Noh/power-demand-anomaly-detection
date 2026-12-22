@@ -89,6 +89,44 @@ class TestReach(unittest.TestCase):
         self.assertEqual(self.check(TimeoutError(), key=""), (0, 0))
 
 
+class TestRequestLimit(unittest.TestCase):
+    """12분마다 실행돼도 하루 100번 한도를 넘지 않는다."""
+
+    def run_day(self, fail_at=()):
+        from datetime import datetime, timedelta
+        from unittest import mock
+        times, start = [], datetime(2026, 12, 22, 0, 1, tzinfo=base.KST)
+        with tempfile.TemporaryDirectory() as root:
+            for i in range(120):
+                now = start + timedelta(minutes=12 * i)
+
+                def get(url, params, now=now, i=i):
+                    if i in fail_at:
+                        raise RuntimeError("timed out")
+                    if url == kpx_today.URL:
+                        times.append(now)
+                    return fake_response([{}], 1)
+                jobs = [mock.Mock(NAME=m.NAME, collect=lambda r, k, m=m: m.collect(r, k, get=get))
+                        for m in (kpx_now, kpx_today)]
+                with mock.patch.object(collect, "plugins", return_value=jobs), \
+                        mock.patch.object(collect, "now_kst", return_value=now), \
+                        mock.patch.object(kpx_now, "now_kst", return_value=now), \
+                        mock.patch.object(kpx_today, "now_kst", return_value=now), \
+                        mock.patch.dict(os.environ, {base.KEY_ENV: "K"}):
+                    self.assertEqual(collect.main(["hourly", "--out", root]), 1 if i in fail_at else 0)
+        return times
+
+    def test_every_other_run_and_last_value_kept(self):
+        times = self.run_day()
+        self.assertLessEqual(len(times), 62)
+        self.assertEqual(times[-1].strftime("%H:%M"), "23:49")
+        self.assertLessEqual(max(b - a for a, b in zip(times, times[1:])).seconds, 24 * 60)
+
+    def test_failed_run_is_retried_by_the_next(self):
+        times = [t.strftime("%H:%M") for t in self.run_day(fail_at=(2,))]
+        self.assertEqual(times[:2], ["00:01", "00:37"])
+
+
 class TestSources(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
