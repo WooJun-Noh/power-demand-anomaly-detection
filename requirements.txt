@@ -5,5 +5,7 @@ holidays
 # 노트북(전력이상탐지.ipynb)의 그림 · 검정
 matplotlib
 scipy
+# 예측 모델(part4_forecast)
+scikit-learn
 # 선택: analyst 질문 기능에서 Claude API를 쓸 때만(ANTHROPIC_API_KEY)
 anthropic
