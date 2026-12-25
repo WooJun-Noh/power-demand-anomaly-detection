@@ -1,12 +1,12 @@
 """예측이 빗나갈 수 있는 범위를 정한다: 지난 예측 열에 아홉이 들어온 폭.
 
-모델이 배우지 않은 기간을 예측했을 때(4단계 검증, 2024-01 ~ 2025-10)의 오차율을 모아, 시각마다 열에 아홉이
+모델이 배우지 않은 기간을 예측했을 때(5단계 검증, 2024-01 ~ 2025-10)의 오차율을 모아, 시각마다 열에 아홉이
 들어오는 폭(%)을 구한다. 공휴일은 날이 적어 시각을 나누지 않고 한 폭을 쓴다. live.py가 error_range.csv를 읽어
 예측에 곱한다.
 
 폭을 정한 날로 폭을 재면 후하게 나온다. 그래서 분기 하나를 빼고 나머지로 폭을 정한 뒤 뺀 분기로 재기를 되풀이한다.
 
-    python part4_forecast/error_range.py    # 폭을 다시 구하고 맞는지 잼, 약 1분 반
+    python part4_forecast/error_range.py    # 폭을 다시 구하고 맞는지 잼, 약 2분 반
 """
 
 from pathlib import Path
@@ -14,7 +14,6 @@ from pathlib import Path
 import pandas as pd
 
 import holiday_hints
-import train
 
 FILE = Path(__file__).with_name("error_range.csv")
 INSIDE = 0.9
@@ -48,16 +47,9 @@ def load() -> pd.Series:
 
 
 def main():
-    import more_years
-    x = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")]).asfreq("h")
-    table = holiday_hints.add(more_years.load_table(), x)
-    edges = ["2024-01-01", "2024-04-01", "2024-07-01", "2024-10-01", "2025-01-01", "2025-04-01", "2025-07-01",
-             "2025-11-01", "2026-01-01"]
-    out = []
-    for a, b in zip(edges, edges[1:]):
-        past = (table.index >= "2022-01-01") & (table.index < a)
-        out.append(holiday_hints.fit_predict(table[past], table[(table.index >= a) & (table.index < b)]))
-    guess = pd.concat(out)
+    import neural
+    table = neural.load_table()
+    guess = neural.walk(table)["평균(5단계)"]
     rate = (table["수요"].reindex(guess.index) - guess).abs() / guess
     known, test = rate[:"2025-10-31"], rate["2025-11-01":]
 
