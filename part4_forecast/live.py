@@ -18,10 +18,11 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import holiday_hints  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
-FIRST_YEAR, LEAVES = 2022, 63  # 3단계 모의고사(more_years.py)에서 고른 값
+FIRST_YEAR = 2022  # 3단계 모의고사(more_years.py)에서 고른 값
 MIN_HOURS = 12     # 하루에 이만큼은 실제 값이 있어야 나머지를 메운다
 MIN_SCORED = 20    # 채점하려면 실제 값이 이만큼 있어야 한다
 
@@ -49,11 +50,12 @@ def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     x = x.reindex(pd.date_range(x.index[0], day + pd.Timedelta(hours=23), freq="h"))
     table = train.make_table(x, None, gfs, drop=False)
     table["연중 며칠째"] = table.index.dayofyear
+    table = holiday_hints.add(table, x)
     today = table.loc[day:]
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
-    model = train.fit_predict(table[:day - pd.Timedelta(hours=1)].dropna(), today, "매일용", LEAVES)
+    model = holiday_hints.fit_predict(table[:day - pd.Timedelta(hours=1)].dropna(), today)
     return pd.DataFrame({"모델": model, "지난주 같은 시각": today["지난주 같은 시각"]}).round(0).astype(int)
 
 
