@@ -55,6 +55,16 @@ class NoFuture(unittest.TestCase):
         a, b = live.predict(x, g, day), live.predict(x2, g, day)
         self.assertEqual(len(a), 24)
         pd.testing.assert_frame_equal(a, b)
+        self.assertTrue(((a["범위 아래"] < a["모델"]) & (a["모델"] < a["범위 위"])).all())
+
+    def test_range_uses_hour_and_holiday(self):
+        import error_range
+        w = error_range.load()
+        idx = pd.date_range("2025-12-24", periods=48, freq="h")
+        s = error_range.spread(idx, w)
+        self.assertEqual(s.iloc[12], w["12"])
+        self.assertTrue((s["2025-12-25"] == w[error_range.HOLIDAY]).all())
+        self.assertFalse(s.isna().any())
 
     def test_fill_gaps_keeps_real_values(self):
         import live

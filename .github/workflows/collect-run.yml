@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  issues: write  # 자동 알림(analyst/alert.py)
 
 jobs:
   collect:
@@ -135,3 +136,11 @@ jobs:
             sleep $((i * 5))
           done
           exit 1
+
+      # 수집이 멈추거나 예측이 크게 빗나가면 이슈로 알린다. 알림이 실패해도 수집 결과는 그대로 둔다.
+      - name: 자동 알림
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m analyst.alert --collected store --github

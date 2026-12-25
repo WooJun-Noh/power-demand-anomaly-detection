@@ -202,10 +202,10 @@ function forecast() {
   if (done.length) lead += ` 지금까지 ${done.length}시간의 평균 오차는 ${fmt(done.reduce((a, r) => a + Math.abs(r[1] - r[2]), 0) / done.length)}MW입니다.`;
   $("fcLead").textContent = lead;
   const line = (c, dash) => `<svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--${c})" stroke-width="2"${dash ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
-  $("fcLegend").innerHTML = `<span>${line("series-2")}모델 예측</span><span>${line("series-1")}실제 수요</span><span>${line("base", 1)}전력거래소 예측</span>`;
-  $("fcNote").textContent = `전날까지의 수요와 전날 15시에 시작한 날씨 예보만으로 ${f["만든 시각"]}에 만든 예측입니다. 전력거래소 예측은 수요를 재는 기준이 다를 수 있어 참고로 봅니다.`;
-  $("fcTable").innerHTML = f["채점"].length ? `<thead><tr><th>지난 예측 채점</th><th class="num">모델 오차</th><th class="num">오차율</th><th class="num">지난주 값 쓰기</th><th class="num">전력거래소</th></tr></thead><tbody>`
-    + f["채점"].slice().reverse().map(r => `<tr><td>${dayLabel(r["날짜"])}</td><td class="num">${fmt(r["모델"])}MW</td><td class="num">${r["오차율"].toFixed(2)}%</td><td class="num">${fmt(r["지난주"])}MW</td><td class="num">${fmt(r["전력거래소"])}MW</td></tr>`).join("") + "</tbody>" : "";
+  $("fcLegend").innerHTML = `<span>${line("series-2")}모델 예측</span>${h[0].length > 4 ? `<span><svg width="22" height="10" aria-hidden="true"><rect width="22" height="10" rx="2" fill="var(--series-2)" opacity=".18"/></svg>열에 아홉이 들어올 범위</span>` : ""}<span>${line("series-1")}실제 수요</span><span>${line("base", 1)}전력거래소 예측</span>`;
+  $("fcNote").textContent = `${h[0].length > 4 ? "옅은 띠는 지난 예측에서 실제 값 열에 아홉이 들어온 폭입니다. " : ""}전날까지의 수요와 전날 15시에 시작한 날씨 예보만으로 ${f["만든 시각"]}에 만든 예측입니다. 전력거래소 예측은 수요를 재는 기준이 다를 수 있어 참고로 봅니다.`;
+  $("fcTable").innerHTML = f["채점"].length ? `<thead><tr><th>지난 예측 채점</th><th class="num">모델 오차</th><th class="num">오차율</th><th class="num">범위 안</th><th class="num">지난주 값 쓰기</th><th class="num">전력거래소</th></tr></thead><tbody>`
+    + f["채점"].slice().reverse().map(r => `<tr><td>${dayLabel(r["날짜"])}</td><td class="num">${fmt(r["모델"])}MW</td><td class="num">${r["오차율"].toFixed(2)}%</td><td class="num">${r["범위 안"] == null ? "-" : r["범위 안"] + "%"}</td><td class="num">${fmt(r["지난주"])}MW</td><td class="num">${fmt(r["전력거래소"])}MW</td></tr>`).join("") + "</tbody>" : "";
   drawForecast();
 }
 
@@ -224,8 +224,11 @@ function drawForecast() {
   for (let v = lo; v <= hi + 1e-6; v += step) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
   for (let h = 0; h < 24; h += 3) g += `<text x="${X(h)}" y="${H - 9}" text-anchor="middle" font-size="11" fill="var(--sub)">${h}시</text>`;
   const done = rows.filter(r => r[2] != null), last = done[done.length - 1];
+  const edge = i => rows.map(r => `${X(r[0]).toFixed(1)} ${Y(r[i]).toFixed(1)}`);  // 12/26까지의 예측에는 범위가 없음
+  const band = rows[0].length > 4 ? `<path d="M${edge(4).concat(edge(5).reverse()).join("L")}Z" fill="var(--series-2)" opacity=".18"/>` : "";
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(f["날짜"])} 시간별 예측과 실제 수요">
     ${g}
+    ${band}
     <path d="${path(3)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
     <path d="${path(1)}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round"/>
     <path d="${path(2)}" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"/>
@@ -238,7 +241,7 @@ function drawForecast() {
     const rect = svg.getBoundingClientRect(), px = (ev.clientX - rect.left) * W / rect.width;
     const r = rows[Math.max(0, Math.min(23, Math.floor((px - m.l) / (W - m.l - m.r) * 24)))], x = X(r[0]);
     xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.setAttribute("visibility", "visible");
-    tip.innerHTML = `${r[0]}시<br>모델 <b>${fmt(r[1])}</b> MW<br>실제 <b>${fmt(r[2])}</b> MW<br>전력거래소 <b>${fmt(r[3])}</b> MW`;
+    tip.innerHTML = `${r[0]}시<br>모델 <b>${fmt(r[1])}</b> MW${r.length > 4 ? `<br>범위 ${fmt(r[4])} ~ ${fmt(r[5])}` : ""}<br>실제 <b>${fmt(r[2])}</b> MW<br>전력거래소 <b>${fmt(r[3])}</b> MW`;
     tip.hidden = false;
     const left = x * rect.width / W;
     tip.style.left = `${left + 12 + tip.offsetWidth > rect.width ? left - tip.offsetWidth - 12 : left + 12}px`;
