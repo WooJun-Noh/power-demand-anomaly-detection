@@ -114,12 +114,15 @@ def forecast(root, demand, official, n=14):
     p = pd.read_csv(files[-1], index_col="시각", parse_dates=True)
     real, kpx = demand.reindex(p.index), official.reindex(p.index)
     out = {"날짜": files[-1].stem, "만든 시각": str(p["만든 시각"].iloc[0]),
-           "시간": [[t.hour, _num(p.at[t, "모델"]), _num(real[t]), _num(kpx[t])] for t in p.index], "채점": []}
+           "시간": [[t.hour, _num(p.at[t, "모델"]), _num(real[t]), _num(kpx[t])]
+                    + ([_num(p.at[t, "범위 아래"]), _num(p.at[t, "범위 위"])] if "범위 아래" in p else []) for t in p.index],
+           "채점": []}
     scores = files[0].with_name("scores.csv")
     if scores.exists():
         for _, r in pd.read_csv(scores).tail(n).iterrows():
             out["채점"].append({"날짜": r["날짜"], "모델": _num(r["모델"]), "지난주": _num(r["지난주 같은 시각"]),
-                              "전력거래소": _num(r["전력거래소 예측"]), "오차율": _num(r["모델 오차율(%)"], 2)})
+                              "전력거래소": _num(r["전력거래소 예측"]), "오차율": _num(r["모델 오차율(%)"], 2),
+                              "범위 안": _num(r.get("범위 안(%)"))})
     return out
 
 

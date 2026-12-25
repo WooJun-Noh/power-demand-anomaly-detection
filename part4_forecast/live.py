@@ -2,7 +2,7 @@
 
 쓰는 값은 전날까지의 수요와 전날 15시에 시작한 예보뿐이다. 자정 뒤 몇 시에 돌아도 예측은 같다.
 data 브랜치의 forecast/ 에 남긴다.
-- <날짜>.csv: 시간별 예측. 한 번 만들면 고치지 않는다
+- <날짜>.csv: 시간별 예측과 열에 아홉이 들어올 범위(error_range.py). 한 번 만들면 고치지 않는다
 - gfs.csv: 그동안 받은 예보
 - scores.csv · README.md: 채점표. 전력거래소가 낸 예측수요(육지 + 제주)도 나란히 잰다
 
@@ -18,6 +18,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import error_range  # noqa: E402
 import holiday_hints  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
@@ -56,7 +57,9 @@ def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     if missing:
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
     model = holiday_hints.fit_predict(table[:day - pd.Timedelta(hours=1)].dropna(), today)
-    return pd.DataFrame({"모델": model, "지난주 같은 시각": today["지난주 같은 시각"]}).round(0).astype(int)
+    width = error_range.spread(today.index, error_range.load())
+    return pd.DataFrame({"모델": model, "지난주 같은 시각": today["지난주 같은 시각"],
+                         "범위 아래": model * (1 - width), "범위 위": model * (1 + width)}).round(0).astype(int)
 
 
 def score(out: Path, actual: pd.Series, official: pd.Series) -> pd.DataFrame:
@@ -71,23 +74,29 @@ def score(out: Path, actual: pd.Series, official: pd.Series) -> pd.DataFrame:
         row = {"날짜": path.stem, "채점한 시간": int(real.notna().sum())}
         row.update({c: p[c].sub(real).abs().mean() for c in ("모델", "지난주 같은 시각", "전력거래소 예측")})
         row["모델 오차율(%)"] = (p["모델"].sub(real).abs() / real).mean() * 100
+        if "범위 아래" in p:  # 2026-12-26까지의 파일에는 범위가 없다
+            row["범위 안(%)"] = real.dropna().between(p["범위 아래"].reindex(real.dropna().index),
+                                                   p["범위 위"].reindex(real.dropna().index)).mean() * 100
         row["만든 시각"] = p["만든 시각"].iloc[0]
         rows.append(row)
     return pd.DataFrame(rows)
 
 
 def write_scores(out: Path, s: pd.DataFrame) -> None:
-    lines = ["# 내일 수요 예측 채점표", "", "평균 절대 오차(MW, 작을수록 잘 맞힘). 자정까지 아는 값만으로 낸 예측을 다음 날 실제 값과 견줍니다.", ""]
+    lines = ["# 내일 수요 예측 채점표", "", "평균 절대 오차(MW, 작을수록 잘 맞힘). 자정까지 아는 값만으로 낸 예측을 다음 날 실제 값과 견줍니다.",
+             "「범위 안에 든 시간」은 함께 낸 범위에 실제 값이 들어온 비율입니다. 90%쯤이면 범위가 알맞은 것입니다.", ""]
     if s.empty:
         lines.append("아직 채점한 날이 없습니다.")
     else:
         s.round(2).to_csv(out / "scores.csv", index=False, encoding="utf-8-sig")
         mean = s.drop(columns=["날짜", "만든 시각"]).mean()
-        lines += ["| 날짜 | 모델 | 지난주 같은 시각 | 전력거래소 예측 | 모델 오차율 | 채점한 시간 | 예측을 만든 시각 |",
-                  "| --- | --- | --- | --- | --- | --- | --- |"]
+        lines += ["| 날짜 | 모델 | 지난주 같은 시각 | 전력거래소 예측 | 모델 오차율 | 범위 안에 든 시간 | 채점한 시간 | 예측을 만든 시각 |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
         for name, r in [(f"평균({len(s)}일)", mean)] + [(r["날짜"], r) for _, r in s[::-1].iterrows()]:
             mw = " | ".join("-" if pd.isna(r[c]) else f"{r[c]:,.0f}" for c in ("모델", "지난주 같은 시각", "전력거래소 예측"))
-            lines.append(f"| {name} | {mw} | {r['모델 오차율(%)']:.2f}% | {r['채점한 시간']:.0f} | {r.get('만든 시각', '')} |")
+            inside = r.get("범위 안(%)")
+            inside = "-" if pd.isna(inside) else f"{inside:.0f}%"
+            lines.append(f"| {name} | {mw} | {r['모델 오차율(%)']:.2f}% | {inside} | {r['채점한 시간']:.0f} | {r.get('만든 시각', '')} |")
     (out / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

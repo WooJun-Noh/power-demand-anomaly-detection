@@ -31,6 +31,7 @@ on:
 
 permissions:
   contents: write
+  issues: write  # 자동 알림(analyst/alert.py)
 
 concurrency:
   # 같은 종류(매시간 · 매일)끼리만 줄을 세운다. 한 묶음으로 두면 기다리던 실행이 새 실행에 밀려 취소된다
