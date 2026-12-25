@@ -181,6 +181,7 @@ def _iso(s):
     return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
 
 
+YEARLY = r"해마다|연도별|해별|매년|연간\s*추|여러\s*해|몇\s*년간|\d+년간|20\d\d년?\s*(?:~|부터|에서)\s*20\d\d년?(?!\s*\d*월)"
 GEN = r"발전원|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광|발전량|비중"
 DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측|" + GEN
 
@@ -194,6 +195,8 @@ class RulePlanner:
         last = data.demand.dropna().index.max().date()
         if re.search(r"SMP|smp|가격|단가|요금|예측", q) and not data.smp["SMP"].dropna().empty:
             last = max(last, data.smp["SMP"].dropna().index.max().date())
+        if re.search(r"예측|전망", q) and len(data.model):
+            last = max(last, data.model.index.max().date())
         if re.search(GEN, q) and not data.gen.dropna(how="all").empty:
             last = max(last, data.gen.dropna(how="all").index.max().date())
         marked = _periods_marked(q, today, last)
@@ -204,6 +207,12 @@ class RulePlanner:
         ps = found or [(last - timedelta(days=27), last)]
         if re.search(r"예측|전망", q):
             kind = "예측"
+        elif re.search(YEARLY, q):
+            kind = "연도별"
+            said = [int(y) for y in re.findall(r"(20\d\d)년?", q)]
+            if len(set(said)) < 2:  # 범위를 말하지 않으면 있는 해 전부
+                said = [data.demand.dropna().index.min().year, last.year]
+            ps, marked = [(date(min(said), 1, 1), date(max(said), 12, 31))], []
         elif re.search(GEN, q):
             kind = "발전원"
         elif re.search(r"SMP|smp|가격|단가|요금|비쌌|비싼|쌌", q):
@@ -237,7 +246,8 @@ def _series(data, kind):
     if kind == "발전원":
         return data.gen.sum(axis=1, min_count=1).dropna()
     if kind == "예측":
-        return pd.concat([data.smp["예측수요"], data.demand], axis=1, join="inner").dropna().iloc[:, 0]
+        both = pd.concat([data.smp["예측수요"], data.demand], axis=1, join="inner").dropna().iloc[:, 0]
+        return pd.concat([both, data.model[~data.model.index.isin(both.index)]]).sort_index() if len(data.model) else both
     return data.demand.dropna()
 
 

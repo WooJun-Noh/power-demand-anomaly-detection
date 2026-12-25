@@ -262,6 +262,34 @@ class FetchTest(unittest.TestCase):
         self.assertIn("하루 전 예측수요는 실제와 평균", text)
         self.assertIn("둘 다 있는 24시간", text)
 
+    def test_model_forecast_answers_today_without_official(self):
+        d = fake_data()
+        idx = pd.date_range("2025-06-30", periods=24, freq="h")
+        d.model = pd.Series(np.where(idx.hour == 18, 70000.0, 60000.0), index=idx)
+        text, _ = answer("오늘 수요 예측은?", d, date(2025, 6, 30))
+        self.assertIn("2025-06-30에 18시에 가장 많은 70,000MW", text)
+        self.assertIn("실제 값이 들어온 24시간", text)
+
+    def test_yearly_trend(self):
+        idx = pd.date_range("2022-01-01", "2024-12-31 23:00", freq="h")
+        d = Data(pd.Series(50000.0 + 1000 * (idx.year - 2022), index=idx), fake_data().weather)
+        text, _ = answer("해마다 수요가 어떻게 변했어?", d, date(2025, 6, 30))
+        self.assertIn("2022년 50,000MW에서 2024년 52,000MW로 4.0% 늘었습니다", text)
+        text, _ = answer("2023년부터 2024년까지 수요 추이", d, date(2025, 6, 30))
+        self.assertIn("2023년 51,000MW에서 2024년 52,000MW", text)
+
+    def test_anomaly_judged_within_its_year(self):
+        """2025년 판정은 다른 해 자료를 붙여도 그대로다."""
+        from analyst.ask.analyses import anomalies
+        idx = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+        x = pd.Series(60000 + 9000 * np.sin(idx.hour / 4) + np.random.default_rng(2).normal(0, 500, len(idx)), index=idx)
+        x.iloc[4000:4005] += 20000
+        old = pd.Series(np.random.default_rng(3).uniform(3e4, 9e4, 8784), index=pd.date_range("2024-01-01", periods=8784, freq="h"))
+        w = fake_data().weather
+        one, _ = anomalies(Data(x, w), "2025-06-01", "2025-06-30")
+        two, _ = anomalies(Data(pd.concat([old, x]), w), "2025-06-01", "2025-06-30")
+        self.assertEqual(one, two)
+
 
 if __name__ == "__main__":
     unittest.main()

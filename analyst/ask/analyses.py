@@ -1,4 +1,4 @@
-"""질문용 분석 넷. 숫자는 모두 여기서 나오고, 각 분석은 (사실 dict, 마크다운 줄 목록)을 돌려준다.
+"""질문용 분석. 숫자는 모두 여기서 나오고, 각 분석은 (사실 dict, 마크다운 줄 목록)을 돌려준다.
 
 요약     기간의 평균 · 최대 · 최소 · 평일/주말 평균
 이상     detect.py 방법 A(앞뒤 4주 같은 요일·같은 시각)로 기간의 이상 구간
@@ -6,6 +6,7 @@
 날씨관계  날마다 평균 수요와 기온 · 일조의 상관(평일만)
 가격     기간의 SMP(육지) 평균 · 최고 · 최저와 하루 중 시간대별 평균
 예측     하루 전 예측수요와 실제 수요의 차이(평균 절대 오차 · 가장 크게 빗나간 시각)
+연도별   해마다의 평균 · 최대 · 최소와 앞 해 대비 증감
 발전원   발전원 9가지의 평균 출력과 비중, 태양광이 가장 많았던 시각
 """
 
@@ -20,7 +21,8 @@ KINDS = {
     "비교": "기간(시작~끝)과 비교 기간(비교_시작~비교_끝)의 평균 · 최대 수요와 차이",
     "날씨관계": "기간의 평일마다 평균 수요와 평균기온 · 일조시간의 상관계수와 기울기",
     "가격": "기간의 계통한계가격(SMP, 육지) 평균 · 최고(시각) · 최저(시각) · 평일/주말 평균 · 가장 비싼/싼 시간대",
-    "예측": "기간의 하루 전 예측수요와 실제 수요의 차이 — 평균 절대 오차(MW · %) · 가장 크게 빗나간 시각",
+    "예측": "우리 모델이 자정에 낸 그날 수요 예측(가장 많이 쓸 시각)과, 기간의 하루 전 예측수요(전력거래소) · 우리 모델이 실제와 얼마나 달랐는지",
+    "연도별": "기간에 걸친 해마다의 평균 · 최대(시각) · 최소와 앞 해 대비 평균 증감(여러 해의 추세)",
     "발전원": "기간의 발전원별(원자력 · 유연탄 · 국내탄 · 가스 · 유류 · 수력 · 양수 · 신재생 · 태양광) 평균 출력과 비중, 태양광 최대 시각",
 }
 
@@ -59,11 +61,47 @@ def summary(data, a, b, **_):
     return f, lines
 
 
+def _years(x, a, b):
+    """판정에 쓸 자료: 기간이 걸친 해 전체. z의 분모가 다른 해의 흔들림에 끌려가지 않게 한다.
+    그해 자료가 300일이 안 되면(올해처럼 쌓는 중) 앞 해를 함께 쓴다."""
+    first = pd.Timestamp(a).year
+    y = x[f"{first}":f"{pd.Timestamp(b).year}"]
+    if y.notna().sum() < 300 * 24:
+        y = x[f"{first - 1}":f"{pd.Timestamp(b).year}"]
+    return y
+
+
+def yearly(data, a, b, **_):
+    s = _slice(data.demand, a, b).dropna()
+    # 며칠만 있는 해는 계절이 치우쳐 평균을 견줄 수 없으므로 뺀다
+    years = [(y, v) for y, v in s.groupby(s.index.year) if len(v) >= 300 * 24]
+    if len(years) < 2:
+        return None, [f"{a}~{b}에 거의 온전한 해(300일 이상)가 둘이 안 되어 해끼리 견주지 않았습니다."]
+    f = {"해": []}
+    lines = [f"**{years[0][0]}~{years[-1][0]}년 해마다의 수요**", "", "| 해 | 평균 | 앞 해 대비 | 최대(시각) | 최소(시각) |",
+             "| --- | --- | --- | --- | --- |"]
+    prev = None
+    for y, v in years:
+        r = _stats(v)
+        r["해"] = int(y)
+        r["증감(%)"] = round((r["평균"] / prev - 1) * 100, 1) if prev else None
+        prev = r["평균"]
+        f["해"].append(r)
+        up = "-" if r["증감(%)"] is None else f"{r['증감(%)']:+.1f}%"
+        lines.append(f"| {y} | {mw(r['평균'])} | {up} | {mw(r['최대'])}({r['최대 시각']}) | {mw(r['최소'])}({r['최소 시각']}) |")
+    top = max(f["해"], key=lambda r: r["최대"])
+    f["최대가 가장 큰 해"] = {"해": top["해"], "최대": top["최대"], "최대 시각": top["최대 시각"]}
+    f["처음과 끝 평균 차이(%)"] = round((f["해"][-1]["평균"] / f["해"][0]["평균"] - 1) * 100, 1)
+    lines += ["", f"- {f['해'][0]['해']}년에서 {f['해'][-1]['해']}년까지 평균 {f['처음과 끝 평균 차이(%)']:+.1f}% · "
+              f"가장 컸던 순간 {top['최대 시각']} {mw(top['최대'])}"]
+    return f, lines
+
+
 def anomalies(data, a, b, **_):
     x = data.demand
     if _slice(x, a, b).dropna().empty:
         return None, [f"{a}~{b}에는 수요 자료가 없습니다."]
-    d = anomaly.detect.classify(x)
+    d = anomaly.detect.classify(_years(x, a, b))
     d = anomaly.detect.add_weather(d, day=data.weather)
     d = _slice(d, a, b)
     n = d["분류"].value_counts().to_dict()
@@ -158,24 +196,45 @@ def price(data, a, b, **_):
 
 
 def forecast(data, a, b, **_):
-    j = pd.concat([_slice(data.smp["예측수요"], a, b).rename("예측"), data.demand.rename("실제")],
+    """전력거래소 예측 채점과, 우리 모델의 예측(가장 최근 날) · 채점. 한쪽만 있으면 있는 쪽만 싣는다."""
+    f, lines = {}, []
+    ours = _slice(data.model, a, b).dropna() if len(data.model) else data.model
+    if len(ours):
+        day = ours.index.max().normalize()
+        p = ours[day:]
+        f["우리 모델"] = {"예측한 날": f"{day:%Y-%m-%d}", "가장 많이 쓸 시각": f"{p.idxmax():%H}시", "그때 예측": round(float(p.max())),
+                      "가장 적게 쓸 시각": f"{p.idxmin():%H}시", "그때 최소 예측": round(float(p.min()))}
+        g = f["우리 모델"]
+        lines += [f"**{g['예측한 날']}({WD[day.dayofweek]}) 우리 모델의 예측**", "",
+                  f"- 가장 많이 쓸 때 {g['가장 많이 쓸 시각']} {mw(g['그때 예측'])} · 가장 적게 쓸 때 {g['가장 적게 쓸 시각']} {mw(g['그때 최소 예측'])}"]
+        j = pd.concat([ours.rename("예측"), data.demand.rename("실제")], axis=1, join="inner").dropna()
+        if len(j):
+            e = (j["실제"] - j["예측"]).abs()
+            g |= {"채점 시간": int(len(j)), "평균 절대 오차": round(float(e.mean())),
+                  "평균 절대 오차(%)": round(float((e / j["실제"]).mean() * 100), 1)}
+            lines.append(f"- 실제 값이 들어온 {g['채점 시간']}시간의 평균 절대 오차 {mw(g['평균 절대 오차'])}({g['평균 절대 오차(%)']:.1f}%)")
+        lines.append("")
+    official = _slice(data.smp["예측수요"], a, b) if len(data.smp) else pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    j = pd.concat([official.rename("예측"), data.demand.rename("실제")],
                   axis=1, join="inner").dropna()
     if j.empty:
+        if f:
+            return f, lines
         return None, [f"{a}~{b}에는 예측수요와 실제 수요가 함께 있는 시간이 없습니다."]
     err = j["실제"] - j["예측"]
     ape = (err.abs() / j["실제"] * 100)
     worst = err.abs().idxmax()
-    f = {"자료 시간": int(len(j)), "평균 절대 오차": round(float(err.abs().mean())),
-         "평균 절대 오차(%)": round(float(ape.mean()), 1), "평균 오차": round(float(err.mean())),
-         "최대 오차 시각": f"{worst:%Y-%m-%d %H}시", "최대 오차": round(float(err[worst])),
-         "그때 예측": round(float(j.loc[worst, "예측"])), "그때 실제": round(float(j.loc[worst, "실제"]))}
+    f |= {"자료 시간": int(len(j)), "평균 절대 오차": round(float(err.abs().mean())),
+          "평균 절대 오차(%)": round(float(ape.mean()), 1), "평균 오차": round(float(err.mean())),
+          "최대 오차 시각": f"{worst:%Y-%m-%d %H}시", "최대 오차": round(float(err[worst])),
+          "그때 예측": round(float(j.loc[worst, "예측"])), "그때 실제": round(float(j.loc[worst, "실제"]))}
     side = "실제가 예측보다 많았던" if f["평균 오차"] > 0 else "실제가 예측보다 적었던"
-    lines = [f"**{a}~{b} 하루 전 예측수요와 실제 수요** (둘 다 있는 {f['자료 시간']}시간)", "",
-             f"- 평균 절대 오차 {mw(f['평균 절대 오차'])}({f['평균 절대 오차(%)']:.1f}%) · "
-             f"평균 오차 {f['평균 오차']:+,}MW({side} 쪽)",
-             f"- 가장 크게 빗나간 때 {f['최대 오차 시각']}: 예측 {mw(f['그때 예측'])} · 실제 {mw(f['그때 실제'])} "
-             f"(차이 {f['최대 오차']:+,}MW)",
-             "- 예측은 육지+제주 합(slfd), 실제는 현재수급 API의 전국 값이라 정의가 조금 다를 수 있습니다."]
+    lines += [f"**{a}~{b} 전력거래소의 하루 전 예측수요와 실제 수요** (둘 다 있는 {f['자료 시간']}시간)", "",
+              f"- 평균 절대 오차 {mw(f['평균 절대 오차'])}({f['평균 절대 오차(%)']:.1f}%) · "
+              f"평균 오차 {f['평균 오차']:+,}MW({side} 쪽)",
+              f"- 가장 크게 빗나간 때 {f['최대 오차 시각']}: 예측 {mw(f['그때 예측'])} · 실제 {mw(f['그때 실제'])} "
+              f"(차이 {f['최대 오차']:+,}MW)",
+              "- 예측은 육지+제주 합(slfd), 실제는 현재수급 API의 전국 값이라 정의가 조금 다를 수 있습니다."]
     return f, lines
 
 
@@ -204,4 +263,4 @@ def generation(data, a, b, **_):
 
 
 RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation,
-       "가격": price, "예측": forecast, "발전원": generation}
+       "가격": price, "예측": forecast, "연도별": yearly, "발전원": generation}
