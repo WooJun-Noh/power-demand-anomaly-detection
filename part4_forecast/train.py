@@ -33,12 +33,17 @@ VALID_MONTHS = [7, 8, 9, 10]
 # 모의고사로 고를 후보: 어떤 힌트까지 줄까 × 나무 크기. 1단계에서 진 「지난주와의 차이 맞히기」는 뺐다
 TEMP_HINTS = ["예보 기온", "예보 하루 평균 기온", "예보 기온 - 지난주 예보"]
 SUN_HINTS = ["예보 일사", "예보 일사 - 지난주 예보"]
-HINT_SETS = {"예보 없음(1단계)": TEMP_HINTS + SUN_HINTS, "+ 기온 예보": SUN_HINTS, "+ 기온 · 일사 예보": []}  # 뺄 힌트
-CANDIDATES = [(hints, leaves) for hints in HINT_SETS for leaves in (7, 15, 31)]
+LIVE_HINT = ["어제 예보 기온"]
+HINT_SETS = {"예보 없음(1단계)": TEMP_HINTS + SUN_HINTS + LIVE_HINT, "+ 기온 예보": SUN_HINTS + LIVE_HINT,
+             "+ 기온 · 일사 예보": LIVE_HINT,  # 값은 뺄 힌트
+             # 매일 자정에 돌릴 때(live.py)는 어제 실측 기온이 아직 없어 어제 치 예보로 대신한다
+             "매일용": ["어제 기온", "어제 기온 - 지난주 기온"]}
+CANDIDATES = [(hints, leaves) for hints in list(HINT_SETS)[:3] for leaves in (7, 15, 31)]
 
 
-def make_table(x: pd.Series, weather: pd.DataFrame, forecast: pd.DataFrame, country: str = "KR") -> pd.DataFrame:
-    """시각마다 한 줄: 정답(수요)과, 전날 자정에 이미 아는 힌트들."""
+def make_table(x: pd.Series, weather: pd.DataFrame, forecast: pd.DataFrame, country: str = "KR",
+               drop: bool = True) -> pd.DataFrame:
+    """시각마다 한 줄: 정답(수요)과, 전날 자정에 이미 아는 힌트들. drop이면 빈칸이 있는 줄을 뺀다."""
     t = pd.DataFrame({"수요": x})
     day = x.index.normalize()
     t["시각"] = x.index.hour
@@ -53,11 +58,12 @@ def make_table(x: pd.Series, weather: pd.DataFrame, forecast: pd.DataFrame, coun
     t["지난주 공휴일"] = t["공휴일"].shift(168)
 
     daily = x.resample("D").mean()
-    temp = weather["기온"]
     t["어제 평균"] = daily.shift(1).reindex(day).values
     t["어제 평균 - 그 일주일 전"] = (daily.shift(1) - daily.shift(8)).reindex(day).values
-    t["어제 기온"] = temp.shift(1).reindex(day).values
-    t["어제 기온 - 지난주 기온"] = (temp.shift(1) - temp.shift(7)).reindex(day).values
+    if weather is not None:
+        temp = weather["기온"]
+        t["어제 기온"] = temp.shift(1).reindex(day).values
+        t["어제 기온 - 지난주 기온"] = (temp.shift(1) - temp.shift(7)).reindex(day).values
 
     # 예보: 기온은 3시간 간격 값을 시각마다 이어 쓰고, 일사는 해가 센 9~15시 평균을 하루 값으로 쓴다
     hourly = forecast.filter(like="기온_")
@@ -70,7 +76,8 @@ def make_table(x: pd.Series, weather: pd.DataFrame, forecast: pd.DataFrame, coun
     t["예보 기온 - 지난주 예보"] = (mean - mean.shift(7)).reindex(day).values
     t["예보 일사"] = sun.reindex(day).values
     t["예보 일사 - 지난주 예보"] = (sun - sun.shift(7)).reindex(day).values
-    return t.dropna()
+    t["어제 예보 기온"] = mean.shift(1).reindex(day).values
+    return t.dropna() if drop else t
 
 
 def fit_predict(train: pd.DataFrame, test: pd.DataFrame, hint_set: str, leaves: int) -> pd.Series:

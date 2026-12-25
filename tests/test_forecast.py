@@ -39,6 +39,31 @@ class NoFuture(unittest.TestCase):
         self.assertEqual(len(a), 24)
         pd.testing.assert_frame_equal(a, b)
 
+    def test_live_forecast_ignores_target_day(self):
+        """매일 돌리는 예측은 그날 수요가 이미 들어와 있어도 보지 않는다."""
+        import live
+        idx = pd.date_range("2025-03-01", periods=24 * 40, freq="h")
+        rng = np.random.default_rng(0)
+        x = pd.Series(60000 + 9000 * np.sin(idx.hour / 24 * 6.28) + rng.normal(0, 500, len(idx)), index=idx)
+        x.iloc[24 * 30 + 19:24 * 31] = np.nan  # 저녁이 빠진 날
+        days = pd.date_range("2025-03-01", periods=40, freq="D")
+        g = pd.DataFrame(rng.uniform(0, 20, (40, 9)), index=days,
+                         columns=[f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_09_15"])
+        day = pd.Timestamp("2025-04-01")
+        x2 = x.copy()
+        x2[day:] *= 2
+        a, b = live.predict(x, g, day), live.predict(x2, g, day)
+        self.assertEqual(len(a), 24)
+        pd.testing.assert_frame_equal(a, b)
+
+    def test_fill_gaps_keeps_real_values(self):
+        import live
+        idx = pd.date_range("2025-03-01", periods=24 * 10, freq="h")
+        x = pd.Series(np.arange(len(idx)) % 24 + 100.0, index=idx)
+        y = x.copy()
+        y.iloc[24 * 8 + 18:24 * 9] = np.nan
+        pd.testing.assert_series_equal(live.fill_gaps(y), x, check_freq=False)
+
 
 if __name__ == "__main__":
     unittest.main()
