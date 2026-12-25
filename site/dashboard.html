@@ -74,6 +74,15 @@
 
   <div class="tiles" id="tiles" hidden></div>
 
+  <section class="panel" aria-labelledby="h-fc" id="fcPanel" hidden>
+    <h2 id="h-fc">오늘 수요 예측</h2>
+    <p id="fcLead"></p>
+    <div class="legend" id="fcLegend"></div>
+    <div class="chart" id="fcChart"></div>
+    <p class="note" id="fcNote"></p>
+    <div class="scroll"><table id="fcTable"></table></div>
+  </section>
+
   <section class="panel" aria-labelledby="h-chart" id="chartPanel" hidden>
     <div class="head">
       <h2 id="h-chart">시간별 수요와 기준선</h2>
@@ -165,7 +174,7 @@ async function load() {
   const ans = DATA["답"] || [];
   if (ans.length) $("answers").innerHTML = ans.map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].slice(0, 16))}</span></li>`).join("");
   if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; return; }
-  tiles(); chart(); segTable(); hourTable(); dayTable();
+  tiles(); forecast(); chart(); segTable(); hourTable(); dayTable();
 }
 
 function tiles() {
@@ -181,6 +190,63 @@ function tiles() {
   ];
   $("tiles").innerHTML = t.map(x => `<div class="tile"><div class="k">${esc(x.k)}</div><div class="n">${esc(x.n)}</div><div class="s">${esc(x.s)}</div></div>`).join("");
   $("tiles").hidden = false;
+}
+
+function forecast() {
+  const f = DATA["예측"];
+  if (!f) return;  // 옛 요약 파일이거나 예측이 아직 없음
+  $("fcPanel").hidden = false;
+  $("h-fc").textContent = `${dayLabel(f["날짜"])} 수요 예측`;
+  const h = f["시간"], peak = h.reduce((a, r) => r[1] > a[1] ? r : a), done = h.filter(r => r[2] != null);
+  let lead = `가장 많이 쓸 때는 ${peak[0]}시, ${fmt(peak[1])}MW로 예측합니다.`;
+  if (done.length) lead += ` 지금까지 ${done.length}시간의 평균 오차는 ${fmt(done.reduce((a, r) => a + Math.abs(r[1] - r[2]), 0) / done.length)}MW입니다.`;
+  $("fcLead").textContent = lead;
+  const line = (c, dash) => `<svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--${c})" stroke-width="2"${dash ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
+  $("fcLegend").innerHTML = `<span>${line("series-2")}모델 예측</span><span>${line("series-1")}실제 수요</span><span>${line("base", 1)}전력거래소 예측</span>`;
+  $("fcNote").textContent = `전날까지의 수요와 전날 15시에 시작한 날씨 예보만으로 ${f["만든 시각"]}에 만든 예측입니다. 전력거래소 예측은 수요를 재는 기준이 다를 수 있어 참고로 봅니다.`;
+  $("fcTable").innerHTML = f["채점"].length ? `<thead><tr><th>지난 예측 채점</th><th class="num">모델 오차</th><th class="num">오차율</th><th class="num">지난주 값 쓰기</th><th class="num">전력거래소</th></tr></thead><tbody>`
+    + f["채점"].slice().reverse().map(r => `<tr><td>${dayLabel(r["날짜"])}</td><td class="num">${fmt(r["모델"])}MW</td><td class="num">${r["오차율"].toFixed(2)}%</td><td class="num">${fmt(r["지난주"])}MW</td><td class="num">${fmt(r["전력거래소"])}MW</td></tr>`).join("") + "</tbody>" : "";
+  drawForecast();
+}
+
+function drawForecast() {
+  const f = DATA["예측"];
+  if (!f) return;
+  const rows = f["시간"], box = $("fcChart");
+  const W = Math.max(300, box.clientWidth), H = W < 560 ? 230 : 280, m = { l: 48, r: 12, t: 10, b: 28 };
+  const vals = rows.flatMap(r => r.slice(1)).filter(v => v != null);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const step = niceStep((hi - lo) / 4 || 1000);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const X = h => m.l + (h + 0.5) / 24 * (W - m.l - m.r), Y = v => m.t + (hi - v) / (hi - lo || 1) * (H - m.t - m.b);
+  const path = i => { let d = "", pen = false; for (const r of rows) { if (r[i] == null) { pen = false; continue; } d += `${pen ? "L" : "M"}${X(r[0]).toFixed(1)} ${Y(r[i]).toFixed(1)}`; pen = true; } return d; };
+  let g = "";
+  for (let v = lo; v <= hi + 1e-6; v += step) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
+  for (let h = 0; h < 24; h += 3) g += `<text x="${X(h)}" y="${H - 9}" text-anchor="middle" font-size="11" fill="var(--sub)">${h}시</text>`;
+  const done = rows.filter(r => r[2] != null), last = done[done.length - 1];
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(f["날짜"])} 시간별 예측과 실제 수요">
+    ${g}
+    <path d="${path(3)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
+    <path d="${path(1)}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="${path(2)}" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"/>
+    ${last ? `<circle cx="${X(last[0])}" cy="${Y(last[2])}" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/>` : ""}
+    <line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" visibility="hidden"/>
+    <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
+  </svg><div class="tip" hidden></div>`;
+  const svg = box.querySelector("svg"), tip = box.querySelector(".tip"), xh = svg.querySelector(".xh");
+  const move = ev => {
+    const rect = svg.getBoundingClientRect(), px = (ev.clientX - rect.left) * W / rect.width;
+    const r = rows[Math.max(0, Math.min(23, Math.floor((px - m.l) / (W - m.l - m.r) * 24)))], x = X(r[0]);
+    xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = `${r[0]}시<br>모델 <b>${fmt(r[1])}</b> MW<br>실제 <b>${fmt(r[2])}</b> MW<br>전력거래소 <b>${fmt(r[3])}</b> MW`;
+    tip.hidden = false;
+    const left = x * rect.width / W;
+    tip.style.left = `${left + 12 + tip.offsetWidth > rect.width ? left - tip.offsetWidth - 12 : left + 12}px`;
+    tip.style.top = "8px";
+  };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
 }
 
 function chart() {
@@ -333,7 +399,7 @@ document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click"
   document.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
   if (DATA) draw();
 }));
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && draw(), 150); });
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(), drawForecast()), 150); });
 load();
 </script>
 </body>
