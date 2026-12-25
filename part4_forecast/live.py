@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 import error_range  # noqa: E402
 import holiday_hints  # noqa: E402
+import neural  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
@@ -56,7 +57,7 @@ def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
-    model = holiday_hints.fit_predict(table[:day - pd.Timedelta(hours=1)].dropna(), today)
+    model = neural.both(table[:day - pd.Timedelta(hours=1)].dropna(), today)
     width = error_range.spread(today.index, error_range.load())
     return pd.DataFrame({"모델": model, "지난주 같은 시각": today["지난주 같은 시각"],
                          "범위 아래": model * (1 - width), "범위 위": model * (1 + width)}).round(0).astype(int)
