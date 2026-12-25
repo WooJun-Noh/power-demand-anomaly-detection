@@ -41,6 +41,11 @@ HINT_SETS = {"예보 없음(1단계)": TEMP_HINTS + SUN_HINTS + LIVE_HINT, "+ �
 CANDIDATES = [(hints, leaves) for hints in list(HINT_SETS)[:3] for leaves in (7, 15, 31)]
 
 
+def history(kind: str) -> list:
+    """해마다 나눠 둔 자료 파일(kind: kpx 수요 · gfs 예보)을 오래된 해부터."""
+    return sorted((ROOT / "analyst" / "history").glob(f"{kind}_20??.csv"))
+
+
 def make_table(x: pd.Series, weather: pd.DataFrame, forecast: pd.DataFrame, country: str = "KR",
                drop: bool = True) -> pd.DataFrame:
     """시각마다 한 줄: 정답(수요)과, 전날 자정에 이미 아는 힌트들. drop이면 빈칸이 있는 줄을 뺀다."""
