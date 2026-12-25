@@ -28,6 +28,7 @@
   .lead { color: var(--sub); max-width: 46em; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 20px; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  .row > div { max-width: 100%; }
   label { display: block; font-size: .85rem; color: var(--sub); margin-bottom: 4px; }
   select, input[type=file] { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 10px; max-width: 100%; }
@@ -99,6 +100,14 @@
         <label for="price">기본요금 단가 원/kW (선택)</label>
         <input id="price" type="number" min="0" step="any" placeholder="예: 7220" style="width:9em">
       </div>
+      <div>
+        <label for="option">선택요금 (산업용(을) 고압A)</label>
+        <select id="option">
+          <option value="선택Ⅰ">선택Ⅰ</option>
+          <option value="선택Ⅱ" selected>선택Ⅱ</option>
+          <option value="선택Ⅲ">선택Ⅲ</option>
+        </select>
+      </div>
       <button id="run" disabled>진단하기</button>
       <button id="sample" class="ghost" disabled>가상 데이터로 먼저 보기</button>
     </div>
@@ -143,6 +152,20 @@
     <p class="limit" id="peak-note"></p>
   </section>
 
+  <section id="bill" class="panel" aria-labelledby="h-fee" hidden>
+    <h2 id="h-fee">4. 전기요금 셈하기</h2>
+    <p class="note">산업용전력(을) 고압A(계약전력 300kW 이상)의 2026년 4월 개편 요금으로 셈합니다. 평일 낮 11~15시는 싸지고 저녁 18~21시는 비싸졌습니다(겨울의 시간대는 그대로). 다른 계약종별이면 이 표는 맞지 않습니다.</p>
+    <p id="fee-sum"></p>
+    <h2>어느 선택요금이 싼가</h2>
+    <div class="scroll"><table id="fee-option"></table></div>
+    <h2 style="margin-top:20px">비싼 시간의 10%를 옮기면</h2>
+    <p class="note">최대부하 시간에 쓴 양의 10%를 같은 계절의 다른 시간으로 옮겼을 때 줄어드는 전력량요금입니다. 피크가 내려가 줄어드는 기본요금은 위 3번에서 봅니다.</p>
+    <div class="scroll"><table id="fee-shift"></table></div>
+    <h2 style="margin-top:20px">달마다 요금</h2>
+    <div class="scroll"><table id="fee-month"></table></div>
+    <p class="limit" id="fee-note"></p>
+  </section>
+
   <section class="panel" aria-labelledby="h-how">
     <h2 id="h-how">어떻게 판정하나</h2>
     <ul>
@@ -172,11 +195,17 @@ from pathlib import Path
 import pandas as pd
 import detect
 import peak
+import bill
 
 def clean(df):
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
-def run(path, country, contract=None, price=None, method="A"):
+def fees(x, option, contract):
+    m = bill.monthly(x, option, contract)
+    m.index = m.index.astype(str)
+    return {"month": clean(m.reset_index()), "option": clean(bill.options(x, contract)), "shift": clean(bill.shift(x, option)), "note": bill.NOTE}
+
+def run(path, country, contract=None, price=None, method="A", option="선택Ⅱ"):
     raw = detect.read_any(Path(path))
     x = detect.to_series(raw)
     n_val = int(x.notna().sum())
@@ -216,6 +245,7 @@ def run(path, country, contract=None, price=None, method="A"):
         "peak_n": len(peak.peak_hours(x)),
         "peak_note": peak.HOURLY_NOTE,
         "peak_bill": clean(peak.billing_demand(x, country or "", None, peak.OFF_PEAK, contract, price)),
+        "fee": fees(x, option, contract) if country == "KR" else None,  # 한국 요금표라 한국 달력일 때만
     }, ensure_ascii=False, default=str)
 `;
 
@@ -230,6 +260,9 @@ async function boot() {
     const psrc = await (await fetch("../part3_tool/peak.py", { cache: "no-cache" })).text();
     if (!psrc.includes("def shave")) throw new Error("peak.py를 불러오지 못했습니다");
     py.FS.writeFile("peak.py", psrc);
+    const bsrc = await (await fetch("../part3_tool/bill.py", { cache: "no-cache" })).text();
+    if (!bsrc.includes("def options")) throw new Error("bill.py를 불러오지 못했습니다");
+    py.FS.writeFile("bill.py", bsrc);
     py.runPython(PY_RUN);
     $("sample").disabled = false;
     $("run").disabled = !$("file").files.length;
@@ -267,9 +300,9 @@ async function analyze(bytes, name) {
     py.FS.writeFile("input.csv", bytes);
     const fn = py.globals.get("run");
     const opt = (id) => { const v = parseFloat($(id).value); return v > 0 ? v : null; };
-    const out = JSON.parse(fn("input.csv", $("country").value, opt("contract"), opt("price"), $("method").value));
+    const out = JSON.parse(fn("input.csv", $("country").value, opt("contract"), opt("price"), $("method").value, $("option").value));
     fn.destroy();
-    last = { ...out, name };
+    last = { ...out, name, option: $("option").value };
     render(last);
     say("끝났습니다.");
   } catch (e) {
@@ -298,6 +331,7 @@ function render(r) {
   $("limit").textContent = r.limit;
   drawChart(r);
   renderPeak(r);
+  renderFee(r);
 
   const segs = [...r.segs].sort((a, b) => b["최대 |z|"] - a["최대 |z|"]);
   const show = segs.slice(0, 50);
@@ -347,6 +381,29 @@ function renderPeak(r) {
     r.peak_hours.map(([h, c]) => `${h}시 ${c}시간`).join(" · ");
   $("peak-note").textContent = r.peak_note;
   renderBill(r.peak_bill);
+}
+
+function renderFee(r) {
+  const f = r.fee;
+  $("bill").hidden = !f;
+  if (!f) return;
+  const won = (v) => (v === null ? "—" : num(Math.round(v)));
+  const table = (rows, cols, empty) => !rows.length ? `<tbody><tr><td>${empty}</td></tr></tbody>` :
+    `<thead><tr>${cols.map(([t]) => `<th>${t}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map((row) => `<tr>${cols.map(([, g]) => `<td>${g(row)}</td>`).join("")}</tr>`).join("") + `</tbody>`;
+  const best = f.option.find((o) => o["가장 싼 것보다(원)"] === 0), mine = f.option.find((o) => o["선택요금"] === r.option);
+  $("fee-sum").textContent = !best ? "한 달이 꽉 찬 자료가 없어 선택요금을 견주지 못했습니다."
+    : best === mine ? `최근 ${best["셈한 달"]}개월은 지금 고른 ${r.option}이 가장 쌉니다.`
+    : `최근 ${best["셈한 달"]}개월은 ${best["선택요금"]}이 가장 쌉니다. ${r.option}보다 ${won(mine["가장 싼 것보다(원)"])}원 적습니다.`;
+  $("fee-option").innerHTML = table(f.option, [["선택요금", (o) => esc(o["선택요금"])], ["합(원)", (o) => won(o["합(원)"])],
+    ["가장 싼 것보다(원)", (o) => won(o["가장 싼 것보다(원)"])], ["기본요금(원)", (o) => won(o["기본요금(원)"])],
+    ["전력량요금(원)", (o) => won(o["전력량요금(원)"])]], "견줄 달이 없습니다.");
+  $("fee-shift").innerHTML = table(f.shift, [["계절", (s) => esc(s["계절"])], ["옮긴 양(kWh)", (s) => won(s["옮긴 양"])],
+    ["중간부하 시간으로(원)", (s) => won(s["중간부하로(원)"])], ["경부하 시간으로(원)", (s) => won(s["경부하로(원)"])]], "최대부하 시간의 사용량이 없습니다.");
+  $("fee-month").innerHTML = table(f.month, [["월", (m) => esc(m["월"]) + (m["꽉 참"] ? "" : " (일부)")], ["합(원)", (m) => won(m["합(원)"])],
+    ["기본요금(원)", (m) => won(m["기본요금(원)"])], ["전력량요금(원)", (m) => won(m["전력량요금(원)"])],
+    ["경부하(kWh)", (m) => won(m["경부하"])], ["중간부하(kWh)", (m) => won(m["중간부하"])], ["최대부하(kWh)", (m) => won(m["최대부하"])]], "");
+  $("fee-note").textContent = f.note;
 }
 
 function drawChart(r) {
