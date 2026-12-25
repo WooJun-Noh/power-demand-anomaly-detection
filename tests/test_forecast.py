@@ -26,13 +26,16 @@ class NoFuture(unittest.TestCase):
         x = pd.Series(rng.uniform(40000, 90000, len(idx)), index=idx)
         days = pd.date_range("2025-03-01", periods=30, freq="D")
         w = pd.DataFrame({"기온": rng.uniform(-5, 20, 30)}, index=days)
+        g = pd.DataFrame(rng.uniform(0, 20, (30, 9)), index=days,
+                         columns=[f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_09_15"])
         day = pd.Timestamp("2025-03-20")
 
-        x2, w2 = x.copy(), w.copy()
+        x2, w2, g2 = x.copy(), w.copy(), g.copy()
         x2[day:] += 12345
         w2.loc[day:, "기온"] += 30
-        a = train.make_table(x, w).loc["2025-03-20"].drop(columns="수요")
-        b = train.make_table(x2, w2).loc["2025-03-20"].drop(columns="수요")
+        g2.loc[day + pd.Timedelta(days=1):] += 30  # 그날 예보는 전날 나오므로 알 수 있고, 다음 날 예보부터가 미래다
+        a = train.make_table(x, w, g).loc["2025-03-20"].drop(columns="수요")
+        b = train.make_table(x2, w2, g2).loc["2025-03-20"].drop(columns="수요")
         self.assertEqual(len(a), 24)
         pd.testing.assert_frame_equal(a, b)
 

@@ -363,7 +363,7 @@ power-demand-anomaly-detection/
 ├── part2_building/            # 2편: 건물 단위 이상 판별 (스크립트 01~07, README)
 ├── part3_tool/                # 첫 판 도구: detect.py(--asos로 날씨 이유 · --method W로 그 주 평균에 견줌), peak.py(피크 진단),
 │                              #   split_weather.py와 검증 스크립트 check_*.py 24개 — 하나하나 무엇을 보는지는 part3_tool/README.md
-├── part4_forecast/            # 내일 수요 예측 모델: train.py(학습 · 단순 기준과 비교)
+├── part4_forecast/            # 내일 수요 예측 모델: train.py(학습 · 단순 기준과 비교), fetch_gfs.py(전날 발표된 예보)
 ├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
 ├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html)
 ├── tests/                     # analyst 시험(가짜 응답 · 가짜 자료). python -m pytest
