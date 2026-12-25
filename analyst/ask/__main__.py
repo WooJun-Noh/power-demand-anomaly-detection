@@ -88,7 +88,7 @@ def slug(q):
 def main(argv=None):
     p = argparse.ArgumentParser(description="질문하면 답한다")
     p.add_argument("question")
-    p.add_argument("--collected", type=Path, help="data 브랜치 폴더(없으면 2025년 연간 자료만)")
+    p.add_argument("--collected", type=Path, help="data 브랜치 폴더(없으면 2021~2025년 연간 자료만)")
     p.add_argument("--out", type=Path, default=Path("answers"))
     p.add_argument("--stub", action="store_true", help="Claude API를 부르지 않음")
     a = p.parse_args(argv)

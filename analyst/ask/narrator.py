@@ -79,11 +79,26 @@ def sentence(st, f, lines):
         s += (f" 하루 중에는 {f['가장 비싼 시간대']}시가 평균 {f['가장 비싼 시간대 평균']:,.2f}원/kWh로 가장 비쌌고 "
               f"{f['가장 싼 시간대']}시가 {f['가장 싼 시간대 평균']:,.2f}원/kWh로 가장 쌌습니다.")
         return s
+    if k == "연도별":
+        a, b, top = f["해"][0], f["해"][-1], f["최대가 가장 큰 해"]
+        d = f["처음과 끝 평균 차이(%)"]
+        return (f"해마다의 평균 수요는 {a['해']}년 {_mw(a['평균'])}에서 {b['해']}년 {_mw(b['평균'])}로 {abs(d):.1f}% "
+                f"{'늘었' if d > 0 else '줄었'}습니다. 가장 많이 쓴 순간은 {top['최대 시각']}({_mw(top['최대'])})입니다.")
     if k == "예측":
+        s = ""
+        if "우리 모델" in f:
+            g = f["우리 모델"]
+            s = (f"우리 모델은 {g['예측한 날']}에 {g['가장 많이 쓸 시각']}에 가장 많은 {_mw(g['그때 예측'])}, "
+                 f"{g['가장 적게 쓸 시각']}에 가장 적은 {_mw(g['그때 최소 예측'])}를 쓸 것으로 예측했습니다.")
+            if "채점 시간" in g:
+                s += f" 실제 값이 들어온 {g['채점 시간']}시간에서는 평균 {_mw(g['평균 절대 오차'])}({g['평균 절대 오차(%)']:.1f}%) 차이 났습니다."
+        if "평균 오차" not in f:
+            return s
+        s += " " if s else ""
         more = "많았" if f["평균 오차"] > 0 else "적었"
-        return (f"{span} 하루 전 예측수요는 실제와 평균 {f['평균 절대 오차']:,}MW({f['평균 절대 오차(%)']:.1f}%) 차이 났고, "
-                f"평균으로는 실제가 예측보다 {abs(f['평균 오차']):,}MW {more}습니다. 가장 크게 빗나간 때는 "
-                f"{f['최대 오차 시각']}(예측 {f['그때 예측']:,}MW · 실제 {f['그때 실제']:,}MW)입니다.")
+        return s + (f"{span} 전력거래소의 하루 전 예측수요는 실제와 평균 {f['평균 절대 오차']:,}MW({f['평균 절대 오차(%)']:.1f}%) 차이 났고, "
+                    f"평균으로는 실제가 예측보다 {abs(f['평균 오차']):,}MW {more}습니다. 가장 크게 빗나간 때는 "
+                    f"{f['최대 오차 시각']}(예측 {f['그때 예측']:,}MW · 실제 {f['그때 실제']:,}MW)입니다.")
     if k == "발전원":
         top = f["발전원"][:3]
         s = (f"{span} 발전량은 " + ", ".join(f"{r['이름']} {r['비중']:.1f}%({r['평균']:,}MW)" for r in top)
@@ -96,7 +111,10 @@ def sentence(st, f, lines):
 
 def template(question, sections):
     """규칙 경로 · Claude 문장이 대조에 걸렸을 때의 답."""
-    return " ".join(sentence(st, f, lines) for st, f, lines in sections)
+    s = " ".join(sentence(st, f, lines) for st, f, lines in sections)
+    if "내일" in question and any(st["종류"] == "예측" for st, _, _ in sections):
+        s += " 내일 하루의 예측은 자정이 지나 오늘 수요가 다 모인 뒤에 만듭니다."
+    return s
 
 
 def _short(err):
