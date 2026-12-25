@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
-LEAVES = 15        # 2단계 검증에서 고른 값
+FIRST_YEAR, LEAVES = 2022, 63  # 3단계 모의고사(more_years.py)에서 고른 값
 MIN_HOURS = 12     # 하루에 이만큼은 실제 값이 있어야 나머지를 메운다
 MIN_SCORED = 20    # 채점하려면 실제 값이 이만큼 있어야 한다
 
@@ -48,6 +48,7 @@ def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     x = fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
     x = x.reindex(pd.date_range(x.index[0], day + pd.Timedelta(hours=23), freq="h"))
     table = train.make_table(x, None, gfs, drop=False)
+    table["연중 며칠째"] = table.index.dayofyear
     today = table.loc[day:]
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:
@@ -102,8 +103,10 @@ def main():
     if not path.exists():
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         fetch_gfs.main(recent.index[0].normalize(), day, out / "gfs.csv")
-        gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in (train.FORECAST, out / "gfs.csv")])
-        x = collected.with_history(recent, train.detect.to_series(train.detect.read_any(train.DEMAND)))
+        years = [p for p in train.history("gfs") if int(p.stem[-4:]) >= FIRST_YEAR]
+        gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in years + [out / "gfs.csv"]])
+        past = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")])
+        x = collected.with_history(recent, past[f"{FIRST_YEAR}":])
         made = f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"
         predict(x, gfs.asfreq("D"), day).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name}")
