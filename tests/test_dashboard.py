@@ -47,6 +47,20 @@ class DashboardTest(unittest.TestCase):
             (root / "raw" / name / day).write_text("{}", encoding="utf-8")
         self.assertEqual(dashboard.sources(root), {"kma_asos": "2026-12-19", "kpx_today": "2026-12-21"})
 
+    def test_forecast_latest_day(self):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        self.assertIsNone(dashboard.forecast(root, pd.Series(dtype=float), pd.Series(dtype=float)))
+        (root / "forecast").mkdir()
+        idx = pd.date_range("2026-12-26", periods=24, freq="h")
+        pd.DataFrame({"모델": 60000, "지난주 같은 시각": 61000, "만든 시각": "2026-12-26 00:01"}, index=idx).to_csv(
+            root / "forecast" / "2026-12-26.csv", index_label="시각", encoding="utf-8-sig")
+        real = pd.Series(59000.0, index=idx[:5])  # 새벽 5시까지만 들어온 날
+        f = dashboard.forecast(root, real, pd.Series(dtype=float))
+        self.assertEqual((f["날짜"], len(f["시간"]), f["채점"]), ("2026-12-26", 24, []))
+        self.assertEqual(f["시간"][0], [0, 60000, 59000, None])
+        self.assertIsNone(f["시간"][5][2])
+
 
 if __name__ == "__main__":
     unittest.main()

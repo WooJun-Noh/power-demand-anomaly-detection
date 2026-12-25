@@ -106,6 +106,23 @@ def answers(root, n=20):
     return out
 
 
+def forecast(root, demand, official, n=14):
+    """매일 예측(part4_forecast/live.py가 남긴 forecast/)의 가장 최근 날과 채점 최근 n일. 없으면 None."""
+    files = sorted((Path(root) / "forecast").glob("20*.csv"))
+    if not files:
+        return None
+    p = pd.read_csv(files[-1], index_col="시각", parse_dates=True)
+    real, kpx = demand.reindex(p.index), official.reindex(p.index)
+    out = {"날짜": files[-1].stem, "만든 시각": str(p["만든 시각"].iloc[0]),
+           "시간": [[t.hour, _num(p.at[t, "모델"]), _num(real[t]), _num(kpx[t])] for t in p.index], "채점": []}
+    scores = files[0].with_name("scores.csv")
+    if scores.exists():
+        for _, r in pd.read_csv(scores).tail(n).iterrows():
+            out["채점"].append({"날짜": r["날짜"], "모델": _num(r["모델"]), "지난주": _num(r["지난주 같은 시각"]),
+                              "전력거래소": _num(r["전력거래소 예측"]), "오차율": _num(r["모델 오차율(%)"], 2)})
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="대시보드 요약 JSON")
     p.add_argument("--collected", type=Path, required=True)
@@ -117,8 +134,10 @@ def main(argv=None):
     hist = anomaly.load_year_csv(a.history) if a.history else None
     weather = store.load_weather(a.collected)
     reports = [f.stem for f in (a.collected / "reports").glob("*.md")]
-    data = build(store.load_demand(a.collected), hist, None if weather.empty else weather, reports=reports)
+    demand = store.load_demand(a.collected)
+    data = build(demand, hist, None if weather.empty else weather, reports=reports)
     data["답"] = answers(a.collected)
+    data["예측"] = forecast(a.collected, demand, store.load_smp(a.collected)["예측수요"])
     data["원천"] = sources(a.collected)
     if a.collect_status:
         data["수집"] = a.collect_status

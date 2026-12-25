@@ -99,12 +99,6 @@ jobs:
           if [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
           python -m analyst.report "${ARGS[@]}"
 
-      - name: 대시보드 요약
-        if: always() && steps.collect.outcome != 'skipped'
-        env:
-          COLLECT: ${{ steps.collect.outcome }}
-        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
-
       # 자정이 지난 뒤 첫 회차에 오늘 24시간을 예측하고 어제 예측을 채점한다. 이미 있으면 건너뛴다.
       # 여기서 실패해도 수집은 성공으로 두고, 파일이 없으므로 다음 회차가 다시 한다.
       - name: 오늘 수요 예측
@@ -116,6 +110,12 @@ jobs:
           if [ -f "store/forecast/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
           pip install -q scikit-learn eccodes
           python part4_forecast/live.py --store store --date "$DAY"
+
+      - name: 대시보드 요약
+        if: always() && steps.collect.outcome != 'skipped'
+        env:
+          COLLECT: ${{ steps.collect.outcome }}
+        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
 
       - name: data 브랜치에 올리기
         if: always() && steps.collect.outcome != 'skipped'
