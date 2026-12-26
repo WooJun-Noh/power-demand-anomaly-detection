@@ -5,11 +5,13 @@
 
 import datetime as dt
 import threading
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 from snapshots.sources import PORTAL, find, get, parse, rows_of
 
+WAITS = (3, 10, 30, 60, 120)  # 초. 포털은 답 없이 끊는 때가 몇 분씩 있어 점점 오래 기다렸다 다시 부른다
 SIZE = 100  # 포털이 알린 한 번의 최대 줄 수
 REGION = "cond[OPN_ATMY_GRP_CD::EQ]"
 UPDATED = "cond[DAT_UPDT_PNT::GTE]"
@@ -53,7 +55,7 @@ class Budget:
 def page(kind, key, budget, number, params):
     def fetch(url):  # 다시 부르는 것도 한도에 들어가므로 여기서 센다
         last = None
-        for _ in range(4):
+        for wait in (*WAITS, 0):
             budget.take()
             try:
                 return get(url, timeout=60, retries=1)
@@ -61,6 +63,7 @@ def page(kind, key, budget, number, params):
                 last = err
                 if "LIMITED" in str(err) or "초과" in str(err):
                     raise Spent from None
+                time.sleep(wait)
         raise last
 
     q = urllib.parse.urlencode({"serviceKey": key, "pageNo": number, "numOfRows": SIZE, "returnType": "json", **params})
