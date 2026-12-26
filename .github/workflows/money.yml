@@ -16,6 +16,10 @@ on:
         description: "all · realty · market · probe(지역 코드 확인)"
         required: true
         default: "all"
+      limit:
+        description: "실거래가 서비스마다 부를 최대 횟수(하루 한도 10,000)"
+        required: false
+        default: "9000"
 
 permissions:
   contents: write
@@ -27,17 +31,17 @@ concurrency:
 jobs:
   try1:
     uses: ./.github/workflows/money-run.yml
-    with: { mode: "${{ inputs.mode }}" }
+    with: { mode: "${{ inputs.mode }}", limit: "${{ inputs.limit }}" }
     secrets: inherit
   try2:
     needs: try1
     if: needs.try1.outputs.blocked == 'true'
     uses: ./.github/workflows/money-run.yml
-    with: { mode: "${{ inputs.mode }}" }
+    with: { mode: "${{ inputs.mode }}", limit: "${{ inputs.limit }}" }
     secrets: inherit
   try3:
     needs: try2
     if: needs.try2.outputs.blocked == 'true'
     uses: ./.github/workflows/money-run.yml
-    with: { mode: "${{ inputs.mode }}", last: true }
+    with: { mode: "${{ inputs.mode }}", limit: "${{ inputs.limit }}", last: true }
     secrets: inherit

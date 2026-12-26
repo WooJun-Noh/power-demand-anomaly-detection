@@ -36,8 +36,12 @@ FIRST = {"sale": "200601", "rent": "201101"}
 AGAIN = 4          # 이번 달을 포함해 다시 받는 달 수
 DAILY = 9000       # 한 번에 부르는 상한(개발 계정은 서비스마다 하루 10,000번)
 ROWS = 1000
+# 분석에 쓰는 칸은 이름을 줄여 앞에 둔다. 나머지 칸은 지금 안 쓰더라도 API 이름 그대로 뒤에 남긴다
+# (나중에 다른 분석에 다시 쓰려고. 매도 · 매수자의 개인 · 법인 구분, 등기일, 중개사 지역, 갱신요구권, 종전 보증금 따위).
 COLS = {"sale": ["ymd", "dong", "jibun", "apt", "area", "floor", "price", "built", "cancel", "how"],
         "rent": ["ymd", "dong", "jibun", "apt", "area", "floor", "deposit", "monthly", "built", "contract"]}
+USED = {"sggCd", "dealYear", "dealMonth", "dealDay", "umdNm", "jibun", "aptNm", "excluUseAr", "floor", "dealAmount", "buildYear",
+        "cdealType", "dealingGbn", "deposit", "monthlyRent", "contractType"}
 
 
 class Refused(RuntimeError):
@@ -81,16 +85,17 @@ def parse(text):
 
 def tidy(kind, items):
     out = []
+    more = sorted({k for it in items for k in it} - USED)
     for it in items:
         g = lambda k: it.get(k, "")  # noqa: E731
         num = lambda k: g(k).replace(",", "")  # noqa: E731
         ymd = f"{int(g('dealYear')):04d}{int(g('dealMonth')):02d}{int(g('dealDay')):02d}"
         head = [ymd, g("umdNm"), g("jibun"), g("aptNm"), num("excluUseAr"), g("floor")]
         if kind == "sale":
-            out.append(head + [num("dealAmount"), g("buildYear"), g("cdealType"), g("dealingGbn")])
+            out.append(head + [num("dealAmount"), g("buildYear"), g("cdealType"), g("dealingGbn")] + [g(k) for k in more])
         else:
-            out.append(head + [num("deposit"), num("monthlyRent"), g("buildYear"), g("contractType")])
-    return pd.DataFrame(out, columns=COLS[kind], dtype=str)
+            out.append(head + [num("deposit"), num("monthlyRent"), g("buildYear"), g("contractType")] + [g(k) for k in more])
+    return pd.DataFrame(out, columns=COLS[kind] + more, dtype=str)
 
 
 def month(kind, code, ym, key, get=http_get):
@@ -121,7 +126,7 @@ def write(store, kind, code, df):
     path = Path(store) / kind / f"{code}.csv.gz"
     path.parent.mkdir(parents=True, exist_ok=True)
     buf = io.StringIO()
-    df.sort_values(COLS[kind]).to_csv(buf, index=False)
+    df.fillna("").sort_values(COLS[kind]).to_csv(buf, index=False)
     path.write_bytes(gzip.compress(buf.getvalue().encode("utf-8"), mtime=0))
 
 
@@ -189,7 +194,10 @@ def probe(key, get=http_get):
             for code, name in {**OLD_INCHEON, **REGIONS["인천"]}.items():
                 try:
                     df = month(kind, code, ym, key, get)
-                    print(kind, ym, code, name, len(df), dict(df["dong"].value_counts().head(4)), flush=True)
+                    print(kind, ym, code, name, len(df), df["dong"].value_counts().head(4).to_dict(), flush=True)
+                    if len(df) and code == "28185":
+                        filled = {c: df[c][df[c].str.strip() != ""].head(1).tolist() for c in df}
+                        print(kind, ym, "칸:", filled, flush=True)
                 except Refused as e:
                     print(kind, "거절:", e)
                     break
