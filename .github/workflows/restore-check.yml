@@ -1,0 +1,29 @@
+# 사본만으로 하루치를 되살려 원본(비공개 저장소의 릴리스)과 같은지 본다(guard/copy.py). 되살리지 못하는 사본은 사본이 아니다.
+
+name: restore-check
+
+on:
+  schedule:
+    - cron: "10 3 * * 0"  # 일요일 12:10 KST
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "되살릴 날(2026-12-26). 비우면 어제"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q "huggingface_hub==2.8.0"
+      - env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+          GH_REPO: ${{ github.repository_owner }}/business-data
+          DAY: ${{ inputs.day }}
+        run: python3 -m guard.copy --restore "${DAY:-$(TZ=Asia/Seoul date -d yesterday +%F)}"
