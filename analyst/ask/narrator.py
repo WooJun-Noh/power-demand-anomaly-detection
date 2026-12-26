@@ -48,7 +48,7 @@ def _now(f):
     if gap is None:
         return ""
     than = "과 비슷하게" if abs(gap) < .5 else f"보다 {abs(gap):.1f}% {'많이' if gap > 0 else '적게'}"
-    return f"{f['마지막 시각'][:10]}은 지금까지 한 주 전 같은 시각{than} 썼습니다. 가장 최근 값은 {f['마지막 시각'][11:]} {_mw(f['마지막 값'])}입니다. "
+    return f"{f['마지막 시각'][:10]}은 지금까지 한 주 전 같은 시각{than} 썼습니다. 가장 최근 값은 {f['마지막 시각']} {_mw(f['마지막 값'])}입니다. "
 
 
 def sentence(st, f, lines):
@@ -60,6 +60,8 @@ def sentence(st, f, lines):
     if f is None:
         return lines[0]
     if k == "요약":
+        if f.get("지난 시간", 24) < 6 and "하루의 한때" not in f:  # 자정부터 새벽까지는 가장 많이 · 적게 쓴 때를 말할 만큼 시간이 지나지 않았다
+            return _now(f).strip() or f"가장 최근 값은 {f['마지막 시각']} {_mw(f['마지막 값'])}입니다."
         s = (_now(f) or f"{span} 전국은 평균 {_mw(f['평균'])}를 썼습니다. ") + (f"가장 많이 쓴 때는 {f['최대 시각']}({_mw(f['최대'])}), "
              f"가장 적게 쓴 때는 {f['최소 시각']}({_mw(f['최소'])})입니다.")
         if "평일 평균" in f and "주말 평균" in f:
@@ -279,7 +281,7 @@ def extra(question, st, f):
     if f and "자료 시간" in f and st["종류"] != "예측":
         a, b = map(int, re.search(r"(\d+)~(\d+)시", f["하루의 한때"]).groups()) if "하루의 한때" in f else (0, 23)
         asked = ((st["끝"] - st["시작"]).days + 1) * (b - a + 1)
-        today = "한 주 전보다(%)" in f  # 오늘은 아직 지나지 않은 시간이 빈 것이라 밝힐 일이 아니다
+        today = "한 주 전보다(%)" in f or "지난 시간" in f  # 오늘은 아직 지나지 않은 시간이 빈 것이라 밝힐 일이 아니다
         if f["자료 시간"] < 0.9 * asked and not today and "견준 시각" not in f.get("비교", {}):
             out += f" 이 기간 {asked:,}시간 가운데 자료가 있는 {f['자료 시간']:,}시간만 본 값입니다."
     if f and st["종류"] == "발전원" and re.search(r"늘|줄|추세|추이|증가|감소", question) and (st["끝"] - st["시작"]).days < 60:

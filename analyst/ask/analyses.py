@@ -56,7 +56,9 @@ def summary(data, a, b, **_):
     if a == b and s.index[-1].hour < 23:  # 아직 다 지나지 않은 날은 지금까지가 많은 편인지 한 주 전 같은 시각들과 견준다
         before = data.demand.reindex(s.index - pd.Timedelta(days=7)).to_numpy()
         both = ~np.isnan(before)
-        if both.sum() >= 6:
+        if s.index[-1] == data.demand.last_valid_index():  # 하루가 덜 지난 것이지 자료가 빈 것이 아니다
+            f["지난 시간"] = len(s)
+        if both.sum() >= 6 or both.any() and "지난 시간" in f:
             f["한 주 전보다(%)"] = round((s[both].sum() / before[both].sum() - 1) * 100, 1)
     else:  # 「많이 썼어?」에 답하려면 견줄 것이 있어야 한다. 짧으면 한 주 전, 길면 요일을 맞춘 한 해 전(364일)
         days = (pd.Timestamp(b) - pd.Timestamp(a)).days + 1

@@ -286,8 +286,8 @@ def rank(r, q, rows, where, kind):
         key, what, down = "전세가율(%)", "전세가율", bool(re.search(r"낮|적|작", q))
         ends = ("높은", "낮은")
         show = lambda v: f"{v:.0f}%"  # noqa: E731
-    elif re.search(f"{DEAR}|{CHEAP}", q):
-        key, what, down = "㎡당(만원)", "아파트 1㎡ 값", not re.search(DEAR, q)
+    elif re.search(f"{DEAR}|{CHEAP}", q) or re.search(r"높|낮", q) and not re.search(rf"{UP}|{DOWN}|상승|하락|률|율", q):
+        key, what, down = "㎡당(만원)", "아파트 1㎡ 값", not re.search(f"{DEAR}|높", q)
         ends = ("비싼", "싼")
         show = lambda v: f"{v:,}만 원"  # noqa: E731
     else:
