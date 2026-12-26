@@ -43,7 +43,7 @@ const log = (...a) => console.log(...a);
     await p.fill("#q", q); await p.press("#q", "Enter");
     const a = p.locator("#mine article").first();
     let last = "", still = 0;
-    for (let k = 0; k < 400 && still < 4; k++) { await p.waitForTimeout(150); const x = await a.innerText(); still = x === last && !/받는 중|읽는 중|계산(?:하는)? 중|셈하는/.test(x) && x.length > q.length + 5 ? still + 1 : 0; last = x; }
+    for (let k = 0; k < 400 && still < 4; k++) { await p.waitForTimeout(150); const x = await a.innerText(); still = x === last && !/준비하고 있|읽고 있|계산하고 있/.test(x) && x.length > q.length + 5 ? still + 1 : 0; last = x; }
     log(`\n### ${i + 1}. ${last.replace(/\n{2,}/g, "\n")}\n(${((Date.now() - t) / 1000).toFixed(1)}초)`);
     if (i < 3) await a.screenshot({ path: `${out}/답${i + 1}.png` });
     await wide(q);
