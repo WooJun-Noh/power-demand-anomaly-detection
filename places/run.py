@@ -8,6 +8,7 @@
 """
 
 import argparse
+import datetime as dt
 import json
 import re
 import tempfile
@@ -133,6 +134,12 @@ def main(argv=None):
     jobs = {"population": lambda t: simple(root, done, POP, make_pop, t),
             "work": lambda t: simple(root, done, WORK, make_work, t),
             "stores": lambda t: stores(root, done, t)}
+    today = dt.datetime.now(dt.timezone.utc).date()
+    if not portal.reachable():  # 다음 예약은 다른 기계에서 돈다. 여러 날 이어지면 실패로 알린다
+        last = done.get("_reached")
+        print(f"::warning::이 기계에서는 포털에 닿지 않아 쉼(마지막으로 닿은 날 {last})")
+        return 1 if not last or (today - dt.date.fromisoformat(last)).days > 3 else 0
+    done["_reached"] = today.isoformat()
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
         for name, job in jobs.items():
