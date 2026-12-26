@@ -218,7 +218,7 @@ def weather_relation(data, a, b, **_):
     s = _slice(data.demand, a, b)
     day = s.groupby(s.index.normalize()).agg(["mean", "count"])
     day = day[(day["count"] == 24) & (day.index.dayofweek < 5)]["mean"]
-    j = pd.concat([day.rename("수요"), data.weather], axis=1, join="inner").dropna()
+    j = pd.concat([day.rename("수요"), data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
     if len(j) < 10:
         return None, [f"{a}~{b}에 수요와 날씨가 다 있는 평일이 {len(j)}일뿐이라 상관을 내지 않았습니다(10일 이상 필요)."]
     f = {"평일 수": int(len(j))}

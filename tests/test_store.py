@@ -66,6 +66,15 @@ class TestStore(unittest.TestCase):
         self.assertAlmostEqual(w.loc["2026-12-16", "일조"], 24.0)
         self.assertAlmostEqual(w.loc["2026-12-16", "기온"], 5.0)
 
+    def test_weather_low_high_and_rain(self):
+        def st(stn, ta, rn, snow):
+            return {"stnId": stn, "items": [{"tm": f"2026-12-25 {h:02d}:00", "ss": "", "ta": str(ta + h % 2), "rn": rn if h == 3 else "", "dsnw": snow} for h in range(24)]}
+        d = self.root / "raw" / "kma_asos"
+        d.mkdir(parents=True)
+        (d / "2026-12-25.jsonl").write_text(json.dumps({"stations": [st("90", -4, "3.0", "1.2"), st("93", 0, "0.0", ""), st("95", -2, "", "")]}) + "\n", encoding="utf-8")
+        w = store.load_weather(self.root).loc["2026-12-25"]
+        self.assertEqual([w[c] for c in ("최저", "최고", "강수", "비온곳", "눈쌓인곳", "곳")], [-2, -1, 1, 1, 1, 3])
+
     def test_half_received_day_is_left_out(self):
         """새벽에 받아 09시까지만 있는 날로는 하루 평균을 내지 않는다."""
         items = [{"tm": f"2026-12-24 {h:02d}:00", "ss": "0.0", "ta": "-3.0"} for h in range(10)]

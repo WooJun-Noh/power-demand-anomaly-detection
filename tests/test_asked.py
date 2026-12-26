@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from analyst.ask import analyses, money, web
+from analyst.ask import analyses, data, money, web
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -115,6 +115,21 @@ class AskedTest(unittest.TestCase):
         self.assertIn("가장 높았던 날은 2026-03-02, 300.00", say("코스피 최고점이 언제야?"))
         self.assertIn("가장 낮았던 날은 2025-12-30", say("주가 바닥이 언제였어?"))
         self.assertTrue(say("코스피 올해 얼마나 올랐어?").startswith("코스피는 올해 들어 50.0% 올랐습니다"))
+
+    def test_rain_and_low(self):
+        w = self.data.weather.copy()
+        for c, v in {"최저": -3.3, "최고": 6.0, "강수": 2.0, "비온곳": 55.0, "눈쌓인곳": 14.0, "곳": 97.0}.items():
+            w.loc["2026-12-24":"2026-12-25", c] = v
+        d, day = replace(self.data, weather=w), date(2026, 12, 26)
+        say = lambda q: web.reply(q, d, day)  # noqa: E731
+        self.assertIn("97개 지점 가운데 55곳에 비나 눈이 왔습니다", say("어제 비 왔어?")["답"])
+        self.assertIn("눈이 쌓여 있던 곳은 14곳", say("크리스마스에 눈 왔어?")["답"])
+        self.assertIn("최저기온은 -3.3°C", say("어제 최저기온 몇 도였어?")["답"])
+        self.assertIn("최저 · 최고기온 자료는 없습니다", say("작년 1월 9일 최저기온")["답"])
+        for q in ("내일 비 와?", "비 오나?", "작년 7월 비 많이 왔어?", "눈 온 날 전기 많이 써?", "서울 어제 비 왔어?"):
+            self.assertFalse(say(q)["됨"], q)
+        again = data.unpack(data.pack(d)).weather  # 화면이 받는 파일에도 들어 있어야 한다
+        self.assertEqual(again.loc["2026-12-25", "비온곳"], 55)
 
     def test_hello_and_thanks(self):
         for q in ("안녕하세요 처음인데요", "안녕 반가워", "고마워", "감사해요 잘 봤어요"):
