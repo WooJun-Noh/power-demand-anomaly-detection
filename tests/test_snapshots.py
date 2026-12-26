@@ -1,0 +1,137 @@
+"""snapshots/ — 가짜 응답으로 시험."""
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from snapshots import run, sources, store
+from snapshots.sources import FREE, NotApproved, Source, pages, parse, rows_of, seoul
+
+T = datetime(2026, 12, 26, 13, 0, tzinfo=run.KST)
+
+
+def src(name="a", fetch=None, gap=10, **kw):
+    return Source(name, "제목", "기관", FREE, "http://x", gap, fetch or (lambda key: ([{"v": 1}], [])), **kw)
+
+
+class Fetch(unittest.TestCase):
+    def test_xml_and_json(self):
+        x = parse("<response><header><resultCode>00</resultCode></header><body><items><item><a>1</a></item>"
+                  "<item><a>2</a></item></items><totalCount>2</totalCount></body></response>")
+        self.assertEqual(rows_of(x), [{"a": "1"}, {"a": "2"}])
+        self.assertEqual(rows_of({"items": {"item": {"a": 1}}}), [{"a": 1}])
+        self.assertEqual(rows_of({"PrkRealtimeInfo": [{"a": 1}]}), [{"a": 1}])
+
+    def test_all_pages_or_nothing(self):
+        def fake(url):
+            page = int(url.split("pageNo=")[1].split("&")[0])
+            return json.dumps({"totalCount": 3, "items": {"item": [{"p": page}] * (2 if page == 1 else 1)}})
+        self.assertEqual(len(pages("x", {}, "k", 2, fake)), 3)
+        with self.assertRaises(RuntimeError):  # 둘째 쪽이 비면 반쪽을 남기지 않는다
+            pages("x", {}, "k", 2, lambda u: json.dumps(
+                {"totalCount": 3, "items": {"item": [{"p": 1}] if "pageNo=1&" in u else []}}))
+
+    def test_seoul_sample_without_key(self):
+        seen = []
+
+        def fake(url):
+            seen.append(url)
+            return json.dumps({"CITYDATA": {"AREA_NM": "광화문·덕수궁", "AREA_CD": "POI009", "LIVE_PPLTN_STTS": [
+                {"AREA_PPLTN_MIN": "1", "AREA_CONGEST_MSG": "긴 말"}], "PRK_STTS": [{"CUR_PRK_YN": "N"}],
+                "ROAD_TRAFFIC_STTS": {"AVG_ROAD_DATA": {"ROAD_TRAFFIC_SPD": 16}, "ROAD_TRAFFIC_STTS": [1] * 100},
+                "LIVE_CMRCL_STTS": {"AREA_SH_PAYMENT_CNT": "120"}}})
+        rows, errors = seoul("", fake)
+        self.assertEqual((len(rows), errors, len(seen)), (1, [], 1))
+        self.assertIn("/sample/", seen[0])
+        self.assertEqual(rows[0]["LIVE_PPLTN_STTS"], {"AREA_PPLTN_MIN": "1"})
+        self.assertEqual(rows[0]["AVG_ROAD_DATA"], {"ROAD_TRAFFIC_SPD": 16})
+        self.assertEqual(rows[0]["PRK_STTS"], [])
+
+    def test_seoul_missing_place_is_not_error(self):
+        def fake(url):
+            if "POI001" in url:
+                return json.dumps({"CITYDATA": {"AREA_CD": "POI001", "LIVE_CMRCL_STTS": None}})
+            return json.dumps({"RESULT": {"RESULT.CODE": "ERROR-500" if "POI002" in url else "INFO-200"}})
+        rows, errors = seoul("k", fake)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(errors), 1)
+
+
+class Store(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def test_collect_gap_and_failure(self):
+        def boom(key):
+            raise RuntimeError("막힘")
+
+        def no(key):
+            raise NotApproved("활용신청 전")
+        ss = [src("bad", boom), src("no", no), src("ok")]
+        env = {"DATA_GO_KR_KEY": "k"}
+        st = run.collect(self.root, env, T, ss)
+        self.assertIn("막힘", st["bad"]["problem"])
+        self.assertEqual(st["no"]["problem"], "활용신청 전")
+        self.assertEqual(st["ok"]["rows"], 1)
+        run.collect(self.root, env, T + timedelta(minutes=5), ss)
+        self.assertEqual(len(list(self.root.glob("live/ok/*/*"))), 1)
+        run.collect(self.root, env, T + timedelta(minutes=12), ss)
+        self.assertEqual(len(list(self.root.glob("live/ok/*/*"))), 2)
+
+    def test_archive_deletes_only_after_check(self):
+        s = src()
+        for i in range(2):
+            store.write(self.root, s, T + timedelta(minutes=i), [{"i": i}, {"i": i}])
+        store.write(self.root, s, T + timedelta(days=1), [{"i": 9}])
+        box = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, box)
+        broken = [True]
+
+        def gh(*a):
+            if a[1] == "view":
+                raise subprocess.CalledProcessError(1, "gh")
+            if a[1] == "upload":
+                shutil.copy(a[3], box)
+            if a[1] == "download":
+                Path(a[6]).mkdir()
+                data = (box / a[4]).read_bytes()
+                (Path(a[6]) / a[4]).write_bytes(data[:-3] if broken[0] else data)
+        with self.assertRaises(RuntimeError):
+            run.archive(self.root, "2026-12-27", gh)
+        self.assertEqual(len(list(self.root.glob("live/a/2026-12-26/*"))), 2)
+        broken[0] = False
+        self.assertEqual(run.archive(self.root, "2026-12-27", gh), 1)
+        self.assertFalse((self.root / "live/a/2026-12-26").exists())
+        self.assertTrue((self.root / "live/a/2026-12-27").exists())
+        got = list(store.read(box / "a_2026-12-26.jsonl.gz"))
+        self.assertEqual([r["i"] for _, r in got], [0, 0, 1, 1])
+        self.assertEqual(got[2][0], "2026-12-26T13:01:00+09:00")
+
+    def test_alert_opens_once_and_closes(self):
+        s, calls, titles = src(), [], []
+
+        def gh(*a):
+            calls.append(a[1])
+            return json.dumps([{"number": 7, "title": t} for t in titles])
+        (self.root / "status.json").write_text(json.dumps({"a": {"last_ok": T.isoformat()}}))
+        run.alert(self.root, gh, T + timedelta(hours=5), [s])
+        self.assertEqual(calls, ["list"])
+        run.alert(self.root, gh, T + timedelta(hours=7), [s])
+        self.assertEqual(calls[-1], "create")
+        titles.append(run.ISSUE)
+        run.alert(self.root, gh, T + timedelta(hours=8), [s])
+        self.assertEqual(calls[-1], "list")
+        run.alert(self.root, gh, T + timedelta(hours=1), [s])
+        self.assertEqual(calls[-1], "close")
+
+    def test_every_source_has_terms(self):
+        self.assertTrue(all(s.license and s.page.startswith("http") for s in sources.SOURCES))
+        self.assertEqual(len({s.name for s in sources.SOURCES}), len(sources.SOURCES))
+
+
+if __name__ == "__main__":
+    unittest.main()
