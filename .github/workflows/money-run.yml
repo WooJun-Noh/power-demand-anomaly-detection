@@ -6,7 +6,6 @@ on:
   workflow_call:
     inputs:
       mode: { type: string, default: "all" }
-      region: { type: string, default: "인천" }
       last: { type: boolean, default: false }
     outputs:
       blocked:
@@ -18,24 +17,34 @@ permissions:
 jobs:
   money:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     outputs:
       blocked: ${{ steps.reach.outputs.blocked }}
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-      MODE: ${{ inputs.mode }}
-      REGION: ${{ inputs.region }}
+      GH_TOKEN: ${{ github.token }}
+      MODE: ${{ inputs.mode || 'all' }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: 예약 실행이면 오늘 이미 했는지 확인
+        id: today
+        if: github.event_name == 'schedule'
+        run: |
+          git fetch -q --depth 1 origin data
+          if git show FETCH_HEAD:dashboard/market.json 2>/dev/null | grep -q "\"만든 때\": \"$(TZ=Asia/Seoul date +%F)"; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: 포털에 닿는지 확인
+        if: steps.today.outputs.done != 'true'
         id: reach
         env:
           LAST: ${{ inputs.last }}
         run: |
           if python3 -m analyst.collect check; then echo "blocked=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "blocked=true" >> "$GITHUB_OUTPUT"
-          if [ "$LAST" = true ]; then echo "::error::세 실행기 모두 포털에 닿지 않음"; exit 1; fi
+          if [ "$LAST" = true ]; then echo "::error::실행기 모두 포털에 닿지 않음"; exit 1; fi
 
       - uses: actions/setup-python@v5
         if: steps.reach.outputs.blocked == 'false'
@@ -53,31 +62,19 @@ jobs:
         if: steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
         run: python part5_money/market.py --out out/market.json
 
-      # 일부 달을 못 받아도 받은 것은 저장한다. 실행은 실패로 끝나고 다음 실행이 빠진 달을 채운다.
-      - name: 실거래가 받기
-        id: realty
+      # 일부를 못 받아도 받은 것은 저장한다. 실행은 실패로 끝나고 다음 실행이 빠진 달을 채운다.
+      - name: 실거래가
         if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'realty')
         run: |
-          mkdir realty
-          if git ls-remote --exit-code --heads origin realty >/dev/null; then
-            git fetch -q --depth 1 origin realty
-            git archive FETCH_HEAD | tar -x -C realty
+          gh release view realty-data >/dev/null 2>&1 || gh release create realty-data --latest=false \
+            --title "아파트 실거래가 원자료" --notes "국토교통부 아파트 매매 · 전월세 실거래가(공공데이터포털)를 시도마다 묶은 파일. money 실행이 날마다 바꿔 끼웁니다."
+          # 첫 수집(인천)은 realty 브랜치에 있다. 릴리스로 한 번 옮기고 나면 이 네 줄과 브랜치를 지운다
+          if ! gh release view realty-data --json assets --jq '.assets[].name' | grep -qx 28.tar; then
+            git fetch -q --depth 1 origin realty && git archive --format=tar -o 28.tar FETCH_HEAD && gh release upload realty-data 28.tar
           fi
-          python part5_money/realty_fetch.py --store realty --region "$REGION"
-
-      - name: 실거래가 저장
-        if: always() && (steps.realty.outcome == 'success' || steps.realty.outcome == 'failure') && hashFiles('realty/months.json') != ''
-        run: |
-          cd realty
-          git init -q -b realty
-          git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -qm "실거래가 원자료(국토교통부): $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
-          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" realty
-
-      - name: 실거래가 정리
-        if: always() && hashFiles('realty/months.json') != ''
-        run: python part5_money/realty.py --store realty --region "$REGION" --out out/realty.json
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:dashboard/nation.json > old.json 2>/dev/null || rm -f old.json
+          python part5_money/nation.py --out out --old old.json
 
       - name: data 브랜치에 올리기
         if: always() && hashFiles('out/*.json') != ''

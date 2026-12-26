@@ -125,21 +125,35 @@ def write(store, kind, code, df):
     path.write_bytes(gzip.compress(buf.getvalue().encode("utf-8"), mtime=0))
 
 
-def update(store, codes, key, today, get=http_get, limit=DAILY, workers=6):
-    """빠진 달과 최근 달을 받는다. 돌려주는 것: 실패 문구 목록."""
+def complete(store, codes, today):
+    """모든 시군구 · 모든 달을 한 번은 받았으면 True."""
     book = Path(store) / "months.json"
+    done = json.loads(book.read_text()) if book.exists() else {}
+    last = (pd.Period(today.strftime("%Y%m"), "M") - 1).strftime("%Y%m")
+    return all(set(months(FIRST[k], last)) <= set(done.get(f"{k}/{c}", [])) for k in FIRST for c in codes)
+
+
+def update(store, codes, key, today, get=http_get, left=None, workers=6, until=None):
+    """빠진 달과 최근 달을 받는다. 돌려주는 것: 실패 문구 목록.
+
+    left: {"sale": 남은 요청 수, "rent": …}. 부른 만큼 줄여 두므로 여러 시도를 이어 부를 때 함께 쓴다.
+    until: 이 시각(time.monotonic)이 지나면 새 시군구를 시작하지 않는다.
+    """
+    left = {"sale": DAILY, "rent": DAILY} if left is None else left
+    book = Path(store) / "months.json"
+    book.parent.mkdir(parents=True, exist_ok=True)
     done = json.loads(book.read_text()) if book.exists() else {}
     now, failed = today.strftime("%Y%m"), []
     recent = set(months((pd.Period(now, "M") - (AGAIN - 1)).strftime("%Y%m"), now))
     for kind in ("sale", "rent"):
-        left, stop = limit, None
+        stop = None
         for code in codes:
             have = set(done.get(f"{kind}/{code}", []))
             # 새 달부터 받는다. 하루 한도에 걸려도 최근 자료는 먼저 채워진다
-            want = [m for m in reversed(months(FIRST[kind], now)) if m not in have or m in recent][:max(left, 0)]
-            if not want or stop:
+            want = [m for m in reversed(months(FIRST[kind], now)) if m not in have or m in recent][:max(left[kind], 0)]
+            if not want or stop or (until and time.monotonic() > until):
                 continue
-            left -= len(want)
+            left[kind] -= len(want)
             fresh = {}
 
             def one(m):
@@ -162,7 +176,8 @@ def update(store, codes, key, today, get=http_get, limit=DAILY, workers=6):
                 done[f"{kind}/{code}"] = sorted(have | set(fresh))
                 book.write_text(json.dumps(done, ensure_ascii=False))
             print(f"{kind} {code}: {len(fresh)}/{len(want)}달 · {sum(map(len, fresh.values())):,}건", flush=True)
-        if stop:
+        if stop:  # 한도 · 인증 문제는 다음 시도에서도 같다
+            left[kind] = 0
             failed.append(f"{kind}: {stop}")
     return failed
 

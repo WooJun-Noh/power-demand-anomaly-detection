@@ -9,7 +9,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from part5_money import market, realty, realty_fetch as rf, stock_rules as sr  # noqa: E402
+from part5_money import market, nation, realty, realty_fetch as rf, stock_rules as sr  # noqa: E402
 
 ITEM = ("<item><aptNm>가</aptNm><buildYear>2010</buildYear><cdealType>{c}</cdealType><dealAmount>50,000</dealAmount>"
         "<dealDay>3</dealDay><dealMonth>{m}</dealMonth><dealYear>{y}</dealYear><dealingGbn>중개거래</dealingGbn>"
@@ -60,6 +60,24 @@ class FetchTest(unittest.TestCase):
             rf.update(t, ["1"], "k", date(2026, 12, 27), get)
             self.assertEqual(sorted(set(seen)), ["202609", "202610", "202611", "202612"])
             self.assertEqual(len(rf.read(t, "sale", "1")), n)
+
+    def test_requests_are_shared_across_sido_and_completeness(self):
+        with tempfile.TemporaryDirectory() as t:
+            left, day = {"sale": 300, "rent": 1000}, date(2026, 12, 26)
+            get = lambda u, p: xml([one(p)])  # noqa: E731
+            rf.update(Path(t) / "a", ["1"], "k", day, get, left)
+            self.assertTrue(rf.complete(Path(t) / "a", ["1"], day))
+            rf.update(Path(t) / "b", ["2"], "k", day, get, left)
+            self.assertEqual(left, {"sale": 0, "rent": 1000 - 192 * 2})
+            self.assertFalse(rf.complete(Path(t) / "b", ["2"], day))
+            self.assertEqual(rf.read(Path(t) / "b", "sale", "2")["ymd"].min()[:6], "202301")  # 최근 달부터 48달
+
+
+class NationTest(unittest.TestCase):
+    def test_slim_keeps_last_month(self):
+        idx = {f"2026-{m:02d}": m for m in range(1, 12)}
+        s = nation.slim({"지수": idx, "구": [{"구": "가", "지수": idx}]})
+        self.assertEqual(list(s["지수"]), ["2026-02", "2026-05", "2026-08", "2026-11"])
 
 
 def fake(growth=0.01, n_units=60, months=120, seed=0):

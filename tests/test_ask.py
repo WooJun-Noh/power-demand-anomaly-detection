@@ -147,7 +147,7 @@ class AskTest(unittest.TestCase):
 
     def test_unanswerable(self):
         plan = {"이해": "", "답할_수_있음": False, "못_하는_이유": "주가 자료가 없습니다.", "분석": []}
-        text, _ = answer("삼성전자 주가는?", fake_data(), date(2026, 12, 16), FakeClient([plan]))
+        text, _ = answer("원유 재고는?", fake_data(), date(2026, 12, 16), FakeClient([plan]))
         self.assertIn("답할 수 없습니다. 주가 자료가 없습니다.", text)
 
 
