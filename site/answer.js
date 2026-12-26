@@ -56,7 +56,9 @@ async function show(box, q, again) {
   const [r, when] = await reply(q);
   clearTimeout(slow);
   const next = (r["예시"] || []).length ? `<div class="next">${r["예시"].map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
-  if (!r["됨"]) box.innerHTML = `<p class="head">이 질문에는 답하지 못합니다.</p><p>${esc(r["답"])}</p>${next ? `<p class="note">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
+  // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
+  const no = !r["됨"] && (/^([^.]*답하지 못합니다\.)\s*([^]*)$/.exec(r["답"]) || [0, "이 질문에는 답하지 못합니다.", r["답"]]);
+  if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
     box.innerHTML = (r["알림"] ? `<p class="notice">${esc(r["알림"])}</p>` : "") + `<p class="head">${esc(r["한줄"])}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : "")
