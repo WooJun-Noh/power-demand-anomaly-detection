@@ -48,8 +48,8 @@
   .go span { display: block; }
   th, td { text-align: right; }
   th:first-child, td:first-child { text-align: left; }
-  .span { width: 128px; padding: 8px 0 8px 8px; }
-  .span svg { display: block; }
+  .span { width: 40%; min-width: 60px; padding: 8px 0 8px 8px; }
+  .span svg { display: block; width: 100%; max-width: 160px; height: 14px; margin-left: auto; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (prefers-reduced-motion: no-preference) {
     .q > summary::after { transition: background-size .2s; }
@@ -142,14 +142,14 @@ const at = (a, f) => a.indexOf(f(...a));
 
 /* 0~23시 꺾은선. lines: [{이름, 값[24], 색, 점선}] */
 function chart(box, lines, unit, digits) {
-  const W = 360, H = 180, L = 46, R = 8, T = 10, B = 24;
+  const W = Math.max(270, Math.min(680, $("cards").clientWidth) - 4), H = W < 560 ? 200 : 250, L = 42, R = 8, T = 10, B = 24;
   const all = lines.flatMap(l => l.값).filter(v => v != null), pad = (Math.max(...all) - Math.min(...all)) * .08 || 1;
   const lo = Math.min(...all) - pad, hi = Math.max(...all) + pad;
   const x = h => L + h / 23 * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   const step = [1, 2, 5, 10, 20, 50, 100, 1000, 2000, 5000, 10000, 20000].find(s => (hi - lo) / s <= 4) || 50000;
   let g = "";
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step)
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 5}" y="${y(v) + 3.5}" font-size="12" fill="var(--sub)" text-anchor="end">${num(v)}</text>`;
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 5}" y="${y(v) + 3.5}" font-size="12" fill="var(--sub)" text-anchor="end">${lo >= 0 && hi >= 1e4 ? `${+(v / 1e4).toFixed(2)}만` : num(v || 0)}</text>`;
   for (const h of [0, 6, 12, 18, 23])
     g += `<text x="${x(h)}" y="${H - 5}" font-size="12" fill="var(--sub)" text-anchor="${h === 23 ? "end" : "middle"}">${h}시</text>`;
   for (const l of lines) {
@@ -203,12 +203,10 @@ function warn(big, note) {
 
 function demandCard(d) {
   const f = d.예측, now = d.수요, notes = [];
-  if (now) {
-    const p = now.지난주 ? (now.값 / now.지난주 - 1) * 100 : null;
-    notes.push(`가장 최근 값은 ${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시의 ${num(now.값)}MW입니다.`
-      + (p == null ? "" : Math.abs(p) < .5 ? " 지난주 같은 시각과 비슷합니다." : ` 지난주 같은 시각보다 ${num(Math.abs(p), 1)}% ${p > 0 ? "많습니다" : "적습니다"}.`));
-  }
-  if (!f) { if (now) card({ title: "전국 전력 사용", big: `${num(now.값)}MW`, line: `${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시.`, notes }); return; }
+  // 큰 숫자만으로는 많은지 적은지 알 수 없어, 지난주 같은 시각과 비교한 말을 바로 아래에 둔다
+  const p = now && now.지난주 ? (now.값 / now.지난주 - 1) * 100 : null;
+  const than = p == null ? "" : Math.abs(p) < .5 ? "지난주 같은 시각과 비슷합니다." : `지난주 같은 시각보다 ${num(Math.abs(p), 1)}% ${p > 0 ? "많습니다" : "적습니다"}.`;
+  if (!f) { if (now) card({ title: "전국 전력 사용", big: `${num(now.값)}MW`, line: `${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시. ${than}`, notes }); return; }
   const model = f.시간.map(r => r[1]), real = f.시간.map(r => r[2]), top = at(model, Math.max), name = dayName(f.날짜);
   const done = f.시간.filter(r => r[2] != null);
   let line = `${name}은 ${top}시에 가장 많이 쓸 것으로 예측합니다.`;
@@ -233,7 +231,7 @@ function demandCard(d) {
     lines.splice(1, 0, { 이름: "고친 예측", 값: v, 색: "series-2", 점선: true });
     big = `${name} 남은 시간에는 ${best[0]}시에 가장 많이 쓸 것으로 봅니다. 약 ${round(best[1])}MW이고, 대개 ${round(best[2])}~${round(best[3])}MW 사이에 듭니다.`;
   }
-  card({ title: "전국 전력 사용", big: now ? `${num(now.값)}MW` : `최대 ${round(model[top])}MW 예측`, line: (now ? `${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시. ` : "") + line,
+  card({ title: "전국 전력 사용", big: now ? `${num(now.값)}MW` : `최대 ${round(model[top])}MW 예측`, line: (now ? `${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시. ` : "") + (than || line),
     say: big, notes, lines, unit: "MW", digits: 0, mini: done.length > 1 ? lines[0] : lines[lines.length - 1] });
 }
 
@@ -248,7 +246,7 @@ function weekCard(rows) {
   card({ title: "앞으로 며칠 동안의 전력 사용", big: `${dayName(top[0])}(${wd(top[0])})에 가장 많이`, line: `${last}까지 가장 많을 때가 약 ${round(top[1])}MW일 것으로 봅니다.`,
     say: `${dayName(top[0])}(${wd(top[0])}) ${top[2]}시쯤 약 ${round(top[1])}MW로 가장 많이 쓸 것으로 봅니다.`, notes: ["막대는 실제 값이 열에 아홉은 들어올 범위입니다. 먼 날일수록 잘 맞지 않습니다."],
     mini: rows.length > 1 && { 값: rows.map(r => r[1]), 점선: true }, body: `<table><thead><tr><th>날</th><th>시각</th><th>최대(MW)</th><th><span class="sr">범위</span></th></tr></thead><tbody>${rows.map(r =>
-      `<tr><td>${+r[0].slice(5, 7)}/${+r[0].slice(8)}(${wd(r[0])})</td><td>${r[2]}시</td><td>${round(r[1])}</td><td class="span"><svg width="120" height="14" role="img" aria-label="${round(r[3])}~${round(r[4])}MW"><title>${round(r[3])}~${round(r[4])}MW</title><line x1="${x(r[3])}" x2="${x(r[4])}" y1="7" y2="7" stroke="var(--base)" stroke-width="4" stroke-linecap="round" opacity=".45"/><circle cx="${x(r[1])}" cy="7" r="4.5" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/></svg></td></tr>`).join("")}</tbody></table>` });
+      `<tr><td>${+r[0].slice(5, 7)}/${+r[0].slice(8)}(${wd(r[0])})</td><td>${r[2]}시</td><td>${round(r[1])}</td><td class="span"><svg viewBox="0 0 120 14" role="img" aria-label="${round(r[3])}~${round(r[4])}MW"><title>${round(r[3])}~${round(r[4])}MW</title><line x1="${x(r[3])}" x2="${x(r[4])}" y1="7" y2="7" stroke="var(--base)" stroke-width="4" stroke-linecap="round" opacity=".45"/><circle cx="${x(r[1])}" cy="7" r="4.5" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/></svg></td></tr>`).join("")}</tbody></table>` });
 }
 
 function priceCards(p) {

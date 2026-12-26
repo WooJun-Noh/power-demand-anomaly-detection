@@ -52,6 +52,26 @@ a { color: var(--accent); text-underline-offset: 3px; }
 table { border-collapse: collapse; width: 100%; font-size: var(--note); line-height: 1.5; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
 th { color: var(--sub); font-weight: 600; font-size: var(--small); }
+/* 좁은 화면의 표(table.js). 먼저 볼 칸만 보이고, 나머지는 「모든 칸 보기」로 펼친다 */
+.foot { display: none; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; }
+.foot .note { display: none; }
+.foot .cols { display: none; font: inherit; font-size: var(--note); font-weight: 400; color: var(--accent); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; }
+.scroll.wide + .foot, .scroll.wide + .foot .note { display: flex; }
+.scroll.wide td:first-child, .scroll.wide th:first-child { position: sticky; left: 0; background: var(--panel); }
+td.num, th.num { text-align: right; }
+.scroll th { white-space: normal; word-break: keep-all; overflow-wrap: normal; vertical-align: bottom; }
+@media (max-width: 599px) {
+  .foot.has, .foot.has .cols { display: flex; align-items: center; }
+  .scroll th, .scroll td { padding-inline: 5px; }
+  .scroll th:first-child, .scroll td:first-child { padding-left: 0; }
+  .scroll table:not(.all) .opt { display: none; }
+  .stack:not(.all), .stack:not(.all) tbody { display: block; }
+  .stack:not(.all) thead { display: none; }
+  .stack:not(.all) tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .stack:not(.all) td { padding: 0; border: 0; }
+  .stack:not(.all) td:first-child { font-weight: 600; }
+  .stack:not(.all) td.reason { flex-basis: 100%; min-width: 0; color: var(--sub); }
+}
 summary { cursor: pointer; color: var(--accent); font-size: var(--note); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--small); color: var(--sub); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
