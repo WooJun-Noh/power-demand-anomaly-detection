@@ -25,7 +25,7 @@ async function boot() {
   const py = await loadPyodide();
   await py.loadPackage(["pandas", "micropip"]);
   await py.runPythonAsync(`import micropip\nawait micropip.install("holidays")`);
-  postMessage({ step: "자료를 읽는 중입니다." });
+  postMessage({ step: "자료를 읽고 있습니다." });
   const got = await files;
   FILES.forEach((f, i) => {
     const path = "/app/" + f, dir = path.slice(0, path.lastIndexOf("/"));
@@ -48,6 +48,6 @@ onmessage = async e => {
   if (!f) return;
   let r;
   try { r = JSON.parse(f(e.data.q)); }
-  catch (err) { r = { "됨": false, "답": "계산하다가 멈춰 답하지 못했습니다. 다르게 물어보십시오.", "예시": [] }; console.error(err); }
+  catch (err) { r = { "됨": false, "답": "계산하다가 문제가 생겨 답하지 못했습니다. 조금 다르게 물어봐 주세요.", "예시": [] }; console.error(err); }
   postMessage({ id: e.data.id, r });
 };

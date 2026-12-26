@@ -33,7 +33,7 @@ def check(root, now):
     last = store.load_demand(root).last_valid_index()
     if last is None or now - last > pd.Timedelta(hours=DEMAND_HOURS):
         when = "없습니다" if last is None else f"{last:%Y-%m-%d %H}시입니다"
-        out["전력수요 수집이 멈춤"] = f"마지막으로 받은 시간 값이 {when}. 그날이 지나면 다시 받을 수 없습니다."
+        out["전력수요 수집이 멈춤"] = f"마지막으로 받은 값이 {when}. 그날이 지나면 다시 받을 수 없습니다."
     forecast = Path(root) / "forecast"
     if now.hour >= FORECAST_BY and not (forecast / f"{now:%Y-%m-%d}.csv").exists():
         out["오늘 수요 예측이 없음"] = f"{now:%Y-%m-%d} 예측 파일이 {now:%H:%M}까지 만들어지지 않았습니다."

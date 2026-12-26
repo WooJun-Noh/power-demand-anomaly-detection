@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전력수요 매일 보고 — Siriusnaut</title>
-<meta name="description" content="공공데이터로 매시간 모은 전국 전력수요를 앞 4주 같은 요일·같은 시각과 견줘, 평소와 다르게 쓴 시간과 매일 보고서를 보여 줍니다.">
+<meta name="description" content="전국에서 전기를 얼마나 쓰는지 매시간 모아, 앞 4주의 같은 요일, 같은 시각과 비교해 평소와 달랐던 때를 찾습니다. 예측과 매일 보고서도 함께 볼 수 있습니다.">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
@@ -37,10 +37,10 @@
   <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html" aria-current="page">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
 <section class="top"><div>
   <h1>전력수요 매일 보고</h1>
-  <p>전국에서 전기를 얼마나 쓰는지 매시간 모아, 앞 4주의 같은 요일 같은 시각과 견줘 평소와 다르게 쓴 시간을 찾습니다. 매일 아침 어제 보고서를 냅니다.</p>
+  <p>전국에서 전기를 얼마나 쓰는지 매시간 모읍니다. 앞 4주의 같은 요일, 같은 시각과 비교해 평소와 달랐던 때를 찾고, 매일 아침 전날 보고서를 올립니다.</p>
 </div></section>
 <main>
-  <p class="status" id="status" role="status">자료를 불러오는 중…</p>
+  <p class="status" id="status" role="status">자료를 불러오는 중입니다.</p>
 
   <div class="tiles" id="tiles" hidden></div>
 
@@ -67,34 +67,34 @@
   </section>
 
   <section class="panel" aria-labelledby="h-seg" id="segPanel" hidden>
-    <h2 id="h-seg">평소와 다르게 쓴 구간</h2>
+    <h2 id="h-seg">평소와 달랐던 때</h2>
     <div class="scroll"><table id="segTable"></table></div>
-    <p class="note">잠정: 그날까지의 자료만 본 판정(앞 4주). 확정: 28일 뒤 앞뒤 4주로 다시 본 판정. 계절이 바뀌는 때는 잠정 판정이 많이 걸리고 확정에서 빠질 수 있습니다.</p>
+    <p class="note">「잠정」은 그날까지의 자료, 곧 앞 4주만 보고 내린 판정입니다. 28일이 지나면 앞뒤 4주를 함께 보고 다시 판정해 「확정」으로 바꿉니다. 계절이 바뀔 때는 잠정에서 많이 걸렸다가 확정에서 빠지기도 합니다.</p>
   </section>
 
   <section class="panel" aria-labelledby="h-hour" id="hourPanel" hidden>
-    <h2 id="h-hour">비교용 — 시각별 방식에서만 걸린 시간</h2>
-    <p class="note">위 판정은 z의 분모로 전체 기간의 표준편차 하나를 씁니다. 같은 시각끼리 낸 표준편차로 나누면 흔들림이 작은 새벽 · 밤이 더 잘 걸립니다. 건물 데이터(LEAD)에서는 이 방식이 사람의 표시와 더 잘 맞았지만 전국 수요에는 정답이 없어, 기본 판정은 바꾸지 않고 이 방식에서만 「이상」인 시간을 여기 따로 모읍니다. 몇 달 쌓인 뒤 이 시간들이 의미 있었는지 보고 기본값을 정합니다.</p>
+    <h2 id="h-hour">참고: 시각별 방식에서만 걸린 때</h2>
+    <p class="note">위 판정은 모든 시각에 같은 표준편차를 씁니다. 시각마다 표준편차를 따로 구하면 원래 오르내림이 작은 새벽과 밤이 더 잘 걸립니다. 건물 데이터(LEAD)로 시험했을 때는 이 방식이 사람이 표시한 이상과 더 잘 맞았습니다. 다만 전국 수요에는 맞춰 볼 정답이 없어 기본 판정은 그대로 두고, 이 방식에서만 「이상」으로 나온 때를 여기 따로 모읍니다. 몇 달 치가 쌓이면 살펴보고 어느 쪽을 기본으로 쓸지 정합니다.</p>
     <div class="scroll"><table id="hourTable"></table></div>
   </section>
 
   <section class="panel" aria-labelledby="h-days" id="dayPanel" hidden>
-    <h2 id="h-days">날마다</h2>
+    <h2 id="h-days">하루하루 기록</h2>
     <div class="scroll"><table id="dayTable"></table></div>
   </section>
 
   <section class="panel" aria-labelledby="h-ask">
     <h2 id="h-ask">저장소에 남긴 답</h2>
-    <p class="note">궁금한 것은 <a href="../">묻기</a>에서 바로 물을 수 있습니다. 아래는 저장소의 <a id="askLink" href="#">ask 실행</a>으로 남긴 답입니다.</p>
-    <ul id="answers"><li class="note">아직 질문이 없습니다.</li></ul>
+    <p class="note">궁금한 것은 <a href="../">묻기</a>에서 바로 물어보세요. 아래는 저장소에서 <a id="askLink" href="#">ask를 실행</a>해 남긴 답입니다.</p>
+    <ul id="answers"><li class="note">아직 남긴 답이 없습니다.</li></ul>
   </section>
 
   <section class="panel" aria-labelledby="h-about">
     <h2 id="h-about">이 화면에 대해</h2>
     <ul class="note">
-      <li>수요: 한국전력거래소 「오늘전력수급현황」 5분 값을 시간마다 평균(한 시간 12개 중 9개 미만이면 비움). 날씨: 기상청 ASOS 97개 지점 평균.</li>
-      <li>판정은 detect.py 방법 A(같은 요일·같은 시각 중앙값 기준선, |z| ≥ 2.5, 공휴일은 따로). 비교할 같은 요일이 3주 모이기 전까지는 「판정 불가」입니다.</li>
-      <li>자료는 GitHub Actions가 저장소의 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection/tree/data">data 브랜치</a>에 쌓고, 이 화면은 그 요약(dashboard/summary.json)만 읽습니다.</li>
+      <li>전력수요는 한국전력거래소 「오늘전력수급현황」의 5분 값을 한 시간씩 평균한 것입니다. 한 시간에 들어온 값이 12개 가운데 9개가 안 되면 비워 둡니다. 날씨는 기상청 ASOS 97개 지점의 평균입니다.</li>
+      <li>같은 요일, 같은 시각 값의 중앙값을 기준선으로 삼고, 거기서 2.5표준편차 이상 벗어나면(|z| ≥ 2.5) 평소와 다르다고 봅니다(detect.py 방법 A). 공휴일은 따로 나눕니다. 비교할 같은 요일 자료가 3주치 모이기 전까지는 「판정 불가」로 둡니다.</li>
+      <li>자료는 GitHub Actions가 모아 저장소의 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection/tree/data">data 브랜치</a>에 쌓고, 이 화면은 그 요약 파일(dashboard/summary.json)만 읽습니다.</li>
     </ul>
   </section>
 </main>
@@ -122,7 +122,7 @@ async function load() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     DATA = await r.json();
   } catch (e) {
-    $("status").textContent = `요약 파일을 읽지 못했습니다(${e.message}). 첫 요약은 다음 수집 실행 뒤에 생깁니다.`;
+    $("status").textContent = `자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로고침해 보세요.`;
     $("status").classList.add("err");
     return;
   }
@@ -130,13 +130,13 @@ async function load() {
   // 요약 파일은 실행마다 새로 쓰이므로 「갱신」만 보면 수집이 멈춰도 최신처럼 보인다. 수요 자료의 마지막 시각을 함께 보인다
   const lastData = DATA["마지막 자료"];
   const warn = [];
-  let text = `마지막 갱신 ${up} (KST)`;
+  let text = `마지막 갱신 ${up}(한국 시각)`;
   if (lastData) {
     text += ` · 수요 자료는 ${lastData.replace("T", " ")}시까지`;
     const lag = (parseT(up.slice(0, 10) + "T" + up.slice(11, 13)) - parseT(lastData)) / 36e5;
     if (lag >= 3) warn.push(`수요 자료가 ${Math.floor(lag)}시간째 새로 들어오지 않았습니다`);
   }
-  if (DATA["수집"] === "failure" || DATA["수집"] === "cancelled") warn.push("이번 수집 실행에서 실패한 원천이 있습니다");
+  if (DATA["수집"] === "failure" || DATA["수집"] === "cancelled") warn.push("이번 수집에서 받지 못한 자료가 있습니다");
   if (warn.length) { text += " · ⚠ " + warn.join(" · "); $("status").classList.add("err"); }
   $("status").textContent = text;
   const ans = DATA["답"] || [];
@@ -154,7 +154,7 @@ function wide() {
 }
 // 같은 요일 자료가 3주 모이기 전에는 하루도 판정하지 못한다. 그때 「이상 0」이라고 하면 살펴보고 이상이 없었다는 말로 읽힌다
 const judgedDays = () => DATA["날"].filter(d => d["판정불가"] < 24).length;
-const NOT_YET = "아직 하루도 판정하지 못했습니다. 견줄 같은 요일 자료가 3주 모이면 시작합니다.";
+const NOT_YET = "아직 판정한 날이 없습니다. 비교할 같은 요일 자료가 3주치 모이면 시작합니다.";
 
 function tiles() {
   const days = DATA["날"], last = days[days.length - 1];
@@ -165,7 +165,7 @@ function tiles() {
     { k: `${dayLabel(full["날짜"])} 최대`, n: `${fmt(full["최대"])}`, s: `MW · ${full["최대시"]}시 · 자료 ${full["자료"]}/24시간` },
     { k: `${dayLabel(full["날짜"])} 평균`, n: `${fmt(full["평균"])}`, s: `MW · 최소 ${fmt(full["최소"])}MW` },
     { k: `최근 ${days.length}일 이상 시간`, n: judged ? `${anomalies}` : "–", s: judged ? `시간 · 구간 ${DATA["구간"].filter(g => g["분류"] === "이상").length}개` : "아직 판정 전" },
-    { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 3주가 모인 날부터" : "같은 요일 자료가 3주 모이면 시작" },
+    { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 자료가 3주치 모인 날부터" : "같은 요일 자료가 3주치 모이면 시작" },
   ];
   $("tiles").innerHTML = t.map(x => `<div class="tile"><div class="k">${esc(x.k)}</div><div class="n">${esc(x.n)}</div><div class="s">${esc(x.s)}</div></div>`).join("");
   $("tiles").hidden = false;
@@ -177,12 +177,12 @@ function forecast() {
   $("fcPanel").hidden = false;
   $("h-fc").textContent = `${dayLabel(f["날짜"])} 수요 예측`;
   const h = f["시간"], peak = h.reduce((a, r) => r[1] > a[1] ? r : a), done = h.filter(r => r[2] != null);
-  let lead = `가장 많이 쓸 때는 ${peak[0]}시, ${fmt(peak[1])}MW로 예측합니다.`;
-  if (done.length) lead += ` 지금까지 ${done.length}시간의 평균 오차는 ${fmt(done.reduce((a, r) => a + Math.abs(r[1] - r[2]), 0) / done.length)}MW입니다.`;
+  let lead = `${peak[0]}시에 ${fmt(peak[1])}MW로 가장 많이 쓸 것으로 예측합니다.`;
+  if (done.length) lead += ` 지금까지 ${done.length}시간은 평균 ${fmt(done.reduce((a, r) => a + Math.abs(r[1] - r[2]), 0) / done.length)}MW 빗나갔습니다.`;
   $("fcLead").textContent = lead;
   const line = (c, dash) => `<svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--${c})" stroke-width="2"${dash ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
   $("fcLegend").innerHTML = `<span>${line("series-2")}모델 예측</span>${h[0].length > 4 ? `<span><svg width="22" height="10" aria-hidden="true"><rect width="22" height="10" rx="2" fill="var(--series-2)" opacity=".18"/></svg>열에 아홉이 들어올 범위</span>` : ""}<span>${line("series-1")}실제 수요</span><span>${line("base", 1)}전력거래소 예측</span>`;
-  $("fcNote").textContent = `${h[0].length > 4 ? "옅은 띠는 지난 예측에서 실제 값 열에 아홉이 들어온 폭입니다. " : ""}전날까지의 수요와 전날 15시에 시작한 날씨 예보만으로 ${f["만든 시각"]}에 만든 예측입니다. 전력거래소 예측은 수요를 재는 기준이 다를 수 있어 참고로 봅니다.`;
+  $("fcNote").textContent = `${h[0].length > 4 ? "옅은 띠는 실제 값이 열에 아홉은 들어올 범위로, 지난 예측이 빗나간 폭에서 구했습니다. " : ""}전날까지의 수요와 전날 15시에 나온 날씨 예보만 가지고 ${f["만든 시각"]}에 만든 예측입니다. 전력거래소 예측은 수요를 재는 기준이 다를 수 있으니 참고로만 봐 주세요.`;
   $("fcTable").innerHTML = f["채점"].length ? `<thead><tr><th>지난 예측 채점</th><th class="num">모델 오차</th><th class="num">오차율</th><th class="num">범위 안</th><th class="num">지난주 값 쓰기</th><th class="num">전력거래소</th></tr></thead><tbody>`
     + f["채점"].slice().reverse().map(r => `<tr><td>${dayLabel(r["날짜"])}</td><td class="num">${fmt(r["모델"])}MW</td><td class="num">${r["오차율"].toFixed(2)}%</td><td class="num">${r["범위 안"] == null ? "-" : r["범위 안"] + "%"}</td><td class="num">${fmt(r["지난주"])}MW</td><td class="num">${fmt(r["전력거래소"])}MW</td></tr>`).join("") + "</tbody>" : "";
   drawForecast();
@@ -239,7 +239,7 @@ function chart() {
     `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 10 L1 10 Z" fill="var(--series-2)"/></svg>이상 · 높음</span>`,
     `<span><svg width="12" height="12" aria-hidden="true"><path d="M1 2 L11 2 L6 11 Z" fill="var(--series-3)"/></svg>이상 · 낮음</span>`,
     `<span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--base)" stroke-width="2"/></svg>공휴일(정상)</span>`,
-    `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 6 L6 11 L1 6 Z" fill="none" stroke="var(--series-1)" stroke-width="1.5"/></svg>비교용: 시각별 방식에서만 이상</span>`,
+    `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 6 L6 11 L1 6 Z" fill="none" stroke="var(--series-1)" stroke-width="1.5"/></svg>참고: 시각별 방식에서만 이상</span>`,
   ].join("");
   draw();
 }
@@ -291,7 +291,7 @@ function draw() {
     else if (r[4] === "공휴일(정상)") marks += `<circle cx="${x}" cy="${y}" r="4" fill="var(--panel)" stroke="var(--base)" stroke-width="2"/>`;
     else if (r[6] === "이상") marks += `<path d="M${x} ${y - 5} L${x + 5} ${y} L${x} ${y + 5} L${x - 5} ${y} Z" fill="var(--panel)" stroke="var(--series-1)" stroke-width="1.5"/>`;
   }
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="최근 ${RANGE}일 시간별 전력수요와 기준선. 숫자는 아래 날마다 표에 있습니다.">
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="최근 ${RANGE}일 시간별 전력수요와 기준선. 숫자는 아래 하루하루 기록 표에 있습니다.">
     ${g}
     <line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--line)"/>
     <path class="flow" d="${path(2)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
@@ -315,7 +315,7 @@ function draw() {
     tip.innerHTML = `${tt.getMonth() + 1}/${tt.getDate()}(${WD[tt.getDay()]}) ${tt.getHours()}시<br>`
       + `실제 <b>${fmt(r[1])}</b> MW<br>기준선 <b>${fmt(r[2])}</b> MW<br>`
       + `z <b>${r[3] == null ? "–" : r[3].toFixed(2)}</b> · ${esc(r[4])}`
-      + (r.length > 6 ? `<br><span class="note">비교용 시각별 z ${r[5] == null ? "–" : r[5].toFixed(2)} · ${esc(r[6])}</span>` : "");
+      + (r.length > 6 ? `<br><span class="note">참고: 시각별 z ${r[5] == null ? "–" : r[5].toFixed(2)} · ${esc(r[6])}</span>` : "");
     tip.hidden = false;
     const left = x * rect.width / W;
     tip.style.left = `${left + 12 + tip.offsetWidth > rect.width ? left - tip.offsetWidth - 12 : left + 12}px`;
@@ -327,8 +327,8 @@ function draw() {
   svg.addEventListener("pointerleave", hide);
   const nNA = rows.filter(r => r[4] === "판정 불가").length;
   $("chartNote").textContent = nNA === rows.length
-    ? "아직 비교할 같은 요일 자료가 3주 모이지 않아 기준선이 없습니다. 판정은 2027년 1월 6일 무렵부터 나옵니다."
-    : `판정 불가 ${nNA}시간(값이 없거나 같은 요일이 3주 미만). 빈 구간은 수집되지 않은 시간입니다.`;
+    ? "비교할 같은 요일 자료가 아직 3주치 모이지 않아 기준선이 없습니다. 판정은 2027년 1월 6일 무렵부터 나옵니다."
+    : `판정하지 못한 시간이 ${nNA}시간 있습니다. 값이 없거나 같은 요일 자료가 3주치가 안 되는 때입니다. 그래프가 끊긴 곳은 자료를 받지 못한 시간입니다.`;
 }
 
 function niceStep(raw) {
@@ -339,7 +339,7 @@ function niceStep(raw) {
 function segTable() {
   const segs = DATA["구간"].slice().reverse();
   $("segPanel").hidden = false;
-  if (!segs.length) { $("segTable").innerHTML = `<tr><td class="note">${judgedDays() ? `최근 ${DATA["날"].length}일 가운데 판정한 ${judgedDays()}일에 평소와 2.5표준편차 넘게 다른 구간이 없었습니다.` : NOT_YET}</td></tr>`; return; }
+  if (!segs.length) { $("segTable").innerHTML = `<tr><td class="note">${judgedDays() ? `최근 ${DATA["날"].length}일 가운데 판정한 ${judgedDays()}일에는 평소와 2.5표준편차 넘게 벗어난 때가 없었습니다.` : NOT_YET}</td></tr>`; return; }
   $("segTable").innerHTML = `<thead><tr><th>날짜</th><th>시간</th><th>분류</th><th>방향</th><th class="num">최대 z(절댓값)</th><th>판정</th><th>이유</th></tr></thead><tbody>`
     + segs.map(s => {
       const a = parseT(s["시작"]), b = parseT(s["끝"]);
@@ -355,7 +355,7 @@ function hourTable() {
   const segs = DATA["시각별만 구간"];
   if (!segs || !judgedDays()) return;  // 옛 요약 파일이거나 아직 판정 전
   $("hourPanel").hidden = false;
-  if (!segs.length) { $("hourTable").innerHTML = `<tr><td class="note">최근 ${DATA["날"].length}일에 시각별 방식에서만 「이상」인 시간이 없었습니다.</td></tr>`; return; }
+  if (!segs.length) { $("hourTable").innerHTML = `<tr><td class="note">최근 ${DATA["날"].length}일에는 시각별 방식에서만 「이상」으로 나온 때가 없었습니다.</td></tr>`; return; }
   $("hourTable").innerHTML = `<thead><tr><th>날짜</th><th>시간</th><th>방향</th><th class="num">시각별 z(절댓값)</th><th>판정</th></tr></thead><tbody>`
     + segs.slice().reverse().map(s => {
       const a = parseT(s["시작"]), b = parseT(s["끝"]);

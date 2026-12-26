@@ -43,7 +43,7 @@ def chart(st, f, data):
     k, a, b = st["종류"], st["시작"], st["끝"]
     if len(f.get("갈래", {}).get("값", [])) > 1:
         g, price = f["갈래"], k == "가격"
-        return {"꼴": "막대", "제목": f"{g['이름']}마다의 평균 {'SMP' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": [r[0] for r in g["값"]],
+        return {"꼴": "막대", "제목": f"{g['이름']}별 평균 {'SMP' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": [r[0] for r in g["값"]],
                 "값": [{"이름": "평균", "y": [round(r[1], 2 if price else None) for r in g["값"]]}]}
     if k == "요약":
         return _line("전국 전력수요", "MW", {"수요": _slice(data.demand, a, b)})
@@ -65,7 +65,7 @@ def chart(st, f, data):
         d = d[(d["count"] == 24) & (d.index.dayofweek < 5)]["mean"].rename("수요")
         j = pd.concat([d, data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
         c = "일조" if abs(f["일조 상관계수"]) > abs(f["기온 상관계수"]) else "기온"
-        return {"꼴": "점", "제목": f"평일 하루의 평균 수요와 {'일조시간' if c == '일조' else '평균기온'}", "단위": "MW",
+        return {"꼴": "점", "제목": f"평일 하루 평균 수요와 {'일조시간' if c == '일조' else '평균기온'}", "단위": "MW",
                 "x단위": "시간" if c == "일조" else "°C", "x": _vals(j[c], 1), "값": [{"이름": "하루", "y": _vals(j["수요"])}],
                 "이름표": [f"{t:%Y-%m-%d}" for t in j.index]}
     if k == "가격":
@@ -80,7 +80,7 @@ def chart(st, f, data):
         s = {"실제": _slice(data.smp["SMP"], d, d), "우리 모델": _slice(data.price_model, d, d)}
         return _line(f"{d} SMP 예측", "원/kWh", {n: v for n, v in s.items() if v.notna().any()}, 1)
     if k == "며칠예측":
-        return _line("앞날의 전력수요 예측", "MW", {"예측": _slice(data.week, a, b)["예측"]})
+        return _line("앞으로의 전력수요 예측", "MW", {"예측": _slice(data.week, a, b)["예측"]})
     if k == "예측":
         day = f.get("우리 모델", {}).get("예측한 날")
         a, b = (day, day) if day else (a, b)
@@ -93,7 +93,7 @@ def chart(st, f, data):
             s["전력거래소"] = _slice(data.smp["예측수요"], a, b)
         return _line(f"{a} 예측과 실제" if day else "하루 전 예측과 실제", "MW", s)
     if k == "연도별":
-        return {"꼴": "막대", "제목": "해마다의 평균 수요", "단위": "MW", "x": [f"{r['해']}년" for r in f["해"]],
+        return {"꼴": "막대", "제목": "연평균 수요", "단위": "MW", "x": [f"{r['해']}년" for r in f["해"]],
                 "값": [{"이름": "평균", "y": [r["평균"] for r in f["해"]]}]}
     if k == "발전원":
         return {"꼴": "막대", "제목": "발전원별 평균 출력", "단위": "MW", "x": [r["이름"] for r in f["발전원"]],
@@ -124,8 +124,26 @@ def human(text, today, near=False):
         y = "" if int(m[1]) == today.year else f"{m[1]}년 "
         return f"{y}{int(m[2])}월 {int(m[3])}일" + (f" {int(m[4])}시" if m[4] else "")
     text = re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
-    text = re.sub(r"(?<![가-힣])(어제|오늘|내일)에(?= \d+시)", r"\1", text)
-    return re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
+    text = re.sub(r"(?<![가-힣])(어제|오늘|내일)에(?=\s)", r"\1", text)
+    text = text.replace(" -0.0°C", " 0.0°C")
+    text = re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
+    return _once(text)
+
+
+def _once(text):
+    """바로 앞에서 말한 해는 시각에 되풀이하지 않는다. 「2025년 3월 … 2025년 3월 4일 10시」 → 「2025년 3월 … 3월 4일 10시」."""
+    said = ""
+
+    def one(m):
+        nonlocal said
+        before, year = said, m["해"]
+        if year:
+            said = year
+            return m["날"] if year == before and m["시"] else m[0]
+        if not m["앞"]:  # 해를 적지 않은 날짜는 올해다. 그 뒤로는 다시 해를 적는다
+            said = ""
+        return m[0]
+    return re.sub(r"(?P<앞>~)?(?:(?P<해>20\d\d년) ?)?(?P<날>(?:\d+월 \d+일(?P<시> \d+(?:~\d+)?시)?)?)", lambda m: one(m) if m["해"] or m["날"] else m[0], text)
 
 
 ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}
@@ -148,7 +166,7 @@ def waiting(plan, data, today):
     s = data.demand.dropna()
     if not any(st["종류"] in ("요약", "비교", "이상") and st["시작"] == str(today) for st in plan["분석"]) or s.empty or s.index[-1].date() >= today:
         return ""
-    return f"오늘 실제로 쓴 양은 아직 들어오지 않았습니다. 가장 최근 값은 {s.index[-1]:%Y-%m-%d %H}시 {s.iloc[-1]:,.0f}MW입니다. "
+    return f"오늘 자료는 아직 들어오지 않았습니다. 가장 최근 값은 {s.index[-1]:%Y-%m-%d %H}시의 {s.iloc[-1]:,.0f}MW입니다. "
 
 
 def _power(question, data, today):

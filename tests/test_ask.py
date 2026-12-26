@@ -95,7 +95,7 @@ class AskTest(unittest.TestCase):
         text, plan = answer("2025년 3월 수요 요약", fake_data(), date(2026, 12, 16), Broken())
         self.assertIn("Claude 계획이 실패해 규칙 계획기로 계획함", text)
         self.assertIn("Claude 문장 쓰기가 실패해 정해진 문장으로 답함", text)
-        self.assertIn("2025-03-01~2025-03-31 전국은 평균", text)
+        self.assertIn("2025-03-01~2025-03-31 전국에서 쓴 전기는 평균", text)
 
     def test_analysis_error_does_not_stop_answer(self):
         from analyst.ask import analyses
@@ -114,7 +114,7 @@ class AskTest(unittest.TestCase):
              "구간": [{"시작": "2025-01-28 10시", "끝": "2025-01-28 12시", "분류": "공휴일(정상)", "방향": "낮음", "최대 z": 5.0}],
              "가장 큰 이상 구간": {"시작": "2025-01-09 11시", "끝": "2025-01-09 12시", "분류": "이상", "방향": "높음", "최대 z": 2.6}}
         st = {"종류": "이상", "시작": date(2025, 1, 1), "끝": date(2025, 1, 31)}
-        self.assertIn("2025-01-09 11시~2025-01-09 12시(높음, 최대 z 2.60)", narrator.sentence(st, f, [""]))
+        self.assertIn("2025-01-09 11~12시이고, 평소보다 많이 썼습니다(최대 z 2.60)", narrator.sentence(st, f, [""]))
 
     def test_check_drops_unknown_kind(self):
         steps, notes = planner.check({"분석": [{"종류": "주가", "시작": "2025-01-01", "끝": "2025-01-02"}]}, fake_data())
@@ -259,7 +259,7 @@ class FetchTest(unittest.TestCase):
         data = Data(data.demand, data.weather, store.load_smp(self.root))
         self.assertEqual(data.smp.index[0], pd.Timestamp("2025-03-03 00:00"))  # 「01」은 0시 칸
         text, _ = answer("2025년 3월 3일 예측은 얼마나 맞았어?", data, date(2026, 12, 20))
-        self.assertIn("하루 전 예측수요는 실제와 평균", text)
+        self.assertIn("하루 전에 낸 예측은 시간마다 평균", text)
         self.assertIn("둘 다 있는 24시간", text)
 
     def test_model_forecast_answers_today_without_official(self):
@@ -267,7 +267,7 @@ class FetchTest(unittest.TestCase):
         idx = pd.date_range("2025-06-30", periods=24, freq="h")
         d.model = pd.Series(np.where(idx.hour == 18, 70000.0, 60000.0), index=idx)
         text, _ = answer("오늘 수요 예측은?", d, date(2025, 6, 30))
-        self.assertIn("2025-06-30에 18시에 가장 많은 70,000MW", text)
+        self.assertIn("2025-06-30 18시에 70,000MW로 가장 많이", text)
         self.assertIn("실제 값이 들어온 24시간", text)
 
     def test_yearly_trend(self):

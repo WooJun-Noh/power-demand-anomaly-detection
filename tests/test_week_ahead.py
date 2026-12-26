@@ -66,11 +66,11 @@ class AnswerTest(unittest.TestCase):
 
     def test_answers(self):
         r = web.reply("모레 저녁 7시 수요", self.data, TODAY)
-        self.assertTrue(r["답"].startswith("19시의 예측 값은 61,900MW입니다."), r["답"])
+        self.assertTrue(r["답"].startswith("19시 예측값은 61,900MW입니다."), r["답"])
         r = web.reply("다음 주에 전기 제일 많이 쓸 날은?", self.data, TODAY)
-        self.assertIn("12월 29일(화) 23시에 가장 많은 71,300MW", r["답"])
+        self.assertIn("12월 29일(화) 23시에 전기를 가장 많이 쓸 것으로 예측합니다. 약 71,300MW", r["답"])
         self.assertIn("~2027년 1월 1일", r["읽은 뜻"])  # 예측이 없는 날은 뺀다
-        self.assertEqual(r["그래프"][0]["제목"], "앞날의 전력수요 예측")
+        self.assertEqual(r["그래프"][0]["제목"], "앞으로의 전력수요 예측")
 
     def test_refuses(self):
         for q in ("열흘 뒤 수요", "모레 전기값", "내일 서울 수요", "모레 날씨", "다음 달 수요", "모레 비트코인"):

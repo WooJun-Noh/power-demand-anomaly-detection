@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>자료에 묻기 — Siriusnaut</title>
-<meta name="description" content="전국 전력수요 · 날씨 · 도매가격 · 발전원 · 수요 예측에 대해 질문을 적으면, 모아 둔 공공데이터로 셈해 답과 그래프를 보여 줍니다.">
+<meta name="description" content="전기, 집값, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답과 그래프로 보여 줍니다.">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
@@ -25,7 +25,7 @@
   <nav aria-label="화면"><a href="../" aria-current="page">묻기</a><a href="dashboard.html">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
 <section class="top"><div>
   <h1>자료에 묻기</h1>
-  <p>적거나 아래에서 골라 누르면 모아 둔 공공데이터로 계산해 답합니다.</p>
+  <p>궁금한 것을 적거나 아래 질문을 눌러 보세요. 공공데이터로 직접 계산해서 답합니다.</p>
   <form id="form">
     <input id="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 어제 오후 3시 수요는?">
     <button type="submit">묻기</button>
@@ -38,12 +38,12 @@
   <article class="panel">
     <h2>이 화면에 대해</h2>
     <ul class="note">
-      <li>질문은 정해진 규칙으로 읽습니다. 사람처럼 알아듣지는 못하며, 모르는 말이 있거나 자료에 없는 것은 답하지 않습니다.</li>
-      <li>계산은 이 브라우저 안에서만 돌고, 적은 질문은 어디로도 보내지 않습니다.</li>
-      <li>출처는 한국전력거래소(수요 · SMP · 발전량), 기상청(ASOS), 국토교통부(아파트 실거래가), 금융위원회 · 한국거래소(주가지수)입니다. 예측은 이 저장소의 모델이 매일 자정 뒤에 냅니다.</li>
-      <li>코드와 자료는 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a>에 있습니다.</li>
+      <li>정해진 규칙으로 질문을 읽기 때문에 사람처럼 다 알아듣지는 못합니다. 모르는 말이 섞였거나 자료에 없는 것을 물으면 답하지 못한다고 알려 드립니다.</li>
+      <li>계산은 모두 이 브라우저 안에서 하고, 적으신 질문은 어디로도 보내지 않습니다.</li>
+      <li>출처는 한국전력거래소(수요 · SMP · 발전량), 기상청(ASOS), 국토교통부(아파트 실거래가), 금융위원회 · 한국거래소(주가지수)입니다. 전력수요 예측은 직접 만든 모델로 매일 자정이 지나 새로 냅니다.</li>
+      <li>코드와 자료는 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a>에서 볼 수 있습니다.</li>
     </ul>
-    <details><summary>있는 자료의 기간</summary><ul class="note" id="cover"></ul></details>
+    <details><summary>자료가 있는 기간</summary><ul class="note" id="cover"></ul></details>
   </article>
 </main>
 <script src="answer.js"></script>

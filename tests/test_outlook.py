@@ -42,9 +42,9 @@ class OutlookTest(unittest.TestCase):
             self.assertTrue(say(q)["한줄"].startswith("내일 전국 평균기온은 -1.0°C쯤"), q)
             self.assertIn("오늘(2.0°C)보다 3.0°C 낮습니다", say(q)["답"], q)
         self.assertTrue(say("오늘 추워?")["한줄"].startswith("오늘 전국 평균기온은 2.0°C쯤"))
-        self.assertIn("서울만의 예보는 없어", say("서울 내일 추워?")["알림"])
+        self.assertIn("서울 예보는 따로 없어", say("서울 내일 추워?")["알림"])
         self.assertIn("가장 추울 날은 내일(-1.0°C)", say("날씨 예보")["답"])
-        self.assertIn("그 뒤의 날은 아직 예상이 없습니다", say("다음 주 추워?")["답"])
+        self.assertIn("그 뒤는 아직 예상이 없습니다", say("다음 주 추워?")["답"])
         for q in ("내일 비 와?", "열흘 뒤 날씨", "내일 비트코인 날씨"):
             self.assertFalse(say(q)["됨"], q)
         self.assertFalse(say("내일 추워?", TODAY + timedelta(days=30))["됨"])  # 묵은 예보로 답하지 않는다
