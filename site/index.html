@@ -5,73 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전력 사용량 진단 — Siriusnaut</title>
 <meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 브라우저 안에서만 돕니다.">
-<link rel="stylesheet" href="nav.css">
+<link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="base.css">
 <style>
-  :root {
-    --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea;
-    --accent: #1b3fd8; --accent-ink: #ffffff; --hot: #c2410c; --cold: #1d4ed8; --hol: #7b8099;
-    --warn-bg: #fff6e0; --warn-line: #e6c36a;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0c0f1c; --panel: #171c33; --ink: #eceefa; --sub: #a6acc8; --line: #2b3050;
-      --accent: #93a8ff; --accent-ink: #0c0f1c; --hot: #fb923c; --cold: #7aa2ff; --hol: #8d93b3;
-      --warn-bg: #2a2413; --warn-line: #6b5a23;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.65 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 40px 20px 80px; }
-  h1 { font-size: 1.9rem; line-height: 1.3; margin: 0 0 8px; letter-spacing: -0.02em; }
-  h2 { font-size: 1.15rem; margin: 0 0 12px; }
-  p { margin: 0 0 12px; }
-  .lead { color: var(--sub); max-width: 46em; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 20px; }
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-  .row > div { max-width: 100%; }
-  label { display: block; font-size: .85rem; color: var(--sub); margin-bottom: 4px; }
-  select, input[type=file] { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
-    border-radius: 8px; padding: 8px 10px; max-width: 100%; }
-  button { font: inherit; border-radius: 8px; padding: 9px 16px; border: 1px solid var(--accent); cursor: pointer;
-    background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  :root { --wide: 960px; }
+  main > .panel:first-child { margin-top: 0; }
+  .panel h2:not(:first-child) { font-size: 1.1rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 12px; align-items: end; }
+  .row > div { flex: 1 1 210px; min-width: 0; }
+  label { display: block; font-size: var(--small); color: var(--sub); margin-bottom: 4px; }
+  select, main input { font: inherit; font-size: 1rem; width: 100%; min-height: 48px; color: var(--ink); background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; }
+  input[type=file]::file-selector-button { font: inherit; font-size: var(--note); color: var(--accent); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; margin-right: 10px; }
+  main button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; min-height: 48px; border: 1px solid var(--accent); cursor: pointer; background: var(--accent); color: var(--accent-ink); }
   button.ghost { background: transparent; color: var(--accent); }
-  button:disabled { opacity: .45; cursor: default; }
-  button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .note { font-size: .88rem; color: var(--sub); }
-  .status { margin-top: 14px; font-size: .95rem; min-height: 1.6em; }
+  button:disabled { opacity: .5; cursor: default; }
+  .how { margin-top: 16px; }
+  .how p:first-of-type { margin-top: 10px; }
+  .status { margin-top: 14px; min-height: 1.65em; }
   .status.err { color: var(--hot); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .card .n { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .card .k { font-size: .85rem; color: var(--sub); }
-  .limit { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 12px 14px; font-size: .92rem; }
-  .scroll { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+  .card .n { font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.35; font-variant-numeric: tabular-nums; }
+  .card .k { font-size: var(--small); line-height: 1.5; color: var(--sub); }
+  .limit { margin: 16px 0 0; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 12px 14px; font-size: var(--note); }
   td.reason { white-space: normal; min-width: 18em; }
-  th { color: var(--sub); font-weight: 600; }
-  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; border: 1px solid currentColor; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--small); border: 1px solid currentColor; }
   .tag.up { color: var(--hot); } .tag.down { color: var(--cold); } .tag.hol { color: var(--hol); }
   svg { width: 100%; height: auto; display: block; }
-  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: .85rem; color: var(--sub); margin-top: 6px; }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
-  ul { margin: 0; padding-left: 1.2em; }
-  li { margin-bottom: 4px; }
-  a { color: var(--accent); }
-  .brand { --wide: 960px; }
-  [hidden] { display: none !important; }
+  .legend { margin-top: 6px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 </style>
 </head>
 <body>
 <header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
   <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html">매일 보고</a><a href="./" aria-current="page">요금 진단</a></nav></div></header>
-<main>
+<section class="top"><div>
   <h1>내 전기요금 진단</h1>
-  <p class="lead">가게나 공장의 시간별 사용량 파일(CSV)을 넣으면 평소와 다르게 쓴 시간과 그 까닭, 유리한 요금제를 찾습니다. 파일이 없으면 「가상 데이터로 먼저 보기」를 눌러 보십시오. 파일은 이 브라우저 밖으로 나가지 않습니다.</p>
+  <p>가게나 공장의 시간별 사용량 파일(CSV)을 넣으면 평소와 다르게 쓴 시간과 그 까닭, 유리한 요금제를 찾습니다. 파일은 이 브라우저 밖으로 나가지 않습니다.</p>
+</div></section>
+<main>
 
   <section class="panel" aria-labelledby="h-in">
     <h2 id="h-in">1. 파일 넣기</h2>
+    <p class="note">파일이 없으면 「가상 데이터로 먼저 보기」를 눌러 보십시오.</p>
     <div class="row">
       <div>
         <label for="file">시간별 사용량 CSV</label>
@@ -98,11 +75,11 @@
       </div>
       <div>
         <label for="contract">계약전력 kW (선택)</label>
-        <input id="contract" type="number" min="0" step="any" placeholder="예: 300" style="width:9em">
+        <input id="contract" type="number" min="0" step="any" placeholder="예: 300">
       </div>
       <div>
         <label for="price">기본요금 단가 원/kW (선택)</label>
-        <input id="price" type="number" min="0" step="any" placeholder="예: 7220" style="width:9em">
+        <input id="price" type="number" min="0" step="any" placeholder="예: 7220">
       </div>
       <div>
         <label for="option">선택요금 (산업용(을) 고압A)</label>
@@ -112,11 +89,15 @@
           <option value="선택Ⅲ">선택Ⅲ</option>
         </select>
       </div>
+    </div>
+    <div class="row" style="margin-top:16px">
       <button id="run" disabled>진단하기</button>
       <button id="sample" class="ghost" disabled>가상 데이터로 먼저 보기</button>
     </div>
-    <p class="note" style="margin-top:12px">판정 방법 W는 값마다 그 시각을 가운데 둔 한 주(168시간) 평균으로 나눈 뒤 A와 같이 판정합니다. 한 주가 통째로 내려가는 휴가철을 덜 걸지만, 공휴일이 낀 주에는 그 주의 다른 날이 「높음」으로 걸릴 수 있습니다. 피크 진단은 어느 방법이든 사용량 그대로 셉니다.</p>
+    <details class="how"><summary>받는 파일 형식과 판정 방법</summary>
+    <p class="note">판정 방법 W는 값마다 그 시각을 가운데 둔 한 주(168시간) 평균으로 나눈 뒤 A와 같이 판정합니다. 한 주가 통째로 내려가는 휴가철을 덜 걸지만, 공휴일이 낀 주에는 그 주의 다른 날이 「높음」으로 걸릴 수 있습니다. 피크 진단은 어느 방법이든 사용량 그대로 셉니다.</p>
     <p class="note">받는 형식은 둘입니다. ① 시각 열 하나와 값 열 하나(세로형) ② 날짜 열 하나와 「1시」~「24시」 열(한국전력거래소 시간별 전력수요량 형식). 15분처럼 한 시간보다 촘촘한 값도 됩니다. 이상과 사용량은 한 시간씩 더해서 보고, 피크는 15분 값 그대로 봅니다(값은 kWh로 읽고, 열 이름이 kW면 평균 전력으로 읽습니다). 최소 4주치가 있어야 판정합니다.</p>
+    </details>
     <div id="status" class="status" role="status" aria-live="polite">계산 도구를 불러오는 중입니다(처음 한 번, 10~30초).</div>
   </section>
 
@@ -413,7 +394,7 @@ function renderFee(r) {
 }
 
 function drawChart(r) {
-  const W = 920, H = 260, L = 56, R = 12, T = 12, B = 30;
+  const W = Math.max(280, Math.min(920, $("chart").clientWidth || innerWidth - 74)), H = 260, L = 56, R = 12, T = 12, B = 30;
   const v = r.values, n = v.length;
   const ok = v.filter((x) => x !== null);
   const lo = Math.min(...ok), hi = Math.max(...ok), pad = (hi - lo) * 0.06 || 1;
@@ -431,12 +412,13 @@ function drawChart(r) {
   for (let k = 0; k <= 4; k++) {
     const yv = y0 + (k / 4) * (y1 - y0);
     ticks.push(`<line x1="${L}" x2="${W - R}" y1="${Y(yv)}" y2="${Y(yv)}" stroke="var(--line)"/>` +
-      `<text x="${L - 8}" y="${Y(yv) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${num(Math.round(yv))}</text>`);
+      `<text x="${L - 8}" y="${Y(yv) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${num(Math.round(yv))}</text>`);
   }
-  for (let k = 0; k <= 5; k++) {
-    const i = Math.round((k / 5) * (n - 1));
+  const last = W < 560 ? 2 : 5;  // 좁은 화면에서는 날짜가 겹치지 않게 셋만
+  for (let k = 0; k <= last; k++) {
+    const i = Math.round((k / last) * (n - 1));
     const d = new Date(t0.getTime() + i * 3600e3);
-    ticks.push(`<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === 5 ? "end" : "middle"}" font-size="11" fill="var(--sub)">${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}</text>`);
+    ticks.push(`<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === last ? "end" : "middle"}" font-size="12" fill="var(--sub)">${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}</text>`);
   }
   const dots = r.marks.filter(([i]) => v[i] !== null).map(([i, c, dirn]) => {
     const col = c === "공휴일(정상)" ? "var(--hol)" : dirn === "높음" ? "var(--hot)" : "var(--cold)";

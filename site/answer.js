@@ -71,6 +71,7 @@ async function show(box, q, again) {
       draw(s);
     }
   }
+  box.classList.add("in");
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
 }
 
@@ -124,13 +125,13 @@ function draw(box) {
     const st = niceStep((hi - lo) / 4 || Math.abs(hi) / 4 || 1);
     lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi === lo) hi = lo + st;
     const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${hi >= 10000 ? (v / 1000).toLocaleString("ko-KR") + "k" : +v.toFixed(2)}</text>`;
+    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${hi >= 10000 ? (v / 1000).toLocaleString("ko-KR") + "k" : +v.toFixed(2)}</text>`;
     if (dots) {
       let a = Math.min(...g.x), b = Math.max(...g.x);
       const xs = niceStep((b - a) / 4 || 1);
       a = Math.floor(a / xs) * xs; b = Math.ceil(b / xs) * xs; if (a === b) b = a + xs;
       X = i => m.l + (g.x[i] - a) / (b - a) * (W - m.l - m.r);
-      for (let v = a; v <= b + xs / 1e6; v += xs) body += `<text x="${m.l + (v - a) / (b - a) * (W - m.l - m.r)}" y="${H - 9}" text-anchor="${v > b - xs / 2 ? "end" : "middle"}" font-size="11" fill="var(--sub)">${+v.toFixed(1)}${g["x단위"]}</text>`;
+      for (let v = a; v <= b + xs / 1e6; v += xs) body += `<text x="${m.l + (v - a) / (b - a) * (W - m.l - m.r)}" y="${H - 9}" text-anchor="${v > b - xs / 2 ? "end" : "middle"}" font-size="12" fill="var(--sub)">${+v.toFixed(1)}${g["x단위"]}</text>`;
       S[0].y.forEach((v, i) => { body += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--series-1)" fill-opacity=".7" stroke="var(--panel)"/>`; });
     } else {
       X = i => m.l + (n > 1 ? i / (n - 1) : .5) * (W - m.l - m.r);
@@ -140,7 +141,7 @@ function draw(box) {
       let prev = "";
       for (const i of ticks) {
         const t = label(g.x[i]);
-        if (t !== prev) body += `<text x="${X(i)}" y="${H - 9}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="11" fill="var(--sub)">${esc(t)}</text>`;
+        if (t !== prev) body += `<text x="${X(i)}" y="${H - 9}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="12" fill="var(--sub)">${esc(t)}</text>`;
         prev = t;
       }
       S.forEach((s, k) => {
@@ -150,7 +151,7 @@ function draw(box) {
           if (!pen && s.y[i + 1] == null) body += `<circle cx="${X(i)}" cy="${Y(v)}" r="2" fill="var(--${COLORS[k]})"/>`;
           d += `${pen ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true;
         });
-        body += `<path d="${d}" fill="none" stroke="var(--${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === 2 ? ' stroke-dasharray="4 3"' : ""}/>`;
+        body += `<path class="flow" d="${d}" fill="none" stroke="var(--${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === 2 ? ' stroke-dasharray="4 3"' : ""}/>`;
       });
       for (const i of g["점"] || []) if (S[0].y[i] != null) body += `<circle cx="${X(i)}" cy="${Y(S[0].y[i])}" r="4" fill="var(--series-2)" stroke="var(--panel)" stroke-width="1.5"/>`;
     }
@@ -172,8 +173,8 @@ function draw(box) {
   svg.addEventListener("pointerleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
 }
 
-let rz;
-addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => document.querySelectorAll(".a section").forEach(b => b.spec && b.clientWidth && draw(b)), 150); });
+let rz, wide = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
+addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(rz); rz = setTimeout(() => document.querySelectorAll(".a section").forEach(b => b.spec && b.clientWidth && draw(b)), 150); });
 /* 오늘은 자료가 없어 답하지 못하는 질문을 목록에서 뺀다. items: 질문이 첫 자식(또는 자신)의 글인 요소들 */
 const prune = items => ready.then(d => { if (d && d["날"] === today()) items.forEach(el => {
   const r = d.at.get(same((el.firstElementChild || el).textContent));

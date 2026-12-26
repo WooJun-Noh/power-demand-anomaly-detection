@@ -5,80 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전력수요 매일 보고 — Siriusnaut</title>
 <meta name="description" content="공공데이터로 매시간 모은 전국 전력수요를 앞 4주 같은 요일·같은 시각과 견줘, 평소와 다르게 쓴 시간과 매일 보고서를 보여 줍니다.">
-<link rel="stylesheet" href="nav.css">
+<link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="base.css">
 <style>
-  .viz-root {
-    color-scheme: light;
-    --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea; --grid: #e6e9f5;
-    --accent: #1b3fd8;
-    --series-1: #257de0;  /* 실제 수요 */
-    --series-2: #f47230;  /* 이상 · 높음 */
-    --series-3: #00b894;  /* 이상 · 낮음 */
-    --base: #7b8099;      /* 기준선 · 공휴일(맥락) */
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:where(:not([data-theme="light"])) .viz-root {
-      color-scheme: dark;
-      --bg: #0c0f1c; --panel: #171c33; --ink: #eceefa; --sub: #a6acc8; --line: #2b3050; --grid: #232846;
-      --accent: #93a8ff; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --base: #8d93b3;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; }
-  .viz-root { background: var(--bg); color: var(--ink); min-height: 100vh;
-    font: 16px/1.6 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
-  main { max-width: 1000px; margin: 0 auto; padding: 36px 18px 72px; }
-  h1 { font-size: 1.75rem; line-height: 1.3; margin: 0 0 6px; letter-spacing: -0.02em; }
-  h2 { font-size: 1.1rem; margin: 0 0 10px; }
-  p { margin: 0 0 10px; }
-  .lead, .note { color: var(--sub); }
-  .note { font-size: .88rem; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 18px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
+  :root { --wide: 1000px; }
+  .status { color: var(--sub); font-size: var(--note); margin: 0; }
+  .status.err { color: var(--hot); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 14px; }
   .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  .tile .k { font-size: .85rem; color: var(--sub); }
-  .tile .n { font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
-  .tile .s { font-size: .82rem; color: var(--sub); }
-  .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; justify-content: space-between; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { font: inherit; font-size: .85rem; background: transparent; color: var(--sub); border: 0; padding: 5px 12px; cursor: pointer; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); font-weight: 600; }
-  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: .85rem; color: var(--sub); margin: 4px 0 6px; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .chart { position: relative; }
-  .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
-  .legend svg { flex: none; }
-  .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-    padding: 8px 10px; font-size: .84rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; z-index: 2; }
-  .tip b { font-variant-numeric: tabular-nums; }
-  .scroll { overflow-x: auto; }
+  .tile .k, .tile .s { font-size: var(--small); line-height: 1.5; color: var(--sub); }
+  .tile .n { font-size: 1.7rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.3; }
+  .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .head h2 { margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { font: inherit; font-size: var(--note); background: transparent; color: var(--sub); border: 0; padding: 0 16px; min-height: 44px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .legend { margin: 4px 0 8px; }
   .more { display: none; text-align: right; }
   .scroll.wide + .more { display: block; }
   .scroll.wide td:first-child, .scroll.wide th:first-child { position: sticky; left: 0; background: var(--panel); }
   td.note { white-space: normal; }
-  @media (max-width: 600px) { table { font-size: .84rem; } th, td { padding: 6px 7px; } }
-  table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
   td.num, th.num { text-align: right; }
   td.reason { white-space: normal; min-width: 16em; }
-  th { color: var(--sub); font-weight: 600; }
-  .tag { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: .78rem; border: 1px solid var(--line); color: var(--sub); }
+  .tag { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: var(--small); border: 1px solid var(--line); color: var(--sub); }
   .mark { font-weight: 700; }
-  .status { color: var(--sub); }
-  .status.err { color: var(--series-2); }
-  a { color: var(--accent); }
-  .brand { --wide: 1000px; }
-  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<div class="viz-root">
 <header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
   <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html" aria-current="page">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
-<main>
+<section class="top"><div>
   <h1>전력수요 매일 보고</h1>
-  <p class="lead">공공데이터포털에서 매시간 전국 전력수요를 모아, 앞 4주 같은 요일·같은 시각과 견줘 평소와 다르게 쓴 시간을 찾습니다. 매일 아침 어제 보고서를 냅니다.</p>
+  <p>전국에서 전기를 얼마나 쓰는지 매시간 모아, 앞 4주의 같은 요일 같은 시각과 견줘 평소와 다르게 쓴 시간을 찾습니다. 매일 아침 어제 보고서를 냅니다.</p>
+</div></section>
+<main>
   <p class="status" id="status" role="status">자료를 불러오는 중…</p>
 
   <div class="tiles" id="tiles" hidden></div>
@@ -137,7 +98,6 @@
     </ul>
   </section>
 </main>
-</div>
 <script>
 "use strict";
 const REPO = "WooJun-Noh/power-demand-anomaly-detection";
@@ -240,17 +200,17 @@ function drawForecast() {
   const X = h => m.l + (h + 0.5) / 24 * (W - m.l - m.r), Y = v => m.t + (hi - v) / (hi - lo || 1) * (H - m.t - m.b);
   const path = i => { let d = "", pen = false; for (const r of rows) { if (r[i] == null) { pen = false; continue; } d += `${pen ? "L" : "M"}${X(r[0]).toFixed(1)} ${Y(r[i]).toFixed(1)}`; pen = true; } return d; };
   let g = "";
-  for (let v = lo; v <= hi + 1e-6; v += step) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
-  for (let h = 0; h < 24; h += 3) g += `<text x="${X(h)}" y="${H - 9}" text-anchor="middle" font-size="11" fill="var(--sub)">${h}시</text>`;
+  for (let v = lo; v <= hi + 1e-6; v += step) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
+  for (let h = 0; h < 24; h += 3) g += `<text x="${X(h)}" y="${H - 9}" text-anchor="middle" font-size="12" fill="var(--sub)">${h}시</text>`;
   const done = rows.filter(r => r[2] != null), last = done[done.length - 1];
   const edge = i => rows.map(r => `${X(r[0]).toFixed(1)} ${Y(r[i]).toFixed(1)}`);  // 12/26까지의 예측에는 범위가 없음
   const band = rows[0].length > 4 ? `<path d="M${edge(4).concat(edge(5).reverse()).join("L")}Z" fill="var(--series-2)" opacity=".18"/>` : "";
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(f["날짜"])} 시간별 예측과 실제 수요">
     ${g}
     ${band}
-    <path d="${path(3)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
-    <path d="${path(1)}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round"/>
-    <path d="${path(2)}" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"/>
+    <path class="flow" d="${path(3)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
+    <path class="flow" d="${path(1)}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round"/>
+    <path class="flow" d="${path(2)}" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"/>
     ${last ? `<circle cx="${X(last[0])}" cy="${Y(last[2])}" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/>` : ""}
     <line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" visibility="hidden"/>
     <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
@@ -310,7 +270,7 @@ function draw() {
   let g = "";
   for (let v = lo; v <= hi + 1e-6; v += step) {
     g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/>`;
-    g += `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
+    g += `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${(v / 1000).toLocaleString("ko-KR")}k</text>`;
   }
   const days = Math.round((t1 - t0) / 864e5);
   const every = days > 14 ? 7 : days > 7 ? 2 : 1;
@@ -319,7 +279,7 @@ function draw() {
     if (i % every === 0 && x < W - m.r - 10) {
       const d = new Date(t);
       g += `<line x1="${x}" x2="${x}" y1="${H - m.b}" y2="${H - m.b + 4}" stroke="var(--sub)"/>`;
-      g += `<text x="${x}" y="${H - m.b + 17}" text-anchor="middle" font-size="11" fill="var(--sub)">${d.getMonth() + 1}/${d.getDate()}</text>`;
+      g += `<text x="${x}" y="${H - m.b + 17}" text-anchor="middle" font-size="12" fill="var(--sub)">${d.getMonth() + 1}/${d.getDate()}</text>`;
     }
   }
   let marks = "";
@@ -334,8 +294,8 @@ function draw() {
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="최근 ${RANGE}일 시간별 전력수요와 기준선. 숫자는 아래 날마다 표에 있습니다.">
     ${g}
     <line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--line)"/>
-    <path d="${path(2)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
-    <path d="${path(1)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+    <path class="flow" d="${path(2)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
+    <path class="flow" d="${path(1)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
     ${marks}
     <line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" stroke-width="1" visibility="hidden"/>
     <circle id="xd" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2" visibility="hidden"/>
@@ -421,7 +381,8 @@ document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click"
   document.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
   if (DATA) draw();
 }));
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(), drawForecast(), wide()), 150); });
+let rz, was = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다
+addEventListener("resize", () => { if (innerWidth === was) return; was = innerWidth; clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(), drawForecast(), wide()), 150); });
 load();
 </script>
 </body>

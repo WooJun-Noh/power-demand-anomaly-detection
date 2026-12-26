@@ -1,30 +1,19 @@
 /* 답 하나의 모양. 첫 화면과 질문 화면이 함께 쓴다(answer.js) */
-.a p { margin: 0 0 10px; word-break: keep-all; overflow-wrap: anywhere; }
-.a .head { font-size: 1.28rem; font-weight: 700; line-height: 1.42; letter-spacing: -.025em; margin-bottom: 8px; }
-.a .note { color: var(--sub); font-size: .88rem; }
-.a .notice { border-left: 3px solid var(--series-2); padding-left: 10px; font-size: .92rem; }
-.a h3 { font-size: .92rem; margin: 16px 0 4px; }
-.a .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .84rem; color: var(--sub); margin: 0; }
-.a .legend span { display: inline-flex; align-items: center; gap: 6px; }
-.a .chart { position: relative; max-width: none; }
-.a .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
-.a .tip { position: absolute; top: 4px; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  padding: 6px 10px; font-size: .84rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; }
-.a .words { background: var(--grid); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: .9rem; }
+.a .head { font-size: 1.35rem; font-weight: 700; line-height: 1.45; letter-spacing: -.025em; margin-bottom: 10px; }
+.a .notice { border-left: 3px solid var(--series-2); padding-left: 10px; font-size: var(--note); }
+.a h3 { font-size: 1rem; margin: 18px 0 4px; }
+.a .words { background: var(--grid); border-radius: 8px; padding: 12px 14px; margin: 14px 0; font-size: var(--note); }
 .a .words p { margin: 0 0 6px; }
 .a .words p:last-child { margin: 0; }
 .a details { margin: 10px 0; }
-.a summary { cursor: pointer; color: var(--accent); font-size: .92rem; padding: 4px 0; }
-.a .scroll { overflow-x: auto; }
-.a table { border-collapse: collapse; width: 100%; font-size: .86rem; font-variant-numeric: tabular-nums; margin: 8px 0; }
-.a th, .a td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-.a th { color: var(--sub); font-weight: 600; }
-.a ul { margin: 0; padding-left: 1.2em; }
-.a .facts { padding-left: 1.05em; margin: 0 0 12px; }
-.a .facts li { margin: 0 0 4px; word-break: keep-all; overflow-wrap: anywhere; }
+.a summary { padding: 8px 0; }
+.a table { margin: 8px 0; }
+.a th, .a td { text-align: left; }
+.a .facts { padding-left: 1.05em; margin: 0 0 14px; }
+.a .facts li { margin: 0 0 6px; }
 .a .facts li::marker { color: var(--base); }
-.a .next { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.a .next button { font: inherit; font-size: .9rem; font-weight: 400; background: transparent; color: var(--accent); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-height: 44px; text-align: left; cursor: pointer; }
+.a .next { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.a .next button { font: inherit; font-size: var(--note); line-height: 1.4; background: transparent; color: var(--accent); border: 1px solid var(--line); border-radius: 10px; padding: 8px 13px; min-height: 44px; text-align: left; cursor: pointer; }
 .a .wait::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; vertical-align: -.08em; }
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .a .wait::before { animation: none; } }
