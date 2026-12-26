@@ -32,4 +32,4 @@
 
 `market.py`: 코스피 · 코스닥 · 코스피 200의 지금 값과 지난 값. 출처: 금융위원회 지수시세정보(한국거래소), 공공데이터포털. 날마다의 원자료는 저장소에 쌓지 않습니다.
 
-실행: Actions › money(매일 15:17 KST). 결과는 `data` 브랜치 `dashboard/`의 `nation.json`(시도마다) · `realty.json`(인천, 지수를 달마다) · `market.json`이고, 질문 화면이 `nation.json`과 `market.json`을 읽습니다.
+실행: Actions › money(매일 오후 3시가 지나 한 번). 결과는 `data` 브랜치 `dashboard/`의 `nation.json`(시도마다) · `realty.json`(인천, 지수를 달마다) · `market.json`이고, 질문 화면이 `nation.json`과 `market.json`을 읽습니다.

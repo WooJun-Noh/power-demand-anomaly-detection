@@ -29,12 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 예약 실행이면 오늘 이미 했는지 확인
+      - name: 저절로 시작된 실행이면 때가 됐는지, 오늘 이미 했는지 확인
         id: today
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           git fetch -q --depth 1 origin data
-          if git show FETCH_HEAD:dashboard/market.json 2>/dev/null | grep -q "\"만든 때\": \"$(TZ=Asia/Seoul date +%F)"; then
+          if [ "$(TZ=Asia/Seoul date +%-H)" -lt 15 ] ||
+             git show FETCH_HEAD:dashboard/money_day.json 2>/dev/null | grep -q "$(TZ=Asia/Seoul date +%F)"; then
             echo "done=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -72,6 +73,7 @@ jobs:
             --title "아파트 실거래가 원자료" --notes "국토교통부 아파트 매매 · 전월세 실거래가(공공데이터포털)를 시도마다 묶은 파일. money 실행이 날마다 바꿔 끼웁니다."
           git fetch -q --depth 1 origin data
           git show FETCH_HEAD:dashboard/nation.json > old.json 2>/dev/null || rm -f old.json
+          mkdir -p out && echo "{\"날\": \"$(TZ=Asia/Seoul date +%F)\"}" > out/money_day.json  # 하루 한도를 두 번 쓰지 않으려고 남긴다
           python part5_money/nation.py --out out --old old.json --limit "${LIMIT:-9000}"
 
       - name: data 브랜치에 올리기

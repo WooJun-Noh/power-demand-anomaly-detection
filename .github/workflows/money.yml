@@ -8,8 +8,11 @@ name: money
 on:
   schedule:
     - cron: "17 6 * * *"  # 15:17 KST. 지수는 다음 영업일 오후 1시 이후에 올라온다
-    - cron: "17 8 * * *"  # 예약이 빠지는 날이 있어 두 번 더 건다. 그날 이미 했으면 바로 끝난다
-    - cron: "17 10 * * *"
+  # GitHub 예약은 통째로 빠지는 날이 있다(12/26은 세 번 걸어 한 번도 안 돎). 바깥 예약으로 12분마다 도는 collect가 끝날 때마다
+  # 확인해, 오후 3시(KST)가 지났고 그날 아직 안 했으면 시작한다. 이미 했으면 바로 끝난다.
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
   workflow_dispatch:
     inputs:
       mode:
