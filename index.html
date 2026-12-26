@@ -43,9 +43,11 @@
   .q > summary::after { content: "+"; color: var(--accent); font-size: 1.3rem; line-height: 1; }
   .q[open] > summary { font-weight: 700; }
   .q[open] > summary::after { content: "−"; }
+  .more { font: inherit; color: var(--accent); background: none; border: 0; padding: 10px 2px; min-height: 46px; cursor: pointer; }
   .q > .a { padding: 4px 2px 18px; }
   #mine > article { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; scroll-margin-top: 12px; }
   #mine h2 { font-size: 1rem; font-weight: 600; letter-spacing: 0; color: var(--sub); margin: 0 0 8px; }
+  .part { font-size: 1.05rem; letter-spacing: -.02em; margin: 26px 0 2px; }
   h2 { font-size: 1.3rem; letter-spacing: -.03em; margin: 34px 0 4px; }
   .note { color: var(--sub); font-size: .88rem; }
   .say { font-weight: 700; line-height: 1.5; }
@@ -133,7 +135,18 @@ let got = null;  // 받은 today.json
 function asks(topic) {
   $("tabs").innerHTML = Object.keys(Ask.ASKS).map(t => `<button type="button" aria-pressed="${t === topic}">${t}</button>`).join("");
   $("asks").innerHTML = Ask.ASKS[topic].map(q => `<details class="q"><summary>${esc(q)}</summary><div></div></details>`).join("");
-  const all = [...$("asks").children], four = () => all.filter(d => d.isConnected).forEach((d, i) => { d.hidden = i > 3; });  // 넷만 보인다. 나머지는 질문 화면에
+  const all = [...$("asks").children], more = document.createElement("button");
+  let open = false;
+  const four = () => {  // 넷만 먼저 보이고, 나머지는 「더 보기」를 누르면 나온다
+    const on = all.filter(d => d.isConnected);
+    on.forEach((d, i) => { d.hidden = !open && i > 3; });
+    more.hidden = open || on.length < 5;
+    more.textContent = `질문 ${on.length - 4}개 더 보기`;
+  };
+  more.type = "button";
+  more.className = "more";
+  more.addEventListener("click", () => { open = true; four(); all.filter(d => d.isConnected)[4].firstElementChild.focus(); });
+  $("asks").append(more);
   four();
   Ask.prune(all).then(four);
   if (got) cards(topic);
@@ -268,18 +281,20 @@ function weekCard(rows) {
 }
 
 function priceCards(p) {
-  const won = v => `${num(v, 1)}원`, not = "발전소가 전기를 파는 도매가격(육지 SMP)이고, 집에서 내는 요금과는 다릅니다.";
+  const won = v => `${num(v, 1)}원`;
   const ends = d => `가장 비쌀 때는 ${at(d.값, Math.max)}시(${won(Math.max(...d.값))}), 가장 쌀 때는 ${at(d.값, Math.min)}시(${won(Math.min(...d.값))})`;
   const { 실제: a, 예측: f } = p;
+  if (!a && !f) return;
+  $("cards").insertAdjacentHTML("beforeend", `<h3 class="part">전기 도매가격</h3><p class="note">집에서 내는 전기요금이 아니라, 발전소가 전기를 팔 때 받는 값(육지 SMP)입니다.</p>`);
   if (a) {
     const l = { 이름: "실제", 값: a.값, 색: "series-1" };
-    card({ title: `${dayName(a.날짜)} 도매가격(1kWh)`, big: `평균 ${won(mean(a.값))}`, line: `${ends(a)}.`, notes: [not], lines: [l], unit: "원/kWh", digits: 1, mini: l });
+    card({ title: `${dayName(a.날짜)} 도매가격(1kWh)`, big: `평균 ${won(mean(a.값))}`, line: `${ends(a)}.`, lines: [l], unit: "원/kWh", digits: 1, mini: l });
   }
   if (f) {
     const l = { 이름: "예측", 값: f.값, 색: "base", 점선: true }, gap = a && mean(f.값) - mean(a.값);
     card({ title: `${dayName(f.날짜)} 도매가격 예측(1kWh)`, big: `평균 ${won(mean(f.값))}`, line: `${ends(f)}로 봅니다.`,
       notes: [a && (Math.abs(gap) < 1 ? `${dayName(a.날짜)}과 비슷할 것으로 봅니다.` : `${dayName(a.날짜)}보다 평균 ${won(Math.abs(gap))} ${gap > 0 ? "비쌀" : "쌀"} 것으로 봅니다.`),
-        p.채점 ? `${dayName(p.채점.날짜)} 예측은 시간마다 평균 ${won(p.채점.오차)} 빗나갔습니다.` : "아직 실제 가격과 견준 날이 없습니다. 지난 자료로 시험했을 때는 시간마다 평균 8원쯤 빗나갔습니다.", not],
+        p.채점 ? `${dayName(p.채점.날짜)} 예측은 시간마다 평균 ${won(p.채점.오차)} 빗나갔습니다.` : "아직 실제 가격과 견준 날이 없습니다. 지난 자료로 시험했을 때는 시간마다 평균 8원쯤 빗나갔습니다."],
       lines: [l], unit: "원/kWh", digits: 1, mini: l });
   }
 }
@@ -320,10 +335,10 @@ const NOW = {
     demandCard(d);
     if (d.어제 && d.어제.이상) card({ title: "평소와 다르게 쓴 시간", big: `${dayName(d.어제.날짜)} ${d.어제.이상}시간`, line: "언제, 왜 그런지는 「매일 보고」에 있습니다." });
     weekCard(d.앞으로 || []);
+    priceCards(d.가격);
   }],
   "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `인천, ${day(d.집값["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
   "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
-  "전력가격": d => (d.가격.실제 || d.가격.예측) && ["전력가격은 이렇습니다", fresh(d), () => priceCards(d.가격)],
   "날씨": d => d.날씨 && ["지난 날씨는 이렇습니다", `${day(d.날씨.날[d.날씨.날.length - 1][0])}까지. 예보는 모으지 않습니다.`, () => weatherCards(d.날씨)]
 };
 const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)}에 새로 고침`;
