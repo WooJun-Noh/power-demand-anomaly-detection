@@ -187,7 +187,7 @@ function draw(box) {
   const key = i => bar || dots ? "" : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${i === 2 ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
   let legend = S.length > 1 ? S.map((s, i) => `<span>${key(i)}${esc(s["이름"])}</span>`).join("") : "";
   if ((g["점"] || []).length) legend += `<span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--series-2)"/></svg>평소와 다르게 쓴 때</span>`;
-  box.innerHTML = `<h3>${esc(g["제목"])}(${esc(g["단위"])})</h3><div class="legend">${legend}</div><div class="chart"></div>`;
+  box.innerHTML = `<h3>${esc(g["제목"])}${g["단위"] ? `(${esc(g["단위"])})` : ""}</h3><div class="legend">${legend}</div><div class="chart"></div>`;
   const c = box.querySelector(".chart"), W = Math.max(280, c.clientWidth || 320);
   const vals = S.flatMap(s => s.y).filter(v => v != null);
   if (!vals.length) { box.remove(); return; }
@@ -218,8 +218,8 @@ function draw(box) {
       S[0].y.forEach((v, i) => { body += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--series-1)" fill-opacity=".7" stroke="var(--panel)"/>`; });
     } else {
       X = i => m.l + (n > 1 ? i / (n - 1) : .5) * (W - m.l - m.r);
-      const many = W < 560 ? 4 : 7, days = new Set(g.x.map(x => x.slice(0, 10))).size, first = g.x[0];
-      const label = x => !/^\d{4}-/.test(x) ? x : days === 1 ? `${+x.slice(11, 13)}시` : days > 300 ? x.slice(2, 7).replace("-", ".") : `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
+      const many = W < 560 ? 4 : 7, days = new Set(g.x.map(x => x.slice(0, 10))).size, span = (new Date(g.x[n - 1].slice(0, 10)) - new Date(g.x[0].slice(0, 10))) / 864e5;
+      const label = x => !/^\d{4}-/.test(x) ? x : days === 1 ? `${+x.slice(11, 13)}시` : span > 300 ? x.slice(2, 7).replace("-", ".") : `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
       const ticks = [...Array(Math.min(many, n)).keys()].map(k => Math.round(k * (n - 1) / Math.max(1, Math.min(many, n) - 1)));
       let prev = "";
       for (const i of ticks) {
