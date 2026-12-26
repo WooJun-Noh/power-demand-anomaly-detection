@@ -22,7 +22,7 @@ on:
 permissions:
   contents: write
   issues: write  # 오래 멈추면 알림
-  actions: read  # 다른 수집이 마지막으로 성공한 때
+  actions: write  # 다른 수집이 마지막으로 성공한 때를 읽고, 예약이 빠진 수집을 깨움
 
 concurrency:
   group: snapshots
@@ -101,6 +101,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m snapshots.run alert --root live
+
+      - name: 예약이 빠진 수집 깨우기
+        if: always() && steps.ready.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m guard.wake
 
       # 매일 아침 점검이 읽는 줄(guard/). 여기서 실패해도 수집은 성공으로 남는다
       - name: 점검 줄 찍기

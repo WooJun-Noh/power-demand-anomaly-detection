@@ -34,6 +34,15 @@ def last_success(repo, workflow):
     return datetime.fromisoformat(runs[0]["updated_at"].replace("Z", "+00:00")) if runs else None
 
 
+def money_success(repo):
+    """money.yml은 할 일이 없는 실행도 성공으로 남아, 실제로 받은 날을 data 브랜치에서 읽는다."""
+    try:
+        body = gh("api", "-H", "Accept: application/vnd.github.raw", f"repos/{repo}/contents/dashboard/money_day.json?ref=data")
+        return datetime.fromisoformat(json.loads(body)["날"]).replace(hour=15, tzinfo=KST)
+    except (subprocess.CalledProcessError, KeyError, ValueError):
+        return None
+
+
 def expiry(head):
     """GitHub 응답 머리말에서 열쇠의 끝나는 날. 없으면(만료 없음) None."""
     m = re.search(r"(?im)^github-authentication-token-expiration:\s*(\d{4}-\d\d-\d\d)", head)
@@ -73,6 +82,7 @@ def main(argv=None):
     day = now.date() - timedelta(days=1)
     status = json.loads((Path(a.live) / "status.json").read_text(encoding="utf-8"))
     seen = {w: last_success(repo, w) for w in ["collect.yml", *DAILY]}
+    seen["money.yml"] = money_success(repo)
     ends = expiry(gh("api", "-i", f"repos/{store}", token=token))
     for name, bad, why in judge(status, seen, ends, day, bundled(day, store, token), now):
         print(f"점검 {name}: {'문제' if bad else '정상'} · {why}")
