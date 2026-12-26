@@ -106,7 +106,15 @@ class RealtyTest(unittest.TestCase):
         d = fake()
         s = realty.index(d)
         self.assertAlmostEqual(np.log(s.iloc[-1] / s.iloc[0]), 0.01 * 119, delta=0.03)
-        self.assertAlmostEqual(realty.change(s, 12), (np.exp(0.12) - 1) * 100, delta=1.5)
+        self.assertAlmostEqual(realty.change(d, 12, d["month"].max()), (np.exp(0.12) - 1) * 100, delta=1.5)
+
+    def test_change_ignores_new_homes_and_stale_areas(self):
+        d = fake(-0.005)
+        new = fake(0.02, seed=1)
+        new = new[new["month"] >= pd.Period("2022-01", "M")].assign(unit=lambda x: x["unit"] + "새집")
+        end = d["month"].max()
+        self.assertAlmostEqual(realty.change(pd.concat([d, new]), 60, end), (np.exp(-0.3) - 1) * 100, delta=1.5)
+        self.assertIsNone(realty.change(d, 12, end + 9))
 
     def test_buy_tax_steps(self):
         np.testing.assert_allclose(realty.buy_tax([50000, 75000, 120000]) * 100, [1.1, 2.2, 3.3])

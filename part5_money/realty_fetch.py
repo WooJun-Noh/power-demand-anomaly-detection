@@ -172,8 +172,15 @@ def update(store, codes, key, today, get=http_get, left=None, workers=6, until=N
                 except Exception as e:  # noqa: BLE001 — 한 달이 실패해도 나머지는 받는다. 다음 실행이 채운다
                     failed.append(f"{kind} {code} {m}: {e}")
 
+            before = len(failed)
             with ThreadPoolExecutor(workers) as ex:
                 list(ex.map(one, want))
+            if len(failed) > before and not stop:  # 서버가 끊은 달만 한 번 더
+                del failed[before:]
+                again = [m for m in want if m not in fresh]
+                left[kind] -= len(again)
+                with ThreadPoolExecutor(2) as ex:
+                    list(ex.map(one, again))
             if fresh:
                 old = read(store, kind, code)
                 old = old[~old["ymd"].str[:6].isin(fresh)]
