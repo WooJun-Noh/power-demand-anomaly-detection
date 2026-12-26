@@ -30,6 +30,28 @@ class TodayTest(unittest.TestCase):
         self.assertIn("전력수요 수집이 멈춤", [p["제목"] for p in got["문제"]])
         json.dumps(got)
 
+    def test_weather_uses_whole_days_only(self):
+        d = self.root / "raw" / "kma_asos"
+        d.mkdir(parents=True)
+        for day, hours in ((24, 24), (25, 10)):
+            items = [{"tm": f"2026-12-{day} {h:02d}:00", "ss": "0.1", "ta": "2.0"} for h in range(hours)]
+            (d / f"2026-12-{day}.jsonl").write_text(json.dumps({"stations": [{"stnId": "90", "items": items}]}) + "\n", encoding="utf-8")
+        got = today.weather(self.root)
+        self.assertEqual(got["날"], [["2026-12-24", 2.0, 2.4]])
+        self.assertIsInstance(got["작년"], float)
+
+    def test_money_for_each_tab(self):
+        gu = lambda n, v: {"구": n, "1년(%)": v, "전세 1년(%)": None, "전세가율(%)": 60.0}  # noqa: E731
+        home = {"마지막 거래": "2026-12-24", "1년(%)": 1.0, "지수": {f"2026-{m:02d}": m for m in range(1, 13)},
+                "구": [gu("가구", None), gu("나구", 1.0), gu("다구", 3.0)], "동": [{"구": "다구", "동": "라동", "1년(%)": 5.0, "거래": 30}]}
+        d = self.root / "dashboard"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "nation.json").write_text(json.dumps({"인천": home}), encoding="utf-8")
+        got = today.money(self.root)
+        self.assertEqual([g[0] for g in got["집값"]["구"]], ["다구", "나구"])  # 견줄 거래가 모자란 구는 뺀다
+        self.assertEqual((got["집값"]["동"], got["집값"]["흐름"][-1]), ([["다구 라동", 5.0, 30]], 12))
+        self.assertIsNone(got["주가"])
+
     def test_demand_last_week(self):
         x = pd.Series(100.0, pd.date_range("2027-01-01", "2027-01-05 09:00", freq="h"))
         self.assertIsNone(today.demand_now(x)["지난주"])

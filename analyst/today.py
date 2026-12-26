@@ -20,6 +20,7 @@ from .dashboard import _num, forecast
 from .sources.base import now_kst
 from part4_forecast import update_today, week_top
 
+HISTORY = Path(__file__).with_name("history") / "weather_2025.csv"
 NOON = (11, 13)  # 마지막 값이 이 시각일 때 처음 고친 예측을 채점용으로 남긴다
 
 
@@ -109,12 +110,30 @@ def week(root, now):
 
 
 def money(root):
-    """part5_money가 낸 요약에서 첫 화면에 실을 값만: 인천 집값과 코스피 · 코스닥. 없는 것은 None."""
+    """part5_money가 낸 요약에서 첫 화면에 실을 값만: 인천 집값(구 · 많이 오른 동)과 코스피 · 코스닥. 없는 것은 None.
+    흐름은 최근 스물네 점(집값은 분기마다, 주가는 달마다)."""
     folder = Path(root) / "dashboard"
     read = lambda name: json.loads((folder / name).read_text(encoding="utf-8")) if (folder / name).exists() else {}  # noqa: E731
     home, index = read("nation.json").get("인천"), read("market.json").get("지수")
-    return {"집값": home and {k: home.get(k) for k in ("마지막 거래", "3달(%)", "1년(%)")},
-            "주가": index and {n: {k: index[n].get(k) for k in ("날", "종가", "하루(%)", "1년(%)")} for n in ("코스피", "코스닥") if n in index}}
+    trend = lambda s: [s[m] for m in sorted(s or {})[-24:]]  # noqa: E731
+    top = lambda rows: sorted((r for r in rows or [] if r["1년(%)"] is not None), key=lambda r: -r["1년(%)"])  # noqa: E731
+    return {"집값": home and {k: home.get(k) for k in ("마지막 거래", "3달(%)", "1년(%)", "5년(%)")} | {
+                "흐름": trend(home.get("지수")),
+                "구": [[g["구"], g["1년(%)"], g["전세 1년(%)"], g["전세가율(%)"]] for g in top(home.get("구"))],
+                "동": [[f"{r['구']} {r['동']}", r["1년(%)"], r["거래"]] for r in top(home.get("동"))[:5]]},
+            "주가": index and {n: {k: index[n].get(k) for k in ("날", "종가", "하루(%)", "1달(%)", "3달(%)", "1년(%)", "1년 최고", "최고에서(%)")}
+                             | {"흐름": trend(index[n].get("달마다"))} for n in ("코스피", "코스닥") if n in index}}
+
+
+def weather(root):
+    """하루치가 온전한 최근 두 주의 [날짜, 평균기온, 일조시간]과, 마지막 날의 한 해 전 기온(없으면 None)."""
+    w = store.load_weather(root).dropna(subset=["기온"])
+    if w.empty:
+        return None
+    w = w[w.index > w.index[-1] - pd.Timedelta(days=14)]
+    past = pd.read_csv(HISTORY, index_col=0, parse_dates=True)["기온"]
+    return {"날": [[f"{t:%Y-%m-%d}", _num(r["기온"], 1), _num(r["일조"], 1)] for t, r in w.iterrows()],
+            "작년": _num(past.get(w.index[-1] - pd.DateOffset(years=1)), 1)}
 
 
 def build(root, now):
@@ -127,7 +146,7 @@ def build(root, now):
             "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
             "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
             "앞으로": week(root, now),
-            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), **money(root)}
+            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), **money(root)}
 
 
 def main(argv=None):
