@@ -366,6 +366,7 @@ power-demand-anomaly-detection/
 │                              #   split_weather.py와 검증 스크립트 check_*.py 24개 — 하나하나 무엇을 보는지는 part3_tool/README.md
 ├── part4_forecast/            # 내일 수요 예측 모델: train.py(학습 · 단순 기준과 비교), fetch_gfs.py(전날 발표된 예보),
 │                              #   live.py(매일 예측 · 채점), more_years.py(여러 해 학습 비교),
+│                              #   price.py · price_live.py(내일 전력가격 예측 · 매일 채점),
 │                              #   holiday_hints.py(공휴일 힌트), neural.py(신경망 · 매일 쓰는 모델), peak_tomorrow.py(건물의 내일 최대), error_range.py(빗나갈 범위),
 │                              #   compare_anomaly.py(이상탐지 방법 네 가지 비교)
 ├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
