@@ -31,6 +31,10 @@ def short(name):
     return name[:-1] if len(name) > 2 and name[-1] in "시군" else name
 
 
+def names(data):
+    return list(data.spots.index.get_level_values(1).unique()) if len(data.spots) else ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "제주"]
+
+
 def find(question, names):
     """질문이 말한 곳 [(부르는 이름, 지점들), …]과 그 이름들을 뺀 질문."""
     known = {short(n): [n] for n in reversed(names)}

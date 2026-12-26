@@ -24,6 +24,7 @@ class Data:
     price_model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 전날 오전에 낸 SMP 예측(원/kWh)
     fixed: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘 남은 시간을 지금까지의 실제 값으로 고친 예측(예측 · 범위 아래 · 범위 위)
     week: pd.DataFrame = field(default_factory=pd.DataFrame)  # 내일부터 엿새의 수요 예측(예측 · 오차율(%) · 최대 폭(%))
+    outlook: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘부터 엿새 뒤까지 전국 평균기온 예상(기온 · 폭)
     spots: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 그 지점의 하루 날씨(store.SPOT)
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
 
@@ -47,6 +48,7 @@ class Data:
                 f"- 우리 모델이 자정에 낸 그날 수요 예측(MW): {fmt(self.ranges(self.model))}\n"
                 f"- 우리 모델이 전날 오전에 낸 SMP 예측(원/kWh): {fmt(self.ranges(self.price_model))}"
                 + (f"\n- 내일부터의 수요 예측(MW): {fmt(self.ranges(self.week['예측']))}" if len(self.week) else "")
+                + (f"\n- 전국 평균기온 예상(°C): {fmt(self.ranges(self.outlook['기온']))}" if len(self.outlook) else "")
                 + (f"\n- 지점 97곳의 하루 날씨: {fmt(self.ranges(self.spots['기온'].groupby(level=0).mean()))}" if len(self.spots) else "")
                 + (("\n" + money.coverage(self.money)) if self.money else ""))
 
@@ -70,10 +72,10 @@ def load_smp_history():
 def load_collected(root):
     """data 브랜치에 쌓인 것만(연간 파일 빼고)."""
     from .. import today  # 수집 실행에서만 쓴다. 질문 화면은 이 함수를 부르지 않아 today.py를 받지 않는다
-    from part4_forecast import week_top
+    from part4_forecast import outlook, week_top
     demand, spots = store.load_demand(root), store.load_spots(root)
     return Data(demand, store.load_weather(root, spots), store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), named(spots), load_money(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), named(spots), load_money(root))
 
 
 def named(spots):
@@ -91,7 +93,7 @@ def load_money(root):
 # ---------- 질문 화면용 작은 파일 ----------
 # 쌓인 원본은 수 MB이고 날마다 늘어, 휴대폰이 통째로 받지 않게 시간별 값만 추려 둔다.
 
-FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h", "price_model": "h", "fixed": "h", "week": "h"}
+FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h", "price_model": "h", "fixed": "h", "week": "h", "outlook": "D"}
 
 
 SPOT_DAYS = 45  # 지점 97곳의 하루가 2KB쯤이라 최근 것만 화면에 보낸다
@@ -153,4 +155,4 @@ def load(collected=None):
     if not new.weather.empty:
         w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.spots, new.money)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots, new.money)

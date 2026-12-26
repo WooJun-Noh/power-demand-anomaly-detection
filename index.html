@@ -293,6 +293,13 @@ function stockCards(m) {
 
 function weatherCards(w) {
   const [d, t, sun] = w.날[w.날.length - 1], gap = w.작년 == null ? null : t - w.작년, cold = w.날.reduce((m, r) => r[1] < m[1] ? r : m);
+  const from = kst(new Date()), ahead = (w.예상 || []).filter(r => r[0] >= from), next = ahead.find(r => r[0] > from);
+  if (next) {
+    const base = ahead[0][0] === from ? ahead[0] : null, up = base && next[1] - base[1];
+    card({ title: "내일 전국 평균기온 예상", big: `${num(next[1], 1)}°C`, line: base ? (Math.abs(up) < .5 ? `오늘(${num(base[1], 1)}°C)과 비슷합니다.` : `오늘(${num(base[1], 1)}°C)보다 ${num(Math.abs(up), 1)}°C ${up > 0 ? "높습니다" : "낮습니다"}.`) : "",
+      notes: [`지난해로 시험했을 때 내일 치는 열에 아홉이 ${num(next[2], 1)}°C 안에서 맞았고, 뒷날일수록 덜 맞습니다. 비와 눈, 지역마다의 예보는 없습니다.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      body: table(["날", "평균기온 예상"], ahead.map(r => [day(r[0]), `${num(r[1], 1)}°C`])) });
+  }
   card({ title: `${dayName(d)} 전국 평균기온`, big: `${num(t, 1)}°C`, line: sun == null ? "" : `햇빛이 난 시간은 ${num(sun, 1)}시간입니다.`,
     notes: [gap == null ? "" : `작년 같은 날(${num(w.작년, 1)}°C)${Math.abs(gap) < .5 ? "과 비슷했습니다." : `보다 ${num(Math.abs(gap), 1)}°C ${gap > 0 ? "높았습니다" : "낮았습니다"}.`}`, "전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)"] });
   if (w.날.length > 1) card({ title: "최근 날씨", big: `${dayName(cold[0])}에 가장 추움`, line: `평균기온 ${num(cold[1], 1)}°C. 최근 두 주에서 자료가 있는 ${w.날.length}일 가운데입니다.`,
@@ -310,7 +317,7 @@ const NOW = {
   }],
   "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `인천, ${day(d.집값["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
   "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
-  "날씨": d => d.날씨 && ["지난 날씨는 이렇습니다", `${day(d.날씨.날[d.날씨.날.length - 1][0])}까지. 예보는 모으지 않습니다.`, () => weatherCards(d.날씨)]
+  "날씨": d => d.날씨 && ["날씨는 이렇습니다", `지난 기록은 ${day(d.날씨.날[d.날씨.날.length - 1][0])}까지 있습니다.`, () => weatherCards(d.날씨)]
 };
 const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)}에 새로 고침`;
 

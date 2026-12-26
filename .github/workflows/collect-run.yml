@@ -119,7 +119,7 @@ jobs:
         timeout-minutes: 12
         run: |
           DAY=$(TZ=Asia/Seoul date +%F)
-          if [ -f "store/forecast/week/$DAY.csv" ] || [ ! -f "store/forecast/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
+          if [ -f "store/forecast/week/$DAY.csv" ] && [ -f "store/forecast/weather/$DAY.csv" ] || [ ! -f "store/forecast/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
           pip install -q scikit-learn eccodes
           python part4_forecast/week_ahead.py --store store --date "$DAY"
 

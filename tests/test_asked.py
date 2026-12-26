@@ -136,7 +136,7 @@ class AskedTest(unittest.TestCase):
         """곳을 말한 지난 날씨. 전국 값으로 답하지 않는다."""
         at = pd.MultiIndex.from_product([pd.to_datetime(["2026-12-24", "2026-12-25"]), ["서울", "부산", "제주", "성산", "대관령", "김해시"]])
         s = pd.DataFrame({"일조": 5.0, "기온": [1, 7, 9, 9, -4, 6, -1, 5, 8, 6, -9, 4], "최저": -8.0, "최고": 9.0, "강수": [0.0] * 7 + [3.5, 10, 20, 0, 0], "눈": [None] * 10 + [31.0, None]}, index=at, dtype=float)
-        d = data.unpack(data.pack(replace(self.data, spots=s)))  # 화면이 받는 파일을 거친 값으로
+        d = data.unpack(data.pack(replace(self.data, spots=s, outlook=pd.DataFrame())))  # 화면이 받는 파일을 거친 값으로
         say = lambda q, day=TODAY: web.reply(q, d, day)  # noqa: E731
         self.assertIn("어제 서울 평균기온은 -1.0°C", say("어제 서울 추웠어?")["한줄"])
         self.assertIn("어제 부산에 비나 눈이 3.5mm 왔습니다", say("부산 어제 비 왔어?")["한줄"])
@@ -149,7 +149,7 @@ class AskedTest(unittest.TestCase):
         late = say("오늘 서울 날씨")
         self.assertIn("오늘 하루치는 아직 들어오지 않아", late["알림"])
         self.assertIn("어제 서울", late["한줄"])
-        for q in ("서울 전기 얼마나 써?", "작년보다 서울 추워?", "서울 내일 추워?", "송도 어제 추웠어?", "서울 12월 3일 날씨"):
+        for q in ("서울 전기 얼마나 써?", "작년보다 서울 추워?", "송도 어제 추웠어?", "서울 12월 3일 날씨"):
             self.assertFalse(say(q)["됨"], q)
         for q in ("서울 집값", "최고로 비싼 동네 어디", "집값 제일 낮은 동네"):
             self.assertIsNone(spots.reply(q, d, TODAY), q)
