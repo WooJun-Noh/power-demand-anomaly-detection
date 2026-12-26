@@ -11,6 +11,7 @@
     python part2_building/01_baseline_vs_labels.py     # LEAD를 처음 받을 때
     python part2_building/04_discriminate_holidays.py  # 건물 시간대 정보를 처음 받을 때
     python part4_forecast/peak_tomorrow.py             # 약 10초
+    python part4_forecast/peak_tomorrow.py 내파일.csv   # 배운 모델을 국내 사업장 파일에 대 봄
 """
 
 import sys
@@ -32,17 +33,19 @@ HINTS = ["어제 최대", "지난주 최대", "이틀 전 최대", "같은 요�
 LEAVES = 31  # 9~10월에서 고른 값
 
 
-def building(b, g, tz):
-    """건물 하나의 날마다 표. 모든 힌트는 그날 0시 전의 값으로만 만든다."""
-    x = g.set_index("timestamp")["meter_reading"].reindex(HOURS)
-    grid = pd.DataFrame(x.to_numpy().reshape(-1, 24), index=HOURS[::24])
-    grid = grid[grid.index.year == 2016]
+def lead(b, g, tz):
+    return building(b, g.set_index("timestamp")["meter_reading"].reindex(HOURS), *country_of(tz))
+
+
+def building(b, x, country, sub=None):
+    """건물 하나의 시간별 값(하루가 0시에 시작) → 날마다 표. 모든 힌트는 그날 0시 전의 값으로만 만든다."""
+    grid = pd.DataFrame(x.to_numpy().reshape(-1, 24), index=x.index[::24])
     enough = grid.notna().sum(axis=1) >= 20
     grid[~enough] = np.nan
     top, mean = grid.max(axis=1), grid.mean(axis=1)
     unit = mean.shift(1).rolling(7, min_periods=5).mean()
     unit = unit.where(unit > 0)
-    off = pd.Series((detect.holiday_names(grid.index, *country_of(tz)) != "").to_numpy().astype(int), index=grid.index)
+    off = pd.Series((detect.holiday_names(grid.index, country, sub) != "").to_numpy().astype(int), index=grid.index)
     same = pd.concat([top.shift(7 * k) for k in (1, 2, 3, 4)], axis=1).median(axis=1, skipna=True)
     day = pd.DataFrame({
         "최대": top, "실제 시각": grid.fillna(-1).idxmax(axis=1), "단위": unit, "어제 최대": top.shift(1), "지난주 최대": top.shift(7),
@@ -85,6 +88,12 @@ def report(t, guess, title):
             row["시각을 1시간 안으로 맞힌 날(%)"] = near.groupby(t["건물"]).mean().median() * 100
         rows.append(row)
     print(pd.DataFrame(rows).round(1).to_string(index=False, na_rep="-"))
+    if len(total) == 1:  # 건물이 하나면 건물끼리 다시 뽑을 수 없어 날을 이레씩 묶어 다시 뽑는다
+        gain = ((t["같은 요일 최대"] - t["최대"]).abs() - (guess - t["최대"]).abs()).to_numpy() / t["최대"].mean() * 100
+        rng, at = np.random.default_rng(0), np.arange(7)
+        boot = [gain[(rng.integers(0, len(gain) - 6, len(gain) // 7)[:, None] + at)].mean() for _ in range(5000)]
+        print(f"「같은 요일 최대」보다 줄어든 오차율 {gain.mean():.1f}%p (95% {np.quantile(boot, .025):.1f} ~ {np.quantile(boot, .975):.1f})")
+        return
     gain = (per["같은 요일 최대"] - per["모델"]).to_numpy()
     rng = np.random.default_rng(0)
     boot = [np.median(rng.choice(gain, len(gain))) for _ in range(5000)]
@@ -97,11 +106,20 @@ def main():
     m = pd.read_csv(DATA / "bdg2_metadata.csv").dropna(subset=["building_id_kaggle"])
     tz = dict(zip(m["building_id_kaggle"].astype(int), m["timezone"]))
     order = np.random.default_rng(0).permutation(np.sort(d["building_id"].unique()))
-    day = pd.concat(Parallel(n_jobs=-1)(delayed(building)(b, g, tz[b]) for b, g in d.groupby("building_id")))
+    day = pd.concat(Parallel(n_jobs=-1)(delayed(lead)(b, g, tz[b]) for b, g in d.groupby("building_id")))
 
     def cut(ids, a, b):
         return day[day["건물"].isin(ids) & (day["날짜"] >= a) & (day["날짜"] < b)]
     known, unseen = order[:100], order[100:]
+    if len(sys.argv) > 1:  # 내 파일: LEAD로 배운 모델을 그대로 대 본다. 그 파일로는 배우지 않는다
+        raw = detect.read_any(Path(sys.argv[1]))
+        model = learn(cut(known, "2016-02-01", "2016-11-01"), LEAVES)
+        for title, x in (("시간별 최대", detect.to_series(raw)), ("한 시간 안의 15분 최대", detect.to_peak(raw))):
+            rows = building(0, x, "KR")
+            report(rows, predict(model, rows), f"{Path(sys.argv[1]).name} · {title}")
+            work = rows[(rows["요일"] < 5) & (rows["휴일"] == 0)]
+            report(work, predict(model, work), f"{Path(sys.argv[1]).name} · {title} · 평일만")
+        return
     for leaves in (7, 15, 31):
         rows = cut(known, "2016-09-01", "2016-11-01")
         report(rows, predict(learn(cut(known, "2016-02-01", "2016-09-01"), leaves), rows), f"설정 고르기(9~10월, 잎 {leaves})")

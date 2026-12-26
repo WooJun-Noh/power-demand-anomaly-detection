@@ -112,7 +112,7 @@
       <button id="sample" class="ghost" disabled>가상 데이터로 먼저 보기</button>
     </div>
     <p class="note" style="margin-top:12px">판정 방법 W는 값마다 그 시각을 가운데 둔 한 주(168시간) 평균으로 나눈 뒤 A와 같이 판정합니다. 한 주가 통째로 내려가는 휴가철을 덜 걸지만, 공휴일이 낀 주에는 그 주의 다른 날이 「높음」으로 걸릴 수 있습니다. 피크 진단은 어느 방법이든 사용량 그대로 셉니다.</p>
-    <p class="note">받는 형식은 둘입니다. ① 시각 열 하나와 값 열 하나(세로형) ② 날짜 열 하나와 「1시」~「24시」 열(한국전력거래소 시간별 전력수요량 형식). 최소 4주치가 있어야 판정합니다. 한 시간보다 촘촘한 값은 받지 않습니다.</p>
+    <p class="note">받는 형식은 둘입니다. ① 시각 열 하나와 값 열 하나(세로형) ② 날짜 열 하나와 「1시」~「24시」 열(한국전력거래소 시간별 전력수요량 형식). 15분처럼 한 시간보다 촘촘한 값도 됩니다. 이상과 사용량은 한 시간씩 더해서 보고, 피크는 15분 값 그대로 봅니다(값은 kWh로 읽고, 열 이름이 kW면 평균 전력으로 읽습니다). 최소 4주치가 있어야 판정합니다.</p>
     <div id="status" class="status" role="status" aria-live="polite">계산 도구를 불러오는 중입니다(처음 한 번, 10~30초).</div>
   </section>
 
@@ -200,14 +200,15 @@ import bill
 def clean(df):
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
-def fees(x, option, contract):
-    m = bill.monthly(x, option, contract)
+def fees(x, top, option, contract):
+    m = bill.monthly(x, option, contract, top=top)
     m.index = m.index.astype(str)
-    return {"month": clean(m.reset_index()), "option": clean(bill.options(x, contract)), "shift": clean(bill.shift(x, option)), "note": bill.NOTE}
+    return {"month": clean(m.reset_index()), "option": clean(bill.options(x, contract, top=top)), "shift": clean(bill.shift(x, option)), "note": bill.NOTE}
 
 def run(path, country, contract=None, price=None, method="A", option="선택Ⅱ"):
     raw = detect.read_any(Path(path))
-    x = detect.to_series(raw)
+    x, top = detect.to_series(raw), detect.to_peak(raw)  # top: 한 시간 안의 15분 최대(시간별 값이면 x와 같음)
+    per_hour = detect.read_values(raw)[1]
     n_val = int(x.notna().sum())
     if n_val < 24 * 28:
         raise ValueError(f"값이 있는 시간이 {n_val:,}개뿐입니다. 최소 4주치(672시간)가 필요합니다.")
@@ -238,14 +239,15 @@ def run(path, country, contract=None, price=None, method="A", option="선택Ⅱ"
         "hours_csv": hours[cols].to_csv(encoding="utf-8"),
         "segs_csv": seg.to_csv(index=False, encoding="utf-8"),
         "limit": detect.LIMIT_NOTE if method == "A" else detect.W_NOTE,
-        "peak_month": peak.monthly(x).to_dict("records"),
-        "peak_shave": clean(peak.shave(x, peak.CAPS, country or "", None, peak.OFF_PEAK, contract, price)),
-        "peak_season": peak.season_max(x),
-        "peak_hours": [[int(h), int(c)] for h, c in peak.peak_hours(x)["시"].value_counts().head(5).items()],
-        "peak_n": len(peak.peak_hours(x)),
-        "peak_note": peak.HOURLY_NOTE,
-        "peak_bill": clean(peak.billing_demand(x, country or "", None, peak.OFF_PEAK, contract, price)),
-        "fee": fees(x, option, contract) if country == "KR" else None,  # 한국 요금표라 한국 달력일 때만
+        "peak_month": peak.monthly(x, top).to_dict("records"),
+        "peak_shave": clean(peak.shave(top, peak.CAPS, country or "", None, peak.OFF_PEAK, contract, price)),
+        "peak_season": peak.season_max(top),
+        "peak_hours": [[int(h), int(c)] for h, c in peak.peak_hours(top)["시"].value_counts().head(5).items()],
+        "peak_n": len(peak.peak_hours(top)),
+        "peak_note": peak.QUARTER_NOTE if per_hour > 1 else peak.HOURLY_NOTE,
+        "per_hour": per_hour,
+        "peak_bill": clean(peak.billing_demand(top, country or "", None, peak.OFF_PEAK, contract, price)),
+        "fee": fees(x, top, option, contract) if country == "KR" else None,  # 한국 요금표라 한국 달력일 때만
     }, ensure_ascii=False, default=str)
 `;
 
@@ -319,7 +321,7 @@ const num = (n) => Number(n).toLocaleString("ko-KR");
 
 function render(r) {
   $("result").hidden = false;
-  $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간 · 방법 ${r.method}` +
+  $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간${r.per_hour > 1 ? ` · ${60 / r.per_hour}분 값을 한 시간씩 더함` : ""} · 방법 ${r.method}` +
     (r.method === "W" ? " · 아래 표의 값 · 기준선 · 차이는 그 주 평균에 대한 비율이고, 그래프는 사용량입니다" : "");
   const c = r.counts;
   $("cards").innerHTML = [

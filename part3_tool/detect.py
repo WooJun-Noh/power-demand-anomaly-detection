@@ -83,8 +83,20 @@ def read_any(path: Path) -> pd.DataFrame:
     raise ValueError(f"{path}: utf-8도 cp949도 아닌 인코딩입니다")
 
 
-def to_series(raw: pd.DataFrame, time_col=None, value_col=None) -> pd.Series:
-    """입력 표를 「시각 → 값」 시리즈로 바꾼다."""
+def parse_times(col: pd.Series) -> pd.Series:
+    """시각 열을 읽는다. 「24:00」은 다음 날 0시로, 기본 방식으로 읽히지 않으면 일/월/년 순서로 본다."""
+    text = col.astype(str)
+    late = text.str.contains(r"(?:^|\D)24:00(?::00)?$")
+    if late.any():
+        col = text.str.replace(r"24:00(:00)?$", "00:00", regex=True)
+    t = pd.to_datetime(col, errors="coerce")
+    if t.notna().mean() <= 0.9:
+        t = pd.to_datetime(col, errors="coerce", dayfirst=True)
+    return t + pd.to_timedelta(late.astype(int), unit="D")
+
+
+def read_values(raw: pd.DataFrame, time_col=None, value_col=None) -> tuple:
+    """입력 표를 (파일에 적힌 간격 그대로의 시리즈, 한 시간에 든 값의 수, kW인가)로 바꾼다. 시각은 구간의 시작이다."""
     hour_cols = [c for c in raw.columns if str(c).endswith("시") and str(c)[:-1].isdigit()]
     if len(hour_cols) == 24:  # 가로형 (한국전력거래소 형식)
         date_col = time_col or next(c for c in raw.columns if c not in hour_cols)
@@ -92,19 +104,54 @@ def to_series(raw: pd.DataFrame, time_col=None, value_col=None) -> pd.Series:
         hour = long["h"].str[:-1].astype(int) - 1  # 1시 → 0시
         ts = pd.to_datetime(long[date_col]) + pd.to_timedelta(hour, unit="h")
         s = pd.Series(pd.to_numeric(long["v"], errors="coerce").values, index=ts)
+        value_col = ""
     else:  # 세로형
         if time_col is None:
-            time_col = next(c for c in raw.columns
-                            if pd.to_datetime(raw[c], errors="coerce").notna().mean() > 0.9)
+            time_col = next(c for c in raw.columns if parse_times(raw[c]).notna().mean() > 0.9)
         if value_col is None:
             value_col = next(c for c in raw.columns if c != time_col
                              and pd.to_numeric(raw[c], errors="coerce").notna().mean() > 0.5)
-        s = pd.Series(pd.to_numeric(raw[value_col], errors="coerce").values,
-                      index=pd.to_datetime(raw[time_col]))
+        ts = parse_times(raw[time_col])
+        known = ts.notna().to_numpy()
+        s = pd.Series(pd.to_numeric(raw[value_col], errors="coerce").values[known], index=pd.DatetimeIndex(ts[known]))
+    gap = s.index.to_series().sort_values().drop_duplicates().diff().median()
+    per_hour = 1
+    if pd.notna(gap) and pd.Timedelta(0) < gap < pd.Timedelta(hours=1):
+        per_hour = round(pd.Timedelta(hours=1) / gap)
+        # 계량 파일은 15분 구간의 끝 시각을 적기도 한다(00:15부터 시작). 그날의 마지막 구간을 같은 날짜의 00:00으로 적은
+        # 파일도 있다. 앞줄보다 하루 가까이 되돌아간 00:00은 다음 날 0시로 읽는다
+        t = s.index.to_series().reset_index(drop=True)
+        back = (t.dt.hour * 60 + t.dt.minute == 0) & (t - t.shift() < -pd.Timedelta(hours=23) + gap)
+        t = t + pd.to_timedelta(back.astype(int), unit="D")
+        first = t.min()
+        if first - first.normalize() == gap:
+            t = t - gap
+        s.index = pd.DatetimeIndex(t)
     s = s.sort_index()
-    s = s[~s.index.duplicated(keep="first")]
-    full = pd.date_range(s.index.min().floor("D"), s.index.max().floor("D") + pd.Timedelta(hours=23), freq="h")
-    return s.reindex(full)  # 빠진 시간은 NaN으로 깐다
+    name = str(value_col).lower()
+    return s[~s.index.duplicated(keep="first")], per_hour, "kw" in name and "kwh" not in name
+
+
+def _hours(s: pd.Series) -> pd.DatetimeIndex:
+    return pd.date_range(s.index.min().floor("D"), s.index.max().floor("D") + pd.Timedelta(hours=23), freq="h")
+
+
+def to_series(raw: pd.DataFrame, time_col=None, value_col=None) -> pd.Series:
+    """입력 표를 「시각 → 값」 시리즈로 바꾼다. 한 시간보다 촘촘한 값은 시간마다 더한다(열 이름이 kW면 평균).
+    한 시간 가운데 빠진 값이 있으면 그 시간은 비운다."""
+    s, per_hour, is_kw = read_values(raw, time_col, value_col)
+    if per_hour > 1:
+        g = s.groupby(s.index.floor("h"))
+        s = (g.mean() if is_kw else g.sum()).where(g.count() >= per_hour)
+    return s.reindex(_hours(s))  # 빠진 시간은 NaN으로 깐다
+
+
+def to_peak(raw: pd.DataFrame, time_col=None, value_col=None) -> pd.Series:
+    """시간마다 가장 높은 구간의 평균 전력(kW). 15분 값이면 요금의 최대수요와 같은 잣대이고, 시간별 값이면 to_series와 같다."""
+    s, per_hour, is_kw = read_values(raw, time_col, value_col)
+    if per_hour > 1:
+        s = s.groupby(s.index.floor("h")).max() * (1 if is_kw else per_hour)
+    return s.reindex(_hours(s))
 
 
 # ---------- 계산 ----------

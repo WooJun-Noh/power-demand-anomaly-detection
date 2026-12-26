@@ -12,7 +12,7 @@
 
 넣지 않은 것: 기후환경요금 · 연료비조정요금(분기마다 바뀜) · 역률 요금 · 부가가치세 · 전력산업기반기금. 앞의 둘은 모든 시간에 같은
 단가라 선택요금이나 시간대를 견준 차이는 바뀌지 않는다. 그래서 실제 청구액보다 작다.
-기본요금은 peak.py의 요금적용전력 후보로 셈하므로 그 한계(한 시간 평균 · 달력 월)를 그대로 가진다.
+기본요금은 peak.py의 요금적용전력 후보로 셈하므로 그 한계(달력 월, 시간별 값이면 한 시간 평균)를 그대로 가진다.
 입력 값은 kWh로 본다. 지난 기간의 자료도 지금 요금표로 셈한다.
 
     python bill.py 입력.csv [--contract 500] [--option 2]
@@ -63,14 +63,14 @@ def unit_price(kind: pd.DataFrame, option: str) -> pd.Series:
     return price.where(~kind["할인"], price / 2)
 
 
-def monthly(x: pd.Series, option: str, contract=None, country: str = "KR", subdiv=None) -> pd.DataFrame:
+def monthly(x: pd.Series, option: str, contract=None, country: str = "KR", subdiv=None, top=None) -> pd.DataFrame:
     """달마다 시간대별 사용량 · 전력량요금 · 기본요금 · 합. 값이 FULL만큼 차지 않은 달은 「꽉 참」이 False."""
     v = x.dropna()
     kind = classify(v.index, country, subdiv)
     month = v.index.to_period("M")
     use = v.groupby([month, kind["시간대"].to_numpy()]).sum().unstack(fill_value=0).reindex(columns=BANDS, fill_value=0)
     energy = (v * unit_price(kind, option)).groupby(month).sum()
-    demand = peak.billing_demand(x, country, subdiv, contract=contract, price=RATES[option][0]).set_index("월")
+    demand = peak.billing_demand(x if top is None else top, country, subdiv, contract=contract, price=RATES[option][0]).set_index("월")
     out = use.round(1)
     out["전력량요금(원)"] = energy.round()
     out["기본요금(원)"] = demand["기본요금(원)"].set_axis(pd.PeriodIndex(demand.index, freq="M")).reindex(out.index)
@@ -79,11 +79,11 @@ def monthly(x: pd.Series, option: str, contract=None, country: str = "KR", subdi
     return out.rename_axis("월")
 
 
-def options(x: pd.Series, contract=None, country: str = "KR", subdiv=None) -> pd.DataFrame:
+def options(x: pd.Series, contract=None, country: str = "KR", subdiv=None, top=None) -> pd.DataFrame:
     """꽉 찬 최근 달(열두 달까지)의 요금을 선택요금 셋으로 셈해 견준다."""
     rows = []
     for name in RATES:
-        m = monthly(x, name, contract, country, subdiv)
+        m = monthly(x, name, contract, country, subdiv, top)
         m = m[m["꽉 참"] & m["합(원)"].notna()].tail(12)
         if m.empty:
             return pd.DataFrame()
@@ -120,12 +120,13 @@ def main() -> None:
     p.add_argument("--contract", type=float, default=None, help="계약전력(kW). 넣으면 30%% 하한을 적용")
     p.add_argument("--option", type=int, choices=[1, 2, 3], default=2, help="지금 쓰는 선택요금(기본 2)")
     a = p.parse_args()
-    x = detect.to_series(detect.read_any(a.csv), a.time, a.value)
+    raw = detect.read_any(a.csv)
+    x, top = detect.to_series(raw, a.time, a.value), detect.to_peak(raw, a.time, a.value)
     name = list(RATES)[a.option - 1]
-    m = monthly(x, name, a.contract, a.country)
+    m = monthly(x, name, a.contract, a.country, top=top)
     m.to_csv(f"{a.csv.with_suffix('')}_전기요금.csv", encoding="utf-8-sig")
     print(f"달마다 요금({name})\n" + m.to_string())
-    t = options(x, a.contract, a.country)
+    t = options(x, a.contract, a.country, top=top)
     print("\n선택요금 견주기\n" + (t.to_string(index=False) if len(t) else "값이 꽉 찬 달이 없음"))
     print(f"\n평일 최대부하 사용량의 {SHIFT:.0%}를 옮기면\n" + shift(x, name, country=a.country).to_string(index=False))
     print("\n" + NOTE)
