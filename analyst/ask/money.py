@@ -101,6 +101,38 @@ def place(q, r):
     return None, None
 
 
+def places(q, r):
+    """「부평구랑 남동구」처럼 나란히 말한 곳들. [(「구」·「동」, 줄)]."""
+    out = []
+    for part in re.split(r"(?:이랑|랑|하고|와|과|이나|보다|대|vs|VS)\s+|[,·/]", q):
+        got = place(part, r)
+        if got[0] and got not in out:
+            out.append(got)
+    return out
+
+
+def _pair(ps, q, r):
+    """두 곳을 견준다. 값을 물었으면 1㎡ 가격, 아니면 1년 변화로."""
+    name = lambda k, p: p["구"] if k == "구" else f"{p['구']} {p['동']}"  # noqa: E731
+    rows = [(name(k, p), p["1년(%)"], p["㎡당(만원)"], p["전세가율(%)"], p.get("전세 1년(%)")) for k, p in ps]
+    lease = re.search(r"전세(?!가율)", q) and all(x[4] is not None for x in rows)
+    dear = re.search(r"비싸|비싼|싸|싼|얼마|가격|높|낮", q) and not lease
+    col = 4 if lease else 2 if dear else 1
+    if any(x[col] is None for x in rows):
+        return _no("견줄 거래가 모자란 곳이 있어 견주지 못했습니다.")
+    top, *rest = sorted(rows, key=lambda x: -x[col])
+    if dear:
+        text = f"아파트 1㎡ 값은 {top[0]}가 가장 비싸 {top[2]:,}만 원입니다. " + ", ".join(f"{x[0]}는 {x[2]:,}만 원" for x in rest) + "입니다. "
+        text += "1년 변화는 " + ", ".join(f"{x[0]} {pct(x[1])}" for x in (top, *rest)) + "입니다."
+    else:
+        what = "전세" if lease else "아파트값"
+        text = f"1년 사이 {what} 변화는 {top[0]}가 {pct(top[col])}로 가장 높습니다. " + ", ".join(f"{x[0]}는 {pct(x[col])}" for x in rest) + "입니다. "
+        text += "1㎡ 값은 " + ", ".join(f"{x[0]} {x[2]:,}만 원" for x in (top, *rest) if x[2] is not None) + "입니다."
+    text = re.sub(r"(?<=동)(가|는)(?=\s)", lambda m: {"가": "이", "는": "은"}[m[1]], text)
+    lines = _table(["곳", "1년", "㎡당(만 원)", "전세가율"], [(x[0], pct(x[1]), "-" if x[2] is None else f"{x[2]:,}", "-" if x[3] is None else f"{x[3]:.0f}%") for x in rows])
+    return _out(text, " · ".join(x[0] for x in rows) + " 견주기", lines, [_bar("1㎡ 값(만 원)" if dear else f"{'전세' if lease else '아파트값'} 1년 변화", "만 원" if dear else "%", [(x[0].split()[-1], x[col]) for x in (top, *rest)])], "집")
+
+
 def quarter(k):
     return f"{k[:4]}년 {k[-1]}분기"
 
@@ -207,6 +239,7 @@ def _home(q, nation, left):
     if why:
         return _no(why)
     ahead = NOT_AHEAD if re.search(AHEAD, q) else ""
+    lease = bool(re.search(r"전세(?!가율)", q)) and not re.search(r"집값|매매", q)  # 전세만 물었으면 전세부터 답한다
     years = re.search(r"(\d+)\s*년\s*(?:뒤|후|살|보유|들고|전에\s*샀)", q)
     if re.search(BOUGHT, q):
         a = bought(r, int(years[1]) if years else None)
@@ -214,28 +247,34 @@ def _home(q, nation, left):
         a = keeps(r)
     else:
         kind, p = place(q, r)
-        if kind == "동":
-            a = _dong(p, r)
+        many = places(q, r)
+        if len(many) > 1:
+            a = _pair(many, q, r)
+        elif kind == "동":
+            a = _dong(p, r, lease)
         elif kind == "구":
-            a = _gu(p, r)
+            a = _gu(p, r, lease)
         elif any(re.fullmatch(r"[가-힣]{2,}(?:동|구|군|읍|면)", w) and w != "학군" for w in left):
             return _no(f"{r['지역']}에서 그 이름의 구나 동을 찾지 못했거나, 최근 한 해 거래가 20건이 안 됩니다.")
         elif re.search(r"어느\s*동|동별|동네|(?:오른|내린|떨어진)\s*(?:동|곳|데)", q):
             a = _dongs(r)
         else:
-            a = _all(r)
+            a = _all(r, lease)
     if ahead and a["됨"]:
         a["답"] = ahead + a["답"]
     return a
 
 
-def _dong(d, r):
+def _dong(d, r, lease=False):
     won = f"84㎡ 안팎은 가운데값이 {eok(d['84㎡(만원)'])}이고, " if d["84㎡(만원)"] else ""
     past = "" if d["3년(%)"] is None else f"3년 사이로는 {moved(d['3년(%)'])}. "
     text = (f"{d['구']} {d['동']} 아파트값은 1년 사이 {moved(d['1년(%)'])}. {past}"
             f"{won}1㎡에 {d['㎡당(만원)']:,}만 원입니다(최근 1년 거래 {d['거래']:,}건).")
     if d["전세가율(%)"] is not None:
         text += f" 전세금은 매매가의 {d['전세가율(%)']:.0f}%쯤입니다."
+    if lease and d["전세가율(%)"] is not None:
+        text = (f"{d['구']} {d['동']} 아파트 전세금은 매매가의 {d['전세가율(%)']:.0f}%쯤입니다. {won}1㎡에 {d['㎡당(만원)']:,}만 원입니다(최근 1년 매매 {d['거래']:,}건). "
+                "전세금이 얼마인지는 따로 셈해 두지 않아 비율로만 답합니다.").replace("84㎡ 안팎은", "84㎡ 안팎 매매는")
     peers = [x for x in r["동"] if x["구"] == d["구"] and x["1년(%)"] is not None]
     rows = sorted(((x["동"].split()[-1], x["1년(%)"]) for x in peers), key=lambda x: -x[1])[:12]
     return _out(text, f"{d['구']} {d['동']} 아파트 집값", _dong_table(peers), [_bar(f"{d['구']} 동마다 1년 변화", "%", rows)] if rows else [], "집")
@@ -258,11 +297,13 @@ def _dongs(r):
                 [_bar("많이 오른 동 12곳, 1년 변화", "%", [(d["동"].split()[-1], d["1년(%)"]) for d in ds[:12]])], "집")
 
 
-def _gu(g, r):
+def _gu(g, r, lease=False):
     text = (f"{g['구']} 아파트값은 1년 사이 {moved(g['1년(%)'])}. 석 달 사이로는 {moved(g['3달(%)'])}. "
             f"5년 사이로는 {moved(g['5년(%)'])}. 전세는 1년 사이 {moved(g['전세 1년(%)'])}.")
     if g["전세가율(%)"] is not None:
         text += f" 전세금은 매매가의 {g['전세가율(%)']:.0f}%쯤입니다."
+    if lease and g["전세 1년(%)"] is not None:
+        text = f"{g['구']} 전세는 1년 사이 {moved(g['전세 1년(%)'])}. " + (f"전세금은 매매가의 {g['전세가율(%)']:.0f}%쯤입니다. " if g["전세가율(%)"] is not None else "") + f"아파트값은 1년 사이 {moved(g['1년(%)'])}."
     return _out(text, f"{g['구']} 아파트 집값", _gu_table(r), [_line("집값 흐름(마지막 달 = 100)", "", {g["구"]: g["지수"], r["지역"]: r["지수"]})], "집")
 
 
@@ -276,13 +317,17 @@ def _gu_table(r):
                     "-" if g["전세가율(%)"] is None else f"{g['전세가율(%)']:.0f}%") for g in r["구"]]) + NOTE
 
 
-def _all(r):
+def _all(r, lease=False):
     gs = sorted((g for g in r["구"] if g["1년(%)"] is not None), key=lambda g: -g["1년(%)"])
     if not gs:
         return _no("구마다 견줄 거래가 모자랍니다.")
     text = (f"{r['지역']} 아파트값은 1년 사이 {moved(r['1년(%)'])}. 석 달 사이로는 {moved(r['3달(%)'])}. "
             f"5년 사이로는 {moved(r['5년(%)'])}. 1년 사이 가장 많이 오른 구는 {gs[0]['구']}({pct(gs[0]['1년(%)'])}), "
             f"가장 덜 오르거나 내린 구는 {gs[-1]['구']}({pct(gs[-1]['1년(%)'])})입니다. {r['마지막 거래']}까지의 거래로 셈했습니다.")
+    ls = sorted((g for g in r["구"] if g["전세 1년(%)"] is not None), key=lambda g: -g["전세 1년(%)"])
+    if lease and len(ls) > 1:
+        return _out(f"{r['지역']}에서 1년 사이 전세가 가장 많이 오른 구는 {ls[0]['구']}({pct(ls[0]['전세 1년(%)'])})입니다. 가장 덜 오르거나 내린 구는 {ls[-1]['구']}({pct(ls[-1]['전세 1년(%)'])})입니다. "
+                    f"아파트값은 {r['지역']} 전체로 1년 사이 {moved(r['1년(%)'])}.", f"{r['지역']} 전세", _gu_table(r), [_bar("구마다 전세 1년 변화", "%", [(g["구"], g["전세 1년(%)"]) for g in ls])], "집")
     return _out(text, f"{r['지역']} 아파트 집값", _gu_table(r),
                 [_line("집값 흐름(마지막 달 = 100)", "", {r["지역"]: r["지수"]}), _bar("구마다 1년 변화", "%", [(g["구"], g["1년(%)"]) for g in gs])], "집")
 
@@ -317,6 +362,11 @@ def _stock(q, m):
     if "코스피" in q and "코스닥" in q:
         y = m["지수"]["코스닥"]
         text += f" 코스닥은 {ro(format(y['종가'], ',.2f'))} 마쳤고, 하루 {y['하루(%)']:+.2f}%, 한 달 {pct(y['1달(%)'])}, 1년 {pct(y['1년(%)'])}입니다."
+        def pair(key, when):
+            hi, lo = sorted((("코스피", x[key]), ("코스닥", y[key])), key=lambda v: -v[1])
+            return f"{when} 변화는 {hi[0]}{'이' if hi[0] == '코스닥' else '가'} {pct(hi[1])}로 {lo[0]}({pct(lo[1])})보다 높습니다. "
+        if x["1년(%)"] is not None and y["1년(%)"] is not None and x["1달(%)"] is not None and y["1달(%)"] is not None:
+            text = pair("1년(%)", "1년 사이") + pair("1달(%)", "한 달 사이") + f"{x['날']} 종가는 코스피 {x['종가']:,.2f}, 코스닥 {y['종가']:,.2f}입니다. 자료는 영업일로 하루 늦습니다."
     rows = [(k, f"{v['종가']:,.2f}", *(pct(v[c]) for c in ("1달(%)", "3달(%)", "올해(%)", "1년(%)", "3년(%)"))) for k, v in m["지수"].items()]
     return _out(ahead + text, f"{name} 흐름", _table(["지수", "종가", "1달", "3달", "올해", "1년", "3년"], rows),
                 [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
@@ -326,8 +376,9 @@ def reply(question, money):
     """집값 · 주식 질문이면 답, 아니면 None. money: {"nation": {시도: 요약}, "market": …}(없을 수 있음)."""
     if re.search(POWER, question):
         return None
-    if re.search(HOME, question):
-        r = (money or {}).get("nation")
+    r = (money or {}).get("nation")
+    if re.search(HOME, question) or (r and not re.search(STOCK, question) and re.search(r"올랐|오른|올라|내렸|내린|비싸|비싼|싼|싸", question)
+                                     and any(re.search(rf"(?<![가-힣]){g['구']}", question) for s in r.values() for g in s["구"]) or r and HERE in r and len(places(question, r[HERE])) > 1):  # 「부평구랑 남동구 중 어디가 더 올랐어?」
         return home(question, r) if r else _no("집값 자료를 아직 받지 못했습니다.")
     if re.search(STOCK, question):
         m = (money or {}).get("market")

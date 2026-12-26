@@ -119,7 +119,8 @@ def human(text, today, near=False):
             return name + (f" {int(m[4])}시" if m[4] else "")
         y = "" if int(m[1]) == today.year else f"{m[1]}년 "
         return f"{y}{int(m[2])}월 {int(m[3])}일" + (f" {int(m[4])}시" if m[4] else "")
-    return re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
+    text = re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
+    return re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
 
 
 ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}

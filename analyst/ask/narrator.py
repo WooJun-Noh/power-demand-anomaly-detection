@@ -173,6 +173,24 @@ def first(st, f):
     return f"{at['시']}시의 {what}은 {at['값']:,}{unit}입니다. "
 
 
+MUCH = r"(?:많이|적게|덜|더)\s*(?:쓴|썼|쓰|써)"  # 많은지 적은지를 묻는 말. 견줄 것을 말하지 않아도 견주어 답한다
+FUEL = {"원자력": (r"원자력|원전", ["원자력"]), "석탄": (r"석탄|유연탄|국내탄", ["유연탄", "국내탄"]), "가스": (r"가스|LNG", ["가스"]), "태양광": (r"태양광", ["태양광"]),
+        "수력": (r"수력", ["수력"]), "유류": (r"유류", ["유류"]), "신재생": (r"신재생|재생에너지", ["신재생"])}
+
+
+def versus(question, span, f):
+    """발전원 둘을 견주는 물음이면 어느 쪽이 많은지부터 답한다. 아니면 빈 문자열."""
+    rows = {r["이름"]: r for r in f["발전원"]}
+    said = [(k, sum(rows[n]["비중"] for n in names if n in rows), sum(rows[n]["평균"] for n in names if n in rows))
+            for k, (pat, names) in FUEL.items() if re.search(pat, question)]
+    if len(said) != 2 or not re.search(r"보다|비교|차이|어느|어떤|뭐가|중에?\s|더\s", question):
+        return ""
+    (a, p, v), (b, q, w) = sorted(said, key=lambda r: -r[2])
+    ga = lambda n: n + ("이" if (ord(n[-1]) - 0xAC00) % 28 else "가")  # noqa: E731
+    un = lambda n: n + ("은" if (ord(n[-1]) - 0xAC00) % 28 else "는")  # noqa: E731
+    return f"{span} 발전량은 {ga(a)} {b}보다 많습니다. {un(a)} {p:.1f}%({v:,}MW), {un(b)} {q:.1f}%({w:,}MW)입니다."
+
+
 def direct(question, st, f):
     """가장 많은 · 적은 때, 지금 값, 평일과 주말 차이처럼 하나를 콕 집어 물었으면 그것만 짧게 답한다. 아니면 빈 문자열."""
     if not f or f.get("물은 시각"):
@@ -184,7 +202,9 @@ def direct(question, st, f):
             d = f["주말 평균"] - f["평일 평균"]
             return (f"{span} 주말에는 평일보다 평균 {_mw(abs(d))}({abs(d) / f['평일 평균'] * 100:.1f}%) {'더' if d > 0 else '덜'} 썼습니다. "
                     f"평일 평균은 {_mw(f['평일 평균'])}, 주말 평균은 {_mw(f['주말 평균'])}입니다.")
-        if most and re.search(r"시간대|보통|하루\s*중|하루에", question) and "많이 쓰는 시간대" in f:
+        if most and re.search(r"시간대|보통|하루\s*중|하루에|쓰는\s*(?:시간|시각|때)", question) and "많이 쓰는 시간대" in f:
+            if re.search(r"적게|적은|낮|덜", question) and not re.search(r"많|높", question):
+                return f"{span} 시간대별로 평균을 내면 {f['적게 쓰는 시간대']}시에 가장 적게 씁니다({_mw(f['그때 최소 평균'])})."
             return (f"{span} 시간대별로 평균을 내면 {f['많이 쓰는 시간대']}시에 가장 많이 쓰고({_mw(f['그때 평균'])}), "
                     f"{f['적게 쓰는 시간대']}시에 가장 적게 씁니다({_mw(f['그때 최소 평균'])}).")
         low = re.search(r"적게|적은|적었|낮|최저|최소|덜", question)
@@ -192,6 +212,10 @@ def direct(question, st, f):
         if most and bool(low) != bool(high):
             w = "최소" if low else "최대"
             return f"{span}에 가장 {'적게' if low else '많이'} 쓴 때는 {f[w + ' 시각']}, {_mw(f[w])}입니다. 이 기간 평균은 {_mw(f['평균'])}입니다."
+        if "견줌" in f and re.search(MUCH, question):
+            gap = f["견줌"]["차이(%)"]
+            than = "과 비슷하게" if abs(gap) < .5 else f"보다 평균 {abs(gap):.1f}% {'많이' if gap > 0 else '적게'}"
+            return f"{span} 전국은 {f['견줌']['때']}{than} 썼습니다. " + sentence(st, f, []).replace(f"{span} 전국은 평균 {_mw(f['평균'])}를 썼습니다.", f"평균은 {_mw(f['평균'])}입니다.")
         if re.search(r"지금|현재", question) and "까지" not in question and st["시작"] == st["끝"]:
             if _now(f):
                 return _now(f) + f"이날 지금까지 평균은 {_mw(f['평균'])}, 가장 많이 쓴 때는 {f['최대 시각']}({_mw(f['최대'])})입니다."
@@ -211,6 +235,9 @@ def direct(question, st, f):
         s = f"실제 값이 들어온 {g['채점 시간']}시간에서 우리 모델의 예측은 평균 {_mw(g['평균 절대 오차'])}({g['평균 절대 오차(%)']:.1f}%) 빗나갔습니다."
         return s + (" " + sentence(st, {k: v for k, v in f.items() if k != "우리 모델"}, []) if "평균 오차" in f else "")
     if st["종류"] == "발전원" and not most:
+        two = versus(question, span, f)
+        if two:
+            return two
         said = re.sub(r"원전", "원자력", re.sub(r"(?<!유연)석탄", "유연탄 국내탄", re.sub(r"LNG", "가스", question)))
         rows = [r for r in f["발전원"] if r["이름"] in said]
         if rows:

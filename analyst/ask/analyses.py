@@ -58,6 +58,13 @@ def summary(data, a, b, **_):
         both = ~np.isnan(before)
         if both.sum() >= 6:
             f["한 주 전보다(%)"] = round((s[both].sum() / before[both].sum() - 1) * 100, 1)
+    else:  # 「많이 썼어?」에 답하려면 견줄 것이 있어야 한다. 짧으면 한 주 전, 길면 요일을 맞춘 한 해 전(364일)
+        days = (pd.Timestamp(b) - pd.Timestamp(a)).days + 1
+        shift = 7 if days <= 7 else 364 if days <= 100 else 0
+        before = data.demand.reindex(s.index - pd.Timedelta(days=shift)).to_numpy() if shift else np.array([np.nan])
+        both = ~np.isnan(before)
+        if both.sum() >= 8 * days:  # 하루에 여덟 시간꼴은 겹쳐야 견준다
+            f["견줌"] = {"때": "한 주 전 같은 요일" if shift == 7 else "작년 같은 때", "차이(%)": round((s[both].sum() / before[both].sum() - 1) * 100, 1)}
     wk = s[s.index.dayofweek < 5]
     we = s[s.index.dayofweek >= 5]
     if len(wk):
@@ -72,6 +79,8 @@ def summary(data, a, b, **_):
              f"- 평균 {mw(f['평균'])} · 최대 {mw(f['최대'])}({f['최대 시각']}) · 최소 {mw(f['최소'])}({f['최소 시각']})"]
     if "평일 평균" in f and "주말 평균" in f:
         lines.append(f"- 평일 평균 {mw(f['평일 평균'])} · 주말 평균 {mw(f['주말 평균'])}")
+    if "견줌" in f:
+        lines.append(f"- {f['견줌']['때']}보다 평균 {f['견줌']['차이(%)']:+.1f}%")
     if "한 주 전보다(%)" in f:
         lines.append(f"- 마지막 값 {mw(f['마지막 값'])}({f['마지막 시각']}) · 지금까지 한 주 전 같은 시각들보다 평균 {f['한 주 전보다(%)']:+.1f}%")
     if a != b:
