@@ -23,7 +23,7 @@ THEN = r"(?:20|19)\d\d\s*년(?:\s*\d{1,2}\s*월)?|재작년|작년(?!\s*(?:보�
 def josa(word):
     """받침이 있으면 「은」, 없으면 「는」."""
     code = ord(word[-1]) - 0xAC00
-    return "를" if word[-1].isdigit() or 0 <= code < 11172 and code % 28 else "는"  # 숫자로 끝나는 것은 날짜(「…31일」로 읽힘)
+    return "은" if word[-1].isdigit() or 0 <= code < 11172 and code % 28 else "는"  # 숫자로 끝나는 것은 날짜(「…31일」로 읽힘)
 
 
 def lead(left, after="그것을 빼고 답합니다."):
