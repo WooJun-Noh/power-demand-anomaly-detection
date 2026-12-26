@@ -92,6 +92,10 @@ def main(argv=None):
         try:
             down(code, store)
             bad = update(store, codes, key, today, left=left, until=until)
+            # 하루 한도에 닿은 것(429)은 넓혀 가는 동안 늘 있는 일이라 실패가 아니다. 쪽이 여럿인 달이 있어 --limit보다 일찍 닿기도 한다
+            for b in [b for b in bad if "HTTP 429" in b]:
+                bad.remove(b)
+                print(f"오늘 한도까지 받음: {sido} {b[:30]}")
             # 몇 달만 못 받은 것은 다음 실행이 채우므로 실패로 치지 않고 적어만 둔다. 거절(「sale: …」)은 늘 실패다
             if len(bad) <= SPARE and not any(b.startswith(("sale:", "rent:")) for b in bad):
                 for b in bad:
