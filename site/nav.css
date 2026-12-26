@@ -1,9 +1,0 @@
-/* 네 화면이 함께 쓰는 머리띠와 이동 */
-.brand { background: #1b3fd8; color: #fff; }
-.brand > div { max-width: var(--wide, 760px); margin: 0 auto; padding: 8px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; }
-.brand a { color: #fff; text-decoration: none; }
-.brand b { font-size: 1.3rem; letter-spacing: -.03em; }
-.brand nav { display: flex; gap: 2px; margin-right: -8px; }
-.brand nav a { font-size: .92rem; color: #dbe2ff; padding: 10px 8px; white-space: nowrap; }
-.brand nav a[aria-current] { color: #fff; font-weight: 700; text-decoration: underline; text-decoration-color: #ffd23f; text-decoration-thickness: 3px; text-underline-offset: 7px; }
-.brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 2px; }
