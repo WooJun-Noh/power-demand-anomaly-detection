@@ -262,6 +262,15 @@ def forecast(data, a, b, **_):
         g = f["우리 모델"]
         lines += [f"**{g['예측한 날']}({WD[day.dayofweek]}) 우리 모델의 예측**", "",
                   f"- 가장 많이 쓸 때 {g['가장 많이 쓸 시각']} {mw(g['그때 예측'])} · 가장 적게 쓸 때 {g['가장 적게 쓸 시각']} {mw(g['그때 최소 예측'])}"]
+        if len(data.fixed) and data.fixed.index[0].normalize() == day:
+            x = data.fixed
+            top = x["예측"].idxmax()
+            seen = data.demand.reindex(p.index).dropna()
+            g["고친 예측"] = {"부터": x.index[0].hour, "더 씀(%)": round(float((seen.mean() / p.reindex(seen.index).mean() - 1) * 100), 1) if len(seen) else None,
+                          "가장 많이 쓸 시각": f"{top:%H}시", "예측": round(float(x.at[top, "예측"])),
+                          "아래": round(float(x.at[top, "범위 아래"])), "위": round(float(x.at[top, "범위 위"]))}
+            lines.append(f"- 지금까지의 실제 값으로 고친 {g['고친 예측']['부터']}시 뒤의 예측: 가장 많이 쓸 때 {top:%H}시 {mw(x.at[top, '예측'])}"
+                         f"(범위 {mw(x.at[top, '범위 아래'])} ~ {mw(x.at[top, '범위 위'])})")
         j = pd.concat([ours.rename("예측"), data.demand.rename("실제")], axis=1, join="inner").dropna()
         if len(j):
             e = (j["실제"] - j["예측"]).abs()
@@ -347,10 +356,15 @@ def asked_part(question):
     return name, *PARTS[name]
 
 
+def best_guess(data):
+    """자정 예측에서 고친 시간은 고친 값으로 바꾼 것."""
+    return data.fixed["예측"].combine_first(data.model) if len(data.fixed) else data.model
+
+
 def only_part(data, part):
     """수요와 가격을 그 시각들만 남긴 자료."""
     keep = lambda x: x[(x.index.hour >= part[1]) & (x.index.hour <= part[2])] if len(x) else x  # noqa: E731
-    return replace(data, demand=keep(data.demand), smp=keep(data.smp), model=keep(data.model), price_model=keep(data.price_model))
+    return replace(data, demand=keep(data.demand), smp=keep(data.smp), model=keep(data.model), fixed=keep(data.fixed), price_model=keep(data.price_model))
 
 
 def run(question, steps, data):
@@ -365,7 +379,7 @@ def run(question, steps, data):
                 f["하루의 한때"] = f"{use[0]}({use[1]}~{use[2]}시)"
                 lines = [f"{f['하루의 한때']}만 본 값입니다.", ""] + lines
             h = asked_hour(question)
-            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": data.model, "가격예측": data.price_model}.get(st["종류"])
+            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": best_guess(data), "가격예측": data.price_model}.get(st["종류"])
             if f and h is not None and src is not None and len(src):
                 s = _slice(src, st["시작"], st["끝"]).dropna()
                 s = s[s.index.hour == h]

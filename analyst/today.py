@@ -1,5 +1,8 @@
 """첫 화면(index.html)이 읽는 오늘 요약: 지금 수요 · 오늘 예측 · 오늘과 내일 가격 · 걸린 문제를 JSON 한 장으로 낸다.
 
+오늘 남은 시간은 지금까지의 실제 값으로 고친 예측(part4_forecast/update_today.py)을 함께 싣는다. 고친 예측이 정말 나은지
+날마다 재려고, 정오 무렵 것 하나를 data 브랜치 forecast/update/<날짜>.csv에 남기고 그날이 지나면 채점한다.
+
     python -m analyst.today --collected data --out data/dashboard
 
 대시보드 요약(summary.json)을 먼저 만든 뒤에 돌린다. 「오늘」 「내일」 같은 말은 화면이 보는 때의 날짜로 붙이므로
@@ -15,6 +18,9 @@ import pandas as pd
 from . import alert, store
 from .dashboard import _num, forecast
 from .sources.base import now_kst
+from part4_forecast import update_today
+
+NOON = (11, 13)  # 마지막 값이 이 시각일 때 처음 고친 예측을 채점용으로 남긴다
 
 
 def demand_now(x):
@@ -57,12 +63,61 @@ def yesterday(root):
     return {k: full[-1][k] for k in ("날짜", "최대", "최대시", "이상", "판정불가")} if full else None
 
 
+def updated(root, demand):
+    """가장 최근 예측을 그날 실제 값으로 고친 남은 시간들(예측 · 범위). 고칠 것이 없으면 빈 표."""
+    files = sorted((Path(root) / "forecast").glob("20*.csv"))
+    if not files:
+        return pd.DataFrame()
+    return update_today.update(pd.read_csv(files[-1], index_col="시각", parse_dates=True)["모델"].astype(float), demand, update_today.load())
+
+
+def keep_noon(root, new):
+    """정오 무렵의 고친 예측을 하루 하나 남긴다. 한 번 남긴 것은 고치지 않는다."""
+    if len(new) and NOON[0] < new.index[0].hour <= NOON[1] + 1:
+        path = Path(root) / "forecast" / "update" / f"{new.index[0]:%Y-%m-%d}.csv"
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            new.round(0).astype(int).to_csv(path, index_label="시각", encoding="utf-8-sig")
+
+
+def score_noon(root, demand):
+    """남긴 것 가운데 하루가 다 지난 날마다, 남은 시간의 평균 절대 오차(MW): 자정 예측 그대로와 고친 것."""
+    rows = []
+    folder = Path(root) / "forecast"
+    for path in sorted((folder / "update").glob("20*.csv")):
+        new = pd.read_csv(path, index_col="시각", parse_dates=True)
+        real = demand.reindex(new.index)
+        if real.isna().any():
+            continue
+        old = pd.read_csv(folder / path.name, index_col="시각", parse_dates=True)["모델"].reindex(new.index)
+        rows.append({"날짜": path.stem, "고친 때": f"{new.index[0].hour}시", "그대로": round((old - real).abs().mean()),
+                     "고침": round((new["예측"] - real).abs().mean()), "고침 오차율(%)": round(((new["예측"] - real).abs() / real).mean() * 100, 2),
+                     "범위 안(%)": round(real.between(new["범위 아래"], new["범위 위"]).mean() * 100)})
+    s = pd.DataFrame(rows)
+    if rows:
+        s.to_csv(folder / "update" / "scores.csv", index=False, encoding="utf-8-sig")
+    return s
+
+
+def money(root):
+    """part5_money가 낸 요약에서 첫 화면에 실을 값만: 인천 집값과 코스피 · 코스닥. 없는 것은 None."""
+    folder = Path(root) / "dashboard"
+    read = lambda name: json.loads((folder / name).read_text(encoding="utf-8")) if (folder / name).exists() else {}  # noqa: E731
+    home, index = read("nation.json").get("인천"), read("market.json").get("지수")
+    return {"집값": home and {k: home.get(k) for k in ("마지막 거래", "3달(%)", "1년(%)")},
+            "주가": index and {n: {k: index[n].get(k) for k in ("날", "종가", "하루(%)", "1년(%)")} for n in ("코스피", "코스닥") if n in index}}
+
+
 def build(root, now):
     demand, smp = store.load_demand(root), store.load_smp(root)
+    new = updated(root, demand)
+    s = score_noon(root, demand)
     return {"갱신": now.isoformat(timespec="minutes"),
             "문제": [{"제목": t, "설명": d} for t, d in alert.check(root, pd.Timestamp(now).tz_localize(None)).items()],
             "수요": demand_now(demand), "예측": forecast(root, demand, smp["예측수요"], n=1),
-            "어제": yesterday(root), "가격": prices(root, smp["SMP"])}
+            "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
+            "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
+            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), **money(root)}
 
 
 def main(argv=None):
@@ -70,9 +125,11 @@ def main(argv=None):
     p.add_argument("--collected", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
+    demand = store.load_demand(a.collected)
+    keep_noon(a.collected, updated(a.collected, demand))
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / "today.json"
-    path.write_text(json.dumps(build(a.collected, now_kst()), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    path.write_text(json.dumps(build(a.collected, now_kst()), ensure_ascii=False, default=int, separators=(",", ":")), encoding="utf-8")
     print(f"저장: {path}")
 
 

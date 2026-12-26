@@ -1,0 +1,246 @@
+"""지난 값을 다시 받을 수 없는 자료의 원천. 하나하나가 「그 순간의 값」이라 놓치면 되살릴 수 없다.
+
+원천마다 이용 조건을 함께 적어 두고 저장 파일의 첫 줄에도 남긴다(나중에 사업 · 모델 학습에 쓸 때 근거).
+행은 응답의 칸 이름을 바꾸지 않고 그대로 둔다.
+"""
+
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Callable
+
+PORTAL = "https://apis.data.go.kr/"
+KOGL1 = "공공누리 제1유형(출처표시, 상업적 이용 · 변경 가능)"
+FREE = "이용허락범위 제한 없음"
+
+
+class NotApproved(RuntimeError):
+    """포털 활용신청을 아직 하지 않은 자료."""
+
+
+class NoKey(RuntimeError):
+    """인증키가 저장소에 없음."""
+
+
+def get(url, timeout=30, retries=2):
+    """본문을 글로 돌려준다. 오류 문구에 주소(인증키가 들어 있음)를 넣지 않는다."""
+    last = "?"
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as res:
+                return res.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as err:
+            body = err.read().decode("utf-8", "replace")
+            if "SERVICE_KEY_IS_NOT_REGISTERED" in body:
+                raise NotApproved("활용신청 전") from None
+            reason = re.search(r"returnAuthMsg\W+([^\"<]+)", body)
+            last = f"HTTP {err.code} {reason[1] if reason else ''}".strip()
+            if err.code < 500:
+                break
+        except (OSError, urllib.error.URLError) as err:
+            last = type(err).__name__
+        if attempt < retries - 1:
+            time.sleep(3)
+    raise RuntimeError(f"요청 실패: {last}")
+
+
+def parse(text):
+    """JSON이나 XML 응답을 사전으로. 포털 자료는 JSON을 달라고 해도 XML로 오는 일이 있다."""
+    text = text.strip()
+    if not text.startswith("<"):
+        return json.loads(text)
+
+    def node(e):
+        kids = list(e)
+        if not kids:
+            return (e.text or "").strip()
+        out = {}
+        for k in kids:
+            v = node(k)
+            if k.tag in out:
+                if not isinstance(out[k.tag], list):
+                    out[k.tag] = [out[k.tag]]
+                out[k.tag].append(v)
+            else:
+                out[k.tag] = v
+        return out
+    root = ET.fromstring(text)
+    return {root.tag: node(root)}
+
+
+def find(obj, name):
+    if isinstance(obj, dict):
+        if name in obj:
+            return obj[name]
+        obj = list(obj.values())
+    if isinstance(obj, list):
+        for v in obj:
+            got = find(v, name)
+            if got is not None:
+                return got
+    return None
+
+
+def rows_of(resp):
+    """응답에서 행 목록을 찾는다. item이 하나면 목록이 아니라 사전으로 오기도 한다."""
+    item = find(resp, "item")
+    if isinstance(item, dict):
+        return [item]
+    if isinstance(item, list):
+        return item
+
+    def walk(o):
+        if isinstance(o, list):
+            return o if o and all(isinstance(x, dict) for x in o) else None
+        if isinstance(o, dict):
+            for v in o.values():
+                got = walk(v)
+                if got:
+                    return got
+        return None
+    return walk(resp) or []
+
+
+def pages(path, params, key, size=1000, fetch=get):
+    """모든 쪽의 행. 중간 쪽이 실패하면 그 회차 전체를 버린다(반쪽 표를 온전한 것으로 남기지 않는다)."""
+    out, page = [], 1
+    while True:
+        q = urllib.parse.urlencode({"serviceKey": key, "pageNo": page, "numOfRows": size, **params})
+        resp = parse(fetch(f"{PORTAL}{path}?{q}"))
+        code = find(resp, "resultCode")
+        if code is not None and str(code) not in ("0", "00", "000", "K0"):
+            raise RuntimeError(f"API 오류 {code} {find(resp, 'resultMsg')}")
+        rows = rows_of(resp)
+        out += rows
+        try:
+            total = int(find(resp, "totalCount"))
+        except (TypeError, ValueError):
+            raise RuntimeError("totalCount가 없어 다 받았는지 알 수 없음") from None
+        if len(out) >= total:
+            return out
+        if not rows:
+            raise RuntimeError(f"{total}줄 중 {len(out)}줄만 옴")
+        page += 1
+
+
+# ── 서울 실시간 도시데이터 ─────────────────────────────────────────
+
+SEOUL = "http://openapi.seoul.go.kr:8088"
+PLACES = [f"POI{i:03d}" for i in range(1, 136)]  # 121곳. 빈 번호는 응답이 없어 저절로 빠진다
+SAMPLE = "광화문·덕수궁"  # 인증키 없이 열려 있는 한 곳
+
+
+def seoul_row(d):
+    """한 곳의 응답(약 170KB)에서 사람 · 소비 · 이동 · 날씨만 남긴다. 도로 선분 좌표 · 행사 안내 · 버스 정류장 목록은 버린다."""
+    drop = ("AREA_CONGEST_MSG", "ROAD_MSG")
+    first = lambda k: (d.get(k) or [{}])[0] if isinstance(d.get(k), list) else (d.get(k) or {})
+    clean = lambda x: {k: v for k, v in x.items() if k not in drop and not k.endswith("_MSG")}
+    road = d.get("ROAD_TRAFFIC_STTS")
+    weather = first("WEATHER_STTS")
+    return {
+        "AREA_NM": d.get("AREA_NM"), "AREA_CD": d.get("AREA_CD"),
+        "LIVE_PPLTN_STTS": clean(first("LIVE_PPLTN_STTS")),
+        "LIVE_CMRCL_STTS": clean(first("LIVE_CMRCL_STTS")),
+        "LIVE_SUB_PPLTN": first("LIVE_SUB_PPLTN"), "LIVE_BUS_PPLTN": first("LIVE_BUS_PPLTN"),
+        "AVG_ROAD_DATA": clean(road.get("AVG_ROAD_DATA") or {}) if isinstance(road, dict) else {},
+        "PRK_STTS": [{k: p.get(k) for k in ("PRK_CD", "CPCTY", "CUR_PRK_CNT", "CUR_PRK_TIME")}
+                     for p in d.get("PRK_STTS") or [] if isinstance(p, dict) and p.get("CUR_PRK_YN") == "Y"],
+        "SBIKE_STTS": [{k: p.get(k) for k in ("SBIKE_SPOT_ID", "SBIKE_PARKING_CNT", "SBIKE_RACK_CNT")}
+                       for p in d.get("SBIKE_STTS") or [] if isinstance(p, dict)],
+        "WEATHER_STTS": {k: v for k, v in clean(weather).items() if k not in ("FCST24HOURS", "NEWS_LIST")},
+        "ACDNT_CNT": len(d.get("ACDNT_CNTRL_STTS") or []), "EVENT_CNT": len(d.get("EVENT_STTS") or []),
+    }
+
+
+def seoul(key, fetch=get):
+    names = PLACES if key else [SAMPLE]
+
+    def one(name):
+        text = fetch(f"{SEOUL}/{key or 'sample'}/json/citydata/1/5/{urllib.parse.quote(name)}")
+        resp = parse(text)
+        if isinstance(resp.get("CITYDATA"), dict):
+            return seoul_row(resp["CITYDATA"])
+        code = find(resp, "RESULT.CODE") or find(resp, "CODE")
+        if code == "INFO-200":  # 그 번호의 장소가 없음
+            return None
+        raise RuntimeError(f"서울 API {code}")
+
+    def safe(name):
+        try:
+            return one(name)
+        except (RuntimeError, ValueError, ET.ParseError) as err:
+            return f"{name}: {err}"
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(safe, names))
+    rows = [r for r in got if isinstance(r, dict)]
+    errors = [r for r in got if isinstance(r, str)]
+    if not rows:
+        raise RuntimeError(errors[0] if errors else "받은 곳이 없음")
+    return rows, errors
+
+
+# ── 공공데이터포털 ────────────────────────────────────────────────
+
+BIKE_CITIES = ["1100000000", "2671000000", "2900000000", "3000000000", "3611000000", "4415000000",
+               "4613000000", "4615000000", "4713000000", "4812000000", "4888000000"]
+
+
+def bikes(key, fetch=get):
+    rows, errors = [], []
+    for city in BIKE_CITIES:
+        try:
+            got = pages("B551982/pbdo_v3/inf_101_00010002_v3", {"type": "JSON", "lcgvmnInstCd": city}, key, fetch=fetch)
+        except NotApproved:
+            raise
+        except (RuntimeError, ValueError, ET.ParseError) as err:
+            errors.append(f"{city}: {err}")
+            continue
+        rows += got
+    if not rows:
+        raise RuntimeError(errors[0] if errors else "0줄")
+    return rows, errors
+
+
+def simple(path, params, size=1000):
+    return lambda key, fetch=get: (pages(path, params, key, size, fetch), [])
+
+
+@dataclass
+class Source:
+    name: str
+    title: str
+    provider: str
+    license: str
+    page: str
+    gap: int  # 분. 앞서 받은 지 이만큼 지나야 다시 받는다
+    fetch: Callable = field(repr=False)
+    key: str = "DATA_GO_KR_KEY"
+    key_optional: bool = False
+
+
+D = "https://www.data.go.kr/data/%s/openapi.do"
+SOURCES = [
+    Source("seoul_city", "서울 주요 장소 실시간 인구 · 소비 · 이동", "서울특별시(통신 · 카드사 자료 가공)", KOGL1,
+           "https://data.seoul.go.kr/dataList/OA-21285/A/1/datasetView.do", 28, seoul, "SEOUL_KEY", True),
+    # 바뀐 지 10분 안의 충전기만 준다(period 최대 10). 실행 간격이 12분쯤이라 약간은 빠진다
+    Source("ev_status", "전국 전기차 충전기 상태 변화", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 9,
+           simple("B552584/EvCharger/getChargerStatus", {"period": 10, "dataType": "JSON"}, 9999)),
+    Source("ev_charger", "전국 전기차 충전기 목록", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 7 * 1440 - 30,
+           simple("B552584/EvCharger/getChargerInfo", {"dataType": "JSON"}, 9999)),
+    # 실시간 상세기능 이름은 시설정보(PrkSttusInfo_v1)의 꼴로 정했다[추론]. 활용신청 뒤 첫 응답으로 확인할 것
+    Source("parking", "전국 주차장 실시간 빈자리", "한국교통안전공단", FREE, D % 15099883, 28,
+           simple("B553881/Parking_v1/PrkRealtimeInfo_v1", {"format": 2})),
+    Source("bike", "전국 공영자전거 대여소별 남은 자전거", "행정안전부 · 한국지역정보개발원", FREE, D % 15126639, 28, bikes),
+    Source("airport_crowd", "김포 · 제주공항 혼잡도", "한국공항공사", FREE, D % 15159598, 18,
+           simple("B551178/airport-congestion/v1", {"type": "JSON"}, 100)),
+    Source("airport_crowd2", "김해 · 청주 · 대구공항 혼잡도", "한국공항공사", FREE, D % 15159598, 18,
+           simple("B551178/airport-congestion/v2", {"type": "JSON"}, 100)),
+    Source("airport_parking", "전국 공항 주차장 실시간", "한국공항공사", FREE, D % 15158681, 18,
+           simple("B551178/parking-realtime-status/info", {"type": "JSON"}, 100)),
+]
