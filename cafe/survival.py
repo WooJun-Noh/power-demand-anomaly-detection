@@ -3,6 +3,8 @@
 세는 법: 최근 몇 해(창) 동안 영업한 가게를 나이(연 뒤 지난 달 수)마다 모아, 그 나이에 닫은 수 ÷ 그 나이로 버틴 달 수를 구하고 이어 곱한다.
 - 아직 영업 중인 가게도 오늘까지 버틴 만큼 셈에 든다. 닫은 가게만 보면 실제보다 짧게 나온다.
 - 창보다 먼저 연 가게는 창이 시작된 때의 나이부터 센다. 그래서 여러 해 전이 아니라 요즘의 닫는 속도가 나온다.
+- 연 지 한 달을 넘긴 가게만 센다. 축제 · 백화점 행사로 며칠만 받는 인허가가 섞여 있어서다. 2015년 뒤 인천 세 구에서 연 카페
+  2,185곳 중 129곳이 한 달 안에 닫았고, 그 대부분이 전시장 · 백화점 · 경기장 번지에 몰려 있었다(2026-12-26).
 작은 동네: 가게가 적으면 비율이 우연에 흔들린다. 그 동네가 도시 전체와 같은 속도였다면 닫았을 수(기대)와 실제 닫은 수를 견주고,
 기대가 작을수록 도시 전체 쪽으로 당긴다(감마-포아송). 얼마나 당길지는 동네들이 실제로 서로 얼마나 다른지를 보고 정한다.
 """
@@ -11,17 +13,16 @@ import numpy as np
 import pandas as pd
 
 MONTH = 365.25 / 12
-LAST = 60  # 다섯 해까지만 낸다
+FIRST, LAST = 1, 60  # 달. 한 달을 넘긴 가게를 다섯 해까지만 본다
 
 
 def spans(d, start, end):
     """가게마다 창 안에서 지켜본 나이 구간(달)과 그 끝에 닫았는지. d는 opened · closed(영업 중이면 비어 있음)."""
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     stop = d["closed"].fillna(end).clip(upper=end)
-    out = pd.DataFrame({"enter": (start - d["opened"]).dt.days.clip(lower=0) / MONTH, "leave": (stop - d["opened"]).dt.days / MONTH,
+    out = pd.DataFrame({"enter": (start - d["opened"]).dt.days / MONTH, "leave": (stop - d["opened"]).dt.days / MONTH,
                         "shut": d["closed"].notna() & (d["closed"] <= end)}, index=d.index)
-    # 연 날 바로 닫은 곳은 반 달을 버틴 것으로 본다(버틴 시간이 0이면 셈에서 빠진다)
-    out["leave"] = out["leave"].where(out["leave"] > out["enter"], out["leave"] + 0.5 * out["shut"])
+    out["enter"] = out["enter"].clip(lower=FIRST)
     over = out["leave"] > LAST
     out.loc[over, ["leave", "shut"]] = [LAST, False]
     return out[(d["opened"] <= end) & (stop >= start) & (out["leave"] > out["enter"])]
@@ -42,7 +43,9 @@ def hazard(s):
     """나이마다 한 달에 닫는 속도. 지켜본 가게가 없는 나이는 비운다."""
     lived, shut = exposure(s)
     with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(lived > 0, shut / lived, np.nan)
+        rate = np.where(lived > 0, shut / lived, np.nan)
+    rate[:FIRST] = 0
+    return rate
 
 
 def left(rate, years):

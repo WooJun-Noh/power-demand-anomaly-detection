@@ -60,13 +60,14 @@ def main(argv=None):
     d = shops.prepare(t, shares, lots)
     r = answer.summary(d, people, asof, a.city, homes(a.homes, shares, lots, asof) if a.homes else None)
     r["아직 없는 자료"] = miss
+    r["아직 없는 구"] = sorted({m.split(" ", 2)[2] for m in miss if m.startswith("cafe ")})
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / f"{a.city}.json").write_text(json.dumps(r, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{a.city}: 카페 {len(d):,}곳(닫은 곳 포함) · 동 {len(r['동'])} · 빠진 자료 {len(miss)}")
     if a.ask:
         print(answer.text(r, shares, a.ask))
         if miss:
-            print(f"아직 받지 못한 자료가 있습니다: {', '.join(miss)}")
+            print(f"아직 덜 받은 자료가 {len(miss)}개 있어 숫자가 바뀔 수 있습니다.")
     return 0
 
 

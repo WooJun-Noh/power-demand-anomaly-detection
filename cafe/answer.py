@@ -82,10 +82,10 @@ def verdict(r):
         return f"지켜본 카페가 {r['지켜본 카페']}곳뿐이라 이 동만의 특징은 알 수 없습니다"
     low, high = r["속도 범위"]
     if low > 1:
-        return "도시 전체보다 빨리 닫는 편입니다"
+        return "견준 전체보다 빨리 닫는 편입니다"
     if high < 1:
-        return "도시 전체보다 오래 버티는 편입니다"
-    return "도시 전체와 다르다고 말하기는 어렵습니다"
+        return "견준 전체보다 오래 버티는 편입니다"
+    return "견준 전체와 다르다고 말하기는 어렵습니다"
 
 
 def text(result, shares, question):
@@ -100,11 +100,12 @@ def text(result, shares, question):
         s = r["남는 비율"]
         kept = " · ".join(f"{y}년 뒤 {s[y]}곳" for y in map(str, YEARS) if s[y] is not None)
         span = f"(3년 뒤는 {r['3년 범위'][0]}~{r['3년 범위'][1]}곳 사이로 봄)" if "3년 범위" in r and r["3년 범위"][0] is not None else ""
-        lines.append(f"{r['구']} {r['동']}: 새로 연 카페 100곳 가운데 {kept}이 남는 속도입니다{span}. {verdict(r)}.")
+        lines.append(f"{r['구']} {r['동']}: 연 지 한 달을 넘긴 카페 100곳 가운데 {kept}이 남는 속도입니다{span}. {verdict(r)}.")
         each = lambda n: f"{n / r['카페']:,.0f}명" if r["카페"] else "-"
         lines.append(f"  지금 카페 {r['카페']}곳, 카페 하나에 주민 {each(r['주민'])} · 직장인 {each(r['직장인'])}. "
                      f"최근 1년에 {r['1년 연 곳']}곳이 열고 {r['1년 닫은 곳']}곳이 닫았습니다.")
-    lines.append(f"{city} 전체: " + " · ".join(f"{y}년 뒤 {whole[str(y)]}곳" for y in YEARS if whole[str(y)] is not None)
+    part = len({r["구"] for r in result["동"]})
+    lines.append((f"{city}에서 자료를 받은 {part}개 구: " if result.get("아직 없는 구") else f"{city} 전체: ") + " · ".join(f"{y}년 뒤 {whole[str(y)]}곳" for y in YEARS if whole[str(y)] is not None)
                  + f". {result['본 기간'][0]}부터 {result['기준일']}까지 카페 {result['지켜본 카페']:,}곳을 지켜보았고 그중 {result['닫은 카페']:,}곳이 닫았습니다.")
     lines.append("지난 기록으로 본 비율이지 새로 열 가게의 성공 예측이 아닙니다. 자리 · 임대료 · 장사 솜씨는 들어 있지 않고, 주인이 바뀌어도 인허가가 이어지면 버틴 것으로 셉니다.")
     return "\n".join(lines)

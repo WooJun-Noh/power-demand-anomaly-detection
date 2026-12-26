@@ -10,9 +10,13 @@ from licenses import tables
 from places import link
 
 REGIONS = json.loads((Path(__file__).parents[1] / "licenses/regions.json").read_text(encoding="utf-8"))
-# 카페로 볼 업태. 휴게음식점에는 편의점 · 패스트푸드 · 푸드트럭이, 일반음식점에는 식당 · 술집이 섞여 있어 업태로 고른다.
-# 다방은 요즘 새로 여는 카페와 장사가 달라 뺀다. 업태를 「기타」로 적은 카페는 빠진다.
-CAFE = {"cafe": {"커피숍", "전통찻집", "떡카페", "키즈카페"}, "restaurant": {"까페", "커피숍", "전통찻집"}}
+# 카페로 볼 업태. 휴게음식점에는 편의점 · 패스트푸드가, 일반음식점에는 식당 · 술집이 섞여 있어 업태로 고른다.
+# 다방 · 키즈카페는 장사가 달라 뺀다.
+CAFE = {"cafe": {"커피숍", "전통찻집", "떡카페"}, "restaurant": {"까페", "커피숍", "전통찻집"}}
+# 업태를 두루뭉술하게 적은 곳은 상호에 카페 · 커피가 있을 때만 넣는다
+VAGUE = {"기타 휴게음식점", "일반조리판매", "기타"}
+NAMED = r"카페|까페|커피|coffee|cafe|café|에스프레소|로스터"
+NOT_CAFE = r"스터디|독서실|PC|피씨|피시|만화|키즈|보드|룸카페|애견|애완|고양이|방탈출|노래|라이브|자판기"
 LOT = re.compile(r"(\S*[^\d\s]\S*(?:동|가|리))\s+(산\s*)?(\d{1,4})(?:\s*-\s*(\d{1,4}))?(?![\d,]*\s*(?:동|층|호)\b)")
 
 
@@ -35,10 +39,16 @@ def lonlat(x, y):
     return pd.Series(lon, index=x.index).where(ok), pd.Series(lat, index=x.index).where(ok)
 
 
+def is_cafe(t, kind):
+    name, what = t["BPLC_NM"], t["BZSTAT_SE_NM"].str.strip()
+    named = what.isin(VAGUE) & name.str.contains(NAMED, case=False)
+    return (what.isin(CAFE[kind]) | named) & ~name.str.contains(NOT_CAFE, case=False)
+
+
 def read(root, sido):
     """그 시도에서 이미 받은 카페. (표, 받은 시군구 이름, 아직 못 받은 업종 · 시군구)"""
     parts, have, miss = [], set(), []
-    for kind, kinds in CAFE.items():
+    for kind in CAFE:
         for code, name in REGIONS.items():
             if not name.startswith(sido):
                 continue
@@ -48,7 +58,7 @@ def read(root, sido):
                 continue
             have.add(name)
             t = pd.read_csv(path, dtype=str, keep_default_na=False)
-            t = t[t["BZSTAT_SE_NM"].str.strip().isin(kinds)]
+            t = t[is_cafe(t, kind)]
             parts.append(t.assign(kind=kind, sigungu=name.split(" ", 1)[1]))
     return (pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()), sorted(have), miss
 

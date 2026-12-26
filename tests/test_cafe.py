@@ -24,15 +24,15 @@ class Survival(unittest.TestCase):
         d = made(20000, 0.02)
         h = sv.hazard(sv.spans(d, "2021-12-01", self.END))
         for y in (1, 3, 5):
-            self.assertAlmostEqual(sv.left(h, y), np.exp(-0.02 * 12 * y), delta=0.015)
+            self.assertAlmostEqual(sv.left(h, y), np.exp(-0.02 * (12 * y - 1)), delta=0.015)  # 한 달을 넘긴 가게만
         shut = d.dropna(subset=["closed"])  # 닫은 가게만 보면 짧게 나온다
         self.assertLess(((shut.closed - shut.opened).dt.days > 3 * 365).mean(), np.exp(-0.72) - 0.05)
 
     def test_window_counts_only_what_was_watched(self):
-        d = pd.DataFrame({"opened": pd.to_datetime(["2020-01-01", "2020-01-01", "2026-06-01", "2015-01-01", "2026-06-01"]),
-                          "closed": pd.to_datetime([None, "2021-01-01", "2026-06-01", None, "2027-01-01"])})
+        d = pd.DataFrame({"opened": pd.to_datetime(["2020-01-01", "2020-01-01", "2026-06-01", "2015-01-01", "2026-06-01", "2026-06-01"]),
+                          "closed": pd.to_datetime([None, "2021-01-01", "2026-08-01", None, "2027-01-01", "2026-06-20"])})
         s = sv.spans(d, "2022-01-01", self.END)
-        self.assertEqual(s.index.tolist(), [0, 2, 4])  # 창 전에 닫은 곳 · 다섯 해가 지난 곳은 없다
+        self.assertEqual(s.index.tolist(), [0, 2, 4])  # 창 전에 닫은 곳 · 다섯 해가 지난 곳 · 한 달 안에 닫은 곳은 없다
         self.assertAlmostEqual(s.enter[0], 24, delta=.1)
         self.assertEqual((s.leave[0], s.shut[0], s.shut[2], s.shut[4]), (60, False, True, False))
 
@@ -77,6 +77,11 @@ class Shops(unittest.TestCase):
                         ("인천광역시 남동구 구월동 1131-3번지 (1,2층)", ("구월동", "1131-3")), ("인천광역시 서구 101동 5", ("", "")), ("", ("", ""))):
             self.assertEqual(shops.jibun(a), want)
 
+    def test_picks_cafes(self):
+        t = pd.DataFrame([("빽다방", "커피숍"), ("동네카페", "기타 휴게음식점"), ("스터디카페", "기타 휴게음식점"), ("김밥집", "기타 휴게음식점"),
+                          ("편한커피", "편의점"), ("애견카페", "커피숍")], columns=["BPLC_NM", "BZSTAT_SE_NM"])
+        self.assertEqual(shops.is_cafe(t, "cafe").tolist(), [True, True, False, False, False, False])
+
 
 class Answer(unittest.TestCase):
     @classmethod
@@ -110,6 +115,8 @@ class Answer(unittest.TestCase):
         t = answer.text(self.r, self.shares, "구월동에 카페 열면 버틸까?")
         self.assertIn("행정동 2곳", t)
         self.assertIn("예측이 아닙니다", t)
+        self.assertIn("인천 전체", t)
+        self.assertIn("받은 1개 구", answer.text({**self.r, "아직 없는 구": ["연수구"]}, self.shares, "구월3동 카페"))
 
 
 if __name__ == "__main__":
