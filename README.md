@@ -1,3 +1,19 @@
+# Siriusnaut(시리우스넛)
+
+생활에 쓰이는 공공데이터를 매일 모으고, 물으면 계산해서 답하는 곳입니다. 2025년 전국 전력수요 이상탐지 분석에서 시작해 분야를 넓히고 있습니다.
+
+**바로 써 보기: https://woojun-noh.github.io/power-demand-anomaly-detection/**
+
+| 분야 | 지금 되는 것 | 자세히 |
+|---|---|---|
+| 전력 | 이상탐지, 내일 수요와 도매가격 예측, 매일 채점, 전기요금 진단 | 아래 「전력 수요 이상탐지」, [part2_building](part2_building/README.md), [part3_tool](part3_tool/README.md), [part4_forecast](part4_forecast/README.md) |
+| 집값과 주가 | 인천 아파트 실거래가와 주가지수의 지난 기록(예측이나 권유가 아님) | [part5_money](part5_money/README.md) |
+| 동네 가게와 인구 | 자료를 모으고 잇는 중 | [places](places/README.md), [licenses](licenses/README.md) |
+
+자료를 모으고 답하는 프로그램은 [analyst](analyst/README.md)에 있습니다.
+
+---
+
 # 전력 수요 이상탐지 — 걸러낼 것과 조치할 것의 구분
 
 전국 시간별 전력수요 데이터에서 통계적 이상을 탐지하고, 탐지된 것이 **설비 이상인지 계통의 정상 현상인지** 판별한 분석입니다.
@@ -344,7 +360,7 @@
 
 - 수집: 수요(매시간) · 태양광 · 기상청 ASOS · SMP와 하루 전 예측수요 · 발전원별 발전량(매일) → 저장소의 `data` 브랜치
 - 어제 보고서: 매일 아침 `data` 브랜치 `reports/`
-- 첫 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/ 에 오늘 수요와 예측, 엿새 뒤까지의 예측, 오늘 · 내일 도매가격, 자료를 모으다 생긴 문제가 모여 있고 아래 화면들로 갈 수 있습니다(`index.html`, 요약은 `analyst/today.py`).
+- 첫 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/ 에서 바로 물을 수 있고, 그 아래에 오늘 수요와 예측, 엿새 뒤까지의 예측, 오늘 · 내일 도매가격, 자료를 모으다 생긴 문제가 모여 있고 아래 화면들로 갈 수 있습니다(`index.html`, 요약은 `analyst/today.py`).
 - 대시보드: https://woojun-noh.github.io/power-demand-anomaly-detection/site/dashboard.html
 - 질문 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/site/ask.html 에 적으면 바로 답과 그래프가 나옵니다. 자료에 없는 것과 모르는 말은 답하지 않습니다.
 - 질문 실행: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계 · 가격 · 가격예측 · 예측 · 발전원)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.

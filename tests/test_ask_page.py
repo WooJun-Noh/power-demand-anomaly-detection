@@ -49,6 +49,14 @@ class PageTest(unittest.TestCase):
         self.assertTrue(r["됨"])
         self.assertTrue(r["그래프"][0]["점"])
 
+    def test_first_page_questions_are_on_ask_page(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        qs = re.findall(r'"([^"]+\?|[^"]*비교)"', re.search(r"const ASKS = \{(.*?)\};", html, re.S)[1])
+        self.assertGreaterEqual(len(qs), 9)
+        chips = re.search(r"const CHIPS = \[(.*?)\];", (ROOT / "site" / "ask.html").read_text(encoding="utf-8"), re.S)[1]
+        for q in qs:
+            self.assertIn(f'"{q}"', chips, "질문 화면의 예시에도 있어야 한다")
+
     def test_pack_round_trip(self):
         d = full()
         new = data_mod.unpack(json.loads(json.dumps(data_mod.pack(d))))
