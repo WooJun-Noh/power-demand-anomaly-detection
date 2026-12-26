@@ -1,0 +1,67 @@
+"""답을 처음 보는 사람이 읽기 쉽게 나눈다: 알림(못 넣은 말) → 한줄(결론) → 본문 → 풀이(낯선 말) → 출처 → 이어서 물을 것.
+
+문장을 새로 쓰지 않는다. 답의 첫 문장이 결론이 되도록 narrator · money가 쓰고, 여기서는 자르기만 한다.
+"""
+
+import re
+
+SENTENCE = re.compile(r"(?<=[다오]\.)\s+")
+NOTICE = re.compile(r"답에 넣지 못했습니다\.$|^앞으로 오를지|답합니다\.$")  # left.lead · money.NOT_AHEAD · money.HERE_NOTE의 문장
+
+WORDS = [  # (답에 이 말이 있으면, 이렇게 푼다)
+    (r"\dMW", "MW는 전기를 한순간에 얼마나 세게 쓰는지입니다. 1MW는 1,000W 전열기 1,000대를 한꺼번에 켠 세기입니다."),
+    (r"SMP", "도매가격(SMP)은 발전소가 전기를 팔 때 받는 값입니다. 집에서 내는 전기요금과 다릅니다."),
+    (r"원/kWh", "1kWh는 1,000W 전열기를 한 시간 켰을 때 쓰는 전기의 양입니다."),
+    (r"상관계수", "상관계수는 둘이 함께 움직이는 정도입니다. 1이나 -1에 가까울수록 뚜렷하고, 0에 가까우면 관계가 거의 없습니다."),
+    (r"최대 z", "z는 평소의 흔들림에 견줘 몇 배나 벗어났는지입니다."),
+]
+SOURCE = {"가격": "한국전력거래소", "가격예측": "직접 만든 모델, 한국전력거래소", "예측": "직접 만든 모델, 한국전력거래소",
+          "며칠예측": "직접 만든 모델", "날씨관계": "한국전력거래소, 기상청", "이상": "한국전력거래소, 기상청"}
+POWER_ASKS = ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?"]
+HOME_ASKS = ["인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?"]
+STOCK_ASKS = ["코스피 요즘 어때?", "코스닥 요즘 어때?"]
+
+
+def record(demand):
+    """모아 둔 자료에서 가장 많이 쓴 때. MW가 큰지 작은지 가늠하게 한다."""
+    s = demand.dropna()
+    return f" 모아 둔 자료에서 전국이 가장 많이 쓴 때는 {s.idxmax():%Y-%m-%d %H}시, {s.max():,.0f}MW입니다." if len(s) else ""
+
+
+def glossary(text, demand=None):
+    out = [say for pat, say in WORDS if re.search(pat, text)]
+    if out and demand is not None and re.search(WORDS[0][0], text):
+        top = record(demand)
+        out[0] += top if top.split(", ")[-1].split("입니다")[0] not in text else ""
+    return out
+
+
+def split(text):
+    """(알림, 한줄, 본문의 문장들)."""
+    parts = SENTENCE.split(text.strip())
+    n = 0
+    while n < len(parts) - 1 and NOTICE.search(parts[n]):
+        n += 1
+    return " ".join(parts[:n]), parts[n], parts[n + 1:]
+
+
+def suggest(question):
+    """답하지 못했을 때 눌러 볼 질문."""
+    if re.search(r"집|아파트|부동산|전세|월세|땅|동네", question):
+        return HOME_ASKS
+    if re.search(r"주식|주가|종목|증시|코인|투자", question):
+        return STOCK_ASKS
+    if re.search(r"날씨|기온|추[워운웠울]|더[워운웠울]|비가|눈이", question):
+        return ["어제 날씨 어땠어?", "추운 날 전기를 더 써?"]
+    return [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]]
+
+
+def finish(r, question, kinds=(), demand=None):
+    """답(dict)에 읽기 쉽게 나눈 칸을 더한다. 원래 칸은 그대로 둔다."""
+    if not r["됨"]:
+        return r | {"예시": [q for q in suggest(question) if q != question]}
+    notice, head, body = split(r["답"])
+    source = ", ".join(dict.fromkeys(x for k in kinds for x in SOURCE.get(k, "한국전력거래소").split(", ")))
+    source = source or next((m[4:] for m in r["메모"] if m.startswith("출처: ")), "")
+    return {"풀이": glossary(r["답"], demand)} | r | {"알림": notice, "한줄": head, "본문": body, "출처": source,
+                                                "메모": [m for m in r["메모"] if not m.startswith("출처: ")]}

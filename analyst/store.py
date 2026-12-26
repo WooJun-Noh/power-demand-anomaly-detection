@@ -82,7 +82,8 @@ def load_weather(root):
         return pd.DataFrame(columns=["일조", "기온"])
     a = pd.DataFrame(rows).drop_duplicates(["stn", "tm"], keep="last")
     a["일시"] = a["tm"].dt.normalize()
-    per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"))
+    per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"), 끝=("tm", "max"))
+    per = per[per["끝"].dt.hour == 23]  # 새벽에 받아 09시까지만 있는 날로 하루 평균을 내면 틀린다
     return per.groupby("일시")[["일조", "기온"]].mean()
 
 

@@ -66,6 +66,14 @@ class TestStore(unittest.TestCase):
         self.assertAlmostEqual(w.loc["2026-12-16", "일조"], 24.0)
         self.assertAlmostEqual(w.loc["2026-12-16", "기온"], 5.0)
 
+    def test_half_received_day_is_left_out(self):
+        """새벽에 받아 09시까지만 있는 날로는 하루 평균을 내지 않는다."""
+        items = [{"tm": f"2026-12-24 {h:02d}:00", "ss": "0.0", "ta": "-3.0"} for h in range(10)]
+        d = self.root / "raw" / "kma_asos"
+        d.mkdir(parents=True)
+        (d / "2026-12-24.jsonl").write_text(json.dumps({"stations": [{"stnId": "90", "items": items}]}) + "\n", encoding="utf-8")
+        self.assertEqual(len(store.load_weather(self.root)), 0)
+
     def test_with_history_keeps_one_hourly_axis(self):
         h = pd.Series(1.0, index=pd.date_range("2025-12-30", periods=48, freq="h"))
         c = pd.Series(2.0, index=pd.date_range("2026-01-02", periods=24, freq="h"))

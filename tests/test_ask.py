@@ -95,7 +95,7 @@ class AskTest(unittest.TestCase):
         text, plan = answer("2025년 3월 수요 요약", fake_data(), date(2026, 12, 16), Broken())
         self.assertIn("Claude 계획이 실패해 규칙 계획기로 계획함", text)
         self.assertIn("Claude 문장 쓰기가 실패해 정해진 문장으로 답함", text)
-        self.assertIn("2025-03-01~2025-03-31 전국 수요는 평균", text)
+        self.assertIn("2025-03-01~2025-03-31 전국은 평균", text)
 
     def test_analysis_error_does_not_stop_answer(self):
         from analyst.ask import analyses

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전력 사용량 진단 — Siriusnaut</title>
 <meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 브라우저 안에서만 돕니다.">
+<link rel="stylesheet" href="nav.css">
 <style>
   :root {
     --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea;
@@ -58,17 +59,13 @@
   ul { margin: 0; padding-left: 1.2em; }
   li { margin-bottom: 4px; }
   a { color: var(--accent); }
-  .brand { background: #1b3fd8; color: #fff; }
-  .brand div { max-width: 960px; margin: 0 auto; padding: 14px 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .brand a { color: #fff; text-decoration: none; }
-  .brand b { font-size: 1.2rem; letter-spacing: -0.03em; }
-  .brand span { font-size: .88rem; }
-  .brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 3px; }
+  .brand { --wide: 960px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<header class="brand"><div><a href="../"><b>Siriusnaut</b></a><a href="../"><span>첫 화면</span></a></div></header>
+<header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
+  <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html">매일 보고</a><a href="./" aria-current="page">요금 진단</a></nav></div></header>
 <main>
   <h1>전력 사용량에서 평소와 다르게 쓴 시간 찾기</h1>
   <p class="lead">시간별 사용량 CSV를 넣으면, 앞뒤 4주 같은 요일·같은 시각과 견줘 크게 벗어난 시간을 찾고, 공휴일 때문인지 아닌지를 나눠 이유와 함께 보여 줍니다. 파일은 이 브라우저 밖으로 나가지 않습니다 — 계산이 이 페이지 안에서 돕니다.</p>

@@ -1,0 +1,53 @@
+"use strict";
+/* 저장소의 파이썬을 그대로 받아 브라우저 안에서 셈한다. 화면이 멈추지 않게 따로 돈다. 적은 질문은 어디로도 보내지 않는다 */
+const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/";
+// 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
+const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
+  "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
+  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/llm.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/talk.py",
+  "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
+  "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
+  "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/weather_2025.csv",
+  "analyst/history/smp_2022.csv", "analyst/history/smp_2023.csv", "analyst/history/smp_2024.csv", "analyst/history/smp_2025.csv", "analyst/history/smp_2026.csv"];
+
+async function get(url, kind) {
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`${url.split("/").pop()} HTTP ${r.status}`);
+  return kind === "text" ? r.text() : new Uint8Array(await r.arrayBuffer());
+}
+
+async function boot() {
+  const files = Promise.all(FILES.map(f => get("../" + f)));
+  const pack = get(DATA + "ask/pack.json", "text").catch(() => "");  // 못 받으면 2021~2025년 자료로만 답하고 그렇게 알린다
+  const money = Promise.all(["nation", "market"].map(k => get(`${DATA}dashboard/${k}.json`, "text").catch(() => "")));  // 못 받으면 집값 · 주식은 자료가 없다고 답한다
+  files.catch(() => {});  // 파이썬을 받는 동안 먼저 실패해도 아래 await에서 한 번만 알린다
+  importScripts("https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js");
+  const py = await loadPyodide();
+  await py.loadPackage(["pandas", "micropip"]);
+  await py.runPythonAsync(`import micropip\nawait micropip.install("holidays")`);
+  postMessage({ step: "자료를 읽는 중입니다." });
+  const got = await files;
+  FILES.forEach((f, i) => {
+    const path = "/app/" + f, dir = path.slice(0, path.lastIndexOf("/"));
+    py.FS.mkdirTree(dir);
+    py.FS.writeFile(dir + "/__init__.py", "");  // 설명만 든 파일이고, GitHub Pages는 밑줄로 시작하는 파일을 내주지 않을 수 있어 받지 않고 만든다
+    py.FS.writeFile(path, got[i]);
+  });
+  py.runPython(`import os, sys\nos.environ.pop("LANG", None)\nsys.path.insert(0, "/app")\nfrom analyst.ask import web`);
+  const text = await pack, [nation, market] = await money;
+  const start = py.runPython("web.start"), cover = start(text, nation, market);
+  start.destroy();
+  postMessage({ ready: { "만든 시각": text ? JSON.parse(text)["만든 시각"] : "", "기간": cover.split("\n") } });
+  return py.runPython("web.ask");
+}
+
+const ask = boot();
+ask.catch(e => { console.error(e); postMessage({ dead: true }); });  // 파이썬 오류는 수십 줄이라 화면에는 까닭만 적는다
+onmessage = async e => {
+  const f = await ask.catch(() => null);
+  if (!f) return;
+  let r;
+  try { r = JSON.parse(f(e.data.q)); }
+  catch (err) { r = { "됨": false, "답": "계산하다가 멈춰 답하지 못했습니다. 다르게 물어보십시오.", "예시": [] }; console.error(err); }
+  postMessage({ id: e.data.id, r });
+};

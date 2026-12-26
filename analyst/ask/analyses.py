@@ -53,6 +53,11 @@ def summary(data, a, b, **_):
     if s.empty:
         return None, [f"{a}~{b}에는 수요 자료가 없습니다."]
     f = _stats(s) | {"마지막 시각": f"{s.index[-1]:%Y-%m-%d %H}시", "마지막 값": round(s.iloc[-1])}
+    if a == b and s.index[-1].hour < 23:  # 아직 다 지나지 않은 날은 지금까지가 많은 편인지 한 주 전 같은 시각들과 견준다
+        before = data.demand.reindex(s.index - pd.Timedelta(days=7)).to_numpy()
+        both = ~np.isnan(before)
+        if both.sum() >= 6:
+            f["한 주 전보다(%)"] = round((s[both].sum() / before[both].sum() - 1) * 100, 1)
     wk = s[s.index.dayofweek < 5]
     we = s[s.index.dayofweek >= 5]
     if len(wk):
@@ -67,6 +72,8 @@ def summary(data, a, b, **_):
              f"- 평균 {mw(f['평균'])} · 최대 {mw(f['최대'])}({f['최대 시각']}) · 최소 {mw(f['최소'])}({f['최소 시각']})"]
     if "평일 평균" in f and "주말 평균" in f:
         lines.append(f"- 평일 평균 {mw(f['평일 평균'])} · 주말 평균 {mw(f['주말 평균'])}")
+    if "한 주 전보다(%)" in f:
+        lines.append(f"- 마지막 값 {mw(f['마지막 값'])}({f['마지막 시각']}) · 지금까지 한 주 전 같은 시각들보다 평균 {f['한 주 전보다(%)']:+.1f}%")
     if a != b:
         lines.append(f"- 시간대별 평균은 {f['많이 쓰는 시간대']}시가 가장 많고({mw(f['그때 평균'])}) {f['적게 쓰는 시간대']}시가 가장 적음({mw(f['그때 최소 평균'])})")
     return f, lines

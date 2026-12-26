@@ -4,7 +4,9 @@
 """
 
 import csv
+import json
 import time
+from datetime import timedelta
 from pathlib import Path
 
 from .base import fetch_all_pages, find_key, http_get_json, now_kst, save_raw
@@ -33,6 +35,27 @@ def slim(pages):
         for it in item if isinstance(item, list) else [item]:
             rows.append({k: it.get(k) for k in KEEP})
     return rows
+
+
+def _last_hour(path):
+    """그날 파일에 든 가장 늦은 시(없으면 -1). 예전 꼴(pages)은 하루치가 다 든 것뿐이라 23으로 본다."""
+    top = -1
+    for line in path.read_text(encoding="utf-8").splitlines():
+        for st in json.loads(line).get("stations", []):
+            top = max([top, 23 if "pages" in st else -1] + [int(i["tm"][11:13]) for i in st.get("items", [])])
+    return top
+
+
+def done(root, day):
+    """새벽에 받으면 09시까지만 온다(12/17~25에 여드레가 그랬다). 23시 값까지 있어야 다 받은 것으로 본다."""
+    path = Path(root) / "raw" / NAME / f"{day.isoformat()}.jsonl"
+    return path.exists() and (_last_hour(path) == 23 or not path.read_text(encoding="utf-8").count('"items"'))
+
+
+def unfinished(root, day, back=14, most=3):
+    """day보다 앞선 두 주 가운데 받다 만 날. 한 번에 most일까지만 다시 받는다."""
+    past = [day - timedelta(days=n) for n in range(1, back + 1)]
+    return [d for d in past if (Path(root) / "raw" / NAME / f"{d.isoformat()}.jsonl").exists() and not done(root, d)][:most]
 
 
 def collect(root, key, day, get=http_get_json):

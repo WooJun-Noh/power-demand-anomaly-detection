@@ -248,6 +248,19 @@ class TestCli(unittest.TestCase):
         finally:
             os.environ.pop(base.KEY_ENV, None)
 
+    def test_half_received_weather_is_received_again(self):
+        """새벽 회차가 09시까지만 받은 날은 그날 뒤 회차와 다음 날 회차가 다시 받는다."""
+        root = tempfile.mkdtemp()
+        p = Path(root) / "raw" / "kma_asos"
+        p.mkdir(parents=True)
+        for day, hours in ((15, 24), (16, 10), (17, 10)):
+            items = [{"tm": f"2026-12-{day} {h:02d}:00", "ta": "1.0"} for h in range(hours)]
+            (p / f"2026-12-{day}.jsonl").write_text(json.dumps({"stations": [{"stnId": "90", "items": items}]}) + "\n", encoding="utf-8")
+        self.assertTrue(kma_asos.done(root, date(2026, 12, 15)))
+        self.assertFalse(kma_asos.done(root, date(2026, 12, 17)))
+        self.assertFalse(kma_asos.done(root, date(2026, 12, 18)))
+        self.assertEqual(kma_asos.unfinished(root, date(2026, 12, 17)), [date(2026, 12, 16)])
+
     def test_empty_answer_is_not_done(self):
         # 아침 회차가 0건을 받아 저장했어도 그날 뒤 회차가 다시 받게 한다
         from analyst.sources import kpx_gen, kpx_smp, kpx_solar

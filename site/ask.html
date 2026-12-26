@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>자료에 묻기 — Siriusnaut</title>
 <meta name="description" content="전국 전력수요 · 날씨 · 도매가격 · 발전원 · 수요 예측에 대해 질문을 적으면, 모아 둔 공공데이터로 셈해 답과 그래프를 보여 줍니다.">
+<link rel="stylesheet" href="nav.css">
+<link rel="stylesheet" href="answer.css">
 <style>
   :root {
     color-scheme: light;
@@ -33,46 +35,28 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .chips button { background: transparent; color: var(--accent); border-color: var(--line); font-weight: 400; font-size: .88rem; padding: 6px 12px; text-align: left; }
   button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .status { margin: 14px 0 0; font-size: .9rem; color: var(--sub); min-height: 1.6em; }
-  .status.err { color: var(--series-2); }
   article { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 16px; margin-top: 16px; }
-  .no { border-left: 3px solid var(--base); padding-left: 12px; }
-  h3 { font-size: .92rem; margin: 16px 0 4px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .84rem; color: var(--sub); }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .chart { position: relative; }
-  .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
-  .tip { position: absolute; top: 4px; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-    padding: 6px 10px; font-size: .84rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; }
+  article > h2 { color: var(--sub); }
+  .group { margin: 22px 0 0; }
   details { margin-top: 12px; }
   summary { cursor: pointer; color: var(--accent); font-size: .92rem; }
-  .scroll { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: .86rem; font-variant-numeric: tabular-nums; margin: 8px 0; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--sub); font-weight: 600; }
   ul { margin: 0; padding-left: 1.2em; }
   a { color: var(--accent); }
-  .brand { background: #1b3fd8; color: #fff; }
-  .brand div { max-width: 760px; margin: 0 auto; padding: 14px 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .brand a { color: #fff; text-decoration: none; }
-  .brand b { font-size: 1.2rem; letter-spacing: -0.03em; }
-  .brand span { font-size: .88rem; }
-  .brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 3px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<header class="brand"><div><a href="../"><b>Siriusnaut</b></a><a href="../"><span>첫 화면</span></a></div></header>
+<header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
+  <nav aria-label="화면"><a href="../" aria-current="page">묻기</a><a href="dashboard.html">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
 <main>
   <h1>자료에 묻기</h1>
-  <p class="lead">전국 전력수요, 날씨, 도매가격(SMP), 발전원, 오늘 수요 예측, 아파트 실거래가(인천부터 넓히는 중), 코스피에 대해 물으면 모아 둔 공공데이터로 셈해 답합니다.</p>
+  <p class="lead">적거나 아래에서 골라 누르면 모아 둔 공공데이터로 계산해 답합니다.</p>
   <form id="form">
     <input id="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 어제 오후 3시 수요는?">
     <button type="submit">묻기</button>
   </form>
-  <div class="chips" id="chips"></div>
-  <p class="status" id="status" role="status">계산 도구를 불러오는 중입니다. 처음에는 수십 초 걸릴 수 있습니다. 질문은 지금 적어도 됩니다.</p>
   <div id="answers" aria-live="polite"></div>
+  <div id="chips"></div>
 
   <article>
     <h2>이 화면에 대해</h2>
@@ -80,203 +64,36 @@
       <li>질문은 정해진 규칙으로 읽습니다. 사람처럼 알아듣지는 못하며, 모르는 말이 있거나 자료에 없는 것은 답하지 않습니다.</li>
       <li>계산은 이 브라우저 안에서만 돌고, 적은 질문은 어디로도 보내지 않습니다.</li>
       <li>출처는 한국전력거래소(수요 · SMP · 발전량), 기상청(ASOS), 국토교통부(아파트 실거래가), 금융위원회 · 한국거래소(주가지수)입니다. 예측은 이 저장소의 모델이 매일 자정 뒤에 냅니다.</li>
-      <li><a href="dashboard.html">매일 보고</a> · <a href="./">내 사용량 파일 진단</a> · <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a></li>
+      <li>코드와 자료는 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a>에 있습니다.</li>
     </ul>
     <details><summary>있는 자료의 기간</summary><ul class="note" id="cover"></ul></details>
   </article>
 </main>
-<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script src="answer.js"></script>
 <script>
 "use strict";
-const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/", PACK = DATA + "ask/pack.json";
-// 저장소의 파이썬을 그대로 받아 쓴다. 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
-const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
-  "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
-  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/llm.py", "analyst/ask/money.py", "analyst/ask/narrator.py",
-  "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
-  "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
-  "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/weather_2025.csv",
-  "analyst/history/smp_2022.csv", "analyst/history/smp_2023.csv", "analyst/history/smp_2024.csv", "analyst/history/smp_2025.csv", "analyst/history/smp_2026.csv"];
-const CHIPS = ["오늘 전기 얼마나 쓰고 있어?", "오늘 저녁 7시 예측은?", "내일 전기 얼마나 쓸까?", "앞으로 일주일 예측은?", "어제 원자력 비중은?", "작년 여름과 겨울 비교", "내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교", "해마다 수요가 늘고 있어?", "인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?", "코스피 요즘 어때?"];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const say = (t, err = false) => { $("status").textContent = t; $("status").classList.toggle("err", err); };
-const COLORS = ["series-1", "series-2", "base"];
-let askPy = null, waiting = null, dead = false;
-
-async function get(url, kind) {
-  const r = await fetch(url, { cache: "no-cache" });
-  if (!r.ok) throw new Error(`${url.split("/").pop()} HTTP ${r.status}`);
-  return kind === "text" ? r.text() : new Uint8Array(await r.arrayBuffer());
-}
-
-async function boot() {
-  try {
-    const files = Promise.all(FILES.map(f => get("../" + f)));
-    const pack = get(PACK, "text").catch(() => "");  // 못 받으면 2021~2025년 자료로만 답하고 그렇게 알린다
-    const money = Promise.all(["nation", "market"].map(k => get(`${DATA}dashboard/${k}.json`, "text").catch(() => "")));  // 못 받으면 집값 · 주식은 자료가 없다고 답한다
-    files.catch(() => {});  // 파이썬을 받는 동안 먼저 실패해도 아래 await에서 한 번만 알린다
-    const py = await loadPyodide();
-    await py.loadPackage(["pandas", "micropip"]);
-    await py.runPythonAsync(`import micropip\nawait micropip.install("holidays")`);
-    const got = await files;
-    FILES.forEach((f, i) => {
-      const path = "/app/" + f, dir = path.slice(0, path.lastIndexOf("/"));
-      py.FS.mkdirTree(dir);
-      py.FS.writeFile(dir + "/__init__.py", "");  // 설명만 든 파일이고, GitHub Pages는 밑줄로 시작하는 파일을 내주지 않을 수 있어 받지 않고 만든다
-      py.FS.writeFile(path, got[i]);
-    });
-    py.runPython(`import os, sys\nos.environ.pop("LANG", None)\nsys.path.insert(0, "/app")\nfrom analyst.ask import web`);
-    const text = await pack, [nation, market] = await money;
-    const start = py.runPython("web.start"), cover = start(text, nation, market);
-    start.destroy();
-    $("cover").innerHTML = cover.split("\n").map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("");
-    askPy = py.runPython("web.ask");
-    say(text ? `준비됐습니다. 자료는 ${JSON.parse(text)["만든 시각"]}에 모은 것까지 있습니다.`
-      : "최근 자료를 받지 못했습니다. 지금은 2021~2025년에 대해서만 답할 수 있습니다.", !text);
-    if (waiting) { const q = waiting; waiting = null; show(q); }
-  } catch (e) {
-    dead = true;
-    console.error(e);  // 파이썬 오류는 수십 줄이라 화면에는 까닭만 적는다
-    say("계산 도구를 불러오지 못해 답할 수 없습니다. 인터넷 연결을 확인하고 새로고침해 보십시오.", true);
-  }
-}
-
-function show(q) {
-  let r;
-  try { r = JSON.parse(askPy(q)); }
-  catch (e) { r = { "됨": false, "답": "계산하다가 멈춰 답하지 못했습니다. 다르게 물어보십시오." }; console.error(e); }
-  const el = document.createElement("article");
-  el.innerHTML = `<h2>${esc(q)}</h2>` + (r["됨"]
-    ? `<p>${esc(r["답"])}</p><p class="note">이렇게 읽었습니다: ${esc(r["읽은 뜻"])}</p>`
-      + (/국토교통부|금융위원회/.test(r["메모"].join()) ? `<p class="note">지난 기록입니다. 앞으로를 예측하거나 사고팔기를 권하는 것이 아닙니다.</p>` : "")
-    : `<div class="no"><p><b>답할 수 없습니다.</b> ${esc(r["답"])}</p></div>`);
-  $("answers").prepend(el);
-  for (const g of r["그래프"] || []) {
-    const box = document.createElement("section");
-    el.append(box);
-    box.spec = g;
-    draw(box);
-  }
-  if (r["됨"]) {
-    const d = document.createElement("details");
-    d.innerHTML = `<summary>숫자 자세히</summary>` + md(r["줄"]) + (r["메모"].length ? `<ul class="note">${r["메모"].map(m => `<li>${esc(m)}</li>`).join("")}</ul>` : "");
-    el.append(d);
-  }
-}
-
-// 분석이 내는 마크다운은 굵은 글씨 · 목록 · 표뿐이다
-function md(lines) {
-  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-  let out = "", list = [], rows = [];
-  const flush = () => {
-    if (list.length) out += `<ul class="note">${list.map(l => `<li>${inline(l)}</li>`).join("")}</ul>`;
-    if (rows.length) out += `<div class="scroll"><table>${rows.map((r, i) => `<tr>${r.map(c => i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join("")}</tr>`).join("")}</table></div>`;
-    list = []; rows = [];
-  };
-  for (const l of lines.join("\n").split("\n")) {
-    if (l.startsWith("- ")) list.push(l.slice(2));
-    else if (l.startsWith("|")) { if (!/^\|[\s|-]+$/.test(l)) rows.push(l.slice(1, -1).split("|").map(c => c.trim())); }
-    else { flush(); if (l.trim()) out += `<p class="note" style="margin:10px 0 4px">${inline(l)}</p>`; }
-  }
-  flush();
-  return out;
-}
-
-function niceStep(raw) {
-  const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
-  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
-}
-
-function draw(box) {
-  const g = box.spec, S = g["값"], n = g.x.length, bar = g["꼴"] === "막대", dots = g["꼴"] === "점";
-  const num = v => v == null ? "없음" : v.toLocaleString("ko-KR") + g["단위"];
-  const key = i => bar || dots ? "" : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${i === 2 ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
-  let legend = S.length > 1 ? S.map((s, i) => `<span>${key(i)}${esc(s["이름"])}</span>`).join("") : "";
-  if ((g["점"] || []).length) legend += `<span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--series-2)"/></svg>평소와 다르게 쓴 때</span>`;
-  box.innerHTML = `<h3>${esc(g["제목"])}${g["단위"] ? `(${esc(g["단위"])})` : ""}</h3><div class="legend">${legend}</div><div class="chart"></div>`;
-  const c = box.querySelector(".chart"), W = Math.max(280, c.clientWidth || 320);
-  const vals = S.flatMap(s => s.y).filter(v => v != null);
-  if (!vals.length) { box.remove(); return; }
-  let body = "", H, X, pick;
-  if (bar) {  // 이름이 길어도 겹치지 않게 가로 막대로 그리고 값을 끝에 적는다
-    const row = 30, L = 58, R = 82, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
-    H = n * row + 6;
-    S[0].y.forEach((v, i) => {
-      const y = i * row + 5, a = at(Math.min(0, v)), b = at(Math.max(0, v));
-      body += `<text x="${L - 8}" y="${y + 15}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
-        + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)"/>`
-        + `<text x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${v.toLocaleString("ko-KR")}</text>`;
-    });
-  } else {
-    H = W < 560 ? 220 : 270;
-    const m = { l: 46, r: 12, t: 10, b: 28 };
-    let lo = Math.min(...vals), hi = Math.max(...vals);
-    const st = niceStep((hi - lo) / 4 || Math.abs(hi) / 4 || 1);
-    lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi === lo) hi = lo + st;
-    const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${hi >= 10000 ? (v / 1000).toLocaleString("ko-KR") + "k" : +v.toFixed(2)}</text>`;
-    if (dots) {
-      let a = Math.min(...g.x), b = Math.max(...g.x);
-      const xs = niceStep((b - a) / 4 || 1);
-      a = Math.floor(a / xs) * xs; b = Math.ceil(b / xs) * xs; if (a === b) b = a + xs;
-      X = i => m.l + (g.x[i] - a) / (b - a) * (W - m.l - m.r);
-      for (let v = a; v <= b + xs / 1e6; v += xs) body += `<text x="${m.l + (v - a) / (b - a) * (W - m.l - m.r)}" y="${H - 9}" text-anchor="${v > b - xs / 2 ? "end" : "middle"}" font-size="11" fill="var(--sub)">${+v.toFixed(1)}${g["x단위"]}</text>`;
-      S[0].y.forEach((v, i) => { body += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--series-1)" fill-opacity=".7" stroke="var(--panel)"/>`; });
-    } else {
-      X = i => m.l + (n > 1 ? i / (n - 1) : .5) * (W - m.l - m.r);
-      const many = W < 560 ? 4 : 7, days = new Set(g.x.map(x => x.slice(0, 10))).size, span = (new Date(g.x[n - 1].slice(0, 10)) - new Date(g.x[0].slice(0, 10))) / 864e5;
-      const label = x => !/^\d{4}-/.test(x) ? x : days === 1 ? `${+x.slice(11, 13)}시` : span > 300 ? x.slice(2, 7).replace("-", ".") : `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
-      const ticks = [...Array(Math.min(many, n)).keys()].map(k => Math.round(k * (n - 1) / Math.max(1, Math.min(many, n) - 1)));
-      let prev = "";
-      for (const i of ticks) {
-        const t = label(g.x[i]);
-        if (t !== prev) body += `<text x="${X(i)}" y="${H - 9}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="11" fill="var(--sub)">${esc(t)}</text>`;
-        prev = t;
-      }
-      S.forEach((s, k) => {
-        let d = "", pen = false;
-        s.y.forEach((v, i) => {
-          if (v == null) { pen = false; return; }
-          if (!pen && s.y[i + 1] == null) body += `<circle cx="${X(i)}" cy="${Y(v)}" r="2" fill="var(--${COLORS[k]})"/>`;
-          d += `${pen ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true;
-        });
-        body += `<path d="${d}" fill="none" stroke="var(--${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === 2 ? ' stroke-dasharray="4 3"' : ""}/>`;
-      });
-      for (const i of g["점"] || []) if (S[0].y[i] != null) body += `<circle cx="${X(i)}" cy="${Y(S[0].y[i])}" r="4" fill="var(--series-2)" stroke="var(--panel)" stroke-width="1.5"/>`;
-    }
-    body += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" visibility="hidden"/>`;
-    pick = px => { let best = 0; for (let i = 1; i < n; i++) if (Math.abs(X(i) - px) < Math.abs(X(best) - px)) best = i; return best; };
-  }
-  c.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g["제목"])}. 숫자는 아래 자세히에 있습니다.">${body}</svg><div class="tip" hidden></div>`;
-  if (!pick) return;
-  const svg = c.querySelector("svg"), tip = c.querySelector(".tip"), xh = c.querySelector(".xh");
-  const move = e => {
-    const rect = svg.getBoundingClientRect(), i = pick((e.clientX - rect.left) * W / rect.width), x = X(i) * rect.width / W;
-    xh.setAttribute("x1", X(i)); xh.setAttribute("x2", X(i)); xh.setAttribute("visibility", "visible");
-    tip.innerHTML = (dots ? `${esc(g["이름표"][i])}<br>${g.x[i]}${esc(g["x단위"])}` : esc(g.x[i])) + S.map(s => `<br>${S.length > 1 ? esc(s["이름"]) + " " : ""}<b>${num(s.y[i])}</b>`).join("");
-    tip.hidden = false;
-    tip.style.left = `${Math.max(0, x + 12 + tip.offsetWidth > rect.width ? x - tip.offsetWidth - 12 : x + 12)}px`;
-  };
-  svg.addEventListener("pointermove", move);
-  svg.addEventListener("pointerdown", move);
-  svg.addEventListener("pointerleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
-}
-
 function submit(q) {
   q = q.trim();
-  if (!q || dead) return;
+  if (!q) return;
   history.replaceState(null, "", "?q=" + encodeURIComponent(q));
   $("q").value = "";
-  if (askPy) show(q);
-  else { waiting = q; say(`「${q}」 받았습니다. 계산 도구가 준비되면 바로 답합니다.`); }
+  const el = document.createElement("article");
+  el.innerHTML = `<h2>${esc(q)}</h2><div></div>`;
+  $("answers").prepend(el);
+  Ask.show(el.lastElementChild, q, submit);
+  $("form").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
+const cover = d => { if (d) $("cover").innerHTML = d["기간"].map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join(""); };
 $("form").addEventListener("submit", e => { e.preventDefault(); submit($("q").value); });
-$("chips").innerHTML = CHIPS.map(c => `<button type="button">${esc(c)}</button>`).join("");
+$("q").addEventListener("focus", Ask.warm, { once: true });
+$("chips").innerHTML = Object.entries(Ask.ASKS).map(([t, qs]) => `<h2 class="group">${t}</h2><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("");
 $("chips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") submit(e.target.textContent); });
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => document.querySelectorAll("article section").forEach(b => b.spec && draw(b)), 150); });
-waiting = (new URLSearchParams(location.search).get("q") || "").trim() || null;
-boot();
+Ask.prune([...document.querySelectorAll(".chips button")]);
+Ask.ready.then(cover);
+Ask.onReady(cover);
+submit(new URLSearchParams(location.search).get("q") || "");
 </script>
 </body>
 </html>
