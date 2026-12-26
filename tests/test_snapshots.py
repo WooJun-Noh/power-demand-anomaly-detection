@@ -34,6 +34,31 @@ class Fetch(unittest.TestCase):
             pages("x", {}, "k", 2, lambda u: json.dumps(
                 {"totalCount": 3, "items": {"item": [{"p": 1}] if "pageNo=1&" in u else []}}))
 
+    def test_no_data_code_is_empty(self):
+        self.assertEqual(pages("x", {}, "k", 2, lambda u: '{"header":{"resultCode":"03"}}'), [])
+
+    def test_bank_keeps_branch_with_its_windows(self):
+        one = {"brcd": "001", "tlwnList": [{"tlwnDsncNo": "1", "waitCusCnt": "3"}]}
+        body = {"tncd": "0", "brcdListRowcount": "2", "brcdList": [one, one]}
+        self.assertEqual(sources.bank_queue("k", lambda u: json.dumps(body)), ([one, one], []))
+        with self.assertRaises(RuntimeError):
+            sources.bank_queue("k", lambda u: json.dumps({"tncd": "9", "tncdCon": "오류"}))
+
+    def test_departure_takes_the_terminal_that_works(self):
+        ok = json.dumps({"totalCount": 1, "items": [{"gateId": "DG1_E"}]})
+
+        def fake(url):
+            if "T2" in url:
+                raise NotApproved("활용신청 전")
+            return ok
+        rows, errors = sources.departure("k", fake)
+        self.assertEqual((rows, errors), ([{"terminal": "T1", "gateId": "DG1_E"}], ["활용신청 전"]))
+
+        def none(url):
+            raise NotApproved("활용신청 전")
+        with self.assertRaises(NotApproved):
+            sources.departure("k", none)
+
     def test_seoul_sample_without_key(self):
         seen = []
 
@@ -81,6 +106,19 @@ class Store(unittest.TestCase):
         self.assertEqual(len(list(self.root.glob("live/ok/*/*"))), 1)
         run.collect(self.root, env, T + timedelta(minutes=12), ss)
         self.assertEqual(len(list(self.root.glob("live/ok/*/*"))), 2)
+
+    def test_empty_is_fine_only_where_expected(self):
+        env = {"DATA_GO_KR_KEY": "k"}
+        full = src("q", lambda key: ([{"v": 1}], []), may_be_empty=True)
+        shut = src("q", lambda key: ([], []), may_be_empty=True)
+        run.collect(self.root, env, T, [full])
+        later = T + timedelta(days=5)
+        st = run.collect(self.root, env, later, [shut, src("b", lambda key: ([], []))])
+        self.assertEqual((st["q"]["problem"], st["b"]["problem"]), ("", "RuntimeError: 0줄"))
+        self.assertEqual(len(list(Path(self.root).glob("live/q/*/*"))), 1)
+        self.assertEqual(run.stale(st, later, [shut]), [])
+        later = T + timedelta(days=9)
+        self.assertEqual(len(run.stale(run.collect(self.root, env, later, [shut]), later, [shut])), 1)
 
     def test_weekly_source_rests_after_failure(self):
         calls = []

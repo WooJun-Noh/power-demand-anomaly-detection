@@ -55,7 +55,7 @@ def judge(status, seen, ends, day, got, now):
     hours = lambda t: (now - t).total_seconds() / 3600 if t else float("inf")
     late = stale(status, now, QUICK, hours=1) + stale(status, now, WEEKLY, hours=12)
     out = [("순간 자료", bool(late), " / ".join(late) or "모든 원천이 제때 들어옴")]
-    miss = sorted({s.name for s in QUICK} - got) if day >= FIRST_DAY else []
+    miss = sorted({s.name for s in QUICK if not s.may_be_empty} - got) if day >= FIRST_DAY else []
     out.append(("하루 묶음", bool(miss), f"{day} {'빠짐 ' + ', '.join(miss) if miss else '모두 묶임'}"))
     out.append(("전력수요", hours(seen.get("collect.yml")) > 2, "마지막 성공이 두 시간 안인지"))
     slow = [w for w, h in DAILY.items() if hours(seen.get(w)) > h]
