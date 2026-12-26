@@ -226,7 +226,8 @@ def summary(store, region):
                           "좋은 10%": round(float(b["차이"].quantile(0.9)), 1),
                           "분기별": {str(k): round(float(v), 1) for k, v in per.items()}})
     p = persistence(sale)
-    return {"지역": region, "마지막 거래": str(sale["day"].max().date()), "매매": len(sale), "전세": len(rent),
+    return {"지역": region, "3달(%)": change(whole, 3), "1년(%)": change(whole, 12), "5년(%)": change(whole, 60),
+            "10년(%)": change(whole, 120), "마지막 거래": str(sale["day"].max().date()), "매매": len(sale), "전세": len(rent),
             "처음": str(sale["month"].min()), "지수": {str(k): round(float(v), 1) for k, v in whole.items()},
             "구": gu, "동": dongs(sale, rent, names), "샀으면": tests,
             "이어짐": None if p.empty else {"분기 수": len(p), "상관 평균": round(float(p["상관"].mean()), 2),

@@ -10,6 +10,7 @@ import pandas as pd
 from ..sources.base import now_kst
 from . import data as data_mod
 from .analyses import _slice, run
+from .money import reply as money_reply
 from .narrator import template
 from .planner import RulePlanner, check, no_data
 
@@ -87,6 +88,9 @@ def chart(st, f, data):
 
 def reply(question, data, today):
     question = " ".join(question.split())[:200]
+    money = money_reply(question, data.money)
+    if money:
+        return money
     plan = RulePlanner().plan(question, data, today)
     if not plan["답할_수_있음"]:
         return {"됨": False, "답": plan["못_하는_이유"]}
@@ -108,10 +112,11 @@ def reply(question, data, today):
 DATA = None
 
 
-def start(text):
-    """화면이 받은 pack.json 글자를 읽어 둔다. 자료 범위 글을 돌려준다."""
+def start(text, realty="", market=""):
+    """화면이 받은 pack.json · realty.json · market.json 글자를 읽어 둔다. 못 받은 것은 빈 글자. 자료 범위 글을 돌려준다."""
     global DATA
     DATA = data_mod.load(json.loads(text) if text else None)
+    DATA.money = {k: json.loads(v) for k, v in (("realty", realty), ("market", market)) if v}
     return DATA.coverage_text()
 
 

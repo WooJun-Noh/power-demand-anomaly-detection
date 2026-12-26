@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>전력 자료에 묻기</title>
+<title>자료에 묻기</title>
 <meta name="description" content="전국 전력수요 · 날씨 · 도매가격 · 발전원 · 수요 예측에 대해 질문을 적으면, 모아 둔 공공데이터로 셈해 답과 그래프를 보여 줍니다.">
 <style>
   :root {
@@ -57,8 +57,8 @@
 </head>
 <body>
 <main>
-  <h1>전력 자료에 묻기</h1>
-  <p class="lead">전국 전력수요, 날씨, 도매가격(SMP), 발전원, 오늘 수요 예측에 대해 물으면 모아 둔 공공데이터로 셈해 답합니다.</p>
+  <h1>자료에 묻기</h1>
+  <p class="lead">전국 전력수요, 날씨, 도매가격(SMP), 발전원, 오늘 수요 예측, 인천 아파트 실거래가, 코스피에 대해 물으면 모아 둔 공공데이터로 셈해 답합니다.</p>
   <form id="form">
     <input id="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 어제 오후 3시 수요는?">
     <button type="submit">묻기</button>
@@ -72,7 +72,7 @@
     <ul class="note">
       <li>질문은 정해진 규칙으로 읽습니다. 사람처럼 알아듣지는 못하며, 모르는 말이 있거나 자료에 없는 것은 답하지 않습니다.</li>
       <li>계산은 이 브라우저 안에서만 돌고, 적은 질문은 어디로도 보내지 않습니다.</li>
-      <li>출처는 한국전력거래소(수요 · SMP · 발전량)와 기상청(ASOS)입니다. 예측은 이 저장소의 모델이 매일 자정 뒤에 냅니다.</li>
+      <li>출처는 한국전력거래소(수요 · SMP · 발전량), 기상청(ASOS), 국토교통부(아파트 실거래가), 금융위원회 · 한국거래소(주가지수)입니다. 예측은 이 저장소의 모델이 매일 자정 뒤에 냅니다.</li>
       <li><a href="dashboard.html">매일 보고</a> · <a href="./">내 사용량 파일 진단</a> · <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a></li>
     </ul>
     <details><summary>있는 자료의 기간</summary><ul class="note" id="cover"></ul></details>
@@ -81,16 +81,16 @@
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
 <script>
 "use strict";
-const PACK = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/ask/pack.json";
+const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/", PACK = DATA + "ask/pack.json";
 // 저장소의 파이썬을 그대로 받아 쓴다. 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
   "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
-  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/llm.py", "analyst/ask/narrator.py",
+  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/llm.py", "analyst/ask/money.py", "analyst/ask/narrator.py",
   "analyst/ask/planner.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
   "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/weather_2025.csv",
   "analyst/history/smp_2022.csv", "analyst/history/smp_2023.csv", "analyst/history/smp_2024.csv", "analyst/history/smp_2025.csv", "analyst/history/smp_2026.csv"];
-const CHIPS = ["오늘 전기 얼마나 쓰고 있어?", "오늘 저녁 7시 예측은?", "어제 원자력 비중은?", "작년 여름과 겨울 비교", "내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교", "해마다 수요가 늘고 있어?"];
+const CHIPS = ["오늘 전기 얼마나 쓰고 있어?", "오늘 저녁 7시 예측은?", "어제 원자력 비중은?", "작년 여름과 겨울 비교", "내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교", "해마다 수요가 늘고 있어?", "인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?", "코스피 요즘 어때?"];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const say = (t, err = false) => { $("status").textContent = t; $("status").classList.toggle("err", err); };
@@ -107,6 +107,7 @@ async function boot() {
   try {
     const files = Promise.all(FILES.map(f => get("../" + f)));
     const pack = get(PACK, "text").catch(() => "");  // 못 받으면 2021~2025년 자료로만 답하고 그렇게 알린다
+    const money = Promise.all(["realty", "market"].map(k => get(`${DATA}dashboard/${k}.json`, "text").catch(() => "")));  // 못 받으면 집값 · 주식은 자료가 없다고 답한다
     files.catch(() => {});  // 파이썬을 받는 동안 먼저 실패해도 아래 await에서 한 번만 알린다
     const py = await loadPyodide();
     await py.loadPackage(["pandas", "micropip"]);
@@ -119,8 +120,8 @@ async function boot() {
       py.FS.writeFile(path, got[i]);
     });
     py.runPython(`import os, sys\nos.environ.pop("LANG", None)\nsys.path.insert(0, "/app")\nfrom analyst.ask import web`);
-    const text = await pack;
-    const start = py.runPython("web.start"), cover = start(text);
+    const text = await pack, [realty, market] = await money;
+    const start = py.runPython("web.start"), cover = start(text, realty, market);
     start.destroy();
     $("cover").innerHTML = cover.split("\n").map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("");
     askPy = py.runPython("web.ask");

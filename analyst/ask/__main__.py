@@ -16,6 +16,7 @@ from . import data as data_mod
 from . import llm
 from .analyses import run
 from .fetch import fill
+from .money import reply as money_reply
 from .narrator import ClaudeNarrator, TemplateNarrator
 from .planner import ClaudePlanner, StubPlanner, check, no_data
 
@@ -25,6 +26,13 @@ def answer(question, data, today, cl=None, fetcher=None):
 
     fetcher(plan, data) → (새 Data 또는 None, 메모 목록): 계획한 기간에 빠진 자료를 받아 오는 단계(없으면 건너뜀).
     """
+    m = money_reply(question, data.money)
+    if m:
+        lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST_", "", "## 답", "",
+                 m["답"] if m["됨"] else f"지금 있는 자료로는 답할 수 없습니다. {m['답']}", ""]
+        if m["됨"]:
+            lines += ["## 숫자(코드가 계산)", "", *m["줄"], "", *(f"- {n}" for n in m["메모"]), ""]
+        return "\n".join(lines), {"이해": question, "답할_수_있음": m["됨"], "분석": []}
     usage = llm.Usage()
     planner = ClaudePlanner(cl, usage) if cl else StubPlanner()
     got = []
