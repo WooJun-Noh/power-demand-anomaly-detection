@@ -52,8 +52,8 @@ def done(root, day):
     return path.exists() and (_last_hour(path) == 23 or not path.read_text(encoding="utf-8").count('"items"'))
 
 
-def unfinished(root, day, back=14, most=3):
-    """day보다 앞선 두 주 가운데 받다 만 날. 한 번에 most일까지만 다시 받는다."""
+def unfinished(root, day, back=14, most=1):
+    """day보다 앞선 두 주 가운데 받다 만 날. 하루치에 5분 넘게 걸려, 실행 제한 시간(45분) 안에 끝나게 한 번에 most일만 받는다."""
     past = [day - timedelta(days=n) for n in range(1, back + 1)]
     return [d for d in past if (Path(root) / "raw" / NAME / f"{d.isoformat()}.jsonl").exists() and not done(root, d)][:most]
 

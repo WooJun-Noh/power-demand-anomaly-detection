@@ -80,7 +80,7 @@ def main(argv=None):
                 jobs.append(lambda m=m: m.collect(a.out, key))
     else:
         day = date.fromisoformat(a.date) if a.date else now_kst().date() - timedelta(days=1)
-        jobs = []
+        jobs, late = [], []
         for m in plugins("daily"):
             # 하루에 몇 번 돌아도 이미 받은 원천은 건너뛴다(서버가 응답하지 않은 회차를 뒤 회차가 메움)
             done = m.done(a.out, day) if hasattr(m, "done") else saved(a.out, m.NAME, day.isoformat())
@@ -88,8 +88,9 @@ def main(argv=None):
                 print(f"{m.NAME}: {day} 이미 받음 — 건너뜀")
             else:
                 jobs.append(lambda m=m: m.collect(a.out, key, day))
-            if not a.date and hasattr(m, "unfinished"):  # 받다 만 지난 날도 채운다
-                jobs += [lambda m=m, d=d: m.collect(a.out, key, d) for d in m.unfinished(a.out, day)]
+            if not a.date and hasattr(m, "unfinished"):  # 받다 만 지난 날은 어제 것을 모두 받은 뒤에 채운다
+                late += [lambda m=m, d=d: m.collect(a.out, key, d) for d in m.unfinished(a.out, day)]
+        jobs += late
 
     for job in jobs:  # 한 원천이 실패해도 나머지는 받는다
         try:
