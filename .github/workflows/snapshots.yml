@@ -102,34 +102,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m snapshots.run alert --root live
 
-      # 사본은 GitHub 밖에, 신호는 수집 장치 밖에 둔다(guard/). 여기서 실패해도 수집은 성공으로 남는다
-      - name: 바깥에 사본 두기
-        id: copy
-        if: always() && steps.ready.outputs.go == 'true'
-        continue-on-error: true
-        timeout-minutes: 10
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          GH_TOKEN: ${{ secrets.STORE_TOKEN }}
-          GH_REPO: ${{ env.STORE }}
-        run: |
-          if [ -n "$HF_TOKEN" ]; then
-            pip install -q "huggingface_hub==2.8.0"
-            # 전력 원자료는 하루에 한 번이면 된다
-            if [ "$(TZ=Asia/Seoul date +%H)" = "00" ]; then
-              git fetch -q --depth 1 origin data && git archive --format=tar.gz -o power.tar.gz FETCH_HEAD raw
-            fi
-          fi
-          python3 -m guard.copy --live live --power power.tar.gz
-
+      # 신호는 수집 장치 밖에 둔다(guard/). 여기서 실패해도 수집은 성공으로 남는다
       - name: 살아 있다는 신호 보내기
         if: always() && steps.ready.outputs.go == 'true'
         continue-on-error: true
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HC_API_KEY: ${{ secrets.HC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 -m guard.health --live live --copy "${{ steps.copy.outcome }}"
+        run: python3 -m guard.health --live live
 
       - name: 묶기 실패 알림
         if: steps.archive.outcome == 'failure'

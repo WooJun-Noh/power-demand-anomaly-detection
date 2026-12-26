@@ -23,10 +23,11 @@ HOUR = 3600
 CHECKS = {
     "snapshots": ("순간 자료 수집", 1 * HOUR, 1 * HOUR),
     "collect": ("전력수요 수집", 2 * HOUR, 1 * HOUR),
-    "copy": ("순간 자료 사본", 6 * HOUR, 3 * HOUR),
     "keys": ("열쇠 만료일", 24 * HOUR, 12 * HOUR),
     "daily": ("부동산 · 동네 · 인허가 수집", 24 * HOUR, 12 * HOUR),
 }
+# 노트북의 백업 프로그램이 스스로 신호를 보내는 자리. 여기서는 만들어 두기만 한다(첫 신호가 오기 전에는 알리지 않음)
+LAPTOP = {"laptop-backup": ("노트북 백업(아이클라우드)", 3 * 24 * HOUR, 24 * HOUR)}
 # 워크플로 파일: 마지막 성공이 이보다 오래되면 문제
 DAILY = {"money.yml": 48, "places.yml": 48, "licenses.yml": 36}
 
@@ -49,14 +50,12 @@ def expiry(head):
     return datetime.fromisoformat(m[1]).replace(tzinfo=timezone.utc) if m else None
 
 
-def judge(status, copied, seen, ends, now):
+def judge(status, seen, ends, now):
     """{이름: 문제 글(없으면 "")}. seen은 {워크플로: 마지막 성공}."""
     hours = lambda t: (now - t).total_seconds() / 3600 if t else float("inf")
     quick, weekly = [s for s in SOURCES if s.gap <= 1440], [s for s in SOURCES if s.gap > 1440]
     out = {"snapshots": "\n".join(stale(status, now, quick, hours=1) + stale(status, now, weekly, hours=12)),
            "collect": "" if hours(seen.get("collect.yml")) <= 2 else "전력수요 수집이 두 시간 넘게 성공하지 못함"}
-    if copied is not None:  # 사본 열쇠를 아직 안 넣었으면 묻지 않는다
-        out["copy"] = "" if copied else "사본 만들기 실패"
     late = [w for w, h in DAILY.items() if hours(seen.get(w)) > h]
     out["daily"] = "오래 성공하지 못함: " + ", ".join(late) if late else ""
     out["keys"] = f"STORE_TOKEN이 {ends:%Y-%m-%d}에 끝남 — 새로 만들어 넣어야 함" if ends and ends - now < timedelta(days=30) else ""
@@ -64,10 +63,10 @@ def judge(status, copied, seen, ends, now):
 
 
 def send(problems, key, call=call):
-    for name, problem in problems.items():
-        title, timeout, grace = CHECKS[name]
+    for name, (title, timeout, grace) in {**CHECKS, **LAPTOP}.items():
         c = json.loads(call(API, {"name": title, "slug": name, "timeout": timeout, "grace": grace, "channels": "*", "unique": ["slug"]}, key))
-        call(c["ping_url"] + ("/fail" if problem else ""), problem.encode())
+        if name in problems:
+            call(c["ping_url"] + ("/fail" if problems[name] else ""), problems[name].encode())
 
 
 def gh(*args):
@@ -77,7 +76,6 @@ def gh(*args):
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--live", default="live")
-    p.add_argument("--copy", default="", help="사본 단계의 결과(success · failure)")
     a = p.parse_args(argv)
     repo = os.environ["GITHUB_REPOSITORY"]
     head = subprocess.run(["gh", "api", "-i", f"repos/{os.environ['STORE']}"], check=True, capture_output=True, text=True,
@@ -86,8 +84,7 @@ def main(argv=None):
     print(f"STORE_TOKEN 끝나는 날: {ends:%Y-%m-%d}" if ends else "STORE_TOKEN 끝나는 날: 없음")
     status = json.loads((Path(a.live) / "status.json").read_text(encoding="utf-8"))
     seen = {w: last_success(gh, repo, w) for w in ["collect.yml", *DAILY]}
-    copied = a.copy == "success" if os.environ.get("HF_TOKEN") else None
-    problems = judge(status, copied, seen, ends, datetime.now(timezone.utc))
+    problems = judge(status, seen, ends, datetime.now(timezone.utc))
     print("상태:", " · ".join(f"{CHECKS[n][0]} {'문제' if x else '정상'}" for n, x in problems.items()))
     key = os.environ.get("HC_API_KEY", "").strip()
     if key:
