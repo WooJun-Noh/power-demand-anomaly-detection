@@ -102,12 +102,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m snapshots.run alert --root live
 
-      # 신호는 수집 장치 밖에 둔다(guard/). 여기서 실패해도 수집은 성공으로 남는다
-      - name: 살아 있다는 신호 보내기
+      # 매일 아침 점검이 읽는 줄(guard/). 여기서 실패해도 수집은 성공으로 남는다
+      - name: 점검 줄 찍기
         if: always() && steps.ready.outputs.go == 'true'
         continue-on-error: true
         env:
-          HC_API_KEY: ${{ secrets.HC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -m guard.health --live live
 
