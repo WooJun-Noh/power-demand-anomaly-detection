@@ -140,7 +140,7 @@ def load_gen_total(root):
     2025-12-19 16시~12-30 05시에는 신재생에 겹친 몫이 들어 합계보다 1,400MW쯤 컸고, 수요와 맞은 것은 합계였다."""
     x = _gen_rows(root, ["fuelPwrTot"])
     if x.empty:
-        return pd.Series(dtype=float)
+        return pd.Series(dtype=float, index=pd.DatetimeIndex([]))
     s = x["fuelPwrTot"][lambda v: v > 0]
     g = s.groupby(s.index.floor("h"))
     return g.mean()[g.count() >= MIN_SAMPLES]
