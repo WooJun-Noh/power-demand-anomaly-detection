@@ -34,6 +34,7 @@ URL = {"sale": BASE + "RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade",
        "rent": BASE + "RTMSDataSvcAptRent/getRTMSDataSvcAptRent"}
 FIRST = {"sale": "200601", "rent": "201101"}
 AGAIN = 4          # 이번 달을 포함해 다시 받는 달 수
+SPARE = 3  # 다 받았다고 볼 때 비어도 되는 옛 달의 수
 DAILY = 9000       # 한 번에 부르는 상한(개발 계정은 서비스마다 하루 10,000번)
 ROWS = 1000
 # 분석에 쓰는 칸은 이름을 줄여 앞에 둔다. 나머지 칸은 지금 안 쓰더라도 API 이름 그대로 뒤에 남긴다
@@ -131,11 +132,16 @@ def write(store, kind, code, df):
 
 
 def complete(store, codes, today):
-    """모든 시군구 · 모든 달을 한 번은 받았으면 True."""
+    """모든 시군구 · 모든 달을 받았으면 True. 1년 넘게 지난 달은 SPARE개까지 비어도 된다.
+
+    포털이 특정한 달에만 며칠씩 오류를 내기도 해서, 한 달 때문에 그 시도 전체를 못 내지 않게 한다. 빈 달은 실행마다 다시 받는다.
+    """
     book = Path(store) / "months.json"
     done = json.loads(book.read_text()) if book.exists() else {}
     last = (pd.Period(today.strftime("%Y%m"), "M") - 1).strftime("%Y%m")
-    return all(set(months(FIRST[k], last)) <= set(done.get(f"{k}/{c}", [])) for k in FIRST for c in codes)
+    gaps = [m for k in FIRST for c in codes for m in set(months(FIRST[k], last)) - set(done.get(f"{k}/{c}", []))]
+    old = (pd.Period(last, "M") - 12).strftime("%Y%m")
+    return len(gaps) <= SPARE and all(m < old for m in gaps)
 
 
 def update(store, codes, key, today, get=http_get, left=None, workers=6, until=None):
