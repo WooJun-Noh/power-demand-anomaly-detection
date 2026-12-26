@@ -16,9 +16,4 @@
 `tables`와 `licenses` 브랜치는 포털에서 다시 받을 수 있습니다.
 릴리스 파일은 GitHub API가 `digest`(sha256)를 알려 주므로, 사본의 sha256과 같은지 보면 됩니다.
 
-노트북은 백업을 온전히 끝낼 때마다 `business-data` 저장소 `main`의 맨 위 커밋에 글을 하나 남깁니다. 읽기만 되는 토큰(Contents: Read-only)으로 됩니다.
-
-    POST /repos/WooJun-Noh/business-data/commits/<sha>/comments
-    {"body": "백업 {\"at\": \"2026-12-27T21:00:00+09:00\", \"through\": \"2026-12-26\"}"}
-
-`through`는 그날까지의 묶음을 하나도 빠짐없이 받아 sha256까지 맞춘 마지막 날입니다. 하나라도 어긋나면 남기지 않습니다.
+노트북 백업의 성공 여부는 아이클라우드의 「백업상태.txt」와 노트북 화면 알림으로 봅니다. 여기서는 보지 않습니다.
