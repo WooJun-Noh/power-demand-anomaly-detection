@@ -8,7 +8,8 @@ import pandas as pd
 from . import words
 from .easy import HOME_ASKS, POWER_ASKS, STOCK_ASKS
 
-HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
+HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
+THANKS = r"(?:(?:정말|너무|진짜|아주|잘|덕분에)\s*)*(?:고마\S*|고맙\S*|감사\S*|땡큐|thanks?|수고\S*|최고(?:야|예요|네\S*)|(?:봤|썼|알겠|알았)(?:어|습니다|네)\S*)"
 MADE = r"(?:이거|이건|여기|여긴|너|넌|너는|이\s*(?:사이트|화면|앱))?\s*(?:누가|누구가|어디서|언제)\s*(?:만들|만든|운영)\S*(?:\s*(?:거|것)\S*)?"
 FROM = r"(?:자료|데이터|숫자|값|출처)\S*\s*(?:어디|뭐|출처|믿)\S*(?:\s*\S+)?"
 CAN = r"(?:여기|여긴|여기서|여기선|너|넌|너는|이거|이건)?\s*(?:뭐|뭘|무엇을?|무슨|어떤|어떻게)\s*(?:(?:것|거|걸|질문)을?\s*)?(?:물어|물을|질문|할\s*수|답할|해\s*줄|알려\s*줄|써|쓰는)[^전]*"
@@ -123,7 +124,9 @@ def colder(q, ps, w, today):
 
 def reply(question, data, today):
     q = question.strip()
-    if re.fullmatch(rf"(?:{HELLO}|{CAN})[\s?.!~]*", q, re.I):
+    if re.fullmatch(rf"(?:{THANKS})(?:[\s,.!~]+(?:{THANKS}))*[\s.!~]*", q, re.I):
+        return _ok("도움이 되었다면 다행입니다. 더 궁금한 것이 있으면 이어서 물어보십시오.", "인사", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
+    if re.fullmatch(rf"(?:{HELLO}|{CAN})(?:[\s,.!~]+(?:{HELLO}|{CAN}))*[\s?.!~]*", q, re.I):
         return _ok("전기, 집값, 주가를 물어보실 수 있습니다. 모아 둔 공공데이터로 계산해 답하고, 자료에 없는 것은 없다고 말합니다. 아래 질문을 눌러 보십시오.",
                    "쓰는 법", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"{MADE}[\s?.!~]*", q):

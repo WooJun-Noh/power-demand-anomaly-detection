@@ -105,7 +105,7 @@ def sentence(st, f, lines):
             c = f["비교"]
             more = "비쌌" if c["차이"] > 0 else "쌌"
             s = (f"{span} 도매가격(SMP)은 {then}보다 평균 {abs(c['차이']):,.2f}원/kWh {more}습니다. "
-                 f"평균은 {f['평균']:,.2f}원/kWh와 {c['평균']:,.2f}원/kWh입니다.")
+                 f"평균은 {c['앞 평균']:,.2f}원/kWh와 {c['평균']:,.2f}원/kWh입니다." + (f" {c['견준 시각']} 견주었습니다." if "견준 시각" in c else ""))
         elif "해" in f:
             top = max(f["해"], key=lambda r: r["평균"])
             s = f"도매가격(SMP)이 평균으로 가장 비쌌던 해는 {top['해']}년입니다. 해마다 평균은 " + ", ".join(f"{r['해']}년{r['까지']} {r['평균']:,.2f}원/kWh" for r in f["해"]) + "입니다. " + s
@@ -191,12 +191,31 @@ def versus(question, span, f):
     return f"{span} 발전량은 {ga(a)} {b}보다 많습니다. {un(a)} {p:.1f}%({v:,}MW), {un(b)} {q:.1f}%({w:,}MW)입니다."
 
 
+def grouped(question, st, f, span):
+    """요일 · 달 · 계절 가운데 어디가 가장 많고 적은지."""
+    name, rows, price = f["갈래"]["이름"], f["갈래"]["값"], st["종류"] == "가격"
+    if len(rows) < 2:
+        return f"{span}에는 {name}끼리 견줄 만큼 자료가 모이지 않았습니다."
+    val = lambda r: f"{r[1]:,.2f}원/kWh" if price else _mw(round(r[1]))  # noqa: E731
+    top, low = max(rows, key=lambda r: r[1]), min(rows, key=lambda r: r[1])
+    ends = [("비쌌던" if price else "많이 쓴", top), ("쌌던" if price else "적게 쓴", low)]
+    if re.search(r"(?<!비)(?:싼|싸|쌌)|적게|적은|적었|낮|덜|최저|최소", question) and not re.search(r"많|높|비싼|비싸|비쌌|최고|최대", question):
+        ends.reverse()
+    what = "도매가격(SMP)이" if price else "전기를"
+    s = (f"{span}에 {what} 평균으로 가장 {ends[0][0]} {name}은 {ends[0][1][0]}({val(ends[0][1])})입니다. "
+         f"가장 {ends[1][0]} {name}은 {ends[1][1][0]}({val(ends[1][1])})입니다.")
+    full = {"요일": 7, "달": 12, "계절": 4}[name]
+    return s + (f" 자료가 넉넉한 {len(rows)}개만 견주었습니다." if len(rows) < full else "") + (" 공휴일도 넣어 셈했습니다." if name == "요일" else "")
+
+
 def direct(question, st, f):
     """가장 많은 · 적은 때, 지금 값, 평일과 주말 차이처럼 하나를 콕 집어 물었으면 그것만 짧게 답한다. 아니면 빈 문자열."""
     if not f or f.get("물은 시각"):
         return ""
     span = f"{st['시작']}~{st['끝']}" if st["시작"] != st["끝"] else f"{st['시작']}"
     most = re.search(r"제일|가장|젤|최고|최대|최저|최소|피크", question)
+    if "갈래" in f:
+        return grouped(question, st, f, span)
     if st["종류"] == "요약":
         if re.search(r"주말|평일", question) and re.search(r"차이|덜|더|비교|보다|적|많|줄|늘", question) and "평일 평균" in f and "주말 평균" in f:
             d = f["주말 평균"] - f["평일 평균"]
@@ -221,8 +240,9 @@ def direct(question, st, f):
                 return _now(f) + f"이날 지금까지 평균은 {_mw(f['평균'])}, 가장 많이 쓴 때는 {f['최대 시각']}({_mw(f['최대'])})입니다."
             return (f"가장 최근 값은 {f['마지막 시각']} {_mw(f['마지막 값'])}입니다. 이날 지금까지 평균은 {_mw(f['평균'])}, "
                     f"가장 많이 쓴 때는 {f['최대 시각']}({_mw(f['최대'])})입니다.")
-    if st["종류"] == "가격" and most and "비교" not in f:
-        if re.search(r"시간대|보통|하루\s*중|하루에", question) and f["자료 시간"] > 24:
+    clock = re.search(r"시간대|보통|하루\s*중|하루에|(?:싼|비싼)\s*(?:시간|시각|때)", question)  # 「싼 시간」은 하루 중 어느 때인지, 「쌌던 시간」은 그 한 시각
+    if st["종류"] == "가격" and (most or clock) and "비교" not in f:
+        if clock and f["자료 시간"] > 24:
             return (f"{span} 도매가격(SMP)을 시간대별로 평균 내면 {f['가장 비싼 시간대']}시가 가장 비싸고({f['가장 비싼 시간대 평균']:,.2f}원/kWh), "
                     f"{f['가장 싼 시간대']}시가 가장 쌉니다({f['가장 싼 시간대 평균']:,.2f}원/kWh).")
         low, high = re.search(r"(?<!비)(?:쌌|싼|싸|쌀)|낮|최저", question), re.search(r"비싸|비쌌|비싼|비쌀|높|최고", question)
@@ -260,7 +280,7 @@ def extra(question, st, f):
         a, b = map(int, re.search(r"(\d+)~(\d+)시", f["하루의 한때"]).groups()) if "하루의 한때" in f else (0, 23)
         asked = ((st["끝"] - st["시작"]).days + 1) * (b - a + 1)
         today = "한 주 전보다(%)" in f  # 오늘은 아직 지나지 않은 시간이 빈 것이라 밝힐 일이 아니다
-        if f["자료 시간"] < 0.9 * asked and not today:
+        if f["자료 시간"] < 0.9 * asked and not today and "견준 시각" not in f.get("비교", {}):
             out += f" 이 기간 {asked:,}시간 가운데 자료가 있는 {f['자료 시간']:,}시간만 본 값입니다."
     if f and st["종류"] == "발전원" and re.search(r"늘|줄|추세|추이|증가|감소", question) and (st["끝"] - st["시작"]).days < 60:
         out += " 모은 기간이 짧아 늘거나 주는 흐름은 말할 수 없습니다."
