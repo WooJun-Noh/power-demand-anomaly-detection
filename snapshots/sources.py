@@ -107,32 +107,39 @@ def rows_of(resp):
     return walk(resp) or []
 
 
-def pages(path, params, key, size=1000, fetch=get):
-    """모든 쪽의 행. 중간 쪽이 실패하면 그 회차 전체를 버린다(반쪽 표를 온전한 것으로 남기지 않는다)."""
-    out, page = [], 1
-    while True:
+def pages(path, params, key, size=1000, fetch=get, workers=1, timeout=30, short=0.01):
+    """모든 쪽의 행. 한 쪽이라도 실패하면 그 회차 전체를 버린다(반쪽 표를 온전한 것으로 남기지 않는다)."""
+    def one(page):
         q = urllib.parse.urlencode({"serviceKey": key, "pageNo": page, "numOfRows": size, **params})
-        resp = parse(fetch(f"{PORTAL}{path}?{q}"))
+        url = f"{PORTAL}{path}?{q}"
+        resp = parse(fetch(url, timeout) if fetch is get else fetch(url))
         code = find(resp, "resultCode")
         if code is not None and str(code) not in ("0", "00", "000", "K0"):
             raise RuntimeError(f"API 오류 {code} {find(resp, 'resultMsg')}")
-        rows = rows_of(resp)
-        out += rows
-        try:
-            total = int(find(resp, "totalCount"))
-        except (TypeError, ValueError):
-            raise RuntimeError("totalCount가 없어 다 받았는지 알 수 없음") from None
-        if len(out) >= total:
-            return out
-        if not rows:
-            raise RuntimeError(f"{total}줄 중 {len(out)}줄만 옴")
-        page += 1
+        return resp
+
+    first = one(1)
+    out = list(rows_of(first))
+    try:
+        total = int(find(first, "totalCount"))
+    except (TypeError, ValueError):
+        raise RuntimeError("totalCount가 없어 다 받았는지 알 수 없음") from None
+    with ThreadPoolExecutor(workers) as pool:
+        for resp in pool.map(one, range(2, -(-total // size) + 1)):
+            out += rows_of(resp)
+    # 쪽을 넘기는 사이 행이 드나드는 자료가 있어 short 비율까지는 모자라도 받아들인다
+    if len(out) < total * (1 - short):
+        raise RuntimeError(f"{total}줄 중 {len(out)}줄만 옴")
+    return out
 
 
 # ── 서울 실시간 도시데이터 ─────────────────────────────────────────
 
 SEOUL = "http://openapi.seoul.go.kr:8088"
-PLACES = [f"POI{i:03d}" for i in range(1, 136)]  # 121곳. 빈 번호는 응답이 없어 저절로 빠진다
+# 2026-12-26에 POI001~135를 모두 불러 값이 온 121곳. 아래 빈 번호와 132부터는 ERROR-500이 왔다.
+# 서울시가 장소를 늘리면 번호를 더해야 한다
+_EMPTY = {22, 28, 57, 62, 65, 69, 75, 97, 99, 113}
+PLACES = [f"POI{i:03d}" for i in range(1, 132) if i not in _EMPTY]
 SAMPLE = "광화문·덕수궁"  # 인증키 없이 열려 있는 한 곳
 
 
@@ -167,8 +174,6 @@ def seoul(key, fetch=get):
         if isinstance(resp.get("CITYDATA"), dict):
             return seoul_row(resp["CITYDATA"])
         code = find(resp, "RESULT.CODE") or find(resp, "CODE")
-        if code == "INFO-200":  # 그 번호의 장소가 없음
-            return None
         raise RuntimeError(f"서울 API {code}")
 
     def safe(name):
@@ -207,8 +212,8 @@ def bikes(key, fetch=get):
     return rows, errors
 
 
-def simple(path, params, size=1000):
-    return lambda key, fetch=get: (pages(path, params, key, size, fetch), [])
+def simple(path, params, size=1000, **kw):
+    return lambda key, fetch=get: (pages(path, params, key, size, fetch, **kw), [])
 
 
 @dataclass
@@ -228,19 +233,19 @@ D = "https://www.data.go.kr/data/%s/openapi.do"
 SOURCES = [
     Source("seoul_city", "서울 주요 장소 실시간 인구 · 소비 · 이동", "서울특별시(통신 · 카드사 자료 가공)", KOGL1,
            "https://data.seoul.go.kr/dataList/OA-21285/A/1/datasetView.do", 28, seoul, "SEOUL_KEY", True),
-    # 바뀐 지 10분 안의 충전기만 준다(period 최대 10). 실행 간격이 12분쯤이라 약간은 빠진다
+    # 바뀐 지 10분 안의 충전기만 준다(period 최대 10). 실행 간격이 12분쯤이라 약간은 빠진다.
+    # 10분 창이 계속 움직여 쪽 사이에 행이 바뀐다(16,635줄 중 16,442줄이 온 적 있음)
     Source("ev_status", "전국 전기차 충전기 상태 변화", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 9,
-           simple("B552584/EvCharger/getChargerStatus", {"period": 10, "dataType": "JSON"}, 9999)),
-    Source("ev_charger", "전국 전기차 충전기 목록", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 7 * 1440 - 30,
-           simple("B552584/EvCharger/getChargerInfo", {"dataType": "JSON"}, 9999)),
-    # 실시간 상세기능 이름은 시설정보(PrkSttusInfo_v1)의 꼴로 정했다[추론]. 활용신청 뒤 첫 응답으로 확인할 것
+           simple("B552584/EvCharger/getChargerStatus", {"period": 10, "dataType": "JSON"}, 9999, short=0.05)),
     Source("parking", "전국 주차장 실시간 빈자리", "한국교통안전공단", FREE, D % 15099883, 28,
            simple("B553881/Parking_v1/PrkRealtimeInfo_v1", {"format": 2})),
     Source("bike", "전국 공영자전거 대여소별 남은 자전거", "행정안전부 · 한국지역정보개발원", FREE, D % 15126639, 28, bikes),
-    Source("airport_crowd", "김포 · 제주공항 혼잡도", "한국공항공사", FREE, D % 15159598, 18,
+    # v2(김해 · 청주 · 대구)는 v1과 같은 행을 돌려줘 v1만 받는다(2026-12-26)
+    Source("airport_crowd", "공항 혼잡도", "한국공항공사", FREE, D % 15159598, 18,
            simple("B551178/airport-congestion/v1", {"type": "JSON"}, 100)),
-    Source("airport_crowd2", "김해 · 청주 · 대구공항 혼잡도", "한국공항공사", FREE, D % 15159598, 18,
-           simple("B551178/airport-congestion/v2", {"type": "JSON"}, 100)),
     Source("airport_parking", "전국 공항 주차장 실시간", "한국공항공사", FREE, D % 15158681, 18,
            simple("B551178/parking-realtime-status/info", {"type": "JSON"}, 100)),
+    # 53만 대 · 54쪽 · 쪽마다 12초쯤(2026-12-26). 오래 걸리므로 맨 뒤에 둔다
+    Source("ev_charger", "전국 전기차 충전기 목록", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 7 * 1440 - 30,
+           simple("B552584/EvCharger/getChargerInfo", {"dataType": "JSON"}, 9999, workers=4, timeout=90)),
 ]

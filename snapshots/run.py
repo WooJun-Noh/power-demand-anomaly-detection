@@ -32,6 +32,9 @@ def collect(root, env, now=None, sources=SOURCES):
         last = st.get("last_ok")
         if last and t - datetime.fromisoformat(last) < timedelta(minutes=src.gap):
             continue
+        # 매주 받는 큰 목록이 실패했을 때 12분마다 다시 받다 하루 요청 한도를 다 쓰지 않게 6시간 쉰다
+        if src.gap > 1440 and st.get("problem_at") and t - datetime.fromisoformat(st["problem_at"]) < timedelta(hours=6):
+            continue
         key = (env.get(src.key) or "").strip()
         if not key and not src.key_optional:
             st["problem"] = "인증키 없음"

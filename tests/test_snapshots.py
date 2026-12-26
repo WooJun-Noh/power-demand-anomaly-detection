@@ -50,14 +50,14 @@ class Fetch(unittest.TestCase):
         self.assertEqual(rows[0]["AVG_ROAD_DATA"], {"ROAD_TRAFFIC_SPD": 16})
         self.assertEqual(rows[0]["PRK_STTS"], [])
 
-    def test_seoul_missing_place_is_not_error(self):
+    def test_seoul_keeps_good_places_and_reports_bad(self):
         def fake(url):
             if "POI001" in url:
                 return json.dumps({"CITYDATA": {"AREA_CD": "POI001", "LIVE_CMRCL_STTS": None}})
-            return json.dumps({"RESULT": {"RESULT.CODE": "ERROR-500" if "POI002" in url else "INFO-200"}})
+            return json.dumps({"RESULT": {"RESULT.CODE": "ERROR-500"}})
         rows, errors = seoul("k", fake)
         self.assertEqual(len(rows), 1)
-        self.assertEqual(len(errors), 1)
+        self.assertEqual(len(errors), 120)
 
 
 class Store(unittest.TestCase):
@@ -81,6 +81,17 @@ class Store(unittest.TestCase):
         self.assertEqual(len(list(self.root.glob("live/ok/*/*"))), 1)
         run.collect(self.root, env, T + timedelta(minutes=12), ss)
         self.assertEqual(len(list(self.root.glob("live/ok/*/*"))), 2)
+
+    def test_weekly_source_rests_after_failure(self):
+        calls = []
+
+        def boom(key):
+            calls.append(1)
+            raise RuntimeError("막힘")
+        ss = [src("big", boom, gap=10000)]
+        for hours in (0, 1, 7):
+            run.collect(self.root, {"DATA_GO_KR_KEY": "k"}, T + timedelta(hours=hours), ss)
+        self.assertEqual(len(calls), 2)
 
     def test_archive_deletes_only_after_check(self):
         s = src()
