@@ -371,6 +371,10 @@ class RulePlanner:
             a = b = data.model.index.max().date()
         if kind == "발전원" and a == b == today and not _has(s, a, b) and len(s):  # 발전원은 다음 날 아침에 들어온다
             a = b = s.index.max().date()
+        early = ""
+        if kind == "가격예측" and "내일" in q and a == b == today + timedelta(days=1) and data.price_model.index.max().date() == today:
+            a = b = today  # 내일 가격 예측은 오늘 오전에 나온다. 그 전에는 오늘 것을 보인다
+            early = "내일 가격 예측은 아직 없습니다. 하루 전 오전에 만듭니다. 그때까지는 오늘 것을 보여 드립니다. "
         steps_of = [(a, b)]
         if kind in ("발전원", "이상", "날씨관계") and len(ps) > 1:  # 견주는 분석이 없으니 기간마다 따로 낸다
             steps_of = list(dict.fromkeys(ps))[:3]
@@ -381,7 +385,7 @@ class RulePlanner:
         if kind == "요약" and a == b == today and len(data.model) and data.model.index.max().date() == today:
             steps.append({"종류": "예측", "시작": str(a), "끝": str(b), "비교_시작": "", "비교_끝": ""})  # 남은 시간은 예측으로
         from .left import power_left  # left가 이 파일의 낱말 목록을 쓴다
-        return {"이해": question, "답할_수_있음": True, "못_하는_이유": "", "분석": steps,
+        return {"이해": question, "답할_수_있음": True, "못_하는_이유": "", "분석": steps, "앞말": early,
                 "뺀_말": missed + (["비교"] if kind == "요약" and len(ps) == 1 and re.search(r"비교|대비", q) and not re.search(r"평일|주말", q) else []) + power_left(q, [st["종류"] for st in steps])}
 
 

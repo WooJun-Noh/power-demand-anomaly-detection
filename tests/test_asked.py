@@ -1,11 +1,13 @@
 """공개 화면을 써 보며 물은 것과 다르게 답한 질문들. 고친 뒤 다시 어긋나지 않게 둔다."""
 
 import unittest
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 
 import pandas as pd
 
-from analyst.ask import money, web
+from analyst.ask import analyses, money, web
+from part5_money import market
 from tests.test_ask_page import TODAY, full
 
 GU = {"1년 거래": 100, "3달(%)": 0.1, "3년(%)": 1.0, "5년(%)": 1.0, "10년(%)": 1.0, "지수": {}}
@@ -57,6 +59,66 @@ class AskedTest(unittest.TestCase):
         for q in ("누가 만들었어?", "너 뭐할 줄 알아?", "너 누구야?", "자료 어디서 가져와?"):
             self.assertTrue(self.answer(q)["됨"], q)
         self.assertIn("집값", self.answer("금값")["답"])
+
+    def test_partial_year_is_compared_with_the_same_days(self):
+        """며칠뿐인 올해를 지난해 전체와 견주지 않는다. 올해 값을 작년 같은 요일 · 시각의 1.1배로 두면 답도 10%여야 한다."""
+        d = replace(self.data)
+        x = d.demand.dropna()
+        x = x[x.index < "2026-01-01"]
+        now = x["2025-12-17":"2025-12-26"] * 1.1
+        now.index = now.index + pd.Timedelta(days=364)
+        d.demand = pd.concat([x, now]).asfreq("h")
+        for q in ("작년보다 전기 많이 써?", "올해가 작년보다 전기 더 써?", "이번 달이랑 작년 12월 전기 비교", "요새 전기 사용 작년에 비해 늘었어?"):
+            r = web.reply(q, d, date(2026, 12, 26))
+            self.assertIn("10.0%", r["한줄"], q)
+            self.assertIn("240시간만 견주었습니다", r["답"], q)
+        two = analyses.pair(x, date(2025, 6, 1), date(2025, 8, 31), date(2024, 6, 1), date(2024, 8, 31))
+        self.assertEqual((len(two[0]), len(two[1]), two[2]), (92 * 24, 92 * 24, ""))
+
+    def test_weekday_month_season(self):
+        self.assertRegex(self.answer("전기 제일 많이 쓰는 요일은?")["한줄"], "가장 많이 쓴 요일은 .요일")
+        self.assertRegex(self.answer("무슨 요일에 전기를 제일 적게 써?")["한줄"], "가장 적게 쓴 요일은 일요일")
+        self.assertRegex(self.answer("전기 제일 많이 쓰는 달은?")["한줄"], r"많이 쓴 달은 \d+월")
+        self.assertRegex(self.answer("어느 계절에 전기를 가장 많이 써?")["한줄"], "많이 쓴 계절은 여름")
+        self.assertRegex(self.answer("전력가격 제일 싼 요일")["한줄"], "가장 쌌던 요일은 .요일")
+        self.assertIn("시간대별로 평균", self.answer("전기 가격 제일 싼 시간")["답"])
+
+    def test_nothing_yet_today(self):
+        d = replace(self.data, demand=self.data.demand[:f"{TODAY - timedelta(days=1)} 23:00"])
+        self.assertTrue(web.reply("오늘 전력 사용량 어제보다 많아?", d, TODAY)["답"].startswith("오늘 실제로 쓴 양은 아직"))
+        self.assertEqual(web.human(f"{TODAY}에 18시에", TODAY, True), "오늘 18시에")
+
+    def test_tomorrow_price_before_it_is_made(self):
+        """첫 화면의 예시 질문이다. 자정부터 아침까지 「자료가 없습니다」로 끝나지 않아야 한다."""
+        p = pd.Series(100.0, index=pd.date_range(TODAY, periods=24, freq="h"))
+        r = web.reply("내일 도매가격 예측은?", replace(self.data, price_model=p), TODAY)
+        self.assertTrue(r["됨"])
+        self.assertTrue(r["답"].startswith("내일 가격 예측은 아직 없습니다"))
+
+    def test_places_in_order(self):
+        say = lambda q: money.reply(q, {"nation": NATION})["답"]  # noqa: E731
+        self.assertIn("1㎡ 값이 가장 비싼 동은 연수구 송도동(889만 원)", say("인천에서 제일 비싼 동네 어디야?"))
+        self.assertIn("가장 싼 동은 서해구 청라동", say("인천에서 제일 싼 동네는?"))
+        self.assertIn("가장 비싼 구는 부평구(535만 원)", say("인천에서 어느 구가 제일 비싸?"))
+        self.assertIn("전세가율이 가장 높은 동은 연수구 송도동(60%)", say("전세가율 높은 동네"))
+        self.assertIn("가장 많이 내린 구는 남동구(-0.2%)", say("집값 하락한 구"))
+        self.assertIn("5억 원 이하인 동은 2곳 가운데 2곳", say("5억으로 살 수 있는 동네"))
+        self.assertIn("없습니다", say("3억대 아파트 어디 있어?"))
+        self.assertEqual([money.budget(q) for q in ("2억 5천으로", "3억대", "1.5억", "3억 2천대", "집값")],
+                         [(0, 25000), (30000, 39999), (0, 15000), (32000, 32999), None])
+
+    def test_index_peak_and_year(self):
+        s = pd.Series([100., 300, 200, 150], index=pd.to_datetime(["2025-12-30", "2026-03-02", "2026-11-20", "2026-12-23"]))
+        x = market.state(s)
+        m = {"market": {"지수": {"코스피": x, "코스닥": x}}}
+        say = lambda q: money.reply(q, m)["답"]  # noqa: E731
+        self.assertIn("가장 높았던 날은 2026-03-02, 300.00", say("코스피 최고점이 언제야?"))
+        self.assertIn("가장 낮았던 날은 2025-12-30", say("주가 바닥이 언제였어?"))
+        self.assertTrue(say("코스피 올해 얼마나 올랐어?").startswith("코스피는 올해 들어 50.0% 올랐습니다"))
+
+    def test_hello_and_thanks(self):
+        for q in ("안녕하세요 처음인데요", "안녕 반가워", "고마워", "감사해요 잘 봤어요"):
+            self.assertTrue(self.answer(q)["됨"], q)
 
 
 if __name__ == "__main__":

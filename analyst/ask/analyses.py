@@ -166,18 +166,41 @@ def anomalies(data, a, b, **_):
     return f, lines
 
 
+def pair(x, a, b, a2, b2):
+    """견줄 두 기간의 값과, 일부만 견주었으면 그 사실을 적은 말. x는 시각 → 값.
+
+    올해처럼 자료가 군데군데 빈 기간을 온전한 해와 그대로 견주면 계절이 다른 때끼리 견주게 된다(12월 며칠과 지난해 전체).
+    그래서 해만 다른 같은 때이고 어느 한쪽이 덜 찼으면, 요일을 맞춘 같은 시각에 두 쪽 자료가 다 있는 것만 남긴다."""
+    s1, s2 = _slice(x, a, b).dropna(), _slice(x, a2, b2).dropna()
+    if s1.empty or s2.empty:
+        return s1, s2, ""
+    if a == b and a2 == b2:
+        both = set(s1.index.hour) & set(s2.index.hour)
+        if len(s1) == len(s2) or not both:
+            return s1, s2, ""
+        return (s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)], f"두 날에 다 있는 {min(both)}~{max(both)}시만")
+    size = [((pd.Timestamp(q) - pd.Timestamp(p)).days + 1) * x.index.hour.nunique() for p, q in ((a, b), (a2, b2))]
+    gap = (pd.Timestamp(a) - pd.Timestamp(a2)).days
+    if len(s1) >= .9 * size[0] and len(s2) >= .9 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
+        return s1, s2, ""
+    if abs(gap) >= 300 and min(abs(gap) % 365.25, 365.25 - abs(gap) % 365.25) <= 7:
+        moved = s2.copy()
+        moved.index = moved.index + pd.Timedelta(days=round(gap / 7) * 7)
+        at = s1.index.intersection(moved.index)
+        if len(at) >= 24:
+            return s1[at], moved[at].set_axis(at - pd.Timedelta(days=round(gap / 7) * 7)), (
+                f"요일을 맞춘 같은 시각에 두 해 자료가 다 있는 {at[0]:%Y-%m-%d}~{at[-1]:%Y-%m-%d}의 {len(at):,}시간만")
+    if len(s1) < .9 * size[0] or len(s2) < .9 * size[1]:
+        return s1, s2, f"자료가 있는 {len(s1):,}시간과 {len(s2):,}시간만"
+    return s1, s2, ""
+
+
 def compare(data, a, b, a2=None, b2=None, **_):
     if not (a2 and b2):
         return None, ["비교할 두 번째 기간이 없습니다."]
-    s1, s2 = _slice(data.demand, a, b).dropna(), _slice(data.demand, a2, b2).dropna()
+    s1, s2, same = pair(data.demand, a, b, a2, b2)
     if s1.empty or s2.empty:
         return None, [f"{a}~{b} 또는 {a2}~{b2}에 수요 자료가 없습니다."]
-    same = ""
-    if a == b and a2 == b2 and len(s1) != len(s2):  # 하루가 덜 찬 날(오늘)은 두 날에 다 있는 시각만 견준다
-        both = set(s1.index.hour) & set(s2.index.hour)
-        if both:
-            s1, s2 = s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)]
-            same = f"두 날에 다 있는 {min(both)}~{max(both)}시만"
     f1, f2 = _stats(s1), _stats(s2)
     diff = f1["평균"] - f2["평균"]
     f = {"기간": f1, "비교 기간": f2, "평균 차이": diff, "평균 차이(%)": round(diff / f2["평균"] * 100, 1),
@@ -187,6 +210,7 @@ def compare(data, a, b, a2=None, b2=None, **_):
              f"| {a}~{b} | {mw(f1['평균'])} | {mw(f1['최대'])}({f1['최대 시각']}) | {mw(f1['최소'])}({f1['최소 시각']}) | {f1['자료 시간']} |",
              f"| {a2}~{b2} | {mw(f2['평균'])} | {mw(f2['최대'])}({f2['최대 시각']}) | {mw(f2['최소'])}({f2['최소 시각']}) | {f2['자료 시간']} |",
              "", f"- 평균 차이 {diff:+,}MW({f['평균 차이(%)']:+.1f}%) · 최대 차이 {f['최대 차이']:+,}MW"]
+    lines += [f"- {same} 견줌"] if same else []
     return f, lines
 
 
@@ -238,12 +262,12 @@ def price(data, a, b, a2=None, b2=None, **_):
                     "까지": "" if v.index.max().dayofyear >= 365 else f"({v.index.max():%m월 %d일}까지)"} for y, v in years]
         lines += ["- 해마다 평균(300일 넘게 있는 해만): " + " · ".join(f"{r['해']}년{r['까지']} {won(r['평균'])}" for r in f["해"])]
     if a2 and b2:
-        s2 = _slice(data.smp["SMP"], a2, b2).dropna()
+        s1, s2, same = pair(data.smp["SMP"], a, b, a2, b2)
         if s2.empty:
             return None, [f"{a2}~{b2}에는 SMP 자료가 없어 견주지 못했습니다."]
-        m = round(float(s2.mean()), 2)
-        f["비교"] = {"평균": m, "차이": round(f["평균"] - m, 2), "자료 시간": int(len(s2))}
-        lines.append(f"- {a2}~{b2} 평균 {won(m)}(자료 {len(s2)}시간) · 앞 기간과의 차이 {f['비교']['차이']:+,.2f}원/kWh")
+        m0, m = round(float(s1.mean()), 2), round(float(s2.mean()), 2)
+        f["비교"] = {"앞 평균": m0, "평균": m, "차이": round(m0 - m, 2), "자료 시간": int(len(s2))} | ({"견준 시각": same} if same else {})
+        lines.append(f"- {a2}~{b2} 평균 {won(m)}(자료 {len(s2)}시간) · 앞 기간과의 차이 {f['비교']['차이']:+,.2f}원/kWh" + (f" · {same} 견줌(앞 기간 평균 {won(m0)})" if same else ""))
     lines.append(f"- 하루 중 가장 비싼 때 {f['가장 비싼 시간대']}시({won(f['가장 비싼 시간대 평균'])}) · "
                  f"가장 싼 때 {f['가장 싼 시간대']}시({won(f['가장 싼 시간대 평균'])}) — 시간대별 평균")
     return f, lines
@@ -390,6 +414,28 @@ def asked_part(question):
     return name, *PARTS[name]
 
 
+GROUPS = {"요일": r"(?<![월화수목금토일])요일", "계절": r"계절",
+          "달": r"(?:무슨|어느|어떤|쓰는|쓴|썼던|싼|쌌던|비싼|비쌌던|높은|낮은|적은|많은)\s*달(?=[은이\s?.!]|$)|몇\s*월|월별|달마다|달별|매달"}
+SEASONS = ["봄", "여름", "가을", "겨울"]
+
+
+def asked_group(question):
+    """「무슨 요일」 「월별」 「어느 계절」처럼 갈래끼리 견주는 물음이면 그 갈래 이름, 아니면 빈 문자열."""
+    return next((k for k, p in GROUPS.items() if re.search(p, question)), "")
+
+
+def by_group(s, name):
+    """갈래마다의 하루 평균 [[이름, 평균], …]. 스무 시간 넘게 있는 날만 쓰고, 날이 모자란 갈래는 뺀다."""
+    day = s.groupby(s.index.normalize()).agg(["mean", "count"])
+    day = day[day["count"] >= 20]["mean"]
+    if day.empty:
+        return []
+    key, least = {"요일": (day.index.dayofweek, 4), "달": (day.index.month, 20), "계절": ((day.index.month % 12) // 3, 60)}[name]
+    label = {"요일": lambda k: f"{WD[k]}요일", "달": lambda k: f"{k}월", "계절": lambda k: SEASONS[(k - 1) % 4]}[name]
+    g = day.groupby(key).agg(["mean", "count"])
+    return [[label(int(k)), round(float(r["mean"]), 2)] for k, r in g.iterrows() if r["count"] >= least]
+
+
 def best_guess(data):
     """자정 예측에서 고친 시간은 고친 값으로 바꾼 것."""
     return data.fixed["예측"].combine_first(data.model) if len(data.fixed) else data.model
@@ -412,6 +458,11 @@ def run(question, steps, data):
             if f and use:
                 f["하루의 한때"] = f"{use[0]}({use[1]}~{use[2]}시)"
                 lines = [f"{f['하루의 한때']}만 본 값입니다.", ""] + lines
+            group = asked_group(question) if st["종류"] in ("요약", "가격") and not st["비교_시작"] else ""
+            if f and group:
+                price_ = st["종류"] == "가격"
+                f["갈래"] = {"이름": group, "값": by_group(_slice(data.smp["SMP"] if price_ else data.demand, st["시작"], st["끝"]).dropna(), group)}
+                lines += ["", f"| {group} | 평균 |", "| --- | --- |"] + [f"| {k} | {won(v) if price_ else mw(v)} |" for k, v in f["갈래"]["값"]]
             h = asked_hour(question)
             src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": best_guess(data), "가격예측": data.price_model,
                    "며칠예측": data.week["예측"] if len(data.week) else None}.get(st["종류"])

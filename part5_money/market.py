@@ -48,7 +48,8 @@ def state(s):
             "1달(%)": since(months=1), "3달(%)": since(months=3), "1년(%)": since(years=1), "3년(%)": since(years=3),
             "올해(%)": round(float(now / prev.iloc[-1] - 1) * 100, 1) if len(prev) else None,
             "1년 최고": round(float(year.max()), 2), "최고에서(%)": round(float(now / year.max() - 1) * 100, 1),
-            "1년 최저": round(float(year.min()), 2),
+            "1년 최고 날": str(year.idxmax().date()), "1년 최저": round(float(year.min()), 2), "1년 최저 날": str(year.idxmin().date()),
+            "처음": str(s.index[0].date()), "통틀어 최고": [str(s.idxmax().date()), round(float(s.max()), 2)], "통틀어 최저": [str(s.idxmin().date()), round(float(s.min()), 2)],
             "하루 흔들림(%)": round(float(s.pct_change().iloc[-60:].std()) * 100, 2),
             "달마다": {str(k): round(float(v), 2) for k, v in s.groupby(s.index.to_period("M")).last().items()}}
 

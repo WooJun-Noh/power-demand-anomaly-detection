@@ -13,7 +13,7 @@ import pandas as pd
 from ..sources.base import now_kst
 from . import data as data_mod
 from . import words
-from .analyses import _slice, run
+from .analyses import _slice, pair, run
 from .easy import finish
 from .left import lead
 from .money import reply as money_reply
@@ -41,6 +41,10 @@ def chart(st, f, data):
     if not f:
         return None
     k, a, b = st["종류"], st["시작"], st["끝"]
+    if len(f.get("갈래", {}).get("값", [])) > 1:
+        g, price = f["갈래"], k == "가격"
+        return {"꼴": "막대", "제목": f"{g['이름']}마다의 평균 {'SMP' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": [r[0] for r in g["값"]],
+                "값": [{"이름": "평균", "y": [round(r[1], 2 if price else None) for r in g["값"]]}]}
     if k == "요약":
         return _line("전국 전력수요", "MW", {"수요": _slice(data.demand, a, b)})
     if k == "이상":
@@ -51,7 +55,7 @@ def chart(st, f, data):
         return g
     if k == "비교":
         name = {n: f"{x}~{y}" for n, (x, y) in enumerate([(a, b), (st["비교_시작"], st["비교_끝"])])}
-        by = [_slice(data.demand, x, y).dropna() for x, y in [(a, b), (st["비교_시작"], st["비교_끝"])]]
+        by = pair(data.demand, a, b, st["비교_시작"], st["비교_끝"])[:2]
         by = [s.groupby(s.index.hour).mean().reindex(range(24)) for s in by]
         return {"꼴": "선", "제목": "하루 시간대별 평균 수요", "단위": "MW", "x": [f"{h}시" for h in range(24)],
                 "값": [{"이름": name[n], "y": _vals(s)} for n, s in enumerate(by)]}
@@ -67,7 +71,7 @@ def chart(st, f, data):
     if k == "가격":
         if "비교" in f:
             name = [f"{a}~{b}", f"{st['비교_시작']}~{st['비교_끝']}"]
-            by = [_slice(data.smp["SMP"], x, y).dropna() for x, y in [(a, b), (st["비교_시작"], st["비교_끝"])]]
+            by = pair(data.smp["SMP"], a, b, st["비교_시작"], st["비교_끝"])[:2]
             return {"꼴": "선", "제목": "하루 시간대별 평균 SMP", "단위": "원/kWh", "x": [f"{h}시" for h in range(24)],
                     "값": [{"이름": n, "y": _vals(s.groupby(s.index.hour).mean().reindex(range(24)), 2)} for n, s in zip(name, by)]}
         return _line("SMP(육지)", "원/kWh", {"SMP": _slice(data.smp["SMP"], a, b)}, 2)
@@ -120,6 +124,7 @@ def human(text, today, near=False):
         y = "" if int(m[1]) == today.year else f"{m[1]}년 "
         return f"{y}{int(m[2])}월 {int(m[3])}일" + (f" {int(m[4])}시" if m[4] else "")
     text = re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
+    text = re.sub(r"(?<![가-힣])(어제|오늘|내일)에(?= \d+시)", r"\1", text)
     return re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
 
 
@@ -138,14 +143,23 @@ def reply(question, data, today):
     return r | {"풀이": [human(x, today) for x in r["풀이"]]} if r["됨"] else r
 
 
+def waiting(plan, data, today):
+    """오늘의 실제 수요를 물었는데 아직 한 시간도 안 들어왔으면(자정 직후) 그 말. 아니면 빈 문자열."""
+    s = data.demand.dropna()
+    if not any(st["종류"] in ("요약", "비교", "이상") and st["시작"] == str(today) for st in plan["분석"]) or s.empty or s.index[-1].date() >= today:
+        return ""
+    return f"오늘 실제로 쓴 양은 아직 들어오지 않았습니다. 가장 최근 값은 {s.index[-1]:%Y-%m-%d %H}시 {s.iloc[-1]:,.0f}MW입니다. "
+
+
 def _power(question, data, today):
     """전력 질문의 (답, 쓴 분석들)."""
     plan = RulePlanner().plan(question, data, today)
     if not plan["답할_수_있음"]:
         return {"됨": False, "답": plan["못_하는_이유"]}, []
     steps, notes = check(plan, data)
+    wait = waiting(plan, data, today)
     if not steps:
-        return {"됨": False, "답": human(no_data(plan, data), today)}, []
+        return {"됨": False, "답": human(wait.strip() or no_data(plan, data), today, bool(wait))}, []
     question = words.spell(question)
     sections = run(question, steps, data)
     read = []
@@ -155,7 +169,7 @@ def _power(question, data, today):
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
     charts = [c | {"제목": human(c["제목"], today)} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
+    return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}, [st["종류"] for st in steps]
 
 
