@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from cafe import answer, shops
+from cafe import answer, run, shops
 from cafe import survival as sv
 
 
@@ -105,6 +105,11 @@ class Answer(unittest.TestCase):
         self.assertIn("오래", answer.verdict(a))
         self.assertIn("빨리", answer.verdict(b))
         self.assertIn("알 수 없습니다", answer.verdict(small))
+
+    def test_table_has_every_place(self):
+        t = run.table({**self.r, "아직 없는 자료": []})
+        self.assertEqual(t.count("| 구월") + t.count("| 간석"), 3)
+        self.assertIn("표본 적음", t)
 
     def test_finds_place(self):
         names = lambda q: [r["동"] for r in answer.find(self.r, self.shares, q)[0]]

@@ -1,0 +1,59 @@
+# 인허가 자료가 새로 들어올 때마다 카페가 남는 비율을 다시 셈해 비공개 저장소(STORE)의 cafe 브랜치에 쌓는다(cafe/).
+# 이 실행의 기록은 누구나 보므로 가게 수만 찍고, 동네 결과와 질문의 답은 찍지 않는다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
+
+name: cafe
+
+on:
+  workflow_run:
+    workflows: [licenses]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cafe
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STORE: ${{ github.repository_owner }}/business-data
+      STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+    steps:
+      - name: 비공개 여부 확인
+        run: |
+          if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ]; then
+            echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas pyproj
+
+      - name: 자료 가져오기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for b in licenses tables; do
+            git clone -q --depth 1 --branch "$b" "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" "in/$b"
+          done
+          gh release download realty-data --pattern 28.tar --dir in
+          mkdir in/homes && tar xf in/28.tar -C in/homes
+
+      - name: 셈하기
+        run: python -m cafe.run --licenses in/licenses --tables in/tables --homes in/homes --out out
+
+      - name: 올리기
+        run: |
+          cd out && git init -q -b cafe && git add -A
+          git commit -qm "cafe: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          git push -q --force "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" cafe
