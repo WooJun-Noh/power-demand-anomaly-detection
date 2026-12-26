@@ -1,0 +1,70 @@
+# 동네마다 인구 · 가게 · 일자리 표를 만들어 비공개 저장소(STORE)의 tables 브랜치에 쌓는다(places/).
+# 날마다 돌며 새로 나온 달과 아직 없는 지난 달을 조금씩 채운다. 다 차면 새 달이 나올 때만 받는다.
+# 이 실행의 기록은 누구나 보므로 줄 수만 찍는다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
+
+name: places
+
+on:
+  schedule:
+    - cron: "20 20 * * *"  # 05:20 KST
+    - cron: "50 2 * * *"   # 11:50 KST. 예약이 빠지는 날이 있어 한 번 더
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "population · work · stores 중 하나만(비우면 모두)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: places
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      STORE: ${{ github.repository_owner }}/business-data
+      STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - name: 비공개 여부 확인
+        run: |
+          if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ]; then
+            echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas
+
+      - name: tables 브랜치 열기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir tables && cd tables && git init -q -b tables
+          git remote add origin "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
+          # 브랜치가 없는 것과 못 받은 것을 가른다
+          heads=$(git ls-remote --heads origin)
+          if grep -q 'refs/heads/tables$' <<< "$heads"; then
+            git fetch -q --depth 1 origin tables && git reset -q --hard FETCH_HEAD
+          fi
+
+      - name: 받아서 표 만들기
+        run: |
+          ARGS=(--root tables)
+          if [ -n "$ONLY" ]; then ARGS+=(--only "$ONLY"); fi
+          python -m places.run "${ARGS[@]}"
+
+      - name: 올리기
+        if: always()
+        run: |
+          cd tables && git add -A
+          if git diff --cached --quiet; then echo "새 표 없음"; exit 0; fi
+          git commit -qm "places: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          git push -q origin tables
