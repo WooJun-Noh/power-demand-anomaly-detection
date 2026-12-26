@@ -128,7 +128,8 @@ async function boot() {
     if (waiting) { const q = waiting; waiting = null; show(q); }
   } catch (e) {
     dead = true;
-    say(`계산 도구를 불러오지 못해 답할 수 없습니다(${e.message}). 새로고침해 보십시오.`, true);
+    console.error(e);  // 파이썬 오류는 수십 줄이라 화면에는 까닭만 적는다
+    say("계산 도구를 불러오지 못해 답할 수 없습니다. 인터넷 연결을 확인하고 새로고침해 보십시오.", true);
   }
 }
 
