@@ -53,6 +53,11 @@
     padding: 8px 10px; font-size: .84rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; z-index: 2; }
   .tip b { font-variant-numeric: tabular-nums; }
   .scroll { overflow-x: auto; }
+  .more { display: none; text-align: right; }
+  .scroll.wide + .more { display: block; }
+  .scroll.wide td:first-child, .scroll.wide th:first-child { position: sticky; left: 0; background: var(--panel); }
+  td.note { white-space: normal; }
+  @media (max-width: 600px) { table { font-size: .84rem; } th, td { padding: 6px 7px; } }
   table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
   td.num, th.num { text-align: right; }
@@ -175,20 +180,31 @@ async function load() {
   if (warn.length) { text += " · ⚠ " + warn.join(" · "); $("status").classList.add("err"); }
   $("status").textContent = text;
   const ans = DATA["답"] || [];
-  if (ans.length) $("answers").innerHTML = ans.map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].slice(0, 16))}</span></li>`).join("");
+  if (ans.length) $("answers").innerHTML = ans.filter((a, i) => ans.findIndex(b => b["질문"] === a["질문"]) === i).map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].replace(/^\d{4}-(\d\d)-(\d\d)-(\d\d)(\d\d)-.*$/, (_, m, d, h, n) => `${+m}월 ${+d}일 ${h}:${n}에 답함`))}</span></li>`).join("");
   if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; return; }
-  tiles(); forecast(); chart(); segTable(); hourTable(); dayTable();
+  tiles(); forecast(); chart(); segTable(); hourTable(); dayTable(); wide();
 }
+
+/* 표가 화면보다 넓으면 옆으로 밀 수 있다고 알린다 */
+function wide() {
+  document.querySelectorAll(".scroll").forEach(s => {
+    if (!s.nextElementSibling || !s.nextElementSibling.classList.contains("more")) s.insertAdjacentHTML("afterend", '<p class="note more">표를 옆으로 밀면 더 보입니다.</p>');
+    s.classList.toggle("wide", s.scrollWidth > s.clientWidth + 1);
+  });
+}
+// 같은 요일 자료가 3주 모이기 전에는 하루도 판정하지 못한다. 그때 「이상 0」이라고 하면 살펴보고 이상이 없었다는 말로 읽힌다
+const judgedDays = () => DATA["날"].filter(d => d["판정불가"] < 24).length;
+const NOT_YET = "아직 하루도 판정하지 못했습니다. 견줄 같은 요일 자료가 3주 모이면 시작합니다.";
 
 function tiles() {
   const days = DATA["날"], last = days[days.length - 1];
   const full = [...days].reverse().find(d => d["자료"] === 24) || last;
   const anomalies = days.reduce((a, d) => a + d["이상"], 0);
-  const judged = days.filter(d => d["판정불가"] < 24).length;
+  const judged = judgedDays();
   const t = [
     { k: `${dayLabel(full["날짜"])} 최대`, n: `${fmt(full["최대"])}`, s: `MW · ${full["최대시"]}시 · 자료 ${full["자료"]}/24시간` },
     { k: `${dayLabel(full["날짜"])} 평균`, n: `${fmt(full["평균"])}`, s: `MW · 최소 ${fmt(full["최소"])}MW` },
-    { k: `최근 ${days.length}일 이상 시간`, n: `${anomalies}`, s: `시간 · 구간 ${DATA["구간"].filter(g => g["분류"] === "이상").length}개` },
+    { k: `최근 ${days.length}일 이상 시간`, n: judged ? `${anomalies}` : "–", s: judged ? `시간 · 구간 ${DATA["구간"].filter(g => g["분류"] === "이상").length}개` : "아직 판정 전" },
     { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 3주가 모인 날부터" : "같은 요일 자료가 3주 모이면 시작" },
   ];
   $("tiles").innerHTML = t.map(x => `<div class="tile"><div class="k">${esc(x.k)}</div><div class="n">${esc(x.n)}</div><div class="s">${esc(x.s)}</div></div>`).join("");
@@ -363,7 +379,7 @@ function niceStep(raw) {
 function segTable() {
   const segs = DATA["구간"].slice().reverse();
   $("segPanel").hidden = false;
-  if (!segs.length) { $("segTable").innerHTML = `<tr><td class="note">최근 ${DATA["날"].length}일에 평소와 2.5표준편차 넘게 다른 구간이 없었습니다.</td></tr>`; return; }
+  if (!segs.length) { $("segTable").innerHTML = `<tr><td class="note">${judgedDays() ? `최근 ${DATA["날"].length}일 가운데 판정한 ${judgedDays()}일에 평소와 2.5표준편차 넘게 다른 구간이 없었습니다.` : NOT_YET}</td></tr>`; return; }
   $("segTable").innerHTML = `<thead><tr><th>날짜</th><th>시간</th><th>분류</th><th>방향</th><th class="num">최대 z(절댓값)</th><th>판정</th><th>이유</th></tr></thead><tbody>`
     + segs.map(s => {
       const a = parseT(s["시작"]), b = parseT(s["끝"]);
@@ -377,7 +393,7 @@ function segTable() {
 
 function hourTable() {
   const segs = DATA["시각별만 구간"];
-  if (!segs) return;  // 옛 요약 파일
+  if (!segs || !judgedDays()) return;  // 옛 요약 파일이거나 아직 판정 전
   $("hourPanel").hidden = false;
   if (!segs.length) { $("hourTable").innerHTML = `<tr><td class="note">최근 ${DATA["날"].length}일에 시각별 방식에서만 「이상」인 시간이 없었습니다.</td></tr>`; return; }
   $("hourTable").innerHTML = `<thead><tr><th>날짜</th><th>시간</th><th>방향</th><th class="num">시각별 z(절댓값)</th><th>판정</th></tr></thead><tbody>`
@@ -393,7 +409,7 @@ function dayTable() {
   const rep = new Set(DATA["보고서"]);
   $("dayPanel").hidden = false;
   $("dayTable").innerHTML = `<thead><tr><th>날짜</th><th class="num">최대(MW)</th><th class="num">최소(MW)</th><th class="num">평균(MW)</th><th class="num">자료</th><th class="num">이상 시간</th><th>판정</th><th>보고서</th></tr></thead><tbody>`
-    + DATA["날"].slice().reverse().map(d => `<tr><td>${dayLabel(d["날짜"])}${d["공휴일"] ? ` <span class="tag">${esc(d["공휴일"])}</span>` : ""}</td>`
+    + DATA["날"].slice().reverse().map(d => `<tr><td>${dayLabel(d["날짜"])}${d["공휴일"] ? ` <span class="tag">${esc(d["공휴일"].replace("기독탄신일", "크리스마스"))}</span>` : ""}</td>`
       + `<td class="num">${fmt(d["최대"])}</td><td class="num">${fmt(d["최소"])}</td><td class="num">${fmt(d["평균"])}</td>`
       + `<td class="num">${d["자료"]}/24</td><td class="num">${d["판정불가"] === 24 ? "–" : d["이상"]}</td>`
       + `<td>${d["판정불가"] === 24 ? "판정 불가" : esc(d["판정"])}</td>`
@@ -405,7 +421,7 @@ document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click"
   document.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
   if (DATA) draw();
 }));
-let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(), drawForecast()), 150); });
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(), drawForecast(), wide()), 150); });
 load();
 </script>
 </body>

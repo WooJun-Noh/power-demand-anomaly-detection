@@ -1,0 +1,52 @@
+// 처음 온 사람처럼 휴대폰 크기로 공개 화면을 써 본다.
+// node walk.cjs <찍은 그림을 둘 폴더> [질문 파일(한 줄에 하나)] [주소]
+const { chromium, devices } = require("playwright");
+const { execFileSync } = require("child_process");
+const fs = require("fs");
+const [out, qfile, base = "https://woojun-noh.github.io/power-demand-anomaly-detection/"] = process.argv.slice(2);
+fs.mkdirSync(out, { recursive: true });
+const log = (...a) => console.log(...a);
+(async () => {
+  const b = await chromium.launch();
+  const c = await b.newContext({ ...devices["Galaxy S9+"], locale: "ko-KR", timezoneId: "Asia/Seoul" });
+  // 컨테이너의 브라우저는 pypi 인증서를 거부해 curl로 대신 받는다
+  await c.route(/pypi\.org|pythonhosted\.org/, async r => {
+    const u = r.request().url();
+    try {
+      const body = execFileSync("curl", ["-sSfL", "-H", "Accept: application/vnd.pypi.simple.v1+json", u], { maxBuffer: 1 << 28 });
+      r.fulfill({ body, headers: { "access-control-allow-origin": "*", "content-type": /simple/.test(u) ? "application/vnd.pypi.simple.v1+json" : "application/octet-stream" } });
+    } catch (e) { r.abort(); }
+  });
+  const p = await c.newPage();
+  p.on("console", m => m.type() === "error" && log("[콘솔 오류]", m.text().slice(0, 300)));
+  p.on("pageerror", e => log("[화면 오류]", e.message));
+  p.on("response", r => r.status() >= 400 && log("[못 받음]", r.status(), r.url()));
+  const wide = async n => { const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); if (w[0] > w[1] + 1) log(`[옆으로 넘침] ${n}`, w); };
+  for (const [name, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["첫화면", ""]]) {
+    await p.goto(base + path, { waitUntil: "networkidle", timeout: 90000 }).catch(e => log("[열기]", name, e.message.split("\n")[0]));
+    await p.screenshot({ path: `${out}/${name}.png`, fullPage: true, scale: "css" });
+    await wide(name);
+    log(`\n===== ${name}\n` + (await p.innerText("body")).replace(/\n{2,}/g, "\n").slice(0, 5000));
+  }
+  const tabs = await p.$$eval("#tabs button", a => a.map(x => x.textContent));
+  for (const t of tabs) {
+    await p.click(`#tabs button:text-is("${t}")`);
+    await p.waitForTimeout(700);
+    for (const s of await p.$$("#asks details:not([hidden]) > summary, #cards details.day > summary")) { await s.click(); await p.waitForTimeout(250); }
+    await p.waitForTimeout(500);
+    await wide(t);
+    await p.screenshot({ path: `${out}/탭_${t}.png`, fullPage: true, scale: "css" });
+    log(`\n===== 탭 ${t}\n` + (await p.innerText("main")).replace(/\n{2,}/g, "\n"));
+  }
+  for (const [i, q] of (qfile ? fs.readFileSync(qfile, "utf8").split("\n").map(s => s.trim()).filter(Boolean) : []).entries()) {
+    const t = Date.now();
+    await p.fill("#q", q); await p.press("#q", "Enter");
+    const a = p.locator("#mine article").first();
+    let last = "", still = 0;
+    for (let k = 0; k < 400 && still < 4; k++) { await p.waitForTimeout(150); const x = await a.innerText(); still = x === last && !/받는 중|읽는 중|계산(?:하는)? 중|셈하는/.test(x) && x.length > q.length + 5 ? still + 1 : 0; last = x; }
+    log(`\n### ${i + 1}. ${last.replace(/\n{2,}/g, "\n")}\n(${((Date.now() - t) / 1000).toFixed(1)}초)`);
+    if (i < 3) await a.screenshot({ path: `${out}/답${i + 1}.png` });
+    await wide(q);
+  }
+  await b.close();
+})();

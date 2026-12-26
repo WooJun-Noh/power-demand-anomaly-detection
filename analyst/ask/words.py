@@ -58,6 +58,7 @@ def holiday(name, year):
 def _holidays(q, today, days):
     """공휴일 이름을 날짜로. 해를 말하지 않으면 자료가 있는 가장 최근 것."""
     said = re.search(r"20\d\d(?=년)", re.sub(r"작년|지난해", f"{today.year - 1}년", q))
+    alone = re.search(r"비교|대비|차이|보다|비해", q) and len(re.findall("|".join(HOLIDAY), q)) == 1 and not re.search(r"올해|금년|이번|오늘|어제|그제|최근|요즘|지난\s*주|\d+\s*월|평소", q)
     for pat, name in HOLIDAY.items():
         def put(m):
             near = {"작년": 1, "지난해": 1, "올해": 0, "금년": 0}
@@ -65,6 +66,9 @@ def _holidays(q, today, days):
             for y in years:
                 got = holiday(name, y)
                 if got and (len(years) == 1 or (got[1] <= today and got[0] in days)):
+                    now = m["y"] in ("작년", "지난해") and alone and holiday(name, today.year)
+                    if now and now[1] <= today and now[0] in days:  # 견줄 다른 쪽을 말하지 않았으면 올해의 같은 날이다
+                        return f" {_span(*now)} 비교 {_span(*got)} "
                     return f" {_span(*got)} "
             return m[0]
         q = re.sub(rf"(?:(?P<y>20\d\d년|작년|지난해|올해|금년)에?\s*)?(?:{pat})", put, q)
@@ -169,7 +173,7 @@ def plain(q, today, demand, smp):
 
 
 # 계획기의 NOUN · VERB에 더해 알아듣는 말
-MORE = (r"퍼센트|편(?:이|인)?|갈수록|실제|흐름|역대|기록|폭염|한파|무더위|한여름|한겨울|점점|계속|아직|벌써|거의|혹시|대략|대충|잘|좀|딱|"
+MORE = (r"퍼센트|이렇게|그렇게|이만큼|그만큼|편(?:이|인)?|갈수록|실제|흐름|역대|기록|폭염|한파|무더위|한여름|한겨울|점점|계속|아직|벌써|거의|혹시|대략|대충|잘|좀|딱|"
         r"(?:같아|같은|같|뭐로|뭘로|뭔|돌렸|돌리|돌아|떨어지|떨어진|떨어졌|커|작아|싸지|싸졌|비싸지|비싸졌|오를|내릴|줄어|늘어|추워|더워|추워지|더워지|괜찮|이랬|그랬|찍|넘|걸리|들었|드는|들어)\w*")
 
 

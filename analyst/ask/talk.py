@@ -1,11 +1,16 @@
 """분석으로 가기 전에 답할 것: 인사와 쓰는 법, 낱말 뜻, 지난 날씨. 아니면 None을 돌려준다."""
 
 import re
+from datetime import timedelta
+
+import pandas as pd
 
 from . import words
 from .easy import HOME_ASKS, POWER_ASKS, STOCK_ASKS
 
-HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*)"
+HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
+MADE = r"(?:이거|이건|여기|여긴|너|넌|너는|이\s*(?:사이트|화면|앱))?\s*(?:누가|누구가|어디서|언제)\s*(?:만들|만든|운영)\S*(?:\s*(?:거|것)\S*)?"
+FROM = r"(?:자료|데이터|숫자|값|출처)\S*\s*(?:어디|뭐|출처|믿)\S*(?:\s*\S+)?"
 CAN = r"(?:여기|여긴|여기서|여기선|너|넌|너는|이거|이건)?\s*(?:뭐|뭘|무엇을?|무슨|어떤|어떻게)\s*(?:(?:것|거|걸|질문)을?\s*)?(?:물어|물을|질문|할\s*수|답할|해\s*줄|알려\s*줄|써|쓰는)[^전]*"
 TERMS = [  # (낱말, 뜻, 이어서 물을 것)
     (r"SMP|도매\s*가격|계통\s*한계\s*가격", "도매가격(SMP)은 발전소가 전기를 팔 때 받는 값입니다. 시간마다 달라지고, 집에서 내는 전기요금과는 다릅니다. 여기서는 제주를 뺀 육지 값을 씁니다.",
@@ -20,8 +25,9 @@ TERMS = [  # (낱말, 뜻, 이어서 물을 것)
     (r"코스닥", "코스닥은 코스닥시장에 오른 회사들의 주가를 하나로 묶어 나타낸 지수입니다.", STOCK_ASKS),
 ]
 MEAN = r"\s*(?:이라는\s*게|라는\s*게|이란|란|이|가|은|는|의)?\s*(?:뭐|뭔|무슨\s*(?:뜻|말)|무엇|뜻|의미)(?!\s*때문)[가-힣\s]*[?.!~]*"
+PAIR = r"비교|보다|비해|대비|차이"
 WEATHER = r"날씨|기온|온도|추[워운웠울]|춥|더[워운웠울]|덥|일조|햇[빛볕]"
-OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광|비교|보다|평소"
+OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광"
 AHEAD = r"내일|낼|모레|글피|다음|이번\s*주말|앞으로|예보|[추더]울까|올까|(?:추워|더워)질"
 NO_FORECAST = "날씨 예보는 모으지 않습니다. 지나간 날의 평균기온과 햇빛이 난 시간만 있습니다."
 
@@ -49,8 +55,10 @@ def weather(question, data, today):
         ps = _periods(q, today, last)
     except ValueError:
         return None
-    if len(ps) > 1:
-        return None
+    if re.search(r"평소|평년|예년|보통", question):
+        return {"됨": False, "답": "평년 기온 자료는 없습니다. 「이번 겨울 작년보다 추워?」처럼 작년 같은 때와는 견줄 수 있습니다."}
+    if re.search(PAIR, question) or len(ps) > 1:
+        return colder(q, ps, w, today)
     a, b = ps[0] if ps else (last, last)
     d = w[str(a):str(b)]
     if d.empty:
@@ -75,11 +83,55 @@ def weather(question, data, today):
     return _ok(text + few, read, ["추운 날 전기를 더 써?"], 그래프=[chart], **credit)
 
 
+def colder(q, ps, w, today):
+    """두 때의 기온을 견준다. 한쪽만 말했으면 한 해 전(지난해를 말했으면 올해)의 같은 날들과 견준다."""
+    from .planner import _year_back
+    if len(ps) > 2 or not ps and not re.search(r"작년|지난해|20\d\d년", q):
+        return {"됨": False, "답": "언제와 언제를 견줄지 읽지 못했습니다. 예: 「이번 겨울 작년보다 추워?」"}
+    if len(ps) == 2:
+        one, two = (w[str(a):str(b)]["기온"] for a, b in ps)
+        same = False
+    else:
+        last = w.index.max().date()
+        a, b = ps[0] if ps and (ps[0][1] - ps[0][0]).days < 200 else (last - timedelta(days=13), last)
+        if b.year < today.year:
+            a, b = (d.replace(year=d.year + 1, day=min(d.day, 28) if d.month == 2 else d.day) for d in (a, b))
+        one = w[str(a):str(b)]["기온"]
+        before = {t: w["기온"].get(pd.Timestamp(_year_back(t.date()))) for t in one.index}
+        one = one[[t for t in one.index if before[t] is not None]]
+        two = pd.Series({pd.Timestamp(_year_back(t.date())): before[t] for t in one.index}, dtype=float)
+        same = True
+    if one.empty or two.empty:
+        return {"됨": False, "답": f"견줄 두 때의 날씨 자료가 모두 있지는 않습니다. 올해 날씨는 {(w[w.index.year == today.year].index.min()):%Y-%m-%d}부터 있습니다." if (w.index.year == today.year).any() else "올해 날씨 자료가 아직 없습니다."}
+    gap = one.mean() - two.mean()
+    if re.search(r"더[워운웠울]|덥", q):
+        word = "더웠" if gap > 0 else "덜 더웠"
+    elif re.search(r"추[워운웠울]|춥", q):
+        word = "추웠" if gap < 0 else "덜 추웠"
+    else:
+        word = "높았" if gap > 0 else "낮았"
+    span = lambda s: f"{s.index[0]:%Y-%m-%d}" + (f"~{s.index[-1]:%Y-%m-%d}" if len(s) > 1 else "")  # noqa: E731
+    then = "작년 같은 " + ("날들" if len(one) > 1 else "날") if same and one.index[0].year == today.year else span(two)
+    how = "과 비슷했" if abs(gap) < .3 else f"보다 평균 {abs(gap):.1f}°C {word}"
+    text = f"{span(one)}은 {then}{how}습니다. 전국 평균기온은 {one.mean():.1f}°C와 {two.mean():.1f}°C입니다."
+    if same and len(one) > 1:
+        text += f" 두 해에 하루치 자료가 다 있는 {len(one)}일만 견주었습니다."
+    elif not same and max(len(one), len(two)) > 1:
+        text += f" 자료가 있는 {len(one)}일과 {len(two)}일의 평균입니다."
+    return _ok(text, f"날씨 비교 {span(one)}, {span(two)}", ["추운 날 전기를 더 써?"], 메모=["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점 평균"])
+
+
 def reply(question, data, today):
     q = question.strip()
     if re.fullmatch(rf"(?:{HELLO}|{CAN})[\s?.!~]*", q, re.I):
         return _ok("전기, 집값, 주가를 물어보실 수 있습니다. 모아 둔 공공데이터로 계산해 답하고, 자료에 없는 것은 없다고 말합니다. 아래 질문을 눌러 보십시오.",
                    "쓰는 법", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
+    if re.fullmatch(rf"{MADE}[\s?.!~]*", q):
+        return _ok("시리우스넛은 한 사람이 만들고 있는 개인 프로젝트입니다. 전력거래소, 기상청, 국토교통부, 금융위원회가 공개한 자료를 날마다 모아 직접 계산해 답합니다. 코드는 GitHub에 공개되어 있습니다.",
+                   "만든 곳", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
+    if re.fullmatch(rf"{FROM}[\s?.!~]*", q):
+        return _ok("전기는 한국전력거래소, 날씨는 기상청, 집값은 국토교통부 아파트 실거래가, 주가지수는 금융위원회가 공개한 자료입니다. 답마다 아래에 출처와 언제까지 모은 자료인지 적습니다. 예측만 직접 만든 모델이 냅니다.",
+                   "자료의 출처", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     for name, text, asks in TERMS:
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
