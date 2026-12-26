@@ -130,7 +130,7 @@ def _pair(ps, q, r):
         text += "1㎡ 값은 " + ", ".join(f"{x[0]} {x[2]:,}만 원" for x in (top, *rest) if x[2] is not None) + "입니다."
     text = re.sub(r"(?<=동)(가|는)(?=\s)", lambda m: {"가": "이", "는": "은"}[m[1]], text)
     lines = _table(["곳", "1년", "㎡당(만 원)", "전세가율"], [(x[0], pct(x[1]), "-" if x[2] is None else f"{x[2]:,}", "-" if x[3] is None else f"{x[3]:.0f}%") for x in rows])
-    return _out(text, " · ".join(x[0] for x in rows) + " 견주기", lines, [_bar("1㎡ 값(만 원)" if dear else f"{'전세' if lease else '아파트값'} 1년 변화", "만 원" if dear else "%", [(x[0].split()[-1], x[col]) for x in (top, *rest)])], "집")
+    return _out(text, " · ".join(x[0] for x in rows) + " 견주기", lines, [_bar("1㎡ 값" if dear else f"{'전세' if lease else '아파트값'} 1년 변화", "만 원" if dear else "%", [(x[0].split()[-1], x[col]) for x in (top, *rest)])], "집")
 
 
 def quarter(k):
@@ -276,7 +276,7 @@ def within(r, ds, where, money, q):
     text = (f"{where}에서 84㎡ 안팎 아파트의 가운데값이 {what}인 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. 비싼 곳부터 "
             + ", ".join(f"{d['구']} {d['동']}({eok(d['84㎡(만원)'])})" for d in hit[:5]) + "입니다. "
             "가운데값이라 같은 동에도 더 비싼 집과 더 싼 집이 있습니다. 최근 1년에 팔린 값으로 셈했습니다.")
-    return _out(text, f"{where}에서 {what}인 동", _dong_table(hit), [_bar("84㎡ 안팎 가운데값(만 원)", "만 원", [(d["동"].split()[-1], d["84㎡(만원)"]) for d in hit[:12]])], "집")
+    return _out(text, f"{where}에서 {what}인 동", _dong_table(hit), [_bar("84㎡ 안팎 가운데값", "만 원", [(d["동"].split()[-1], d["84㎡(만원)"]) for d in hit[:12]])], "집")
 
 
 def rank(r, q, rows, where, kind):

@@ -65,8 +65,12 @@ def load_demand(root):
     return hourly
 
 
+WEATHER = ["일조", "기온", "최저", "최고", "강수", "비온곳", "눈쌓인곳", "곳"]
+
+
 def load_weather(root):
-    """날짜 → 전국 평균 일조(시간) · 기온(°C). check_weather.read_asos와 같은 모양."""
+    """날짜 → 전국 평균 일조(시간) · 기온(°C). check_weather.read_asos와 같은 모양에, 지점마다의 하루 최저 · 최고기온을 평균한 것과
+    강수(mm, 지점 평균) · 비나 눈이 기록된 지점 수(비온곳) · 눈이 쌓여 있던 지점 수(눈쌓인곳) · 지점 수(곳)를 더한다."""
     rows = []
     for path in sorted((Path(root) / "raw" / "kma_asos").glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -77,14 +81,18 @@ def load_weather(root):
                 for it in items:
                     rows.append({"stn": str(it.get("stnId", st["stnId"])),
                                      "tm": pd.to_datetime(it["tm"]),
-                                     "ss": _num(it.get("ss")), "ta": _num(it.get("ta"))})
+                                     "ss": _num(it.get("ss")), "ta": _num(it.get("ta")),
+                                     "rn": _num(it.get("rn")), "dsnw": _num(it.get("dsnw"))})
     if not rows:
-        return pd.DataFrame(columns=["일조", "기온"])
+        return pd.DataFrame(columns=WEATHER)
     a = pd.DataFrame(rows).drop_duplicates(["stn", "tm"], keep="last")
     a["일시"] = a["tm"].dt.normalize()
-    per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"), 끝=("tm", "max"))
+    per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"), 끝=("tm", "max"),
+                                         최저=("ta", "min"), 최고=("ta", "max"), 강수=("rn", "sum"), 눈=("dsnw", "max"))  # 비가 없는 시간은 빈 칸으로 온다
     per = per[per["끝"].dt.hour == 23]  # 새벽에 받아 09시까지만 있는 날로 하루 평균을 내면 틀린다
-    return per.groupby("일시")[["일조", "기온"]].mean()
+    per = per.assign(비온곳=per["강수"] > 0, 눈쌓인곳=per["눈"] > 0, 곳=1)
+    day = per.groupby("일시")
+    return day[["일조", "기온", "최저", "최고", "강수"]].mean().join(day[["비온곳", "눈쌓인곳", "곳"]].sum())[WEATHER]
 
 
 def load_smp(root):
