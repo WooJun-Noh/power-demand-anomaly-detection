@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전력수요 매일 보고 — Siriusnaut</title>
 <meta name="description" content="공공데이터로 매시간 모은 전국 전력수요를 앞 4주 같은 요일·같은 시각과 견줘, 평소와 다르게 쓴 시간과 매일 보고서를 보여 줍니다.">
+<link rel="stylesheet" href="nav.css">
 <style>
   .viz-root {
     color-scheme: light;
@@ -62,18 +63,14 @@
   .status { color: var(--sub); }
   .status.err { color: var(--series-2); }
   a { color: var(--accent); }
-  .brand { background: #1b3fd8; color: #fff; }
-  .brand div { max-width: 1000px; margin: 0 auto; padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .brand a { color: #fff; text-decoration: none; }
-  .brand b { font-size: 1.2rem; letter-spacing: -0.03em; }
-  .brand span { font-size: .88rem; }
-  .brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 3px; }
+  .brand { --wide: 1000px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div class="viz-root">
-<header class="brand"><div><a href="../"><b>Siriusnaut</b></a><a href="../"><span>첫 화면</span></a></div></header>
+<header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
+  <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html" aria-current="page">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
 <main>
   <h1>전력수요 매일 보고</h1>
   <p class="lead">공공데이터포털에서 매시간 전국 전력수요를 모아, 앞 4주 같은 요일·같은 시각과 견줘 평소와 다르게 쓴 시간을 찾습니다. 매일 아침 어제 보고서를 냅니다.</p>
@@ -121,9 +118,8 @@
   </section>
 
   <section class="panel" aria-labelledby="h-ask">
-    <h2 id="h-ask">질문과 답</h2>
-    <p><a href="ask.html"><b>질문 화면 열기</b></a></p>
-    <p class="note">「어제 오후 3시 수요는?」 「작년 여름과 겨울 비교」처럼 적으면 바로 답과 그래프가 나옵니다. 아래는 저장소의 <a id="askLink" href="#">ask 실행</a>으로 남긴 답입니다.</p>
+    <h2 id="h-ask">저장소에 남긴 답</h2>
+    <p class="note">궁금한 것은 <a href="../">묻기</a>에서 바로 물을 수 있습니다. 아래는 저장소의 <a id="askLink" href="#">ask 실행</a>으로 남긴 답입니다.</p>
     <ul id="answers"><li class="note">아직 질문이 없습니다.</li></ul>
   </section>
 
@@ -133,7 +129,6 @@
       <li>수요: 한국전력거래소 「오늘전력수급현황」 5분 값을 시간마다 평균(한 시간 12개 중 9개 미만이면 비움). 날씨: 기상청 ASOS 97개 지점 평균.</li>
       <li>판정은 detect.py 방법 A(같은 요일·같은 시각 중앙값 기준선, |z| ≥ 2.5, 공휴일은 따로). 비교할 같은 요일이 3주 모이기 전까지는 「판정 불가」입니다.</li>
       <li>자료는 GitHub Actions가 저장소의 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection/tree/data">data 브랜치</a>에 쌓고, 이 화면은 그 요약(dashboard/summary.json)만 읽습니다.</li>
-      <li>CSV를 직접 넣어 진단하는 화면은 <a href="./">여기</a>에 있습니다.</li>
     </ul>
   </section>
 </main>

@@ -176,6 +176,12 @@ def _has(s, a, b):
     return len(s) > 0 and not s[str(a):str(b)].empty
 
 
+def _weekdays(data, a, b):
+    """수요와 기온이 다 있는 평일."""
+    days = data.weather["기온"].dropna()[str(a):str(b)].index
+    return [d for d in days if d.dayofweek < 5 and _has(data.demand.dropna(), d.date(), d.date())]
+
+
 def _iso(s):
     y, m, d = s.split("-")
     return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
@@ -346,6 +352,12 @@ class RulePlanner:
             kind = "비교" if kind == "요약" else kind
             gap = b.year - a.year
             ps = [(a.replace(year=y), b.replace(year=y + gap)) for y in years]
+        if kind == "날씨관계" and not found and len(_weekdays(data, *ps[0])) < 10:  # 최근 자료가 모자라면 견줄 만한 지난 철을 본다
+            for y in range(today.year, today.year - 3, -1):
+                season = (date(y, 6, 1), date(y, 8, 31)) if re.search(r"더[워운웠울]|덥", q) else (date(y, 1, 1), _month_range(y, 2)[1])
+                if len(_weekdays(data, *season)) >= 10:
+                    ps = [season]
+                    break
         (a, b) = ps[0]
         if kind == "요약" and a == b == today and re.search(r"쓸(?!모)", q) and len(data.model) and data.model.index.max().date() == today:
             kind = "예측"

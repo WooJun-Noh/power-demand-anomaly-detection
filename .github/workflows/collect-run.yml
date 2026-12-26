@@ -153,6 +153,13 @@ jobs:
         continue-on-error: true
         run: python -m analyst.ask.pack --collected store --out store/ask/pack.json
 
+      # 자주 묻는 질문의 답. 첫 화면이 계산 도구를 받지 않고 바로 보여 준다. 없거나 날이 지난 것이면 화면이 직접 셈한다
+      - name: 자주 묻는 질문 미리 답하기
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python -m analyst.ask.ready --collected store --out store/ask/ready.json
+
       - name: data 브랜치에 올리기
         if: always() && steps.collect.outcome != 'skipped'
         run: |

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -15,8 +15,10 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from analyst.ask import data as data_mod, web  # noqa: E402
+from analyst.ask import data as data_mod, ready, web  # noqa: E402
+from analyst.ask.money import ro  # noqa: E402
 from tests.test_ask import fake_data  # noqa: E402
+from tests.test_ask_money import money  # noqa: E402
 
 TODAY = date(2026, 12, 26)
 
@@ -36,8 +38,8 @@ def full():
 
 class PageTest(unittest.TestCase):
     def test_listed_files_are_enough(self):
-        html = (ROOT / "site" / "ask.html").read_text(encoding="utf-8")
-        files = re.findall(r'"([^"]+)"', re.search(r"const FILES = \[(.*?)\];", html, re.S)[1])
+        js = (ROOT / "site" / "worker.js").read_text(encoding="utf-8")
+        files = re.findall(r'"([^"]+)"', re.search(r"const FILES = \[(.*?)\];", js, re.S)[1])
         with tempfile.TemporaryDirectory() as tmp:
             for f in files:
                 (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
@@ -49,13 +51,48 @@ class PageTest(unittest.TestCase):
         self.assertTrue(r["됨"])
         self.assertTrue(r["그래프"][0]["점"])
 
-    def test_first_page_questions_are_on_ask_page(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        qs = re.findall(r'"([^"]+\?|[^"]*비교)"', re.search(r"const ASKS = \{(.*?)\};", html, re.S)[1])
-        self.assertGreaterEqual(len(qs), 9)
-        chips = re.search(r"const CHIPS = \[(.*?)\];", (ROOT / "site" / "ask.html").read_text(encoding="utf-8"), re.S)[1]
-        for q in qs:
-            self.assertIn(f'"{q}"', chips, "질문 화면의 예시에도 있어야 한다")
+    def test_shown_questions_are_answered_ahead(self):
+        """화면이 보이는 질문은 모두 미리 셈하고, 셈이 깨지지 않는다."""
+        js = (ROOT / "site" / "answer.js").read_text(encoding="utf-8")
+        self.assertEqual(json.loads(re.search(r"const ASKS = (\{.*?\n\});", js, re.S)[1]), ready.QUESTIONS)
+        d = full()
+        d.money = money()
+        out = ready.build(d, datetime(2026, 12, 26, 21, 0))
+        json.dumps(out, allow_nan=False)
+        self.assertEqual(out["날"], "2026-12-26")
+        for q in (q for qs in ready.QUESTIONS.values() for q in qs):
+            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q, q)  # 이 둘은 시험 자료에 없다
+
+    def test_answer_is_cut_into_pieces(self):
+        """조각을 이으면 답 전체다. 결론은 한 문장이고, 못 넣은 말은 결론이 아니라 알림에 있다."""
+        d = full()
+        d.money = money()
+        for q in ("오늘 전기 얼마나 쓰고 있어?", "작년 여름과 겨울 비교", "집값 떨어질까?", "인구가 줄어드는 동네는 집값도 떨어졌어?", "코스피 사고팔면 돈 벌 수 있어?", "SMP가 뭐야?"):
+            r = web.reply(q, d, TODAY)
+            self.assertEqual(" ".join(x for x in (r["알림"], r["한줄"], *r["본문"]) if x), r["답"], q)
+            self.assertNotRegex(r["한줄"], r"답에 넣지 못했|답합니다\.$|^앞으로 오를지", q)
+        self.assertIn("앞으로 오를지", web.reply("집값 떨어질까?", d, TODAY)["알림"])
+        self.assertIn("인천으로 답합니다", web.reply("집값 떨어질까?", d, TODAY)["알림"])
+        self.assertEqual(web.reply("연수구 집값", d, TODAY)["알림"], "")
+
+    def test_first_visitor_questions(self):
+        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨에 답하고, 예보는 없다고 한다."""
+        d = full()
+        d.money = money()
+        for q, want in (("안녕", "물어보실 수 있습니다"), ("뭐 물어볼 수 있어?", "물어보실 수 있습니다"), ("SMP가 뭐야?", "발전소가"), ("코스피가 뭐야", "유가증권시장"),
+                        ("지금 전기 많이 쓰는 편이야?", "한 주 전 같은 시각"), ("전기", "한 주 전 같은 시각"), ("작년에 제일 추웠던 날은?", "가장 추웠던 날은 2025년 1월"), ("작년 여름 날씨", "전국 평균기온은"),
+                        ("추운 날 전기를 더 써?", "2025년 1~2월 평일"), ("코스닥은?", "로 마쳤")):
+            r = web.reply(q, d, TODAY)
+            self.assertTrue(r["됨"], q)
+            self.assertIn(want, r["답"], q)
+        r = web.reply("내일 추워?", d, TODAY)
+        self.assertFalse(r["됨"])
+        self.assertIn("예보", r["답"])
+        self.assertTrue(r["예시"])
+        self.assertFalse(web.reply("어제 서울 날씨", d, TODAY)["됨"])
+
+    def test_number_particle(self):
+        self.assertEqual([ro(x) for x in ("740.53", "740.51", "4,000.50", "5,223.44")], ["740.53으로", "740.51로", "4,000.50으로", "5,223.44로"])
 
     def test_pack_round_trip(self):
         d = full()
@@ -88,7 +125,7 @@ class PageTest(unittest.TestCase):
         self.assertTrue(r["답"].startswith("18시의 예측 값은 118.0원/kWh"), r["답"])
         self.assertEqual(r["그래프"][0]["값"][0]["이름"], "우리 모델")
         r = web.reply("2022년과 2025년 SMP 비교", d, TODAY)
-        self.assertIn("앞 기간이 82.99원/kWh 비쌌습니다", r["답"])
+        self.assertIn("2025년보다 평균 82.99원/kWh 비쌌습니다", r["답"])
         self.assertIn("2022년 193.75원/kWh", web.reply("해마다 도매가격 추이", d, TODAY)["답"])
         d.price_model = d.price_model[:0]
         self.assertFalse(web.reply("내일 도매가격은?", d, TODAY)["됨"])

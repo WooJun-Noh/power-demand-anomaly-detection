@@ -60,7 +60,7 @@ class WordsTest(unittest.TestCase):
         self.assertTrue(self.answer("어제 오후 두시 수요").startswith("14시의 값은"))
 
     def test_direct_answers(self):
-        self.assertTrue(self.answer("작년에 제일 적게 쓴 때").startswith("2025년 1월 1일~12월 31일에 가장 적게 쓴 때는"))
+        self.assertTrue(self.answer("작년에 제일 적게 쓴 때").startswith("2025년에 가장 적게 쓴 때는"))
         self.assertIn("주말에는 평일보다", self.answer("작년 평일이랑 주말 차이"))
         self.assertIn("원자력은", self.answer("어제 원전 비중").split("입니다.")[0])
         self.assertIn("읽지 못했습니다", self.answer("99.99 수요"))

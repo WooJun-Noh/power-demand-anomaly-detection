@@ -5,17 +5,21 @@
 
 import json
 import re
+from calendar import monthrange
+from datetime import date, timedelta
 
 import pandas as pd
 
 from ..sources.base import now_kst
 from . import data as data_mod
 from . import words
-from .left import lead
 from .analyses import _slice, run
+from .easy import finish
+from .left import lead
 from .money import reply as money_reply
 from .narrator import template
 from .planner import RulePlanner, check, no_data
+from .talk import reply as talk_reply
 
 
 def _vals(s, nd=0):
@@ -93,9 +97,13 @@ def chart(st, f, data):
     return None
 
 
-def human(text, today):
-    """2026-12-25 08시 → 12월 25일 8시. 올해가 아니면 해도 적고, 두 해에 걸친 기간은 양쪽에 다 적는다."""
+def human(text, today, near=False):
+    """2026-12-25 08시 → 12월 25일 8시. 올해가 아니면 해도 적고, 두 해에 걸친 기간은 양쪽에 다 적는다.
+    온전한 해나 달은 「2025년」 「2025년 6~8월」로 줄인다. near면 어제 · 오늘 · 내일을 그 말로 적는다."""
     def span(m):
+        y, mo, d, y2, mo2, d2 = map(int, m.groups())
+        if y == y2 and d == 1 and d2 == monthrange(y2, mo2)[1]:
+            return f"{y}년" if (mo, mo2) == (1, 12) else f"{y}년 {mo}월" if mo == mo2 else f"{y}년 {mo}~{mo2}월"
         if m[1] == m[4]:
             return m[0] if m[1] == str(today.year) else f"{m[1]}년 {int(m[2])}월 {int(m[3])}일~{int(m[5])}월 {int(m[6])}일"
         return "~".join(f"{y}년 {int(mo)}월 {int(d)}일" for y, mo, d in (m.groups()[:3], m.groups()[3:]))
@@ -103,23 +111,40 @@ def human(text, today):
     text = re.sub(r"(\d{4}-\d\d-\d\d)~\1(?!\d| \d\d시)", r"\1", text)
     text = re.sub(r"(\d{4})-(\d\d)-(\d\d)~(\d{4})-(\d\d)-(\d\d)(?! \d\d시)", span, text)
 
+    names = {today + timedelta(days=n): w for n, w in ((-1, "어제"), (0, "오늘"), (1, "내일"))} if near else {}
+
     def day(m):
+        name = names.get(date(int(m[1]), int(m[2]), int(m[3])))
+        if name and text[m.end():m.end() + 1] != "~" and text[m.start() - 1:m.start()] != "~":
+            return name + (f" {int(m[4])}시" if m[4] else "")
         y = "" if int(m[1]) == today.year else f"{m[1]}년 "
         return f"{y}{int(m[2])}월 {int(m[3])}일" + (f" {int(m[4])}시" if m[4] else "")
     return re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
 
 
+ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}
+
+
 def reply(question, data, today):
+    """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
-    money = money_reply(question, data.money)
-    if money:
-        return money
+    question = ALIAS.get(question.rstrip("?!. "), question)
+    r = talk_reply(question, data, today) or money_reply(question, data.money)
+    if r:
+        return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
+    r, kinds = _power(question, data, today)
+    r = finish(r, question, kinds, data.demand)
+    return r | {"풀이": [human(x, today) for x in r["풀이"]]} if r["됨"] else r
+
+
+def _power(question, data, today):
+    """전력 질문의 (답, 쓴 분석들)."""
     plan = RulePlanner().plan(question, data, today)
     if not plan["답할_수_있음"]:
-        return {"됨": False, "답": plan["못_하는_이유"]}
+        return {"됨": False, "답": plan["못_하는_이유"]}, []
     steps, notes = check(plan, data)
     if not steps:
-        return {"됨": False, "답": no_data(plan, data)}
+        return {"됨": False, "답": human(no_data(plan, data), today)}, []
     question = words.spell(question)
     sections = run(question, steps, data)
     read = []
@@ -128,9 +153,9 @@ def reply(question, data, today):
         read.append(s + (f", {st['비교_시작']}~{st['비교_끝']}" if st["비교_시작"] else ""))
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
-    charts = [c for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + template(question, sections), today), "읽은 뜻": human(" · ".join(read), today),
-            "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}
+    charts = [c | {"제목": human(c["제목"], today)} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
+    return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
+            "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}, [st["종류"] for st in steps]
 
 
 DATA = None

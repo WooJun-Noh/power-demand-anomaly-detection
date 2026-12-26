@@ -88,6 +88,8 @@ def main(argv=None):
                 print(f"{m.NAME}: {day} 이미 받음 — 건너뜀")
             else:
                 jobs.append(lambda m=m: m.collect(a.out, key, day))
+            if not a.date and hasattr(m, "unfinished"):  # 받다 만 지난 날도 채운다
+                jobs += [lambda m=m, d=d: m.collect(a.out, key, d) for d in m.unfinished(a.out, day)]
 
     for job in jobs:  # 한 원천이 실패해도 나머지는 받는다
         try:

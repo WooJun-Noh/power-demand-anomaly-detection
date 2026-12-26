@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Siriusnaut — 생활 자료에 묻기</title>
 <meta name="description" content="전기, 집값, 주가를 물으면 모아 둔 공공데이터로 계산해 답합니다. 오늘 전력 사용과 예측, 도매가격, 인천 아파트값, 주가지수도 한 화면에서 봅니다.">
+<link rel="stylesheet" href="site/nav.css">
+<link rel="stylesheet" href="site/answer.css">
 <style>
   :root {
     color-scheme: light;
     --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea; --grid: #e6e9f5;
+    --wide: 680px;
     --accent: #1b3fd8; --accent-ink: #ffffff; --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --base: #7b8099;
   }
   @media (prefers-color-scheme: dark) {
@@ -24,22 +27,25 @@
   main, .top > div { max-width: 680px; margin: 0 auto; padding: 0 18px; }
   main { padding-bottom: 48px; }
   p { margin: 0 0 8px; word-break: keep-all; overflow-wrap: anywhere; }
-  .top { background: #1b3fd8; color: #fff; padding: 18px 0 26px; }
-  .bar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .bar b { font-size: 1.4rem; letter-spacing: -.03em; }
-  .bar small { font-size: .85rem; font-weight: 400; letter-spacing: 0; color: #dbe2ff; margin-left: 4px; }
-  .bar span { font-size: .88rem; color: #dbe2ff; }
-  h1 { font-size: clamp(1.9rem, 8.4vw, 2.6rem); line-height: 1.18; letter-spacing: -.045em; margin: 26px 0 8px; word-break: keep-all; }
+  .top { background: #1b3fd8; color: #fff; padding: 14px 0 26px; }
+  h1 { font-size: clamp(1.9rem, 8.4vw, 2.6rem); line-height: 1.18; letter-spacing: -.045em; margin: 0 0 8px; word-break: keep-all; }
   .top p { margin: 0; color: #dbe2ff; }
   form { display: flex; background: #fff; border-radius: 10px; padding: 5px; margin-top: 18px; }
   input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: #12152a; background: none; border: 0; padding: 11px 12px; }
   input::placeholder { color: #666c88; }
   form button { font: inherit; font-weight: 700; border: 0; border-radius: 7px; background: #ffd23f; color: #12152a; padding: 0 20px; min-height: 46px; cursor: pointer; }
   .tabs { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid var(--line); }
-  .tabs button { font: inherit; color: var(--sub); background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; padding: 10px 12px; min-height: 46px; cursor: pointer; }
+  .tabs button { font: inherit; color: var(--sub); background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; padding: 10px clamp(6px, 3vw, 12px); min-height: 46px; white-space: nowrap; cursor: pointer; }
   .tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 700; border-color: var(--accent); }
-  .q { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 50px; padding: 10px 2px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; word-break: keep-all; }
-  .q::after { content: "→"; color: var(--accent); }
+  .q { border-bottom: 1px solid var(--line); margin: 0; }
+  .q > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 50px; padding: 10px 2px; list-style: none; color: var(--ink); font-size: 1rem; word-break: keep-all; }
+  .q > summary::-webkit-details-marker { display: none; }
+  .q > summary::after { content: "+"; color: var(--accent); font-size: 1.3rem; line-height: 1; }
+  .q[open] > summary { font-weight: 700; }
+  .q[open] > summary::after { content: "−"; }
+  .q > .a { padding: 4px 2px 18px; }
+  #mine > article { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; scroll-margin-top: 12px; }
+  #mine h2 { font-size: 1rem; font-weight: 600; letter-spacing: 0; color: var(--sub); margin: 0 0 8px; }
   h2 { font-size: 1.3rem; letter-spacing: -.03em; margin: 34px 0 4px; }
   .note { color: var(--sub); font-size: .88rem; }
   .say { font-weight: 700; line-height: 1.5; }
@@ -79,29 +85,33 @@
 </style>
 </head>
 <body>
-<header class="top"><div>
-  <div class="bar"><b>Siriusnaut <small>시리우스넛</small></b><span id="date"></span></div>
+<header class="brand"><div><a href="./"><b>Siriusnaut</b></a>
+  <nav aria-label="화면"><a href="./" aria-current="page">묻기</a><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav></div></header>
+<section class="top"><div>
   <h1>무엇이 궁금하세요?</h1>
-  <p>전기, 집값, 주가를 물으면 공공데이터로 계산해 답합니다.</p>
-  <form action="site/ask.html" method="get">
-    <input name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 내일 전기 얼마나 쓸까?">
+  <p>시리우스넛은 전기, 집값, 주가 질문에 공공데이터로 계산해 답합니다.</p>
+  <form id="form" action="site/ask.html" method="get">
+    <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
     <button type="submit">묻기</button>
   </form>
-</div></header>
+</div></section>
 <main>
+  <div id="mine" aria-live="polite"></div>
   <div class="tabs" id="tabs" role="group" aria-label="분야"></div>
   <div id="asks"></div>
 
-  <h2>오늘은 이렇습니다</h2>
+  <h2>오늘은 이렇습니다 <span class="note" id="date"></span></h2>
   <p class="note" id="status" role="status">자료를 불러오는 중입니다.</p>
   <div id="cards"></div>
 
   <h2>더 자세히</h2>
+  <a class="go" href="site/ask.html"><b>질문 예시 모두 보기</b><span class="note">무엇을 물을 수 있는지, 자료가 언제부터 있는지 봅니다.</span></a>
   <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 전력 사용과 평소와 달랐던 시간, 예측이 맞았는지 봅니다.</span></a>
   <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 사용량 파일을 넣으면 평소와 다른 시간과 유리한 요금제를 찾습니다.</span></a>
 
   <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소). 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>이 냅니다. 자료에 없는 것은 답하지 않습니다.</p>
 </main>
+<script src="site/answer.js"></script>
 <script>
 "use strict";
 const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json";
@@ -117,17 +127,29 @@ function dayName(d) {
   const near = { "-1": "어제", 0: "오늘", 1: "내일" }[dayGap(d)];
   return near || `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 }
-// 눌러 볼 질문. 질문 화면의 예시(CHIPS)에도 있는 것만 적는다(tests/test_ask_page.py가 확인)
-const ASKS = {
-  "전기": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "어제 원자력 비중은?", "작년 여름과 겨울 비교"],
-  "집값": ["인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?"],
-  "주가": ["코스피 요즘 어때?"],
-  "전력가격": ["내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교"]
-};
+// 분야를 고르면 질문이 나오고, 누르면 그 자리에서 답이 펼쳐진다
 function asks(topic) {
-  $("tabs").innerHTML = Object.keys(ASKS).map(t => `<button type="button" aria-pressed="${t === topic}">${t}</button>`).join("");
-  $("asks").innerHTML = ASKS[topic].map(q => `<a class="q" href="site/ask.html?q=${encodeURIComponent(q)}">${esc(q)}</a>`).join("");
+  $("tabs").innerHTML = Object.keys(Ask.ASKS).map(t => `<button type="button" aria-pressed="${t === topic}">${t}</button>`).join("");
+  $("asks").innerHTML = Ask.ASKS[topic].map(q => `<details class="q"><summary>${esc(q)}</summary><div></div></details>`).join("");
+  const all = [...$("asks").children], four = () => all.filter(d => d.isConnected).forEach((d, i) => { d.hidden = i > 3; });  // 넷만 보인다. 나머지는 질문 화면에
+  four();
+  Ask.prune(all).then(four);
+  all.forEach(d => d.addEventListener("toggle", () => {
+    if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine); }
+  }));
 }
+/* 직접 적은 질문. 새 답을 맨 위에 둔다 */
+function mine(q) {
+  q = q.trim();
+  if (!q) return;
+  const el = document.createElement("article");
+  el.innerHTML = `<h2>${esc(q)}</h2><div></div>`;
+  $("mine").prepend(el);
+  Ask.show(el.lastElementChild, q, mine);
+  el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+$("form").addEventListener("submit", e => { e.preventDefault(); mine($("q").value); $("q").value = ""; $("q").blur(); });
+$("q").addEventListener("focus", Ask.warm, { once: true });
 $("tabs").addEventListener("click", e => { if (e.target.tagName === "BUTTON") { asks(e.target.textContent); $("tabs").querySelector("[aria-pressed=true]").focus(); } });
 asks("전기");
 $("date").textContent = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());

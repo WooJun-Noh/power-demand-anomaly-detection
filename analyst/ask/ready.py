@@ -1,0 +1,48 @@
+"""자주 묻는 질문의 답을 수집 실행마다 미리 셈해 둔다. 첫 화면과 질문 화면이 계산 도구를 받지 않고 바로 보여 준다.
+
+    python -m analyst.ask.ready --collected store --out store/ask/ready.json
+
+답은 셈한 날(한국 날짜)에만 쓴다. 「오늘」 「어제」가 든 질문이 많아, 날이 바뀌면 화면이 이 파일을 버리고 직접 셈한다.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+from ..sources.base import now_kst
+from . import data as data_mod
+from .web import reply
+
+QUESTIONS = {  # 화면이 이 순서로 보여 준다. 분야마다 앞의 넷까지가 첫 화면에 나온다. site/answer.js의 ASKS와 같아야 한다
+    "전기": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "어제 원자력 비중은?", "작년 여름과 겨울 비교",
+           "앞으로 일주일 예측은?", "작년에 전기 제일 많이 쓴 날은?", "해마다 수요가 늘고 있어?"],
+    "집값": ["인천 집값 요즘 어때?", "인천에서 집값이 제일 많이 오른 동은?", "집을 샀으면 전세보다 나았어?", "많이 오른 동 집값이 계속 올라?"],
+    "주가": ["코스피 요즘 어때?", "코스닥 요즘 어때?", "코스피 사고팔면 돈 벌 수 있어?"],
+    "전력가격": ["내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교", "해마다 도매가격 추이", "SMP가 뭐야?"],
+    "날씨": ["어제 날씨 어땠어?", "추운 날 전기를 더 써?", "작년에 제일 추웠던 날은?", "작년에 제일 더웠던 날은?"],
+}
+
+
+def build(data, now):
+    out = {}
+    for q in (q for qs in QUESTIONS.values() for q in qs):
+        try:
+            out[q] = reply(q, data, now.date())
+        except Exception as err:  # noqa: BLE001 — 하나가 깨져도 나머지는 낸다. 빠진 질문은 화면이 직접 셈한다
+            print(f"::warning::미리 셈하지 못함: {q} ({type(err).__name__}: {err})")
+    return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "날": f"{now:%Y-%m-%d}", "기간": data.coverage_text().split("\n"), "분야": QUESTIONS, "답": out}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="자주 묻는 질문의 답 미리 셈하기")
+    p.add_argument("--collected", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    a = p.parse_args(argv)
+    out = build(data_mod.load(a.collected), now_kst())
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    print(f"미리 셈한 답: {len(out['답'])}개, {a.out} ({a.out.stat().st_size / 1024:.0f}KB)")
+
+
+if __name__ == "__main__":
+    main()
