@@ -190,7 +190,7 @@ DOMAIN = r"평일|주말|수요|평소|덥|더운|추운|추웠|전력|전기|�
 
 # 낱말 하나만 맞아도 전국 수요로 답해 버리면, 묻지 않은 것에 자신 있게 답하는 꼴이 된다. 자료에 없는 것을 먼저 거른다.
 CANNOT = [  # (꼴, 못 하는 까닭). 새 분석을 KINDS · RUN에 더하면 여기서 그 낱말을 빼고 NOUN에 넣는다
-    (r"집값|전세|월세|매매|부동산|아파트\s*(?:값|가격|시세)|코스피|코스닥|증시|주가|주식", "집값과 주식은 전력과 함께 묻지 말고 따로 물어보십시오."),
+    (r"집값|전세|월세|매매|부동산|아파트\s*(?:값|가격|시세)|코스피|코스닥|증시|주가|주식", "집값 · 주식과 전력을 엮어 답하지는 못하니 하나씩 따로 물어보십시오."),
     (r"내년|내후년|다음\s*(?:주|달|해|분기|계절)|모레|글피|앞으로|미래|\d+\s*(?:년|달|개월|주|일)\s*(?:뒤|후)",
      "앞날은 전력수요를 엿새 뒤까지, 도매가격(SMP)을 내일까지만 예측합니다. 예: 「모레 전기 얼마나 쓸까」"),
     (r"서울|부산|대구|인천|광주|(?<!최)대전|울산|세종|경기도|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주|수도권|지역별|시도별|도시별",
@@ -202,7 +202,7 @@ CANNOT = [  # (꼴, 못 하는 까닭). 새 분석을 KINDS · RUN에 더하면 
     (r"전기\s*(?:자동)?차|데이터\s*센터|반도체|지하철|철도|에어컨|냉장고|히트\s*펌프|가전|ESS|배터리|수소|풍력",
      "전체를 합친 값과 발전원 9가지만 있어 그것만 따로는 답할 수 없습니다."),
     (r"예비율|예비력|공급\s*능력|설비\s*용량|정전|송전|배전", "예비율 · 설비 · 송배전 자료는 모으지 않습니다."),
-    (r"탄소|온실|배출|미세\s*먼지|습도|강수|강우|장마|태풍|바람|풍속|(?<![가-힣])(?:비|눈)(?:가|이)?\s*(?:오|온|올|내|많)",
+    (r"탄소|온실|배출|미세\s*먼지|습도|강수|강우|장마|태풍|바람|풍속|(?<![가-힣])(?:비|눈)(?:가|이)?\s*(?:오|온|올|내|많)\w*",
      "날씨는 기온과 일조시간만 있습니다. 배출량 자료도 없습니다."),
     (r"환율|유가|원유|금리|물가|GDP|인구|(?:가스|LNG|석탄|석유)\s*(?:가격|값|요금)", "전력 밖의 경제 자료는 없습니다."),
     (r"미국|일본|중국|북한|유럽|독일|영국|프랑스|대만|세계|해외|외국", "우리나라 자료만 있습니다."),
@@ -234,8 +234,10 @@ def cannot(q):
     if words.not_ours(q):
         return "시각이나 날짜는 답하지 않습니다. 전국 전력수요 · 날씨 · 도매가격(SMP) · 발전원 · 수요 예측은 물을 수 있습니다."
     for pat, why in CANNOT:
-        if re.search(pat, q):
-            return why
+        m = re.search(pat, q)
+        if m:
+            word = " ".join(m[0].split())
+            return f"「{word}」 때문에 답하지 못했습니다. {why}"
     number = LEFT_NUMBER.search(SCAN.sub(" ", q))
     if number:  # 못 읽은 날짜를 무시하고 최근 4주로 답하면 틀린 답이 된다
         return f"「{number[0]}」이 무슨 뜻인지 읽지 못했습니다. 날짜라면 「2025년 8월 25일」처럼 적어 주십시오."
@@ -265,7 +267,8 @@ class RulePlanner:
         steps = [("며칠예측", a, b)]
         if "오늘" in rest and len(data.model) and data.model.index.max().date() == today:
             steps.insert(0, ("예측", today, today))
-        return {"답할_수_있음": True, "못_하는_이유": "",
+        from .left import power_left
+        return {"답할_수_있음": True, "못_하는_이유": "", "뺀_말": power_left(rest, [k for k, _, _ in steps]),
                 "분석": [{"종류": k, "시작": str(x), "끝": str(y), "비교_시작": "", "비교_끝": ""} for k, x, y in steps]}
 
     def plan(self, question, data, today):
@@ -289,6 +292,13 @@ class RulePlanner:
             marked = _periods_marked(q, today, last)
         except ValueError:  # 13월, 2월 30일
             return no | {"못_하는_이유": "달력에 없는 날짜가 들어 있습니다. 날짜를 다시 적어 주십시오."}
+        marked = [m for i, m in enumerate(marked) if m[:2] not in [x[:2] for x in marked[:i]]]  # 「12월 25일 크리스마스」는 한 날
+        if "평소" in q and len(marked) == 2:  # 같은 때를 두 번 말한 것은 하나로. 「2025년 추석 연휴 무렵(10월 첫째 주)」
+            (a, b, _), (a2, b2, implied) = marked
+            if implied and a2.year == a.year + 1:  # 해를 말하지 않은 쪽은 앞에서 말한 해로 읽는다
+                a2, b2 = _year_back(a2), _year_back(b2)
+            if a2 <= b and a <= b2:
+                marked = [(min(a, a2), max(b, b2), False)]
         found = [(a, b) for a, b, _ in marked]
         if not found and not re.search(DOMAIN, q):
             return no | {"못_하는_이유": "무엇을 볼지, 언제를 볼지 읽지 못했습니다. 예: 「작년 7월 수요 요약」"}
@@ -316,7 +326,7 @@ class RulePlanner:
             kind = "발전원"
         elif priced:
             kind = "가격"
-        elif len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s|랑\s|하고\s|중에?\s", q):
+        elif len(ps) >= 2 and not re.search(r"평소|이상한|특이|튀|(?:날씨|기온|온도|일조).*(?:영향|관계)", q) and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s|랑\s|하고\s|중에?\s", q):
             kind = "비교"
         elif re.search(r"날씨|기온|온도|일조|햇빛|햇볕|더위|추위|더울|추울|더운|추운|덥|춥", q):
             kind = "날씨관계"
@@ -347,11 +357,18 @@ class RulePlanner:
             a = b = data.model.index.max().date()
         if kind == "발전원" and a == b == today and not _has(s, a, b) and len(s):  # 발전원은 다음 날 아침에 들어온다
             a = b = s.index.max().date()
+        steps_of = [(a, b)]
+        if kind in ("발전원", "이상", "날씨관계") and len(ps) > 1:  # 견주는 분석이 없으니 기간마다 따로 낸다
+            steps_of = list(dict.fromkeys(ps))[:3]
         a2, b2 = ps[1] if kind == "비교" or (kind == "가격" and len(ps) == 2) else ("", "")
-        steps = [{"종류": kind, "시작": str(a), "끝": str(b), "비교_시작": str(a2), "비교_끝": str(b2)}]
+        steps = [{"종류": kind, "시작": str(x), "끝": str(y), "비교_시작": str(a2), "비교_끝": str(b2)} for x, y in steps_of]
+        done = steps_of + ([(a2, b2)] if a2 else [])
+        missed = [f"{x}~{y}" if x != y else str(x) for x, y in dict.fromkeys(ps) if len(ps) > len(done) and (x, y) not in done]
         if kind == "요약" and a == b == today and len(data.model) and data.model.index.max().date() == today:
             steps.append({"종류": "예측", "시작": str(a), "끝": str(b), "비교_시작": "", "비교_끝": ""})  # 남은 시간은 예측으로
-        return {"이해": question, "답할_수_있음": True, "못_하는_이유": "", "분석": steps}
+        from .left import power_left  # left가 이 파일의 낱말 목록을 쓴다
+        return {"이해": question, "답할_수_있음": True, "못_하는_이유": "", "분석": steps,
+                "뺀_말": missed + power_left(q, [st["종류"] for st in steps])}
 
 
 StubPlanner = RulePlanner  # 예전 이름

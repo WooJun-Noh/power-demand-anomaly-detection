@@ -1,0 +1,30 @@
+# 코드를 합치자고 올릴 때(PR)와 main에 들어갈 때마다 시험을 모두 돌린다. 하나라도 틀리면 빨간 표시가 남는다.
+# 키 · 자료 수집은 쓰지 않는다. 시험은 저장소 안의 자료와 지어낸 자료로만 돈다.
+
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:  # 같은 PR에 새 커밋이 올라오면 앞의 실행은 그만둔다
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests
