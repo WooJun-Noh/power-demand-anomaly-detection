@@ -24,7 +24,7 @@
   .how p:first-of-type { margin-top: 10px; }
   .status { margin-top: 14px; min-height: 1.65em; }
   .status.err { color: var(--hot); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   .card .n { font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.35; font-variant-numeric: tabular-nums; }
   .card .k { font-size: var(--small); line-height: 1.5; color: var(--sub); }
@@ -32,7 +32,7 @@
   td.reason { white-space: normal; min-width: 18em; }
   .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--small); border: 1px solid currentColor; }
   .tag.up { color: var(--hot); } .tag.down { color: var(--cold); } .tag.hol { color: var(--hol); }
-  svg { width: 100%; height: auto; display: block; }
+  .panel > svg, #chart svg { width: 100%; height: auto; display: block; }
   .legend { margin-top: 6px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 </style>
@@ -112,7 +112,7 @@
       <span><span class="dot" style="background:var(--hol)"></span>공휴일(정상)</span>
     </div>
     <h2 style="margin-top:24px">평소와 달랐던 때 <span class="note" id="segnote"></span></h2>
-    <div class="scroll"><table id="segs"></table></div>
+    <div class="scroll"><table id="segs" class="stack"></table></div>
     <div class="row" style="margin-top:16px">
       <button id="dl-seg" class="ghost">구간별 표 내려받기(CSV)</button>
       <button id="dl-hour" class="ghost">시간별 표 내려받기(CSV)</button>
@@ -132,7 +132,7 @@
     <p class="note" id="peak-hours" style="margin-top:12px"></p>
     <h2 style="margin-top:20px">요금적용전력 후보</h2>
     <p class="note">기본공급약관 제68조 제1항에 따라, 달마다 「직전 12개월 중 12 · 1 · 2 · 7 · 8 · 9월분과 당월분」의 최대 가운데 가장 큰 값을 골랐습니다. 경부하시간대(22:00~08:00)와 일요일, 공휴일 값은 별표3에 따라 뺐습니다. 계약전력을 넣으면 30% 하한을, 단가를 넣으면 기본요금을 함께 계산합니다.</p>
-    <p class="note" id="bill-sum"></p>
+    <p id="bill-sum"></p>
     <div class="scroll"><table id="peak-bill"></table></div>
     <p class="limit" id="peak-note"></p>
   </section>
@@ -164,6 +164,7 @@
   </section>
 </main>
 
+<script src="table.js"></script>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -304,6 +305,15 @@ async function analyze(bytes, name) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const num = (n) => Number(n).toLocaleString("ko-KR");
 
+const wd = (d) => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()];
+/* 「2025-04-02 13시」 둘을 「2025-04-02(수) 13~16시」로. 날을 넘기면 끝의 날짜도 적는다 */
+function span(a, b) {
+  const [d, h] = a.split(" "), [e, k] = b.split(" "), H = (x) => parseInt(x, 10);
+  if (a === b) return `${d}(${wd(d)}) ${H(h)}시`;
+  return `${d}(${wd(d)}) ${H(h)}` + (d === e ? `~${H(k)}시` : `시~${+e.slice(5, 7)}월 ${+e.slice(8)}일 ${H(k)}시`);
+}
+const dayHour = (t) => t ? `${+t.slice(8, 10)}일(${wd(t.slice(0, 10))}) ${parseInt(t.slice(11), 10)}시` : "—";  // 달은 첫 칸에 있다
+
 function render(r) {
   $("result").hidden = false;
   $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간${r.per_hour > 1 ? ` · ${60 / r.per_hour}분 값을 한 시간씩 더함` : ""} · 방법 ${r.method}` +
@@ -317,21 +327,22 @@ function render(r) {
   ].map(([k, n, s]) => `<div class="card"><div class="n">${num(n)}<span class="k"> 시간</span></div><div class="k">${k}${s ? " · " + s : ""}</div></div>`).join("");
   $("limit").textContent = r.limit;
   drawChart(r);
-  renderPeak(r);
-  renderFee(r);
 
   const segs = [...r.segs].sort((a, b) => b["최대 |z|"] - a["최대 |z|"]);
   const show = segs.slice(0, 50);
   $("segnote").textContent = segs.length > 50 ? `많이 벗어난 순서로 50개(전체 ${segs.length}개는 내려받기)` : segs.length ? "많이 벗어난 순서" : "";
   $("segs").innerHTML = segs.length === 0
     ? `<tr><td>평소와 달랐던 때가 없습니다.</td></tr>`
-    : `<thead><tr><th>시작</th><th>끝</th><th>시간 수</th><th>분류</th><th>최대 |z|</th><th>이유</th></tr></thead><tbody>` +
+    : `<thead><tr><th>언제</th><th>시간 수</th><th>분류</th><th class="num opt">평소 폭의 몇 배</th><th>이유</th></tr></thead><tbody>` +
       show.map((s) => {
         const cls = s["분류"] === "공휴일(정상)" ? "hol" : s["방향"] === "높음" ? "up" : "down";
         const label = s["분류"] === "공휴일(정상)" ? "공휴일(정상)" : `이상 · ${s["방향"]}`;
-        return `<tr><td>${esc(s["시작"])}</td><td>${esc(s["끝"])}</td><td>${s["시간 수"]}</td>` +
-          `<td><span class="tag ${cls}">${label}</span></td><td>${Number(s["최대 |z|"]).toFixed(2)}</td><td class="reason">${esc(s["이유"])}</td></tr>`;
+        return `<tr><td>${esc(span(s["시작"], s["끝"]))}</td><td>${s["시간 수"]}시간</td>` +
+          `<td><span class="tag ${cls}">${label}</span></td><td class="num opt">${Number(s["최대 |z|"]).toFixed(2)}</td><td class="reason">${esc(Tables.why(s["이유"]))}</td></tr>`;
       }).join("") + `</tbody>`;
+  renderPeak(r);
+  renderFee(r);
+  Tables.fit();
   $("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -341,29 +352,30 @@ function renderBill(rows) {
   rows.forEach((b) => { if (b["정한 달"]) by[b["정한 달"]] = (by[b["정한 달"]] || 0) + 1; });
   const top = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
   const src = top && rows.find((b) => b["월"] === top[0]);
-  $("bill-sum").textContent = top && src
+  const own = rows.length > 1 && rows.every((b) => b["정한 달"] === b["월"]);
+  $("bill-sum").textContent = own ? "달마다 그달의 최대가 그대로 요금적용전력 후보가 됐습니다." : top && src
     ? `${rows.length}개월 중 ${top[1]}개월은 ${top[0]}의 최대(${num(src["요금 대상 최대"])} · ${src["그 시각"]})가 요금적용전력 후보가 됐습니다.`
     : "요금을 정하는 시간의 자료가 없어 후보를 구하지 못했습니다.";
   const v = (x) => (x === null || x === undefined ? "—" : num(x));
-  $("peak-bill").innerHTML = `<thead><tr><th>월</th><th>요금 대상 최대</th><th>그 시각</th><th>요금적용전력 후보</th><th>정한 달</th><th>직전 12개월 중 값 있는 달</th>` +
-    (has("적용값") ? `<th>30% 하한 적용</th><th>적용값</th>` : "") + (has("기본요금(원)") ? `<th>기본요금(원)</th>` : "") + `</tr></thead><tbody>` +
-    rows.map((b) => `<tr><td>${esc(b["월"])}</td><td>${v(b["요금 대상 최대"])}</td><td>${esc(b["그 시각"] || "—")}</td><td>${v(b["요금적용전력 후보"])}</td><td>${esc(b["정한 달"] || "—")}</td><td>${b["직전 12개월 중 값 있는 달"]}</td>` +
-      (has("적용값") ? `<td>${b["30% 하한 적용"] ? "예" : "아니오"}</td><td>${v(b["적용값"])}</td>` : "") + (has("기본요금(원)") ? `<td>${v(b["기본요금(원)"])}</td>` : "") + `</tr>`).join("") + `</tbody>`;
+  $("peak-bill").innerHTML = `<thead><tr><th>월</th><th class="num opt">요금 대상 최대</th><th class="opt">그 시각</th><th class="num${has("기본요금(원)") ? " opt" : ""}">요금적용전력 후보</th><th>정한 달</th><th class="num opt">직전 12개월 중 값 있는 달</th>` +
+    (has("적용값") ? `<th class="opt">30% 하한 적용</th><th class="num opt">적용값</th>` : "") + (has("기본요금(원)") ? `<th class="num">기본요금(원)</th>` : "") + `</tr></thead><tbody>` +
+    rows.map((b) => `<tr><td>${esc(b["월"])}</td><td class="num opt">${v(b["요금 대상 최대"])}</td><td class="opt">${esc(dayHour(b["그 시각"]))}</td><td class="num${has("기본요금(원)") ? " opt" : ""}">${v(b["요금적용전력 후보"])}</td><td>${esc(b["정한 달"] || "—")}</td><td class="num opt">${b["직전 12개월 중 값 있는 달"]}</td>` +
+      (has("적용값") ? `<td class="opt">${b["30% 하한 적용"] ? "예" : "아니오"}</td><td class="num opt">${v(b["적용값"])}</td>` : "") + (has("기본요금(원)") ? `<td class="num">${v(b["기본요금(원)"])}</td>` : "") + `</tr>`).join("") + `</tbody>`;
 }
 
 function renderPeak(r) {
   $("peak").hidden = false;
   const se = r.peak_season;
-  const card = (k, v) => `<div class="card"><div class="n">${v ? num(v["최대"]) : "—"}</div><div class="k">${k}${v ? " · " + esc(v["시각"]) : " · 해당 달 값 없음"}</div></div>`;
+  const card = (k, v) => v ? `<div class="card"><div class="n">${num(v["최대"])}</div><div class="k">${k} · ${esc(v["시각"])}</div></div>` : "";  // 자료에 없는 철은 뺀다
   $("peak-cards").innerHTML = card("기간 전체 최대", se["전체"]) + card("하계(7~9월) 최대", se["하계(7~9월)"]) + card("동계(12~2월) 최대", se["동계(12~2월)"]);
-  $("peak-month").innerHTML = `<thead><tr><th>월</th><th>최대</th><th>최대 시각</th><th>요일</th><th>평균</th><th>부하율(평균/최대)</th></tr></thead><tbody>` +
-    r.peak_month.map((m) => `<tr><td>${esc(m["월"])}</td><td>${num(m["최대"])}</td><td>${esc(m["최대 시각"])}</td><td>${esc(m["요일"])}</td><td>${num(m["평균"])}</td><td>${Number(m["부하율"]).toFixed(3)}</td></tr>`).join("") + `</tbody>`;
+  $("peak-month").innerHTML = `<thead><tr><th>월</th><th class="num">최대</th><th>가장 많이 쓴 때</th><th class="num opt">평균</th><th class="num opt">부하율(평균/최대)</th></tr></thead><tbody>` +
+    r.peak_month.map((m) => `<tr><td>${esc(m["월"])}</td><td class="num">${num(m["최대"])}</td><td>${esc(dayHour(m["최대 시각"]))}</td><td class="num opt">${num(m["평균"])}</td><td class="num opt">${Number(m["부하율"]).toFixed(3)}</td></tr>`).join("") + `</tbody>`;
   const sh = r.peak_shave, won = sh.some((s) => "기본요금 절감(원)" in s);
   $("peak-shave").innerHTML = !sh.length ? `<tbody><tr><td>요금을 정하는 시간의 자료가 없어 계산하지 못했습니다.</td></tr></tbody>` :
-    `<thead><tr><th>상한</th><th>상한값</th><th>넘친 시간</th><th>넘친 날</th><th>넘친 양(값×시간)</th><th>전체 사용량 중 비율</th><th>최근 ${sh[0]["셈한 달"]}개월 요금적용전력 합 (지금 → 상한 뒤)</th><th>줄어든 합</th>` +
-    (won ? `<th>기본요금 절감(원)</th>` : "") + `</tr></thead><tbody>` +
-    sh.map((s) => `<tr><td>요금 대상 최대의 ${s["상한(요금 대상 최대의 %)"]}%</td><td>${num(s["상한값"])}</td><td>${num(s["넘친 시간"])}</td><td>${num(s["넘친 날"])}</td><td>${num(s["넘친 양(값×시간)"])}</td><td>${(s["전체 사용량 중 몫"] * 100).toFixed(2)}%</td>` +
-      `<td>${num(s["요금적용전력 합(전)"])} → ${num(s["요금적용전력 합(후)"])}</td><td>${num(s["줄어든 합(값×달)"])}</td>` + (won ? `<td>${num(s["기본요금 절감(원)"])}</td>` : "") + `</tr>`).join("") + `</tbody>`;
+    `<thead><tr><th>상한</th><th class="num opt">상한값</th><th class="num">넘친 시간</th><th class="num opt">넘친 날</th><th class="num opt">넘친 양(값×시간)</th><th class="num opt">전체 사용량 중 비율</th><th class="num opt">최근 ${sh[0]["셈한 달"]}개월 요금적용전력 합 (지금 → 상한 뒤)</th><th class="num${won ? " opt" : ""}">요금적용전력이 줄어든 합</th>` +
+    (won ? `<th class="num">기본요금 절감(원)</th>` : "") + `</tr></thead><tbody>` +
+    sh.map((s) => `<tr><td>최대의 ${s["상한(요금 대상 최대의 %)"]}%</td><td class="num opt">${num(s["상한값"])}</td><td class="num">${num(s["넘친 시간"])}시간</td><td class="num opt">${num(s["넘친 날"])}</td><td class="num opt">${num(s["넘친 양(값×시간)"])}</td><td class="num opt">${(s["전체 사용량 중 몫"] * 100).toFixed(2)}%</td>` +
+      `<td class="num opt">${num(s["요금적용전력 합(전)"])} → ${num(s["요금적용전력 합(후)"])}</td><td class="num${won ? " opt" : ""}">${num(s["줄어든 합(값×달)"])}</td>` + (won ? `<td class="num">${num(s["기본요금 절감(원)"])}</td>` : "") + `</tr>`).join("") + `</tbody>`;
   $("peak-hours").textContent = `사용량이 가장 많았던 상위 1%(${r.peak_n}시간)가 몰린 시각: ` +
     r.peak_hours.map(([h, c]) => `${h}시 ${c}시간`).join(" · ");
   $("peak-note").textContent = r.peak_note;
@@ -376,25 +388,25 @@ function renderFee(r) {
   if (!f) return;
   const won = (v) => (v === null ? "—" : num(Math.round(v)));
   const table = (rows, cols, empty) => !rows.length ? `<tbody><tr><td>${empty}</td></tr></tbody>` :
-    `<thead><tr>${cols.map(([t]) => `<th>${t}</th>`).join("")}</tr></thead><tbody>` +
-    rows.map((row) => `<tr>${cols.map(([, g]) => `<td>${g(row)}</td>`).join("")}</tr>`).join("") + `</tbody>`;
+    `<thead><tr>${cols.map(([t, , c], i) => `<th class="${i ? "num" : ""} ${c || ""}">${t}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map((row) => `<tr>${cols.map(([, g, c], i) => `<td class="${i ? "num" : ""} ${c || ""}">${g(row)}</td>`).join("")}</tr>`).join("") + `</tbody>`;
   const best = f.option.find((o) => o["가장 싼 것보다(원)"] === 0), mine = f.option.find((o) => o["선택요금"] === r.option);
   $("fee-sum").textContent = !best ? "한 달이 꽉 찬 자료가 없어 선택요금을 비교하지 못했습니다."
     : best === mine ? `최근 ${best["셈한 달"]}개월을 계산해 보니 지금 고른 ${r.option} 요금이 가장 쌉니다.`
     : `최근 ${best["셈한 달"]}개월을 계산해 보니 ${best["선택요금"]} 요금이 가장 쌉니다. ${r.option}보다 ${won(mine["가장 싼 것보다(원)"])}원 덜 냅니다.`;
   $("fee-option").innerHTML = table(f.option, [["선택요금", (o) => esc(o["선택요금"])], ["합(원)", (o) => won(o["합(원)"])],
-    ["가장 싼 것보다(원)", (o) => won(o["가장 싼 것보다(원)"])], ["기본요금(원)", (o) => won(o["기본요금(원)"])],
-    ["전력량요금(원)", (o) => won(o["전력량요금(원)"])]], "비교할 달이 없습니다.");
+    ["가장 싼 것보다(원)", (o) => won(o["가장 싼 것보다(원)"])], ["기본요금(원)", (o) => won(o["기본요금(원)"]), "opt"],
+    ["전력량요금(원)", (o) => won(o["전력량요금(원)"]), "opt"]], "비교할 달이 없습니다.");
   $("fee-shift").innerHTML = table(f.shift, [["계절", (s) => esc(s["계절"])], ["옮긴 양(kWh)", (s) => won(s["옮긴 양"])],
     ["중간부하 시간으로(원)", (s) => won(s["중간부하로(원)"])], ["경부하 시간으로(원)", (s) => won(s["경부하로(원)"])]], "최대부하 시간의 사용량이 없습니다.");
   $("fee-month").innerHTML = table(f.month, [["월", (m) => esc(m["월"]) + (m["꽉 참"] ? "" : " (일부)")], ["합(원)", (m) => won(m["합(원)"])],
-    ["기본요금(원)", (m) => won(m["기본요금(원)"])], ["전력량요금(원)", (m) => won(m["전력량요금(원)"])],
-    ["경부하(kWh)", (m) => won(m["경부하"])], ["중간부하(kWh)", (m) => won(m["중간부하"])], ["최대부하(kWh)", (m) => won(m["최대부하"])]], "");
+    ["기본요금(원)", (m) => won(m["기본요금(원)"]), "opt"], ["전력량요금(원)", (m) => won(m["전력량요금(원)"]), "opt"],
+    ["경부하(kWh)", (m) => won(m["경부하"]), "opt"], ["중간부하(kWh)", (m) => won(m["중간부하"]), "opt"], ["최대부하(kWh)", (m) => won(m["최대부하"]), "opt"]], "");
   $("fee-note").textContent = f.note;
 }
 
 function drawChart(r) {
-  const W = Math.max(280, Math.min(920, $("chart").clientWidth || innerWidth - 74)), H = 260, L = 56, R = 12, T = 12, B = 30;
+  const W = Math.max(240, Math.min(920, $("chart").clientWidth || innerWidth - 74)), H = 260, L = 56, R = 12, T = 12, B = 30;
   const v = r.values, n = v.length;
   const ok = v.filter((x) => x !== null);
   const lo = Math.min(...ok), hi = Math.max(...ok), pad = (hi - lo) * 0.06 || 1;
@@ -409,16 +421,16 @@ function drawChart(r) {
   }
   const t0 = new Date(r.t0);
   const ticks = [];
-  for (let k = 0; k <= 4; k++) {
-    const yv = y0 + (k / 4) * (y1 - y0);
+  const raw = (y1 - y0) / 6, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find((s) => raw <= s * p) * p;  // 눈금은 50, 100처럼 끊어지는 값에
+  for (let yv = Math.ceil(y0 / step) * step; yv <= y1; yv += step) {
     ticks.push(`<line x1="${L}" x2="${W - R}" y1="${Y(yv)}" y2="${Y(yv)}" stroke="var(--line)"/>` +
-      `<text x="${L - 8}" y="${Y(yv) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${num(Math.round(yv))}</text>`);
+      `<text x="${L - 8}" y="${Y(yv) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${num(+yv.toFixed(4) || 0)}</text>`);
   }
   const last = W < 560 ? 2 : 5;  // 좁은 화면에서는 날짜가 겹치지 않게 셋만
   for (let k = 0; k <= last; k++) {
     const i = Math.round((k / last) * (n - 1));
     const d = new Date(t0.getTime() + i * 3600e3);
-    ticks.push(`<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === last ? "end" : "middle"}" font-size="12" fill="var(--sub)">${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}</text>`);
+    ticks.push(`<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 ? "start" : k === last ? "end" : "middle"}" font-size="12" fill="var(--sub)">${String(d.getFullYear()).slice(2)}.${d.getMonth() + 1}.${d.getDate()}</text>`);
   }
   const dots = r.marks.filter(([i]) => v[i] !== null).map(([i, c, dirn]) => {
     const col = c === "공휴일(정상)" ? "var(--hol)" : dirn === "높음" ? "var(--hot)" : "var(--cold)";

@@ -102,6 +102,7 @@ function niceStep(raw) {
 
 function draw(box) {
   const g = box.spec, S = g["값"], n = g.x.length, bar = g["꼴"] === "막대", dots = g["꼴"] === "점";
+  const man = v => v ? `${+(v / 1e4).toFixed(2)}만` : "0";  // 세로축의 큰 수는 「7.5만」처럼
   const num = v => v == null ? "없음" : v.toLocaleString("ko-KR") + g["단위"];
   const key = i => bar || dots ? "" : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${i === 2 ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
   let legend = S.length > 1 ? S.map((s, i) => `<span>${key(i)}${esc(s["이름"])}</span>`).join("") : "";
@@ -114,11 +115,12 @@ function draw(box) {
   if (bar) {  // 이름이 길어도 겹치지 않게 가로 막대로 그리고 값을 끝에 적는다
     const row = 30, L = Math.max(58, Math.max(...g.x.map(x => x.length)) * 13 + 12), R = 82, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
     H = n * row + 6;
+    const part = Math.max(...vals.map(v => (String(v).split(".")[1] || "").length));  // 5와 4.4가 섞이면 5.0으로 자릿수를 맞춘다
     S[0].y.forEach((v, i) => {
       const y = i * row + 5, a = at(Math.min(0, v)), b = at(Math.max(0, v));
       body += `<text x="${L - 8}" y="${y + 15}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
         + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)"/>`
-        + `<text x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${v.toLocaleString("ko-KR")}</text>`;
+        + `<text x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${v.toLocaleString("ko-KR", { minimumFractionDigits: part })}</text>`;
     });
   } else {
     H = W < 560 ? 220 : 270;
@@ -127,7 +129,7 @@ function draw(box) {
     const st = niceStep((hi - lo) / 4 || Math.abs(hi) / 4 || 1);
     lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi === lo) hi = lo + st;
     const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${hi >= 10000 ? (v / 1000).toLocaleString("ko-KR") + "k" : +v.toFixed(2)}</text>`;
+    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${hi >= 10000 ? man(v) : +v.toFixed(2)}</text>`;
     if (dots) {
       let a = Math.min(...g.x), b = Math.max(...g.x);
       const xs = niceStep((b - a) / 4 || 1);

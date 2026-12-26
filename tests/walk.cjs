@@ -21,7 +21,8 @@ const log = (...a) => console.log(...a);
   p.on("console", m => m.type() === "error" && log("[콘솔 오류]", m.text().slice(0, 300)));
   p.on("pageerror", e => log("[화면 오류]", e.message));
   p.on("response", r => r.status() >= 400 && log("[못 받음]", r.status(), r.url()));
-  const wide = async n => { const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); if (w[0] > w[1] + 1) log(`[옆으로 넘침] ${n}`, w); };
+  // 휴대폰에서는 넘친 만큼 innerWidth도 함께 커지므로 기기 폭과 비교한다
+  const wide = async n => { const w = await p.evaluate(() => [document.documentElement.scrollWidth, screen.width]); if (w[0] > w[1] + 1) log(`[옆으로 넘침] ${n}`, w); };
   for (const [name, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["첫화면", ""]]) {
     await p.goto(base + path, { waitUntil: "networkidle", timeout: 90000 }).catch(e => log("[열기]", name, e.message.split("\n")[0]));
     await p.screenshot({ path: `${out}/${name}.png`, fullPage: true, scale: "css" });
