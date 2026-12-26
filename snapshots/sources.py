@@ -218,7 +218,7 @@ def bank_queue(key, fetch=get):
     """전 영업점이 한 번에 온다. 창구 목록이 영업점 안에 들어 있어 영업점 하나를 한 줄로 둔다."""
     resp = parse(fetch(f"{PORTAL}B190021/totBrStateInq/gettotBrStateInq?{urllib.parse.urlencode({'serviceKey': key})}"))
     rows = find(resp, "brcdList")
-    if rows is None:
+    if not rows and str(find(resp, "tncd")) != "404":  # 404는 「운영 시간이 아닙니다」
         raise RuntimeError(f"IBK 응답 {find(resp, 'tncd')} {find(resp, 'tncdCon')}")
     return ([rows] if isinstance(rows, dict) else rows or []), []
 
@@ -271,8 +271,9 @@ SOURCES = [
            simple("B551178/airport-congestion/v1", {"type": "JSON"}, 100)),
     Source("airport_parking", "전국 공항 주차장 실시간", "한국공항공사", FREE, D % 15158681, 18,
            simple("B551178/parking-realtime-status/info", {"type": "JSON"}, 100)),
-    # 아래 다섯은 활용신청 전이라 실제 응답을 아직 못 봤다. 칸과 주소는 포털 명세 기준(2026-12-26)
+    # 영업 시간이 아니면 404와 빈 목록을 준다. 토요일 밤에만 불러 봐 영업 중 응답은 아직 못 봤다(2026-12-26)
     Source("bank_queue", "기업은행 전 영업점 창구별 대기 손님", "중소기업은행", FREE, D % 15125567, 9, bank_queue, may_be_empty=True),
+    # 아래 셋은 지자체 코드 없이 부르면 전국이 온다. 값을 보내지 않게 된 곳은 옛 줄이 남으니 totDt를 볼 것
     Source("office_queue", "전국 민원실 창구별 대기", "행정안전부 · 한국지역정보개발원", FREE, D % 15156872, 9,
            simple("B551982/cso_v2/cso_realtime_v2", {"type": "JSON"}), may_be_empty=True),
     Source("departure_queue", "인천공항 출국장별 대기 인원 · 시간", "인천국제공항공사", FREE, D % 15148225, 9, departure,

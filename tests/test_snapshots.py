@@ -41,6 +41,10 @@ class Fetch(unittest.TestCase):
         one = {"brcd": "001", "tlwnList": [{"tlwnDsncNo": "1", "waitCusCnt": "3"}]}
         body = {"tncd": "0", "brcdListRowcount": "2", "brcdList": [one, one]}
         self.assertEqual(sources.bank_queue("k", lambda u: json.dumps(body)), ([one, one], []))
+        shut = {"tncd": "404", "tncdCon": "운영 시간이 아닙니다.", "brcdListRowcount": 0, "brcdList": []}
+        self.assertEqual(sources.bank_queue("k", lambda u: json.dumps(shut)), ([], []))
+        with self.assertRaises(RuntimeError):
+            sources.bank_queue("k", lambda u: json.dumps({**shut, "tncd": "500"}))
         with self.assertRaises(RuntimeError):
             sources.bank_queue("k", lambda u: json.dumps({"tncd": "9", "tncdCon": "오류"}))
 
