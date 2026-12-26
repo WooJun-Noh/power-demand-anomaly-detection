@@ -4,11 +4,13 @@
 """
 
 import json
+import re
 
 import pandas as pd
 
 from ..sources.base import now_kst
 from . import data as data_mod
+from . import words
 from .analyses import _slice, run
 from .money import reply as money_reply
 from .narrator import template
@@ -86,6 +88,22 @@ def chart(st, f, data):
     return None
 
 
+def human(text, today):
+    """2026-12-25 08시 → 12월 25일 8시. 올해가 아니면 해도 적고, 두 해에 걸친 기간은 양쪽에 다 적는다."""
+    def span(m):
+        if m[1] == m[4]:
+            return m[0] if m[1] == str(today.year) else f"{m[1]}년 {int(m[2])}월 {int(m[3])}일~{int(m[5])}월 {int(m[6])}일"
+        return "~".join(f"{y}년 {int(mo)}월 {int(d)}일" for y, mo, d in (m.groups()[:3], m.groups()[3:]))
+
+    text = re.sub(r"(\d{4}-\d\d-\d\d)~\1(?!\d| \d\d시)", r"\1", text)
+    text = re.sub(r"(\d{4})-(\d\d)-(\d\d)~(\d{4})-(\d\d)-(\d\d)(?! \d\d시)", span, text)
+
+    def day(m):
+        y = "" if int(m[1]) == today.year else f"{m[1]}년 "
+        return f"{y}{int(m[2])}월 {int(m[3])}일" + (f" {int(m[4])}시" if m[4] else "")
+    return re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
+
+
 def reply(question, data, today):
     question = " ".join(question.split())[:200]
     money = money_reply(question, data.money)
@@ -97,6 +115,7 @@ def reply(question, data, today):
     steps, notes = check(plan, data)
     if not steps:
         return {"됨": False, "답": no_data(plan, data)}
+    question = words.spell(question)
     sections = run(question, steps, data)
     read = []
     for st in steps:
@@ -105,7 +124,7 @@ def reply(question, data, today):
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
     charts = [c for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": template(question, sections), "읽은 뜻": " · ".join(read),
+    return {"됨": any(f for _, f, _ in sections), "답": human(template(question, sections), today), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}
 
 

@@ -11,6 +11,7 @@
 """
 
 import re
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -50,17 +51,23 @@ def summary(data, a, b, **_):
     s = _slice(data.demand, a, b).dropna()
     if s.empty:
         return None, [f"{a}~{b}에는 수요 자료가 없습니다."]
-    f = _stats(s)
+    f = _stats(s) | {"마지막 시각": f"{s.index[-1]:%Y-%m-%d %H}시", "마지막 값": round(s.iloc[-1])}
     wk = s[s.index.dayofweek < 5]
     we = s[s.index.dayofweek >= 5]
     if len(wk):
         f["평일 평균"] = round(wk.mean())
     if len(we):
         f["주말 평균"] = round(we.mean())
+    if a != b:
+        hour = s.groupby(s.index.hour).mean()
+        f |= {"많이 쓰는 시간대": int(hour.idxmax()), "그때 평균": round(hour.max()),
+              "적게 쓰는 시간대": int(hour.idxmin()), "그때 최소 평균": round(hour.min())}
     lines = [f"**{a}~{b} 요약** (자료 {f['자료 시간']}시간)", "",
              f"- 평균 {mw(f['평균'])} · 최대 {mw(f['최대'])}({f['최대 시각']}) · 최소 {mw(f['최소'])}({f['최소 시각']})"]
     if "평일 평균" in f and "주말 평균" in f:
         lines.append(f"- 평일 평균 {mw(f['평일 평균'])} · 주말 평균 {mw(f['주말 평균'])}")
+    if a != b:
+        lines.append(f"- 시간대별 평균은 {f['많이 쓰는 시간대']}시가 가장 많고({mw(f['그때 평균'])}) {f['적게 쓰는 시간대']}시가 가장 적음({mw(f['그때 최소 평균'])})")
     return f, lines
 
 
@@ -121,6 +128,13 @@ def anomalies(data, a, b, **_):
         r = odd.sort_values("최대 |z|", ascending=False).iloc[0]
         f["가장 큰 이상 구간"] = {"시작": f"{r['시작']:%Y-%m-%d %H}시", "끝": f"{r['끝']:%Y-%m-%d %H}시",
                              "분류": r["분류"], "방향": r["방향"], "최대 z": float(r["최대 |z|"])}
+    if a == b:  # 판정할 자료가 모자란 날에는 한 주 전 같은 시각과라도 견준다
+        s = _slice(x, a, b).dropna()
+        week = x.reindex(s.index - pd.Timedelta(days=7)).dropna()
+        s = s[(s.index - pd.Timedelta(days=7)).isin(week.index)]
+        if len(s) >= 12:
+            f["지난주보다(%)"] = round((s.mean() / week.mean() - 1) * 100, 1)
+            lines.append(f"- 한 주 전 같은 시각({len(s)}시간)보다 평균 {f['지난주보다(%)']:+.1f}%")
     if len(seg):
         top = seg.reindex(seg["최대 |z|"].sort_values(ascending=False).index).head(10)
         f["구간"] = []
@@ -141,10 +155,16 @@ def compare(data, a, b, a2=None, b2=None, **_):
     s1, s2 = _slice(data.demand, a, b).dropna(), _slice(data.demand, a2, b2).dropna()
     if s1.empty or s2.empty:
         return None, [f"{a}~{b} 또는 {a2}~{b2}에 수요 자료가 없습니다."]
+    same = ""
+    if a == b and a2 == b2 and len(s1) != len(s2):  # 하루가 덜 찬 날(오늘)은 두 날에 다 있는 시각만 견준다
+        both = set(s1.index.hour) & set(s2.index.hour)
+        if both:
+            s1, s2 = s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)]
+            same = f"두 날에 다 있는 {min(both)}~{max(both)}시만"
     f1, f2 = _stats(s1), _stats(s2)
     diff = f1["평균"] - f2["평균"]
     f = {"기간": f1, "비교 기간": f2, "평균 차이": diff, "평균 차이(%)": round(diff / f2["평균"] * 100, 1),
-         "최대 차이": f1["최대"] - f2["최대"]}
+         "최대 차이": f1["최대"] - f2["최대"]} | ({"견준 시각": same} if same else {})
     lines = [f"**{a}~{b} 와 {a2}~{b2} 비교**", "",
              "| 기간 | 평균 | 최대(시각) | 최소(시각) | 자료 시간 |", "| --- | --- | --- | --- | --- |",
              f"| {a}~{b} | {mw(f1['평균'])} | {mw(f1['최대'])}({f1['최대 시각']}) | {mw(f1['최소'])}({f1['최소 시각']}) | {f1['자료 시간']} |",
@@ -313,12 +333,37 @@ def asked_hour(question):
     return h % 24 if h <= 24 else None
 
 
+# 때를 가리키는 말 → 시각. 「낮은」 「낮았」 「아침」의 활용이 아닌 것만 읽는다
+PARTS = {"새벽": (0, 5), "아침": (6, 8), "오전": (6, 11), "점심": (11, 13), "낮": (9, 17), "오후": (12, 17), "저녁": (18, 21), "밤": (20, 23)}
+PART = re.compile(r"(새벽|아침|오전|점심|(?:한|대)?낮|오후|저녁|밤)(?=에|의|과|와|이랑|랑|은|이|하고|보다|때|시간|까지|\s|\?|$)(?!은\s*(?:날|때|시간)|\s*\d)")
+
+
+def asked_part(question):
+    """「새벽」처럼 하루의 한때만 물었으면 (이름, 첫 시각, 끝 시각). 없거나 여럿이면 None."""
+    found = {m[1][-1] if m[1].endswith("낮") else m[1] for m in PART.finditer(question)}
+    if len(found) != 1 or HOUR.search(question):
+        return None
+    name = found.pop()
+    return name, *PARTS[name]
+
+
+def only_part(data, part):
+    """수요와 가격을 그 시각들만 남긴 자료."""
+    keep = lambda x: x[(x.index.hour >= part[1]) & (x.index.hour <= part[2])] if len(x) else x  # noqa: E731
+    return replace(data, demand=keep(data.demand), smp=keep(data.smp), model=keep(data.model), price_model=keep(data.price_model))
+
+
 def run(question, steps, data):
     """계획한 분석을 차례로 돌려 [(계획, 사실, 줄들), …]을 낸다."""
     out = []
+    part = asked_part(question)
     for st in steps:
         try:
-            f, lines = RUN[st["종류"]](data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
+            use = part if st["종류"] in ("요약", "비교", "가격", "가격예측", "예측") else None
+            f, lines = RUN[st["종류"]](only_part(data, use) if use else data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
+            if f and use:
+                f["하루의 한때"] = f"{use[0]}({use[1]}~{use[2]}시)"
+                lines = [f"{f['하루의 한때']}만 본 값입니다.", ""] + lines
             h = asked_hour(question)
             src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": data.model, "가격예측": data.price_model}.get(st["종류"])
             if f and h is not None and src is not None and len(src):

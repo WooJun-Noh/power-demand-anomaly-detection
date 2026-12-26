@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..sources.base import now_kst, service_key
 from . import data as data_mod
-from . import llm
+from . import llm, words
 from .analyses import run
 from .fetch import fill
 from .money import reply as money_reply
@@ -51,7 +51,8 @@ def answer(question, data, today, cl=None, fetcher=None):
             got.append(f"빠진 날 받기가 실패해 있는 자료로 답함({_short(err)})")
     steps, notes = check(plan, data) if plan.get("답할_수_있음", True) else ([], [])
     notes = got + notes
-    sections = run(question, steps, data)
+    said = words.spell(question)
+    sections = run(said, steps, data)
     lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST · 계획: {planner.name}_", "", "## 답", ""]
     if not plan.get("답할_수_있음", True):
         lines.append(f"지금 있는 자료로는 답할 수 없습니다. {plan.get('못_하는_이유', '')}")
@@ -59,7 +60,7 @@ def answer(question, data, today, cl=None, fetcher=None):
         lines.append(no_data(plan, data))
     else:
         narrator = ClaudeNarrator(cl, usage) if cl else TemplateNarrator()
-        text, warn = narrator.write(question, sections)
+        text, warn = narrator.write(said, sections)
         lines.append(text)
         if warn:
             notes.append(warn)

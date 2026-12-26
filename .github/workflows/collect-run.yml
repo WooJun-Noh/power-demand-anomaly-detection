@@ -130,6 +130,12 @@ jobs:
           COLLECT: ${{ steps.collect.outcome }}
         run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
 
+      # 첫 화면(index.html)이 읽는 오늘 요약. 위 대시보드 요약을 읽으므로 그 뒤에 둔다
+      - name: 첫 화면 요약
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        run: python -m analyst.today --collected store --out store/dashboard
+
       # 질문 화면(site/ask.html)이 받는 자료. 실패해도 수집은 그대로 두고, 화면은 앞 회차의 자료로 답한다
       - name: 질문 화면 자료
         if: always() && steps.collect.outcome != 'skipped'
