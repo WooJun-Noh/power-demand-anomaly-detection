@@ -19,6 +19,7 @@ import pandas as pd
 from . import api, tables
 
 REGIONS = json.loads((Path(__file__).parent / "regions.json").read_text(encoding="utf-8"))
+FIRST = "인천"  # 동네 질문(카페 생존)을 인천부터 풀므로 인천을 먼저 채운다. 나머지는 regions.json 순서
 
 
 def save(path, t):
@@ -41,7 +42,7 @@ def work(root, kind, st, key, until):
     regions = st.setdefault("regions", {})
     every = 1 if len(regions) == len(REGIONS) else 7  # 다 찰 때까지는 갱신에 한도를 덜 쓴다
     stale = sorted(r for r, at in regions.items() if (today - dt.date.fromisoformat(at)).days >= every)
-    todo = [(r, regions[r]) for r in stale] + [(r, None) for r in REGIONS if r not in regions]
+    todo = [(r, regions[r]) for r in stale] + [(r, None) for r in sorted(REGIONS, key=lambda r: not REGIONS[r].startswith(FIRST)) if r not in regions]
     filled = updated = failed = 0
     note = ""
     try:

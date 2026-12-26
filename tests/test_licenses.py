@@ -80,6 +80,14 @@ class Run(unittest.TestCase):
             t = run.load(Path(d) / "vet/3000000.csv.gz")
             self.assertEqual(t[["MNG_NO", "SALS_STTS_CD"]].values.tolist(), [["1", "03"], ["2", "01"]])
 
+    def test_fills_incheon_first(self):
+        asked = []
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(run, "REGIONS", {"1": "서울특별시 종로구", "2": "인천광역시 연수구", "3": "경기도 수원시"}), \
+                mock.patch.object(api, "fetch_all", lambda kind, key, budget, q: asked.append(q[api.REGION]) or []):
+            run.work(Path(d), "cafe", {}, "k", time.monotonic() + 60)
+        self.assertEqual(asked, ["2", "1", "3"])
+
 
 if __name__ == "__main__":
     unittest.main()
