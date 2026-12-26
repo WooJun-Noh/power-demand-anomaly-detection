@@ -10,6 +10,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -33,7 +34,18 @@ def load(path):
     return pd.read_csv(path, dtype=str, keep_default_na=False, compression="gzip")
 
 
-def work(root, kind, st, key, until):
+LOCK = threading.Lock()
+
+
+def keep(root, state):
+    """도중에 올려도 어디까지 받았는지 알게 그때그때 적는다."""
+    with LOCK:
+        tmp = root / "state.part"
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        tmp.rename(root / "state.json")
+
+
+def work(root, kind, st, key, until, done=lambda: None):
     """한 업종. 오래된 시군구부터 바뀐 것을 받고, 남은 한도로 아직 없는 시군구를 채운다. st는 이 업종의 상태."""
     today = api.today()
     if st.get("day") != today.isoformat():
@@ -69,7 +81,10 @@ def work(root, kind, st, key, until):
             if rows:
                 new = tables.table(kind, rows)
                 save(path, tables.merge(load(path), new) if at and path.exists() else new)
-            regions[region] = today.isoformat()
+            with LOCK:
+                regions[region] = today.isoformat()
+                st["calls"] = budget.used
+            done()
             filled, updated = filled + (not at), updated + bool(at)
     finally:
         st["calls"] = budget.used
@@ -101,10 +116,12 @@ def main(argv=None):
     root.mkdir(parents=True, exist_ok=True)
     path = root / "state.json"
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    for k in api.KINDS:
+        state.setdefault(k, {}).setdefault("regions", {})
     until = time.monotonic() + a.minutes * 60
     with ThreadPoolExecutor(len(api.KINDS)) as pool:
-        bad = list(pool.map(lambda k: work(root, k, state.setdefault(k, {}), key, until), api.KINDS))
-    path.write_text(json.dumps(state, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        bad = list(pool.map(lambda k: work(root, k, state[k], key, until, lambda: keep(root, state)), api.KINDS))
+    keep(root, state)
     summary(root)
     return 1 if all(bad) else 0
 

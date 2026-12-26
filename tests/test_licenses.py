@@ -35,6 +35,19 @@ class Api(unittest.TestCase):
         with mock.patch.object(api, "get", lambda *a, **k: answer([shop("1")], 90)), self.assertRaises(RuntimeError):
             api.fetch_all("vet", "k", api.Budget(0, 500), {})
 
+    def test_waits_and_asks_again_when_cut_off(self):
+        got = iter([RuntimeError("끊김"), RuntimeError("끊김"), answer([shop("1")])])
+
+        def get(*a, **k):
+            x = next(got)
+            if isinstance(x, Exception):
+                raise x
+            return x
+        b = api.Budget(0, 500)
+        with mock.patch.object(api, "get", get), mock.patch.object(api.time, "sleep") as nap:
+            self.assertEqual(len(api.fetch_all("vet", "k", b, {})), 1)
+        self.assertEqual((b.used, nap.call_count), (3, 2))
+
     def test_stops_at_limit(self):
         with mock.patch.object(api, "get", lambda *a, **k: answer([shop("1")], 9000)), self.assertRaises(api.Spent):
             api.fetch_all("vet", "k", api.Budget(440, 500), {})
