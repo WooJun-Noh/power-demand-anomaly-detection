@@ -1,0 +1,37 @@
+{
+ "seoul_city": {
+  "title": "서울 주요 장소 실시간 인구 · 소비 · 이동",
+  "last_ok": "2026-12-26T13:07:15+09:00",
+  "rows": 1,
+  "bytes": 1787,
+  "problem": ""
+ },
+ "ev_status": {
+  "title": "전국 전기차 충전기 상태 변화",
+  "problem": "활용신청 전"
+ },
+ "ev_charger": {
+  "title": "전국 전기차 충전기 목록",
+  "problem": "활용신청 전"
+ },
+ "parking": {
+  "title": "전국 주차장 실시간 빈자리",
+  "problem": "활용신청 전"
+ },
+ "bike": {
+  "title": "전국 공영자전거 대여소별 남은 자전거",
+  "problem": "활용신청 전"
+ },
+ "airport_crowd": {
+  "title": "김포 · 제주공항 혼잡도",
+  "problem": "활용신청 전"
+ },
+ "airport_crowd2": {
+  "title": "김해 · 청주 · 대구공항 혼잡도",
+  "problem": "활용신청 전"
+ },
+ "airport_parking": {
+  "title": "전국 공항 주차장 실시간",
+  "problem": "활용신청 전"
+ }
+}
