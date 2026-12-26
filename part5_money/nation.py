@@ -74,13 +74,14 @@ def main(argv=None):
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--work", type=Path, default=Path("work"))
     p.add_argument("--old", type=Path, help="지난번 nation.json. 이번에 새로 못 낸 시도는 이것을 이어 쓴다")
+    p.add_argument("--limit", type=int, default=DAILY, help="서비스마다 부를 최대 횟수")
     a = p.parse_args(argv)
     key = service_key()
     if key is None:
         print("건너뜀 — 인증키 없음")
         return 0
     today = datetime.now(timezone(timedelta(hours=9)))
-    until, left, failed = time.monotonic() + HOURS * 3600, {"sale": DAILY, "rent": DAILY}, []
+    until, left, failed = time.monotonic() + HOURS * 3600, {"sale": a.limit, "rent": a.limit}, []
     nation = json.loads(a.old.read_text(encoding="utf-8")) if a.old and a.old.exists() else {}
     a.out.mkdir(parents=True, exist_ok=True)
     for sido, codes in REGIONS.items():

@@ -6,6 +6,7 @@ on:
   workflow_call:
     inputs:
       mode: { type: string, default: "all" }
+      limit: { type: string, default: "" }
       last: { type: boolean, default: false }
     outputs:
       blocked:
@@ -24,6 +25,7 @@ jobs:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       GH_TOKEN: ${{ github.token }}
       MODE: ${{ inputs.mode || 'all' }}
+      LIMIT: ${{ inputs.limit }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,13 +70,9 @@ jobs:
         run: |
           gh release view realty-data >/dev/null 2>&1 || gh release create realty-data --latest=false \
             --title "아파트 실거래가 원자료" --notes "국토교통부 아파트 매매 · 전월세 실거래가(공공데이터포털)를 시도마다 묶은 파일. money 실행이 날마다 바꿔 끼웁니다."
-          # 첫 수집(인천)은 realty 브랜치에 있다. 릴리스로 한 번 옮기고 나면 이 네 줄과 브랜치를 지운다
-          if ! gh release view realty-data --json assets --jq '.assets[].name' | grep -qx 28.tar; then
-            git fetch -q --depth 1 origin realty && git archive --format=tar -o 28.tar FETCH_HEAD && gh release upload realty-data 28.tar
-          fi
           git fetch -q --depth 1 origin data
           git show FETCH_HEAD:dashboard/nation.json > old.json 2>/dev/null || rm -f old.json
-          python part5_money/nation.py --out out --old old.json
+          python part5_money/nation.py --out out --old old.json --limit "${LIMIT:-9000}"
 
       - name: data 브랜치에 올리기
         if: always() && hashFiles('out/*.json') != ''

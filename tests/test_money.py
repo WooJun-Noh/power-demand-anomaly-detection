@@ -34,6 +34,15 @@ class FetchTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             rf.month("sale", "1", "202501", "k", lambda u, p: xml([one(p)] if p["pageNo"] == 1 else [], total=3))
 
+    def test_unused_fields_are_kept(self):
+        extra = lambda p: one(p).replace("<floor>", "<buyerGbn>법인</buyerGbn><floor>")  # noqa: E731
+        df = rf.month("sale", "1", "202501", "k", lambda u, p: xml([one(p), extra(p)]))
+        self.assertEqual(sorted(df["buyerGbn"]), ["", "법인"])
+        with tempfile.TemporaryDirectory() as t:  # 칸이 다른 달끼리 합쳐도 빈칸으로 남는다
+            old = rf.month("sale", "1", "202412", "k", lambda u, p: xml([one(p)]))
+            rf.write(t, "sale", "1", rf.pd.concat([old, df]))
+            self.assertEqual(list(rf.read(t, "sale", "1")["buyerGbn"]), ["", "", "법인"])
+
     def test_refusal_stops_and_key_is_hidden(self):
         calls = []
 
