@@ -87,11 +87,11 @@ const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
   "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
   "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/llm.py", "analyst/ask/money.py", "analyst/ask/narrator.py",
-  "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
+  "analyst/ask/ahead.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
   "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/weather_2025.csv",
   "analyst/history/smp_2022.csv", "analyst/history/smp_2023.csv", "analyst/history/smp_2024.csv", "analyst/history/smp_2025.csv", "analyst/history/smp_2026.csv"];
-const CHIPS = ["오늘 전기 얼마나 쓰고 있어?", "오늘 저녁 7시 예측은?", "어제 원자력 비중은?", "작년 여름과 겨울 비교", "내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교", "해마다 수요가 늘고 있어?", "인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?", "코스피 요즘 어때?"];
+const CHIPS = ["오늘 전기 얼마나 쓰고 있어?", "오늘 저녁 7시 예측은?", "내일 전기 얼마나 쓸까?", "앞으로 일주일 예측은?", "어제 원자력 비중은?", "작년 여름과 겨울 비교", "내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교", "해마다 수요가 늘고 있어?", "인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?", "코스피 요즘 어때?"];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const say = (t, err = false) => { $("status").textContent = t; $("status").classList.toggle("err", err); };

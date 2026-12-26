@@ -70,6 +70,8 @@ def chart(st, f, data):
         d = f["예측한 날"]
         s = {"실제": _slice(data.smp["SMP"], d, d), "우리 모델": _slice(data.price_model, d, d)}
         return _line(f"{d} SMP 예측", "원/kWh", {n: v for n, v in s.items() if v.notna().any()}, 1)
+    if k == "며칠예측":
+        return _line("앞날의 전력수요 예측", "MW", {"예측": _slice(data.week, a, b)["예측"]})
     if k == "예측":
         day = f.get("우리 모델", {}).get("예측한 날")
         a, b = (day, day) if day else (a, b)

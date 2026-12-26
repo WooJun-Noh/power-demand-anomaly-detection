@@ -25,6 +25,7 @@ KINDS = {
     "날씨관계": "기간의 평일마다 평균 수요와 평균기온 · 일조시간의 상관계수와 기울기",
     "가격": "기간의 계통한계가격(SMP, 육지) 평균 · 최고(시각) · 최저(시각) · 평일/주말 평균 · 가장 비싼/싼 시간대",
     "가격예측": "우리 모델이 전날 오전에 낸 하루치 SMP(육지) 예측(가장 비쌀 · 쌀 시각)과, 실제 가격이 나온 시간의 오차",
+    "며칠예측": "내일부터 엿새 뒤까지 날마다 가장 많이 쓸 시각과 그때 수요, 범위(우리 모델이 오늘 자정 뒤에 낸 것)",
     "예측": "우리 모델이 자정에 낸 그날 수요 예측(가장 많이 쓸 시각)과, 기간의 하루 전 예측수요(전력거래소) · 우리 모델이 실제와 얼마나 달랐는지",
     "연도별": "기간에 걸친 해마다의 평균 · 최대(시각) · 최소와 앞 해 대비 평균 증감(여러 해의 추세)",
     "발전원": "기간의 발전원별(원자력 · 유연탄 · 국내탄 · 가스 · 유류 · 수력 · 양수 · 신재생 · 태양광) 평균 출력과 비중, 태양광 최대 시각",
@@ -250,6 +251,23 @@ def price_forecast(data, a, b, **_):
     return f, lines
 
 
+def coming_days(data, a, b, **_):
+    """내일부터의 날마다: 가장 많이 · 적게 쓸 때와 범위. 믿을 수 있는 만큼만 100MW 단위로 낸다."""
+    w = _slice(data.week, a, b).dropna()
+    if w.empty:
+        return None, [f"{a}~{b}의 수요 예측이 없습니다."]
+    round100 = lambda v: int(round(v / 100) * 100)  # noqa: E731
+    days = []
+    for d, g in w.groupby(w.index.normalize()):
+        p, wide = g["예측"], g["최대 폭(%)"].iloc[0] / 100
+        days.append({"날": f"{d:%Y-%m-%d}({WD[d.dayofweek]})", "평균": round100(p.mean()), "가장 많이 쓸 시각": int(p.idxmax().hour), "최대": round100(p.max()),
+                     "아래": round100(p.max() * (1 - wide)), "위": round100(p.max() * (1 + wide)),
+                     "가장 적게 쓸 시각": int(p.idxmin().hour), "최소": round100(p.min()), "시험 오차(%)": round(float(g["오차율(%)"].iloc[0]), 1)})
+    lines = ["**내일부터의 전력수요 예측**", ""] + [
+        f"- {r['날']} 가장 많이 쓸 때 {r['가장 많이 쓸 시각']}시 {mw(r['최대'])}(범위 {mw(r['아래'])} ~ {mw(r['위'])}) · 하루 평균 {mw(r['평균'])}" for r in days]
+    return {"날마다": days}, lines + ["- 범위는 지난 자료로 시험했을 때 열에 아홉이 들어온 폭입니다."]
+
+
 def forecast(data, a, b, **_):
     """전력거래소 예측 채점과, 우리 모델의 예측(가장 최근 날) · 채점. 한쪽만 있으면 있는 쪽만 싣는다."""
     f, lines = {}, []
@@ -344,7 +362,7 @@ def asked_hour(question):
 
 # 때를 가리키는 말 → 시각. 「낮은」 「낮았」 「아침」의 활용이 아닌 것만 읽는다
 PARTS = {"새벽": (0, 5), "아침": (6, 8), "오전": (6, 11), "점심": (11, 13), "낮": (9, 17), "오후": (12, 17), "저녁": (18, 21), "밤": (20, 23)}
-PART = re.compile(r"(새벽|아침|오전|점심|(?:한|대)?낮|오후|저녁|밤)(?=에|의|과|와|이랑|랑|은|이|하고|보다|때|시간|까지|\s|\?|$)(?!은\s*(?:날|때|시간)|\s*\d)")
+PART = re.compile(r"(새벽|아침|오전|점심|(?:한|대)?낮|오후|저녁|밤)(?=에|엔|의|과|와|이랑|랑|은|이|하고|보다|때|시간|까지|\s|\?|$)(?!은\s*(?:날|때|시간)|\s*\d)")
 
 
 def asked_part(question):
@@ -364,7 +382,7 @@ def best_guess(data):
 def only_part(data, part):
     """수요와 가격을 그 시각들만 남긴 자료."""
     keep = lambda x: x[(x.index.hour >= part[1]) & (x.index.hour <= part[2])] if len(x) else x  # noqa: E731
-    return replace(data, demand=keep(data.demand), smp=keep(data.smp), model=keep(data.model), fixed=keep(data.fixed), price_model=keep(data.price_model))
+    return replace(data, demand=keep(data.demand), smp=keep(data.smp), model=keep(data.model), fixed=keep(data.fixed), week=keep(data.week), price_model=keep(data.price_model))
 
 
 def run(question, steps, data):
@@ -373,13 +391,14 @@ def run(question, steps, data):
     part = asked_part(question)
     for st in steps:
         try:
-            use = part if st["종류"] in ("요약", "비교", "가격", "가격예측", "예측") else None
+            use = part if st["종류"] in ("요약", "비교", "가격", "가격예측", "예측", "며칠예측") else None
             f, lines = RUN[st["종류"]](only_part(data, use) if use else data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
             if f and use:
                 f["하루의 한때"] = f"{use[0]}({use[1]}~{use[2]}시)"
                 lines = [f"{f['하루의 한때']}만 본 값입니다.", ""] + lines
             h = asked_hour(question)
-            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": best_guess(data), "가격예측": data.price_model}.get(st["종류"])
+            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": best_guess(data), "가격예측": data.price_model,
+                   "며칠예측": data.week["예측"] if len(data.week) else None}.get(st["종류"])
             if f and h is not None and src is not None and len(src):
                 s = _slice(src, st["시작"], st["끝"]).dropna()
                 s = s[s.index.hour == h]
@@ -394,4 +413,4 @@ def run(question, steps, data):
 
 
 RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation,
-       "가격": price, "가격예측": price_forecast, "예측": forecast, "연도별": yearly, "발전원": generation}
+       "가격": price, "가격예측": price_forecast, "예측": forecast, "며칠예측": coming_days, "연도별": yearly, "발전원": generation}

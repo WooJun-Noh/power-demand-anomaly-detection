@@ -23,6 +23,7 @@ class Data:
     model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 매일 자정에 낸 우리 모델의 예측(MW)
     price_model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 전날 오전에 낸 SMP 예측(원/kWh)
     fixed: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘 남은 시간을 지금까지의 실제 값으로 고친 예측(예측 · 범위 아래 · 범위 위)
+    week: pd.DataFrame = field(default_factory=pd.DataFrame)  # 내일부터 엿새의 수요 예측(예측 · 오차율(%) · 최대 폭(%))
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
 
     def ranges(self, s):
@@ -44,6 +45,7 @@ class Data:
                 f"- 발전원별 발전량(원자력 · 석탄 · 가스 · 태양광 등 9가지): {fmt(self.ranges(self.gen.sum(axis=1, min_count=1)))}\n"
                 f"- 우리 모델이 자정에 낸 그날 수요 예측(MW): {fmt(self.ranges(self.model))}\n"
                 f"- 우리 모델이 전날 오전에 낸 SMP 예측(원/kWh): {fmt(self.ranges(self.price_model))}"
+                + (f"\n- 내일부터의 수요 예측(MW): {fmt(self.ranges(self.week['예측']))}" if len(self.week) else "")
                 + (("\n" + money.coverage(self.money)) if self.money else ""))
 
 
@@ -66,9 +68,10 @@ def load_smp_history():
 def load_collected(root):
     """data 브랜치에 쌓인 것만(연간 파일 빼고)."""
     from .. import today  # 수집 실행에서만 쓴다. 질문 화면은 이 함수를 부르지 않아 today.py를 받지 않는다
+    from part4_forecast import week_top
     demand = store.load_demand(root)
     return Data(demand, store.load_weather(root), store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), load_money(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), load_money(root))
 
 
 def load_money(root):
@@ -80,7 +83,7 @@ def load_money(root):
 # ---------- 질문 화면용 작은 파일 ----------
 # 쌓인 원본은 수 MB이고 날마다 늘어, 휴대폰이 통째로 받지 않게 시간별 값만 추려 둔다.
 
-FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h", "price_model": "h", "fixed": "h"}
+FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h", "price_model": "h", "fixed": "h", "week": "h"}
 
 
 def pack(data):
@@ -123,4 +126,4 @@ def load(collected=None):
     if not new.weather.empty:
         w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.money)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.money)

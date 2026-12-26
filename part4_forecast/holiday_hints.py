@@ -50,18 +50,19 @@ def day_table(days: pd.DatetimeIndex) -> pd.DataFrame:
     return d
 
 
-def last_like(x: pd.Series, is_like: pd.Series) -> pd.DataFrame:
-    """시각마다, 그날보다 앞선 날 가운데 is_like인 가장 최근 날의 (같은 시각 값, 그날 평균)."""
+def last_like(x: pd.Series, is_like: pd.Series, ahead: int = 1) -> pd.DataFrame:
+    """시각마다, 그날보다 ahead일 이상 앞선 날 가운데 is_like인 가장 최근 날의 (같은 시각 값, 그날 평균)."""
     grid = x.groupby([x.index.normalize(), x.index.hour]).first().unstack()
     use = grid[is_like.reindex(grid.index, fill_value=False).to_numpy()].reindex(grid.index)
-    prev = use.ffill().shift(1)  # shift로 그날 자신은 빠진다
+    prev = use.ffill().shift(ahead)  # shift로 그날 자신은 빠진다
     day, hour = x.index.normalize(), x.index.hour
     same = prev.stack().reindex(pd.MultiIndex.from_arrays([day, hour])).to_numpy()
     return pd.DataFrame({"같은 시각": same, "평균": prev.mean(axis=1, skipna=False).reindex(day).to_numpy()}, index=x.index)
 
 
-def add(table: pd.DataFrame, x: pd.Series) -> pd.DataFrame:
-    """train.make_table의 표에 휴일 힌트를 붙인다. x는 표를 만든 수요(예측할 날은 빈칸이어도 됨)."""
+def add(table: pd.DataFrame, x: pd.Series, ahead: int = 1) -> pd.DataFrame:
+    """train.make_table의 표에 휴일 힌트를 붙인다. x는 표를 만든 수요(예측할 날은 빈칸이어도 됨).
+    ahead는 며칠 뒤를 예측하는 표인가(1이면 전날까지의 수요를 앎)."""
     d = day_table(x.index.normalize().unique())
     t = table.copy()
     day = t.index.normalize()
@@ -69,7 +70,7 @@ def add(table: pd.DataFrame, x: pd.Series) -> pd.DataFrame:
         t[c] = d[c].reindex(day).to_numpy()
     sunday = pd.Series((d.index.dayofweek == 6) & (d["휴일 종류"] == 0), index=d.index)
     for name, like in (("일요일", sunday), ("평일", d["보통 평일"])):
-        v = last_like(x, like).reindex(t.index)
+        v = last_like(x, like, ahead).reindex(t.index)
         t[f"지난 {name} 같은 시각"], t[f"지난 {name} 평균"] = v["같은 시각"], v["평균"]
     return t
 

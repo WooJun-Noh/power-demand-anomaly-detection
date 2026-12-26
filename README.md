@@ -344,7 +344,7 @@
 
 - 수집: 수요(매시간) · 태양광 · 기상청 ASOS · SMP와 하루 전 예측수요 · 발전원별 발전량(매일) → 저장소의 `data` 브랜치
 - 어제 보고서: 매일 아침 `data` 브랜치 `reports/`
-- 첫 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/ 에 오늘 수요와 예측, 오늘 · 내일 도매가격, 자료를 모으다 생긴 문제가 모여 있고 아래 화면들로 갈 수 있습니다(`index.html`, 요약은 `analyst/today.py`).
+- 첫 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/ 에 오늘 수요와 예측, 엿새 뒤까지의 예측, 오늘 · 내일 도매가격, 자료를 모으다 생긴 문제가 모여 있고 아래 화면들로 갈 수 있습니다(`index.html`, 요약은 `analyst/today.py`).
 - 대시보드: https://woojun-noh.github.io/power-demand-anomaly-detection/site/dashboard.html
 - 질문 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/site/ask.html 에 적으면 바로 답과 그래프가 나옵니다. 자료에 없는 것과 모르는 말은 답하지 않습니다.
 - 질문 실행: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계 · 가격 · 가격예측 · 예측 · 발전원)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.
@@ -366,7 +366,7 @@ power-demand-anomaly-detection/
 ├── part3_tool/                # 첫 판 도구: detect.py(--asos로 날씨 이유 · --method W로 그 주 평균에 견줌), peak.py(피크 진단), bill.py(전기요금),
 │                              #   split_weather.py와 검증 스크립트 check_*.py 24개 — 하나하나 무엇을 보는지는 part3_tool/README.md
 ├── part4_forecast/            # 내일 수요 예측 모델: train.py(학습 · 단순 기준과 비교), fetch_gfs.py(전날 발표된 예보),
-│                              #   live.py(매일 예측 · 채점), more_years.py(여러 해 학습 비교),
+│                              #   live.py(매일 예측 · 채점), week_ahead.py(엿새 뒤까지 예측), more_years.py(여러 해 학습 비교),
 │                              #   price.py · price_live.py(내일 전력가격 예측 · 매일 채점),
 │                              #   holiday_hints.py(공휴일 힌트), neural.py(신경망 · 매일 쓰는 모델), peak_tomorrow.py(건물의 내일 최대), error_range.py(빗나갈 범위),
 │                              #   compare_anomaly.py(이상탐지 방법 네 가지 비교)

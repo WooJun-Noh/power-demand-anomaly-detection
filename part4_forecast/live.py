@@ -46,6 +46,14 @@ def fill_gaps(x: pd.Series) -> pd.Series:
     return x
 
 
+def known(recent: pd.Series, new_gfs: Path) -> tuple:
+    """학습에 쓸 지난 자료 전부: 연간 파일에 쌓인 것을 이은 (수요, 하루 뒤 예보)."""
+    years = [p for p in train.history("gfs") if int(p.stem[-4:]) >= FIRST_YEAR]
+    gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in years + [new_gfs]])
+    past = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")])
+    return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D")
+
+
 def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     """day 0~23시 예측. x에서 day 뒤의 값은 버리고 시작한다."""
     x = fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
@@ -115,12 +123,9 @@ def main():
     if not path.exists():
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         fetch_gfs.main(recent.index[0].normalize(), day, out / "gfs.csv")
-        years = [p for p in train.history("gfs") if int(p.stem[-4:]) >= FIRST_YEAR]
-        gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in years + [out / "gfs.csv"]])
-        past = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")])
-        x = collected.with_history(recent, past[f"{FIRST_YEAR}":])
+        x, gfs = known(recent, out / "gfs.csv")
         made = f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"
-        predict(x, gfs.asfreq("D"), day).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
+        predict(x, gfs, day).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name}")
     s = score(out, recent, collected.load_smp(args.store)["예측수요"])
     write_scores(out, s)

@@ -113,6 +113,15 @@ def sentence(st, f, lines):
         d = f["처음과 끝 평균 차이(%)"]
         return (f"해마다의 평균 수요는 {a['해']}년 {_mw(a['평균'])}에서 {b['해']}년 {_mw(b['평균'])}로 {abs(d):.1f}% "
                 f"{'늘었' if d > 0 else '줄었'}습니다. 가장 많이 쓴 순간은 {top['최대 시각']}({_mw(top['최대'])})입니다.")
+    if k == "며칠예측":
+        d = f["날마다"]
+        top, low = max(d, key=lambda r: r["최대"]), min(d, key=lambda r: r["최대"])
+        many = f"{top['날']} {top['가장 많이 쓸 시각']}시에 가장 많은 {_mw(top['최대'])}를 쓸 것으로 예측합니다(대개 {_mw(top['아래'])}~{_mw(top['위'])}). "
+        if len(d) == 1:
+            return (many + f"가장 적게 쓸 때는 {top['가장 적게 쓸 시각']}시, {_mw(top['최소'])}입니다. "
+                    f"지난 자료로 시험했을 때 이만큼 앞선 예측은 시간마다 평균 {top['시험 오차(%)']}% 빗나갔습니다.")
+        return (f"{d[0]['날']}부터 {d[-1]['날']}까지를 보면, " + many + f"하루의 최대가 가장 작은 날은 {low['날']}로 {_mw(low['최대'])}입니다. "
+                f"뒷날일수록 덜 맞습니다. 시험에서 시간마다 평균 {d[0]['시험 오차(%)']}%에서 {d[-1]['시험 오차(%)']}% 빗나갔습니다.")
     if k == "예측":
         s = ""
         if "우리 모델" in f:
@@ -227,8 +236,11 @@ def template(question, sections):
             return {k: v for k, v in f.items() if k != "평균 오차"}
         return f
     s = " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
-    if "내일" in question and any(st["종류"] == "예측" for st, _, _ in sections):
+    kinds = {st["종류"] for st, _, _ in sections}
+    if "내일" in question and "예측" in kinds and "며칠예측" not in kinds:
         s += " 내일 하루의 예측은 자정이 지나 오늘 수요가 다 모인 뒤에 만듭니다."
+    if "며칠예측" in kinds and re.search(r"(?:어제|오늘|그제|지난|작년|평소)\S*\s*.*(?:보다|비해|비교|대비)|(?:보다|비해|비교|대비).*(?:어제|오늘|그제|지난|작년)", question):
+        s += " 지난 날의 값과 바로 견주어 드리지는 못합니다. 그날을 따로 물어보십시오."
     return s
 
 
