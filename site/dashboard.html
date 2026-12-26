@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>전력수요 매일 보고 — 대시보드</title>
+<title>전력수요 매일 보고 — Siriusnaut</title>
 <meta name="description" content="공공데이터로 매시간 모은 전국 전력수요를 앞 4주 같은 요일·같은 시각과 견줘, 평소와 다르게 쓴 시간과 매일 보고서를 보여 줍니다.">
 <style>
   .viz-root {
     color-scheme: light;
-    --bg: #f7f6f2; --panel: #ffffff; --ink: #1c1b19; --sub: #5f5c55; --line: #dedbd2; --grid: #ecebe6;
-    --accent: #0b5d4f;
+    --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea; --grid: #e6e9f5;
+    --accent: #1b3fd8;
     --series-1: #257de0;  /* 실제 수요 */
     --series-2: #f47230;  /* 이상 · 높음 */
     --series-3: #00b894;  /* 이상 · 낮음 */
-    --base: #8a8577;      /* 기준선 · 공휴일(맥락) */
+    --base: #7b8099;      /* 기준선 · 공휴일(맥락) */
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) .viz-root {
       color-scheme: dark;
-      --bg: #151513; --panel: #1f1e1b; --ink: #ecebe6; --sub: #a5a196; --line: #36342f; --grid: #2b2a26;
-      --accent: #4fb8a4; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --base: #8f8b80;
+      --bg: #0c0f1c; --panel: #171c33; --ink: #eceefa; --sub: #a6acc8; --line: #2b3050; --grid: #232846;
+      --accent: #93a8ff; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --base: #8d93b3;
     }
   }
   * { box-sizing: border-box; }
@@ -62,13 +62,19 @@
   .status { color: var(--sub); }
   .status.err { color: var(--series-2); }
   a { color: var(--accent); }
+  .brand { background: #1b3fd8; color: #fff; }
+  .brand div { max-width: 1000px; margin: 0 auto; padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .brand a { color: #fff; text-decoration: none; }
+  .brand b { font-size: 1.2rem; letter-spacing: -0.03em; }
+  .brand span { font-size: .88rem; }
+  .brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 3px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div class="viz-root">
+<header class="brand"><div><a href="../"><b>Siriusnaut</b></a><a href="../"><span>첫 화면</span></a></div></header>
 <main>
-  <p class="note"><a href="../">← 첫 화면</a></p>
   <h1>전력수요 매일 보고</h1>
   <p class="lead">공공데이터포털에서 매시간 전국 전력수요를 모아, 앞 4주 같은 요일·같은 시각과 견줘 평소와 다르게 쓴 시간을 찾습니다. 매일 아침 어제 보고서를 냅니다.</p>
   <p class="status" id="status" role="status">자료를 불러오는 중…</p>

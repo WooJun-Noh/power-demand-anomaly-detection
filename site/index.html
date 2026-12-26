@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>전력 사용량 진단 — 평소와 다르게 쓴 시간 찾기</title>
+<title>전력 사용량 진단 — Siriusnaut</title>
 <meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 브라우저 안에서만 돕니다.">
 <style>
   :root {
-    --bg: #f7f6f2; --panel: #ffffff; --ink: #1c1b19; --sub: #5f5c55; --line: #dedbd2;
-    --accent: #0b5d4f; --accent-ink: #ffffff; --hot: #c2410c; --cold: #1d4ed8; --hol: #8a8577;
+    --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea;
+    --accent: #1b3fd8; --accent-ink: #ffffff; --hot: #c2410c; --cold: #1d4ed8; --hol: #7b8099;
     --warn-bg: #fff6e0; --warn-line: #e6c36a;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #151513; --panel: #1f1e1b; --ink: #ecebe6; --sub: #a5a196; --line: #36342f;
-      --accent: #4fb8a4; --accent-ink: #10110f; --hot: #fb923c; --cold: #7aa2ff; --hol: #8f8b80;
+      --bg: #0c0f1c; --panel: #171c33; --ink: #eceefa; --sub: #a6acc8; --line: #2b3050;
+      --accent: #93a8ff; --accent-ink: #0c0f1c; --hot: #fb923c; --cold: #7aa2ff; --hol: #8d93b3;
       --warn-bg: #2a2413; --warn-line: #6b5a23;
     }
   }
@@ -58,12 +58,18 @@
   ul { margin: 0; padding-left: 1.2em; }
   li { margin-bottom: 4px; }
   a { color: var(--accent); }
+  .brand { background: #1b3fd8; color: #fff; }
+  .brand div { max-width: 960px; margin: 0 auto; padding: 14px 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .brand a { color: #fff; text-decoration: none; }
+  .brand b { font-size: 1.2rem; letter-spacing: -0.03em; }
+  .brand span { font-size: .88rem; }
+  .brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 3px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
+<header class="brand"><div><a href="../"><b>Siriusnaut</b></a><a href="../"><span>첫 화면</span></a></div></header>
 <main>
-  <p class="note"><a href="../">← 첫 화면</a></p>
   <h1>전력 사용량에서 평소와 다르게 쓴 시간 찾기</h1>
   <p class="lead">시간별 사용량 CSV를 넣으면, 앞뒤 4주 같은 요일·같은 시각과 견줘 크게 벗어난 시간을 찾고, 공휴일 때문인지 아닌지를 나눠 이유와 함께 보여 줍니다. 파일은 이 브라우저 밖으로 나가지 않습니다 — 계산이 이 페이지 안에서 돕니다.</p>
 

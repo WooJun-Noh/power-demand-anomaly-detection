@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>자료에 묻기</title>
+<title>자료에 묻기 — Siriusnaut</title>
 <meta name="description" content="전국 전력수요 · 날씨 · 도매가격 · 발전원 · 수요 예측에 대해 질문을 적으면, 모아 둔 공공데이터로 셈해 답과 그래프를 보여 줍니다.">
 <style>
   :root {
     color-scheme: light;
-    --bg: #f7f6f2; --panel: #ffffff; --ink: #1c1b19; --sub: #5f5c55; --line: #dedbd2; --grid: #ecebe6;
-    --accent: #0b5d4f; --accent-ink: #ffffff; --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --base: #8a8577;
+    --bg: #f4f6ff; --panel: #ffffff; --ink: #12152a; --sub: #565b75; --line: #d9dcea; --grid: #e6e9f5;
+    --accent: #1b3fd8; --accent-ink: #ffffff; --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --base: #7b8099;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --bg: #151513; --panel: #1f1e1b; --ink: #ecebe6; --sub: #a5a196; --line: #36342f; --grid: #2b2a26;
-      --accent: #4fb8a4; --accent-ink: #10110f; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --base: #8f8b80;
+      --bg: #0c0f1c; --panel: #171c33; --ink: #eceefa; --sub: #a6acc8; --line: #2b3050; --grid: #232846;
+      --accent: #93a8ff; --accent-ink: #0c0f1c; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --base: #8d93b3;
     }
   }
   * { box-sizing: border-box; }
@@ -52,12 +52,18 @@
   th { color: var(--sub); font-weight: 600; }
   ul { margin: 0; padding-left: 1.2em; }
   a { color: var(--accent); }
+  .brand { background: #1b3fd8; color: #fff; }
+  .brand div { max-width: 760px; margin: 0 auto; padding: 14px 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .brand a { color: #fff; text-decoration: none; }
+  .brand b { font-size: 1.2rem; letter-spacing: -0.03em; }
+  .brand span { font-size: .88rem; }
+  .brand a:focus-visible { outline: 2px solid #ffd23f; outline-offset: 3px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
+<header class="brand"><div><a href="../"><b>Siriusnaut</b></a><a href="../"><span>첫 화면</span></a></div></header>
 <main>
-  <p class="note"><a href="../">← 첫 화면</a></p>
   <h1>자료에 묻기</h1>
   <p class="lead">전국 전력수요, 날씨, 도매가격(SMP), 발전원, 오늘 수요 예측, 아파트 실거래가(인천부터 넓히는 중), 코스피에 대해 물으면 모아 둔 공공데이터로 셈해 답합니다.</p>
   <form id="form">
@@ -143,6 +149,7 @@ function show(q) {
   const el = document.createElement("article");
   el.innerHTML = `<h2>${esc(q)}</h2>` + (r["됨"]
     ? `<p>${esc(r["답"])}</p><p class="note">이렇게 읽었습니다: ${esc(r["읽은 뜻"])}</p>`
+      + (/국토교통부|금융위원회/.test(r["메모"].join()) ? `<p class="note">지난 기록입니다. 앞으로를 예측하거나 사고팔기를 권하는 것이 아닙니다.</p>` : "")
     : `<div class="no"><p><b>답할 수 없습니다.</b> ${esc(r["답"])}</p></div>`);
   $("answers").prepend(el);
   for (const g of r["그래프"] || []) {
