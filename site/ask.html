@@ -59,7 +59,7 @@
 <main>
   <p class="note"><a href="../">← 첫 화면</a></p>
   <h1>자료에 묻기</h1>
-  <p class="lead">전국 전력수요, 날씨, 도매가격(SMP), 발전원, 오늘 수요 예측, 인천 아파트 실거래가, 코스피에 대해 물으면 모아 둔 공공데이터로 셈해 답합니다.</p>
+  <p class="lead">전국 전력수요, 날씨, 도매가격(SMP), 발전원, 오늘 수요 예측, 아파트 실거래가(인천부터 넓히는 중), 코스피에 대해 물으면 모아 둔 공공데이터로 셈해 답합니다.</p>
   <form id="form">
     <input id="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 어제 오후 3시 수요는?">
     <button type="submit">묻기</button>
@@ -108,7 +108,7 @@ async function boot() {
   try {
     const files = Promise.all(FILES.map(f => get("../" + f)));
     const pack = get(PACK, "text").catch(() => "");  // 못 받으면 2021~2025년 자료로만 답하고 그렇게 알린다
-    const money = Promise.all(["realty", "market"].map(k => get(`${DATA}dashboard/${k}.json`, "text").catch(() => "")));  // 못 받으면 집값 · 주식은 자료가 없다고 답한다
+    const money = Promise.all(["nation", "market"].map(k => get(`${DATA}dashboard/${k}.json`, "text").catch(() => "")));  // 못 받으면 집값 · 주식은 자료가 없다고 답한다
     files.catch(() => {});  // 파이썬을 받는 동안 먼저 실패해도 아래 await에서 한 번만 알린다
     const py = await loadPyodide();
     await py.loadPackage(["pandas", "micropip"]);
@@ -121,8 +121,8 @@ async function boot() {
       py.FS.writeFile(path, got[i]);
     });
     py.runPython(`import os, sys\nos.environ.pop("LANG", None)\nsys.path.insert(0, "/app")\nfrom analyst.ask import web`);
-    const text = await pack, [realty, market] = await money;
-    const start = py.runPython("web.start"), cover = start(text, realty, market);
+    const text = await pack, [nation, market] = await money;
+    const start = py.runPython("web.start"), cover = start(text, nation, market);
     start.destroy();
     $("cover").innerHTML = cover.split("\n").map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("");
     askPy = py.runPython("web.ask");

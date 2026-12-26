@@ -22,7 +22,7 @@ class Data:
     gen: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(FUELS.values()), dtype=float))
     model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 매일 자정에 낸 우리 모델의 예측(MW)
     price_model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 전날 오전에 낸 SMP 예측(원/kWh)
-    money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/realty.json · market.json)
+    money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
 
     def ranges(self, s):
         """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""
@@ -70,7 +70,7 @@ def load_collected(root):
 
 def load_money(root):
     """part5_money가 낸 집값 · 주가지수 요약. 없으면 빈 dict."""
-    files = {k: Path(root) / "dashboard" / f"{k}.json" for k in ("realty", "market")}
+    files = {k: Path(root) / "dashboard" / f"{k}.json" for k in ("nation", "market")}
     return {k: json.loads(f.read_text(encoding="utf-8")) for k, f in files.items() if f.exists()}
 
 

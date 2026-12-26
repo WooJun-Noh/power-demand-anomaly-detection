@@ -1,4 +1,4 @@
-"""집값과 주식을 묻는 질문에 답한다. 숫자는 part5_money가 미리 낸 dashboard/realty.json · market.json에서만 가져온다.
+"""집값과 주식을 묻는 질문에 답한다. 숫자는 part5_money가 미리 낸 dashboard/nation.json(시도마다의 집값) · market.json에서만 가져온다.
 
 앞으로 오를지, 무엇을 살지는 답하지 않는다. 그런 질문에는 그렇게 말하고 지난 기록만 보인다.
 맞는 질문이 아니면 None을 돌려주고, 그때는 전력 질문으로 읽는다.
@@ -11,7 +11,10 @@ STOCK = r"코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
 AHEAD = r"오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
 GENERAL = r"요즘|요새|최근|지금|현재|오늘|어제|올해|작년|한국|국내|우리나라|나라|전체|코스피|코스닥|내|나|돈|그냥|왜"
-ELSE = r"서울|부산|대구|광주|대전|울산|세종|경기|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주|수도권|전국"
+SIDO = {"인천": "인천", "서울": "서울", "경기": "경기", "부산": "부산", "대구": "대구", "대전": "대전", "세종": "세종", "울산": "울산",
+        "광주": "광주", "경남": "경남|경상남", "경북": "경북|경상북", "충남": "충남|충청남", "충북": "충북|충청북", "강원": "강원",
+        "전북": "전북|전라북", "전남": "전남|전라남", "제주": "제주"}
+HERE = "인천"  # 지역을 말하지 않으면 여기로 답한다
 NOT_AHEAD = "앞으로 오를지 내릴지는 이 자료로 말할 수 없습니다. 지난 기록만 답합니다. "
 CREDIT = {"집": "국토교통부 실거래가(공공데이터포털)", "주식": "금융위원회 지수시세정보(한국거래소), 공공데이터포털"}
 
@@ -52,9 +55,9 @@ def _table(head, rows):
 def coverage(money):
     """있는 자료의 범위를 한 줄씩."""
     out = []
-    if money.get("realty"):
-        r = money["realty"]
-        out.append(f"- {r['지역']} 아파트 실거래가(매매 {r['처음']}부터 · 전세 2011년부터): {r['마지막 거래']}까지")
+    if money.get("nation"):
+        n = money["nation"]
+        out.append(f"- 아파트 실거래가({' · '.join(n)}, 매매 2006년부터 · 전세 2011년부터): {max(r['마지막 거래'] for r in n.values())}까지")
     if money.get("market"):
         out.append(f"- 코스피 · 코스닥 · 코스피 200(2020년부터): {money['market']['지수']['코스피']['날']}까지")
     return "\n".join(out)
@@ -64,10 +67,12 @@ def place(q, r):
     """질문에 나온 구나 동. (「구」·「동」, 줄) 또는 (None, None)."""
     for d in sorted(r["동"], key=lambda d: -len(d["동"])):
         name = d["동"]
-        if name in q or (name.endswith("동") and len(name) > 2 and re.search(name[:-1] + r"(?!\w*구)", q)):
+        if len(name) > 1 and re.search(r"(?<![가-힣])" + name, q) or (
+                re.fullmatch(r"[가-힣]{2,}동", name) and len(name) > 2 and re.search(r"(?<![가-힣])" + name[:-1] + r"(?![가-힣]*[구시군])", q)):
             return "동", d
     for g in r["구"]:
-        if g["구"] in q or re.search(g["구"][:-1] + r"(?!동)", q):
+        s = short(g["구"])
+        if g["구"] in q or re.search(r"(?<![가-힣])" + g["구"].split()[-1], q) or (len(s) > 1 and re.search(r"(?<![가-힣])" + s + r"(?!동)", q)):
             return "구", g
     return None, None
 
@@ -106,9 +111,34 @@ def keeps(r):
                 [_line("앞 2년과 다음 2년 순위의 상관", "", {"상관": {f"{v['분기'][:4]}-{int(v['분기'][-1]) * 3 - 2:02d}": v["상관"] for v in p["분기별"]}})], "집")
 
 
-def home(q, r):
-    if re.search(ELSE, q):
-        return _no(f"집값은 지금 {r['지역']}만 있습니다. 다른 지역은 차례로 넓히는 중입니다.")
+def short(name):
+    """「성남 분당구」 → 「분당」."""
+    return re.sub(r"(?:시|군|구|동|읍|면|리)$", "", name.split()[-1])
+
+
+def pick(q, nation):
+    """질문의 시도. 말하지 않았으면 구 · 시 · 동 이름으로 찾고, 여러 곳이면 고르지 않는다. (요약, 못 하는 까닭)."""
+    said = [k for k, p in SIDO.items() if re.search(p, q)]
+    if re.search("전국|수도권", q) or len(said) > 1:
+        return None, "집값은 한 번에 시도 하나씩만 답합니다. 예: 「서울 집값」"
+    if said:
+        if said[0] == "광주" and "광주" not in nation and "경기" in nation:
+            said = ["경기"]
+        if said[0] in nation:
+            return nation[said[0]], ""
+        return None, f"{said[0]} 집값은 아직 다 받지 못했습니다. 지금 있는 곳: {', '.join(nation)}. 나머지는 날마다 차례로 넓히는 중입니다."
+    if HERE in nation and place(q, nation[HERE])[0]:
+        return nation[HERE], ""
+    hit = [k for k in nation if place(q, nation[k])[0]]
+    if len(hit) > 1:
+        return None, f"같은 이름이 {', '.join(hit)}에 있습니다. 시도 이름을 함께 적어 주십시오."
+    return nation.get(hit[0] if hit else HERE) or next(iter(nation.values())), ""
+
+
+def home(q, nation):
+    r, why = pick(q, nation)
+    if why:
+        return _no(why)
     ahead = NOT_AHEAD if re.search(AHEAD, q) else ""
     years = re.search(r"(\d+)\s*년\s*(?:뒤|후|살|보유|들고|전에\s*샀)", q)
     if re.search(r"샀으면|샀다면|샀을|사는\s*(?:게|것)|나았|나아|유리|벌었|벌\s*수|이득|손해", q):
@@ -211,11 +241,11 @@ def stock(q, m):
 
 
 def reply(question, money):
-    """집값 · 주식 질문이면 답, 아니면 None. money: {"realty": …, "market": …}(없을 수 있음)."""
+    """집값 · 주식 질문이면 답, 아니면 None. money: {"nation": {시도: 요약}, "market": …}(없을 수 있음)."""
     if re.search(POWER, question):
         return None
     if re.search(HOME, question):
-        r = (money or {}).get("realty")
+        r = (money or {}).get("nation")
         return home(question, r) if r else _no("집값 자료를 아직 받지 못했습니다.")
     if re.search(STOCK, question):
         m = (money or {}).get("market")

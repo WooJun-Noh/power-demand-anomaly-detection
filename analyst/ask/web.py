@@ -131,11 +131,11 @@ def reply(question, data, today):
 DATA = None
 
 
-def start(text, realty="", market=""):
-    """화면이 받은 pack.json · realty.json · market.json 글자를 읽어 둔다. 못 받은 것은 빈 글자. 자료 범위 글을 돌려준다."""
+def start(text, nation="", market=""):
+    """화면이 받은 pack.json · nation.json · market.json 글자를 읽어 둔다. 못 받은 것은 빈 글자. 자료 범위 글을 돌려준다."""
     global DATA
     DATA = data_mod.load(json.loads(text) if text else None)
-    DATA.money = {k: json.loads(v) for k, v in (("realty", realty), ("market", market)) if v}
+    DATA.money = {k: json.loads(v) for k, v in (("nation", nation), ("market", market)) if v}
     return DATA.coverage_text()
 
 
