@@ -39,6 +39,9 @@ def outlook(question, data, today):
         return None
     t = data.outlook[data.outlook.index >= pd.Timestamp(today)] if len(data.outlook) else data.outlook
     q = words.spell(question)
+    than = r"어제\s*(?:보다|대비|에?\s*비해서?)"  # 답이 늘 앞날(어제)과 견준 것을 함께 말한다
+    if re.search(than, q) and not re.search(AHEAD, q):
+        q = "오늘 " + re.sub(rf"{than}|오늘(?:은|이)?", " ", q)
     q = re.sub(r"이번\s*주말", "오늘", q) if today.weekday() == 6 else q  # 일요일에 말하는 이번 주말은 오늘만 남았다
     if re.search(AHEAD, q) or re.search(r"\d\s*월\s*\d+\s*일", q) and not re.search(r"[웠었였했]", q):
         q = re.sub(r"예보", " ", q) + " 예상"

@@ -174,8 +174,14 @@ def persistence(sale, back=8, ahead=8, min_deals=5):
     return pd.DataFrame(out)
 
 
+def middle(d, since, need=5):
+    """since 달부터 84㎡ 안팎(80~86㎡)의 가운데값(만 원). need건이 안 되면 None."""
+    won = d[(d["month"] >= since) & d["m2"].between(80, 86)]["won"]
+    return int(won.median()) if len(won) >= need else None
+
+
 def dongs(sale, rent, names, months=12, min_deals=20):
-    """동마다 최근 한 해 거래 수 · ㎡당 값 · 84㎡ 안팎 가운데값 · 한 해 변화 · 전세가율."""
+    """동마다 최근 한 해 거래 수 · ㎡당 값 · 84㎡ 안팎 매매와 전세의 가운데값 · 한 해 변화 · 전세가율."""
     end = sale["month"].max()
     since = end - (months - 1)
     out = []
@@ -184,10 +190,9 @@ def dongs(sale, rent, names, months=12, min_deals=20):
         if len(n) < min_deals:
             continue
         r = rent[(rent["code"] == code) & (rent["dong"] == dong)]
-        mid = n[n["m2"].between(80, 86)]["won"]
         out.append({"구": names[code], "동": dong, "거래": len(n),
                     "㎡당(만원)": round(float((n["won"] / n["m2"]).median())),
-                    "84㎡(만원)": int(mid.median()) if len(mid) >= 5 else None,
+                    "84㎡(만원)": middle(d, since), "전세 84㎡(만원)": middle(r, since),
                     "1년(%)": change(d, 12, end, 6, 8), "3년(%)": change(d, 36, end, 6, 8), "전세가율(%)": jeonse_ratio(d, r, 12)[0]})
     return sorted(out, key=lambda x: -x["거래"])
 
@@ -205,6 +210,7 @@ def summary(store, region):
         since = sale["month"].max() - 11
         n = s[s["month"] >= since]
         gu.append({"구": name, "1년 거래": len(n), "㎡당(만원)": round(float((n["won"] / n["m2"]).median())) if len(n) else None,
+                   "84㎡(만원)": middle(s, since), "전세 84㎡(만원)": middle(r, since),
                    "3달(%)": change(s, 3, end), "1년(%)": change(s, 12, end), "3년(%)": change(s, 36, end), "5년(%)": change(s, 60, end),
                    "10년(%)": change(s, 120, end), "전세 1년(%)": change(r, 12, end), "전세가율(%)": jeonse_ratio(s, r)[0],
                    "지수": {str(k): round(float(v), 1) for k, v in i.items()}})
@@ -224,7 +230,7 @@ def summary(store, region):
                           "좋은 10%": round(float(b["차이"].quantile(0.9)), 1),
                           "분기별": {str(k): round(float(v), 1) for k, v in per.items()}})
     p = persistence(sale)
-    return {"지역": region, "3달(%)": change(sale, 3, end), "1년(%)": change(sale, 12, end), "5년(%)": change(sale, 60, end),
+    return {"지역": region, "84㎡(만원)": middle(sale, end - 11), "전세 84㎡(만원)": middle(fresh, end - 11), "3달(%)": change(sale, 3, end), "1년(%)": change(sale, 12, end), "5년(%)": change(sale, 60, end),
             "10년(%)": change(sale, 120, end), "마지막 거래": str(sale["day"].max().date()), "매매": len(sale), "전세": len(rent),
             "처음": str(sale["month"].min()), "지수": {str(k): round(float(v), 1) for k, v in whole.items()},
             "구": gu, "동": dongs(sale, fresh, names), "샀으면": tests,

@@ -210,6 +210,11 @@ def grouped(question, st, f, span):
     return s + (f" 자료가 넉넉한 {len(rows)}개만 견주었습니다." if len(rows) < full else "") + (" 공휴일도 넣어 셈했습니다." if name == "요일" else "")
 
 
+def _when(st, at):
+    """하루만 볼 때는 날짜를 되풀이하지 않고 시각만."""
+    return f"{int(at.split()[1][:-1])}시" if st["시작"] == st["끝"] else at
+
+
 def direct(question, st, f):
     """가장 많은 · 적은 때, 지금 값, 평일과 주말 차이처럼 하나를 콕 집어 물었으면 그것만 짧게 답한다. 아니면 빈 문자열."""
     if not f or f.get("물은 시각"):
@@ -232,7 +237,7 @@ def direct(question, st, f):
         high = re.search(r"많|높|최고|최대|피크", question)
         if most and bool(low) != bool(high):
             w = "최소" if low else "최대"
-            return f"{span}에 가장 {'적게' if low else '많이'} 쓴 때는 {f[w + ' 시각']}, {_mw(f[w])}입니다. 이 기간 평균은 {_mw(f['평균'])}입니다."
+            return f"{span}{'' if st['시작'] == st['끝'] else '에'} 가장 {'적게' if low else '많이'} 쓴 때는 {_when(st, f[w + ' 시각'])}, {_mw(f[w])}입니다. 이 기간 평균은 {_mw(f['평균'])}입니다."
         if "견줌" in f and re.search(MUCH, question):
             gap = f["견줌"]["차이(%)"]
             than = "과 비슷하게" if abs(gap) < .5 else f"보다 평균 {abs(gap):.1f}% {'많이' if gap > 0 else '적게'}"
@@ -250,7 +255,7 @@ def direct(question, st, f):
         low, high = re.search(r"(?<!비)(?:쌌|싼|싸|쌀)|낮|최저", question), re.search(r"비싸|비쌌|비싼|비쌀|높|최고", question)
         if bool(low) != bool(high):
             w = "최저" if low else "최고"
-            return (f"{span}에 도매가격(SMP)이 가장 {'쌌던' if low else '비쌌던'} 때는 {f[w + ' 시각']}, {f[w]:,.2f}원/kWh입니다. "
+            return (f"{span}{'' if st['시작'] == st['끝'] else '에'} 도매가격(SMP)이 가장 {'쌌던' if low else '비쌌던'} 때는 {_when(st, f[w + ' 시각'])}, {f[w]:,.2f}원/kWh입니다. "
                     f"이 기간 평균은 {f['평균']:,.2f}원/kWh입니다.")
     if st["종류"] == "예측" and "채점 시간" in f.get("우리 모델", {}) and re.search(r"오차|정확|맞|틀|빗나", question):
         g = f["우리 모델"]

@@ -280,6 +280,8 @@ class RulePlanner:
                 "분석": [{"종류": k, "시작": str(x), "끝": str(y), "비교_시작": "", "비교_끝": ""} for k, x, y in steps]}
 
     def plan(self, question, data, today):
+        if today.weekday() >= 5 and re.search(ahead.SOON, question) and not re.search(SCORE, question):  # 주말에 말하는 이번 주말의 예상은 남은 날의 것이다
+            question = re.sub(r"이번\s*주말", "오늘과 내일" if today.weekday() == 5 else "오늘", question)
         q = words.plain(question, today, data.demand.dropna(), data.smp["SMP"].dropna())
         no = {"이해": question, "답할_수_있음": False, "분석": []}
         coming = self.coming(question, data, today)
@@ -347,6 +349,11 @@ class RulePlanner:
         s = _series(data, kind)
         ps = [(_year_back(a), _year_back(b)) if implied and not _has(s, a, b) and _has(s, _year_back(a), _year_back(b))
               else (a, b) for (a, b), (_, _, implied) in zip(ps, marked)] + ps[len(marked):]
+        if len(ps) == 2 == len(marked) and all(m[2] for m in marked):  # 「11월이랑 12월」 가운데 하나만 한 해 앞으로 갔으면 같은 해의 것끼리 견준다
+            moved = [p != m[:2] for p, m in zip(ps, marked)]
+            back = [p if gone else (_year_back(p[0]), _year_back(p[1])) for p, gone in zip(ps, moved)]
+            if any(moved) and all(_has(s, *p) for p in back):
+                ps = back
         ago = {"작년": 1, "지난해": 1, "올해": 0, "금년": 0}
         years = list(dict.fromkeys(today.year - ago[y] if y in ago else int(y[:4]) for y in re.findall(r"20\d\d년|작년|지난해|올해|금년", q)))
         if kind in ("요약", "가격") and len(ps) == 1 and len(years) == 2 and not re.search(YEARLY, q):  # 「2022년이랑 2024년 여름」 → 두 해의 같은 때

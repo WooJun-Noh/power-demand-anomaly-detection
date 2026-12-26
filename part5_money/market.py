@@ -54,6 +54,13 @@ def state(s):
             "달마다": {str(k): round(float(v), 2) for k, v in s.groupby(s.index.to_period("M")).last().items()}}
 
 
+def moves(s):
+    """하루에 가장 많이 오른 날과 내린 날. [날, 변화(%), 그날 종가]."""
+    r = s.pct_change().dropna()
+    one = lambda t: [str(t.date()), round(float(r[t]) * 100, 2), round(float(s[t]), 2)]  # noqa: E731
+    return {"가장 오른 날": one(r.idxmax()), "가장 내린 날": one(r.idxmin())}
+
+
 def rules(s, cost=0.0025, cash=0.025):
     """미국 자료에 쓴 것과 같은 규칙을 달 끝 종가에 댄다. 배당은 이 지수에 없어 모두에게서 빠져 있다."""
     from part5_money.stock_rules import annual, run, signals
@@ -83,7 +90,7 @@ def main(argv=None):
         s = fetch(name, key)
         if len(s) < 2:
             raise RuntimeError(f"{name}: {len(s)}줄만 옴")
-        out["지수"][name] = {**state(s), "규칙": rules(s)}
+        out["지수"][name] = {**state(s), **moves(s), "규칙": rules(s)}
         print(name, len(s), {k: v for k, v in out["지수"][name].items() if k != "달마다"})
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
