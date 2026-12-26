@@ -13,6 +13,7 @@
 import re
 from dataclasses import replace
 
+import holidays
 import numpy as np
 import pandas as pd
 
@@ -42,6 +43,19 @@ def _slice(x, a, b):
     return x[pd.Timestamp(a):pd.Timestamp(b) + pd.Timedelta(hours=23)]
 
 
+def workdays(index):
+    """토 · 일요일도 공휴일도 아닌 날이면 True. 설 연휴는 평일이라도 공장이 쉬어, 섞으면 추운 날 전기를 덜 쓴 것처럼 보인다."""
+    off = holidays.country_holidays("KR", years=sorted(set(index.year)))
+    red = {d: d.date() in off for d in index.normalize().unique()}
+    return (index.dayofweek < 5) & ~np.array([red[d] for d in index.normalize()], dtype=bool)
+
+
+def _week_and_end(s):
+    """공휴일을 뺀 평일과, 토 · 일요일의 값. 기간에 평일인 공휴일이 있었는지도."""
+    work, end = workdays(s.index), s.index.dayofweek >= 5
+    return s[work], s[end], bool((~work & ~end).any())
+
+
 def _stats(s):
     s = s.dropna()
     return {"평균": round(s.mean()), "최대": round(s.max()), "최대 시각": f"{s.idxmax():%Y-%m-%d %H}시",
@@ -67,10 +81,10 @@ def summary(data, a, b, **_):
         both = ~np.isnan(before)
         if both.sum() >= 8 * days:  # 하루에 여덟 시간꼴은 겹쳐야 견준다
             f["견줌"] = {"때": "일주일 전 같은 요일" if shift == 7 else "1년 전 같은 때", "차이(%)": round((s[both].sum() / before[both].sum() - 1) * 100, 1)}
-    wk = s[s.index.dayofweek < 5]
-    we = s[s.index.dayofweek >= 5]
+    wk, we, red = _week_and_end(s)
     if len(wk):
         f["평일 평균"] = round(wk.mean())
+        f |= {"공휴일 뺌": True} if red else {}
     if len(we):
         f["주말 평균"] = round(we.mean())
     if a != b:
@@ -219,12 +233,13 @@ def compare(data, a, b, a2=None, b2=None, **_):
 def weather_relation(data, a, b, **_):
     s = _slice(data.demand, a, b)
     day = s.groupby(s.index.normalize()).agg(["mean", "count"])
-    day = day[(day["count"] == 24) & (day.index.dayofweek < 5)]["mean"]
+    day = day[(day["count"] == 24) & workdays(day.index)]["mean"]
     j = pd.concat([day.rename("수요"), data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
     if len(j) < 10:
-        return None, [f"{a}~{b}에 수요와 날씨가 다 있는 평일이 {len(j)}일뿐이라 상관계수를 계산하지 않았습니다(10일 이상 있어야 합니다)."]
-    f = {"평일 수": int(len(j))}
-    lines = [f"**{a}~{b} 평일 {len(j)}일의 하루 평균 수요와 날씨**", ""]
+        return None, [f"{a}~{b}에 수요와 날씨가 다 있는 평일(공휴일 제외)이 {len(j)}일뿐이라 상관계수를 계산하지 않았습니다(10일 이상 있어야 합니다)."]
+    whole = int(workdays(pd.date_range(a, b)).sum())
+    f = {"평일 수": int(len(j))} | ({"빠진 날": whole - len(j)} if len(j) < .9 * whole else {})
+    lines = [f"**{a}~{b} 평일 {len(j)}일(공휴일 제외)의 하루 평균 수요와 날씨**", ""]
     for c, unit in (("기온", "°C"), ("일조", "시간")):
         r = float(np.corrcoef(j[c], j["수요"])[0, 1])
         slope = float(np.polyfit(j[c], j["수요"], 1)[0])
@@ -240,14 +255,24 @@ def won(v):
     return f"{v:,.2f}원/kWh"
 
 
+def _part(v):
+    """덜 찬 해라는 말. 「(12월 27일까지)」, 그사이 빠진 날이 많으면 「(12월 27일까지, 자료가 있는 306일)」."""
+    last, days = v.index.max(), v.index.normalize().nunique()
+    end = "" if last.dayofyear >= 365 else f"{last:%m월 %d일}까지"
+    if days >= last.dayofyear * .97:
+        return f"({end})" if end else ""
+    return f"({end + ', ' if end else ''}자료가 있는 {days}일)"
+
+
 def price(data, a, b, a2=None, b2=None, **_):
     s = _slice(data.smp["SMP"], a, b).dropna()
     if s.empty:
         return None, [f"{a}~{b}에는 SMP 자료가 없습니다."]
     f = {"평균": round(float(s.mean()), 2), "최고": round(float(s.max()), 2), "최고 시각": f"{s.idxmax():%Y-%m-%d %H}시",
          "최저": round(float(s.min()), 2), "최저 시각": f"{s.idxmin():%Y-%m-%d %H}시", "자료 시간": int(len(s))}
-    wk, we = s[s.index.dayofweek < 5], s[s.index.dayofweek >= 5]
+    wk, we, red = _week_and_end(s)
     if len(wk):
+        f |= {"공휴일 뺌": True} if red else {}
         f["평일 평균"] = round(float(wk.mean()), 2)
     if len(we):
         f["주말 평균"] = round(float(we.mean()), 2)
@@ -261,7 +286,7 @@ def price(data, a, b, a2=None, b2=None, **_):
     years = [(y, v) for y, v in s.groupby(s.index.year) if len(v) >= 300 * 24]
     if len(years) >= 2:
         f["해"] = [{"해": int(y), "평균": round(float(v.mean()), 2),
-                    "까지": "" if v.index.max().dayofyear >= 365 else f"({v.index.max():%m월 %d일}까지)"} for y, v in years]
+                    "까지": _part(v)} for y, v in years]
         lines += ["- 해마다 평균(300일 넘게 있는 해만): " + " · ".join(f"{r['해']}년{r['까지']} {won(r['평균'])}" for r in f["해"])]
     if a2 and b2:
         s1, s2, same = pair(data.smp["SMP"], a, b, a2, b2)

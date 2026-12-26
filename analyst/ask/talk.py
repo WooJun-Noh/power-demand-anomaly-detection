@@ -107,7 +107,7 @@ RAIN = r"(?<![가-힣])(?:비|눈)(?:가|이|는|은|도)?\s*(?:많이\s*|제일
 
 def rain(question, data, today):
     """비 · 눈이 온 곳과 양. 전기와 엮은 질문이거나 비를 묻지 않았으면 None."""
-    from .planner import _periods, cannot
+    from .planner import _periods, cannot, winters
     if not re.search(RAIN, question) or re.search(OTHER.replace("|쓰|쓴|썼|써|쓸", ""), question):
         return None
     if re.search(rf"{AHEAD}|(?:비|눈)\S*\s*(?:오나|올|와(?:요)?\s*(?:[?.!]|$))", question):
@@ -118,7 +118,7 @@ def rain(question, data, today):
         return None
     last = w.index.max().date()
     try:
-        ps = _periods(q, today, last)
+        ps = winters(_periods(q, today, last), w, today)
     except ValueError:
         return None
     a, b = ps[0] if ps else (last, last) if not re.search(rf"{words.MOST}|날", question) else (w.index.min().date(), last)
@@ -127,6 +127,9 @@ def rain(question, data, today):
     if d.empty:
         return {"됨": False, "답": f"그때의 비와 눈 기록은 {'아직 ' if a > last else ''}없습니다. 비와 눈 기록은 {w.index.min():%Y-%m-%d}부터 {last}까지 있습니다."}
     credit = {"메모": ["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점. 눈은 녹인 물의 양으로 재어 함께 더합니다"]}
+    if re.search(PAIR, question):
+        from .left import lead as left_out
+        lead = left_out(["비교"]) + lead
     top = d["비온곳"].idxmax()
     r = d.loc[top]
     snow = lambda r: f" 눈이 쌓여 있던 곳은 {int(r['눈쌓인곳'])}곳입니다." if r["눈쌓인곳"] else " 눈이 쌓인 곳은 없었습니다." if "눈" in question else ""  # noqa: E731
@@ -145,7 +148,7 @@ def rain(question, data, today):
 
 def weather(question, data, today):
     """지난 날씨. 전기와 엮은 질문이면 None."""
-    from .planner import _periods, cannot
+    from .planner import _periods, cannot, winters
     if not re.search(WEATHER, question) or re.search(OTHER, question):
         return None
     if re.search(AHEAD, question):
@@ -159,7 +162,7 @@ def weather(question, data, today):
         return None
     last = w.index.max().date()
     try:
-        ps = _periods(q, today, last)
+        ps = winters(_periods(q, today, last), w, today)
     except ValueError:
         return None
     if re.search(r"평소|평년|예년|보통", question):
@@ -214,8 +217,9 @@ def colder(q, ps, w, today):
     else:
         last = w.index.max().date()
         a, b = ps[0] if ps and (ps[0][1] - ps[0][0]).days < 200 else (last - timedelta(days=13), last)
-        if b.year < today.year:
-            a, b = (d.replace(year=d.year + 1, day=min(d.day, 28) if d.month == 2 else d.day) for d in (a, b))
+        if a.year < today.year:
+            gap = today.year - a.year if b.year > a.year else 1  # 겨울은 두 해에 걸친다. 지난 어느 겨울이든 올겨울과 견준다
+            a, b = (d.replace(year=d.year + gap, day=min(d.day, 28) if d.month == 2 else d.day) for d in (a, b))
         one = w[str(a):str(b)]["기온"]
         before = {t: w["기온"].get(pd.Timestamp(_year_back(t.date()))) for t in one.index}
         one = one[[t for t in one.index if before[t] is not None]]

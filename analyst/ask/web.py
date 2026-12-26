@@ -13,7 +13,7 @@ import pandas as pd
 from ..sources.base import now_kst
 from . import data as data_mod
 from . import words
-from .analyses import _slice, pair, run
+from .analyses import _slice, pair, run, workdays
 from .easy import finish
 from .left import lead
 from .money import reply as money_reply
@@ -62,10 +62,10 @@ def chart(st, f, data):
     if k == "날씨관계":
         s = _slice(data.demand, a, b)
         d = s.groupby(s.index.normalize()).agg(["mean", "count"])
-        d = d[(d["count"] == 24) & (d.index.dayofweek < 5)]["mean"].rename("수요")
+        d = d[(d["count"] == 24) & workdays(d.index)]["mean"].rename("수요")
         j = pd.concat([d, data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
         c = "일조" if abs(f["일조 상관계수"]) > abs(f["기온 상관계수"]) else "기온"
-        return {"꼴": "점", "제목": f"평일 하루 평균 수요와 {'일조시간' if c == '일조' else '평균기온'}", "단위": "MW",
+        return {"꼴": "점", "제목": f"평일(공휴일 제외) 하루 평균 수요와 {'일조시간' if c == '일조' else '평균기온'}", "단위": "MW",
                 "x단위": "시간" if c == "일조" else "°C", "x": _vals(j[c], 1), "값": [{"이름": "하루", "y": _vals(j["수요"])}],
                 "이름표": [f"{t:%Y-%m-%d}" for t in j.index]}
     if k == "가격":
@@ -108,6 +108,8 @@ def human(text, today, near=False):
         y, mo, d, y2, mo2, d2 = map(int, m.groups())
         if y == y2 and d == 1 and d2 == monthrange(y2, mo2)[1]:
             return f"{y}년" if (mo, mo2) == (1, 12) else f"{y}년 {mo}월" if mo == mo2 else f"{y}년 {mo}~{mo2}월"
+        if d == 1 and d2 == monthrange(y2, mo2)[1]:
+            return f"{y}년 {mo}월~{y2}년 {mo2}월"
         if m[1] == m[4]:
             return m[0] if m[1] == str(today.year) else f"{m[1]}년 {int(m[2])}월 {int(m[3])}일~{int(m[5])}월 {int(m[6])}일"
         return "~".join(f"{y}년 {int(mo)}월 {int(d)}일" for y, mo, d in (m.groups()[:3], m.groups()[3:]))

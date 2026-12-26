@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from analyst.ask import analyses, data, money, spots, web
+from analyst.ask import analyses, data, money, planner, spots, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -167,7 +167,44 @@ class AskedTest(unittest.TestCase):
 
     def test_than_last_year_starts_from_now(self):
         head = self.answer("작년보다 이번 겨울 전기 많이 써?")["한줄"]
-        self.assertRegex(head, r"^12월.*2025년 12월보다 전기를 평균")
+        self.assertRegex(head, r"^12월.*2025년 12월 1일~12월 \d+일보다 전기를 평균")
+
+    def test_winter_runs_into_the_next_year(self):
+        """겨울은 12월부터 이듬해 2월까지다. 12월만 보고 「겨울」이라 답하지 않는다."""
+        self.assertIn("2024년 12월~2025년 2월보다", self.answer("작년 여름과 겨울 비교")["한줄"])
+        both = [(date(2024, 12, 1), date(2025, 2, 28)), (date(2025, 12, 1), date(2026, 2, 28))]
+        s = pd.Series(1.0, index=pd.date_range("2024-01-01", "2026-12-26"))
+        self.assertEqual(planner.winters(both, s, TODAY), both)
+        gone = s[(s.index < "2026-01-01") | (s.index >= "2026-12-16")]  # 2026년 1~11월 자료가 없으면
+        self.assertEqual(planner.winters(both[1:], gone, TODAY), both[:1])
+        self.assertEqual(planner.winters(both, gone, TODAY), [(date(y, 12, 1), date(y, 12, 31)) for y in (2024, 2025)])
+        self.assertEqual(planner.winters([(date(2024, 12, 1), date(2024, 12, 31))], gone, TODAY), [(date(2024, 12, 1), date(2024, 12, 31))])
+
+    def test_last_season(self):
+        say = lambda q, day: words.plain(q, day, self.data.demand.dropna(), self.data.demand.dropna())  # noqa: E731
+        self.assertIn("2025년 겨울", say("지난 겨울 수요", date(2026, 12, 27)))
+        self.assertIn("2025년 겨울", say("지난겨울 수요", date(2027, 1, 5)))
+        self.assertIn("2026년 겨울", say("지난겨울 수요", date(2027, 4, 5)))
+        self.assertIn("2025년 여름", say("지난 여름 수요", date(2026, 8, 5)))
+
+    def test_holidays_are_not_workdays(self):
+        """설 연휴를 평일로 세면 추운 날 전기를 덜 쓴 것처럼 보인다(2025년 1~2월 상관 -0.37, 빼면 -0.78)."""
+        days = pd.date_range("2025-01-27", "2025-02-02")
+        self.assertEqual(list(analyses.workdays(days)), [False, False, False, False, True, False, False])
+        self.assertIn("평일 38일(공휴일 제외)", self.answer("추우면 전기 많이 써?")["답"])
+        self.assertIn("공휴일을 뺀 평일에는", self.answer("2025년 1월 전기 얼마나 썼어?")["답"])
+
+    def test_weekend_price(self):
+        self.assertRegex(self.answer("작년 주말 도매가격이 평일보다 싸?")["한줄"], r"주말이 평일\(공휴일 제외\)보다 평균 .*(쌌|비쌌)습니다")
+
+    def test_year_with_missing_days(self):
+        s = pd.Series(1.0, index=pd.date_range("2026-01-01", "2026-12-26 23:00", freq="h"))
+        self.assertEqual(analyses._part(s), "(12월 26일까지)")
+        self.assertEqual(analyses._part(s[s.index.month != 10]), "(12월 26일까지, 자료가 있는 329일)")
+
+    def test_wind_is_inside_renewables(self):
+        self.assertIn("신재생", self.answer("풍력은 얼마나 돼?")["답"])
+        self.assertIn("「바람」", self.answer("제주 바람 많이 불어?")["답"])
 
     def test_than_the_week_before(self):
         """「지난주보다」만 말하면 이번 주를 지난주의 같은 요일들과 견준다. 지난주 값만 말하지 않는다."""
