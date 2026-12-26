@@ -53,12 +53,13 @@ def load(store, codes):
         d["month"] = d["day"].dt.to_period("M")
         d["unit"] = (d["code"] + "|" + d["dong"] + "|" + d["jibun"] + "|" + d["apt"] + "|"
                      + d["m2"].round().astype(int).astype(str))
-        out.append(d[["code", "dong", "apt", "m2", "built", "floor", "won", "day", "month", "unit"]])
+        keep = ["code", "dong", "apt", "m2", "built", "floor", "won", "day", "month", "unit"]
+        out.append(d[keep + (["contract"] if kind == "rent" else [])])
     return out
 
 
 def index(d, rounds=300, tol=1e-7):
-    """같은 단지 · 면적끼리 견준 월별 지수(마지막 달 = 100). 거래가 MIN_DEALS보다 적은 달은 비운다."""
+    """같은 단지 · 면적끼리 견준 달마다의 지수(마지막 = 100). 거래가 MIN_DEALS보다 적은 달은 비운다. 흐름을 그리는 데만 쓴다."""
     if d.empty:
         return pd.Series(dtype=float)
     # 한 번만 거래된 단지 · 면적은 견줄 상대가 없다
@@ -85,21 +86,16 @@ def index(d, rounds=300, tol=1e-7):
     return s / s.iloc[-1] * 100 if len(s) else s
 
 
-def smooth(s, n=3):
-    """달마다의 흔들림을 줄인 값(앞 n달 평균)."""
-    full = s.reindex(pd.period_range(s.index.min(), s.index.max(), freq="M"))
-    return full.rolling(n, min_periods=1).mean()
+def change(d, months, end, window=3, need=20):
+    """최근 window달과 그 months달 앞 window달에 모두 팔린 같은 단지 · 면적만 골라 견준 변화(%, 기하평균). need곳이 안 되면 None.
 
-
-def change(s, months):
-    """마지막 석 달 평균이 months달 앞 석 달 평균보다 몇 % 올랐나. 자료가 없으면 None."""
-    if s.empty:
-        return None
-    q = smooth(s)
-    then = q.index[-1] - months
-    if then < q.index[0] + 2 or pd.isna(q.get(then)):
-        return None
-    return round(float(q.iloc[-1] / q[then] - 1) * 100, 1)
+    지수로 내지 않는 까닭: 지수에는 그사이 새로 지은 집의 값 변화도 섞인다. 인천의 2021년 말~2026년 말은 지수로 -17%,
+    두 때에 모두 팔린 집만 보면 -23%였다(2026-12-26). 「그때 산 집이 지금 얼마」에 가까운 것은 뒤쪽이다.
+    """
+    now = d[d["month"] > end - window].groupby("unit")["won"].median()
+    then = d[(d["month"] > end - window - months) & (d["month"] <= end - months)].groupby("unit")["won"].median()
+    x = np.log(now / then).dropna()
+    return round(float(np.exp(x.mean()) - 1) * 100, 1) if len(x) >= need else None
 
 
 def jeonse_ratio(sale, rent, months=6):
@@ -180,7 +176,8 @@ def persistence(sale, back=8, ahead=8, min_deals=5):
 
 def dongs(sale, rent, names, months=12, min_deals=20):
     """동마다 최근 한 해 거래 수 · ㎡당 값 · 84㎡ 안팎 가운데값 · 한 해 변화 · 전세가율."""
-    since = sale["month"].max() - (months - 1)
+    end = sale["month"].max()
+    since = end - (months - 1)
     out = []
     for (code, dong), d in sale.groupby(["code", "dong"]):
         n = d[d["month"] >= since]
@@ -188,27 +185,28 @@ def dongs(sale, rent, names, months=12, min_deals=20):
             continue
         r = rent[(rent["code"] == code) & (rent["dong"] == dong)]
         mid = n[n["m2"].between(80, 86)]["won"]
-        idx = index(d)
         out.append({"구": names[code], "동": dong, "거래": len(n),
                     "㎡당(만원)": round(float((n["won"] / n["m2"]).median())),
                     "84㎡(만원)": int(mid.median()) if len(mid) >= 5 else None,
-                    "1년(%)": change(idx, 12), "3년(%)": change(idx, 36), "전세가율(%)": jeonse_ratio(d, r, 12)[0]})
+                    "1년(%)": change(d, 12, end, 6, 8), "3년(%)": change(d, 36, end, 6, 8), "전세가율(%)": jeonse_ratio(d, r, 12)[0]})
     return sorted(out, key=lambda x: -x["거래"])
 
 
 def summary(store, region):
     names = REGIONS[region]
     sale, rent = load(store, names)
-    whole = index(sale)
+    whole, end = index(sale), sale["month"].max()
+    # 갱신 계약은 올림폭이 5%로 묶여 시세보다 싸다. 시세를 보는 전세 지수와 전세가율에서는 뺀다
+    fresh = rent[rent["contract"] != "갱신"]
     gu = []
     for code, name in names.items():
-        s, r = sale[sale["code"] == code], rent[rent["code"] == code]
+        s, r = sale[sale["code"] == code], fresh[fresh["code"] == code]
         i = index(s)
         since = sale["month"].max() - 11
         n = s[s["month"] >= since]
         gu.append({"구": name, "1년 거래": len(n), "㎡당(만원)": round(float((n["won"] / n["m2"]).median())) if len(n) else None,
-                   "3달(%)": change(i, 3), "1년(%)": change(i, 12), "3년(%)": change(i, 36), "5년(%)": change(i, 60),
-                   "10년(%)": change(i, 120), "전세 1년(%)": change(index(r), 12), "전세가율(%)": jeonse_ratio(s, r)[0],
+                   "3달(%)": change(s, 3, end), "1년(%)": change(s, 12, end), "3년(%)": change(s, 36, end), "5년(%)": change(s, 60, end),
+                   "10년(%)": change(s, 120, end), "전세 1년(%)": change(r, 12, end), "전세가율(%)": jeonse_ratio(s, r)[0],
                    "지수": {str(k): round(float(v), 1) for k, v in i.items()}})
     tests = []
     for years in (2, 4, 6, 10):
@@ -226,10 +224,10 @@ def summary(store, region):
                           "좋은 10%": round(float(b["차이"].quantile(0.9)), 1),
                           "분기별": {str(k): round(float(v), 1) for k, v in per.items()}})
     p = persistence(sale)
-    return {"지역": region, "3달(%)": change(whole, 3), "1년(%)": change(whole, 12), "5년(%)": change(whole, 60),
-            "10년(%)": change(whole, 120), "마지막 거래": str(sale["day"].max().date()), "매매": len(sale), "전세": len(rent),
+    return {"지역": region, "3달(%)": change(sale, 3, end), "1년(%)": change(sale, 12, end), "5년(%)": change(sale, 60, end),
+            "10년(%)": change(sale, 120, end), "마지막 거래": str(sale["day"].max().date()), "매매": len(sale), "전세": len(rent),
             "처음": str(sale["month"].min()), "지수": {str(k): round(float(v), 1) for k, v in whole.items()},
-            "구": gu, "동": dongs(sale, rent, names), "샀으면": tests,
+            "구": gu, "동": dongs(sale, fresh, names), "샀으면": tests,
             "이어짐": None if p.empty else {"분기 수": len(p), "상관 평균": round(float(p["상관"].mean()), 2),
                                          "상관이 양인 분기(%)": round(float((p["상관"] > 0).mean()) * 100),
                                          "많이 오른 동의 다음 2년(%)": round(float(p["많이 오른 동(%)"].mean()), 1),
