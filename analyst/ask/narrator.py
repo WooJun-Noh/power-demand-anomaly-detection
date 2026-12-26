@@ -44,7 +44,8 @@ def _mw(v):
 
 def sentence(st, f, lines):
     """분석 하나의 사실(dict)로 정해진 틀의 문장을 만든다. 숫자는 모두 f에 있는 값."""
-    k, span = st["종류"], f"{st['시작']}~{st['끝']}"
+    k = st["종류"]
+    span = f"{st['시작']}~{st['끝']}" if st["시작"] != st["끝"] else f"{st['시작']}"
     if f is None:
         return lines[0]
     if k == "요약":
@@ -54,12 +55,17 @@ def sentence(st, f, lines):
             s += f" 평일 평균은 {_mw(f['평일 평균'])}, 주말 평균은 {_mw(f['주말 평균'])}입니다."
         return s
     if k == "이상":
+        if f.get("판정 불가 시간") and f["판정 불가 시간"] == f["전체 시간"]:
+            return (f"{span}은 평소와 달랐는지 아직 판정할 수 없습니다. 앞뒤 4주에 견줄 같은 요일의 자료가 3주는 있어야 하는데 "
+                    "모자랍니다.")
         if not f["이상 시간"]:
             s = f"{span}에는 앞뒤 4주 같은 요일·같은 시각보다 2.5표준편차 넘게 벗어난 시간(공휴일 제외)이 없었습니다."
         else:
             top = f["가장 큰 이상 구간"]
             s = (f"{span}에 평소와 다르게 쓴 시간은 {f['이상 시간']}시간({f['이상 구간 수']}개 구간)이고, "
                  f"가장 크게 벗어난 이상 구간은 {top['시작']}~{top['끝']}({top['방향']}, 최대 z {top['최대 z']:.2f})입니다.")
+        if f.get("판정 불가 시간"):
+            s += f" 자료가 모자라 판정하지 못한 시간이 {f['판정 불가 시간']}시간 있습니다."
         if f["공휴일(정상) 시간"]:
             s += f" 공휴일이라 평소와 달랐던 시간은 {f['공휴일(정상) 시간']}시간으로 따로 셌습니다."
         return s
@@ -109,9 +115,39 @@ def sentence(st, f, lines):
     return lines[0]
 
 
+def first(st, f):
+    """시각을 콕 집어 물었으면 그 시각의 값을 맨 앞에 답한다."""
+    at = (f or {}).get("물은 시각")
+    if not at:
+        return ""
+    unit = "원/kWh" if st["종류"] == "가격" else "MW"
+    what = ("예측 " if st["종류"] == "예측" else "") + ("값" if at["날 수"] == 1 else "평균")
+    return f"{at['시']}시의 {what}은 {at['값']:,}{unit}입니다. "
+
+
+def extra(question, st, f):
+    """묻는 말에 꼭 붙여야 하는 단서: 물은 발전원, 자료가 빈 기간, 원인은 말하지 못함."""
+    out = ""
+    if f and st["종류"] == "발전원":
+        for r in f["발전원"][3:]:  # 물은 발전원이 위 셋에 없으면 따로 말한다
+            if r["이름"] in question:
+                out += f" {r['이름']}은 {r['비중']:.1f}%({r['평균']:,}MW)입니다."
+    if f and "자료 시간" in f and st["종류"] != "예측":
+        asked = ((st["끝"] - st["시작"]).days + 1) * 24
+        if f["자료 시간"] < 0.9 * asked:
+            out += f" 이 기간 {asked:,}시간 가운데 자료가 있는 {f['자료 시간']:,}시간만 본 값입니다."
+    if f and re.search(r"왜|이유|원인|때문", question) and st["종류"] != "이상":
+        out += " 왜 그랬는지는 이 숫자만으로 알 수 없습니다."
+    return out
+
+
 def template(question, sections):
     """규칙 경로 · Claude 문장이 대조에 걸렸을 때의 답."""
-    s = " ".join(sentence(st, f, lines) for st, f, lines in sections)
+    def told(f):  # 오늘 예측만 물었으면 전력거래소 예측의 채점은 문장에서 뺀다(숫자 표에는 남음)
+        if f and "우리 모델" in f and not re.search(r"거래소|오차|정확|맞|틀|빗나", question):
+            return {k: v for k, v in f.items() if k != "평균 오차"}
+        return f
+    s = " ".join(first(st, f) + sentence(st, told(f), lines) + extra(question, st, f) for st, f, lines in sections)
     if "내일" in question and any(st["종류"] == "예측" for st, _, _ in sections):
         s += " 내일 하루의 예측은 자정이 지나 오늘 수요가 다 모인 뒤에 만듭니다."
     return s

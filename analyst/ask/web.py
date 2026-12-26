@@ -1,0 +1,110 @@
+"""질문 화면(site/ask.html)이 브라우저 안 파이썬에서 부르는 곳. 명령줄(python -m analyst.ask)과 같은 계획 · 분석 · 문장을 쓴다.
+
+다른 점은 둘이다. 빠진 날을 그 자리에서 받지 못한다(인증키를 공개 화면에 둘 수 없음). 답마다 그래프 하나를 붙인다.
+"""
+
+import json
+
+import pandas as pd
+
+from ..sources.base import now_kst
+from . import data as data_mod
+from .analyses import _slice, run
+from .narrator import template
+from .planner import RulePlanner, check, no_data
+
+
+def _vals(s, nd=0):
+    return [None if pd.isna(v) else round(float(v), nd) for v in s]
+
+
+def _line(title, unit, series, nd=0):
+    """series: {이름: 시각 색인 시리즈}. 45일이 넘으면 하루 평균으로 줄인다."""
+    t = pd.concat(series, axis=1)
+    if len(t) > 45 * 24:
+        t, title = t.resample("D").mean(), title + " · 하루 평균"
+    daily = (t.index == t.index.normalize()).all()
+    return {"꼴": "선", "제목": title, "단위": unit, "x": [f"{i:%Y-%m-%d}" if daily else f"{i:%Y-%m-%d %H}시" for i in t.index],
+            "값": [{"이름": k, "y": _vals(t[k], nd)} for k in t]}
+
+
+def chart(st, f, data):
+    """분석 하나의 그래프 재료. 그릴 것이 없으면 None."""
+    if not f:
+        return None
+    k, a, b = st["종류"], st["시작"], st["끝"]
+    if k == "요약":
+        return _line("전국 전력수요", "MW", {"수요": _slice(data.demand, a, b)})
+    if k == "이상":
+        g = _line("전국 전력수요", "MW", {"수요": _slice(data.demand, a, b)})
+        fmt = "%Y-%m-%d" if g["제목"].endswith("하루 평균") else "%Y-%m-%d %H시"
+        hit = {f"{t:{fmt}}" for p, q in f.get("그래프 구간", []) for t in pd.date_range(p, q, freq="h")}
+        g["점"] = [i for i, x in enumerate(g["x"]) if x in hit]
+        return g
+    if k == "비교":
+        name = {n: f"{x}~{y}" for n, (x, y) in enumerate([(a, b), (st["비교_시작"], st["비교_끝"])])}
+        by = [_slice(data.demand, x, y).dropna() for x, y in [(a, b), (st["비교_시작"], st["비교_끝"])]]
+        by = [s.groupby(s.index.hour).mean().reindex(range(24)) for s in by]
+        return {"꼴": "선", "제목": "하루 시간대별 평균 수요", "단위": "MW", "x": [f"{h}시" for h in range(24)],
+                "값": [{"이름": name[n], "y": _vals(s)} for n, s in enumerate(by)]}
+    if k == "날씨관계":
+        s = _slice(data.demand, a, b)
+        d = s.groupby(s.index.normalize()).agg(["mean", "count"])
+        d = d[(d["count"] == 24) & (d.index.dayofweek < 5)]["mean"].rename("수요")
+        j = pd.concat([d, data.weather], axis=1, join="inner").dropna()
+        c = "일조" if abs(f["일조 상관계수"]) > abs(f["기온 상관계수"]) else "기온"
+        return {"꼴": "점", "제목": f"평일 하루의 평균 수요와 {'일조시간' if c == '일조' else '평균기온'}", "단위": "MW",
+                "x단위": "시간" if c == "일조" else "°C", "x": _vals(j[c], 1), "값": [{"이름": "하루", "y": _vals(j["수요"])}],
+                "이름표": [f"{t:%Y-%m-%d}" for t in j.index]}
+    if k == "가격":
+        return _line("SMP(육지)", "원/kWh", {"SMP": _slice(data.smp["SMP"], a, b)}, 2)
+    if k == "예측":
+        day = f.get("우리 모델", {}).get("예측한 날")
+        a, b = (day, day) if day else (a, b)
+        s = {"실제": _slice(data.demand, a, b)}
+        if day:
+            s["우리 모델"] = _slice(data.model, day, day)
+        if len(data.smp):
+            s["전력거래소"] = _slice(data.smp["예측수요"], a, b)
+        return _line(f"{a} 예측과 실제" if day else "하루 전 예측과 실제", "MW", s)
+    if k == "연도별":
+        return {"꼴": "막대", "제목": "해마다의 평균 수요", "단위": "MW", "x": [f"{r['해']}년" for r in f["해"]],
+                "값": [{"이름": "평균", "y": [r["평균"] for r in f["해"]]}]}
+    if k == "발전원":
+        return {"꼴": "막대", "제목": "발전원별 평균 출력", "단위": "MW", "x": [r["이름"] for r in f["발전원"]],
+                "값": [{"이름": "평균", "y": [r["평균"] for r in f["발전원"]]}]}
+    return None
+
+
+def reply(question, data, today):
+    question = " ".join(question.split())[:200]
+    plan = RulePlanner().plan(question, data, today)
+    if not plan["답할_수_있음"]:
+        return {"됨": False, "답": plan["못_하는_이유"]}
+    steps, notes = check(plan, data)
+    if not steps:
+        return {"됨": False, "답": no_data(plan, data)}
+    sections = run(question, steps, data)
+    read = []
+    for st in steps:
+        s = f"{st['종류']} {st['시작']}" + (f"~{st['끝']}" if st["끝"] != st["시작"] else "")
+        read.append(s + (f", {st['비교_시작']}~{st['비교_끝']}" if st["비교_시작"] else ""))
+    # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
+    drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
+    charts = [c for c in (chart(st, f, data) for st, f, _ in drawn) if c]
+    return {"됨": any(f for _, f, _ in sections), "답": template(question, sections), "읽은 뜻": " · ".join(read),
+            "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}
+
+
+DATA = None
+
+
+def start(text):
+    """화면이 받은 pack.json 글자를 읽어 둔다. 자료 범위 글을 돌려준다."""
+    global DATA
+    DATA = data_mod.load(json.loads(text) if text else None)
+    return DATA.coverage_text()
+
+
+def ask(question):
+    return json.dumps(reply(question, DATA, now_kst().date()), ensure_ascii=False)
