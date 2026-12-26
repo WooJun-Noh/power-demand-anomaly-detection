@@ -42,6 +42,7 @@ def wanted(plan, data, root, today):
     """계획에서 받아야 할 (원천, 날짜) 목록과 못 받는 까닭 메모."""
     smp, asos, gen, notes = [], [], [], []
     have_demand = set(data.demand.dropna().index.normalize().date)
+    have_smp = set(data.smp["SMP"].dropna().index.normalize().date) if len(data.smp) else set()  # 연간 가격 파일에 있는 날은 받지 않음
     have_weather = set(pd.DatetimeIndex(data.weather["기온"].dropna().index).date)
     for st in plan.get("분석", []):
         spans = [(st.get("시작"), st.get("끝")), (st.get("비교_시작"), st.get("비교_끝"))]
@@ -56,7 +57,7 @@ def wanted(plan, data, root, today):
                 # 다음 날 값은 전날 23시경에 올라오므로 내일까지가 끝
                 # 예측은 실제 수요와 견줄 수 있는 날만 받는다
                 smp += [d for d in days if d <= today + timedelta(days=1)
-                        and (st["종류"] == "가격" or d in have_demand)
+                        and (d not in have_smp if st["종류"] == "가격" else d in have_demand)
                         and not saved_rows(root, kpx_smp.NAME, d.isoformat())]
             if st["종류"] == "발전원":
                 gen += [d for d in days if d < today and not saved_rows(root, kpx_gen.NAME, d.isoformat())]

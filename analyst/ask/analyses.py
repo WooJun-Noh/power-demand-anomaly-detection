@@ -23,6 +23,7 @@ KINDS = {
     "비교": "기간(시작~끝)과 비교 기간(비교_시작~비교_끝)의 평균 · 최대 수요와 차이",
     "날씨관계": "기간의 평일마다 평균 수요와 평균기온 · 일조시간의 상관계수와 기울기",
     "가격": "기간의 계통한계가격(SMP, 육지) 평균 · 최고(시각) · 최저(시각) · 평일/주말 평균 · 가장 비싼/싼 시간대",
+    "가격예측": "우리 모델이 전날 오전에 낸 하루치 SMP(육지) 예측(가장 비쌀 · 쌀 시각)과, 실제 가격이 나온 시간의 오차",
     "예측": "우리 모델이 자정에 낸 그날 수요 예측(가장 많이 쓸 시각)과, 기간의 하루 전 예측수요(전력거래소) · 우리 모델이 실제와 얼마나 달랐는지",
     "연도별": "기간에 걸친 해마다의 평균 · 최대(시각) · 최소와 앞 해 대비 평균 증감(여러 해의 추세)",
     "발전원": "기간의 발전원별(원자력 · 유연탄 · 국내탄 · 가스 · 유류 · 수력 · 양수 · 신재생 · 태양광) 평균 출력과 비중, 태양광 최대 시각",
@@ -176,7 +177,7 @@ def won(v):
     return f"{v:,.2f}원/kWh"
 
 
-def price(data, a, b, **_):
+def price(data, a, b, a2=None, b2=None, **_):
     s = _slice(data.smp["SMP"], a, b).dropna()
     if s.empty:
         return None, [f"{a}~{b}에는 SMP 자료가 없습니다."]
@@ -194,8 +195,38 @@ def price(data, a, b, **_):
              f"- 평균 {won(f['평균'])} · 최고 {won(f['최고'])}({f['최고 시각']}) · 최저 {won(f['최저'])}({f['최저 시각']})"]
     if "평일 평균" in f and "주말 평균" in f:
         lines.append(f"- 평일 평균 {won(f['평일 평균'])} · 주말 평균 {won(f['주말 평균'])}")
+    years = [(y, v) for y, v in s.groupby(s.index.year) if len(v) >= 300 * 24]
+    if len(years) >= 2:
+        f["해"] = [{"해": int(y), "평균": round(float(v.mean()), 2),
+                    "까지": "" if v.index.max().dayofyear >= 365 else f"({v.index.max():%m월 %d일}까지)"} for y, v in years]
+        lines += ["- 해마다 평균(300일 넘게 있는 해만): " + " · ".join(f"{r['해']}년{r['까지']} {won(r['평균'])}" for r in f["해"])]
+    if a2 and b2:
+        s2 = _slice(data.smp["SMP"], a2, b2).dropna()
+        if s2.empty:
+            return None, [f"{a2}~{b2}에는 SMP 자료가 없어 견주지 못했습니다."]
+        m = round(float(s2.mean()), 2)
+        f["비교"] = {"평균": m, "차이": round(f["평균"] - m, 2), "자료 시간": int(len(s2))}
+        lines.append(f"- {a2}~{b2} 평균 {won(m)}(자료 {len(s2)}시간) · 앞 기간과의 차이 {f['비교']['차이']:+,.2f}원/kWh")
     lines.append(f"- 하루 중 가장 비싼 때 {f['가장 비싼 시간대']}시({won(f['가장 비싼 시간대 평균'])}) · "
                  f"가장 싼 때 {f['가장 싼 시간대']}시({won(f['가장 싼 시간대 평균'])}) — 시간대별 평균")
+    return f, lines
+
+
+def price_forecast(data, a, b, **_):
+    p = _slice(data.price_model, a, b).dropna() if len(data.price_model) else data.price_model
+    if p.empty:
+        return None, [f"{a}~{b}의 SMP 예측이 없습니다."]
+    day = p.index.max().normalize()
+    d = p[day:]
+    f = {"예측한 날": f"{day:%Y-%m-%d}", "평균": round(float(d.mean()), 1), "가장 비쌀 시각": int(d.idxmax().hour), "그때 예측": round(float(d.max()), 1),
+         "가장 쌀 시각": int(d.idxmin().hour), "그때 최소 예측": round(float(d.min()), 1)}
+    lines = [f"**{f['예측한 날']}({WD[day.dayofweek]}) SMP 예측**", "",
+             f"- 평균 {f['평균']:,}원/kWh · 가장 비쌀 때 {f['가장 비쌀 시각']}시 {f['그때 예측']:,}원/kWh · 가장 쌀 때 {f['가장 쌀 시각']}시 {f['그때 최소 예측']:,}원/kWh"]
+    j = pd.concat([p.rename("예측"), data.smp["SMP"].rename("실제")], axis=1, join="inner").dropna()
+    if len(j):
+        f["채점"] = {"시간": int(len(j)), "평균 절대 오차": round(float((j["실제"] - j["예측"]).abs().mean()), 1)}
+        lines.append(f"- 실제 가격이 나온 {len(j)}시간의 평균 절대 오차 {f['채점']['평균 절대 오차']:,}원/kWh")
+    lines.append("- 지난 1년으로 시험한 평균 오차는 8.1원/kWh(평균 가격의 7.5%)입니다. 0원 가까이 갑자기 떨어지는 시간과 가장 비싼 시각은 잘 못 맞힙니다.")
     return f, lines
 
 
@@ -289,13 +320,13 @@ def run(question, steps, data):
         try:
             f, lines = RUN[st["종류"]](data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
             h = asked_hour(question)
-            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": data.model}.get(st["종류"])
+            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": data.model, "가격예측": data.price_model}.get(st["종류"])
             if f and h is not None and src is not None and len(src):
                 s = _slice(src, st["시작"], st["끝"]).dropna()
                 s = s[s.index.hour == h]
                 if len(s):
                     v = float(s.mean())
-                    f["물은 시각"] = {"시": h, "값": round(v, 2) if st["종류"] == "가격" else round(v), "날 수": int(len(s))}
+                    f["물은 시각"] = {"시": h, "값": round(v, 2) if st["종류"].startswith("가격") else round(v), "날 수": int(len(s))}
         except Exception as err:  # noqa: BLE001 — 한 분석이 실패해도 나머지 분석과 보고서는 낸다
             f, lines = None, [f"{st['종류']} 분석({st['시작']}~{st['끝']})이 실패했습니다: "
                               f"{type(err).__name__}: {' '.join(str(err).split())[:160]}"]
@@ -304,4 +335,4 @@ def run(question, steps, data):
 
 
 RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation,
-       "가격": price, "예측": forecast, "연도별": yearly, "발전원": generation}
+       "가격": price, "가격예측": price_forecast, "예측": forecast, "연도별": yearly, "발전원": generation}

@@ -28,6 +28,8 @@ def full():
     d.demand = data_mod.store.with_history(pd.Series(range(60000, 60000 + len(idx)), idx, dtype=float)[:-13], data_mod.load().demand)
     d.smp = pd.DataFrame({"SMP": 100.0 + idx.hour, "예측수요": 61000.0}, index=idx)
     d.gen = pd.DataFrame({k: 1000.0 * (i + 1) for i, k in enumerate(d.gen.columns)}, index=idx[:-24])
+    d.smp = pd.concat([data_mod.load_smp_history(), d.smp])
+    d.price_model = pd.Series(100.0 + pd.RangeIndex(24), pd.date_range("2026-12-27", periods=24, freq="h"))
     d.model = pd.Series(60000.0 + idx[-24:].hour, idx[-24:])
     return d
 
@@ -51,7 +53,7 @@ class PageTest(unittest.TestCase):
         d = full()
         new = data_mod.unpack(json.loads(json.dumps(data_mod.pack(d))))
         for name in data_mod.FREQ:
-            a, b = getattr(d, name), getattr(new, name)
+            a, b = (getattr(x, name).dropna(how="all") for x in (d, new))  # 묶음은 빈 날도 칸을 채워 둔다
             kw = {"check_names": False, "check_freq": False, "atol": 0.006, "rtol": 0}
             (pd.testing.assert_series_equal if isinstance(a, pd.Series) else pd.testing.assert_frame_equal)(a, b, **kw)
 
@@ -71,6 +73,17 @@ class PageTest(unittest.TestCase):
             json.dumps(r, allow_nan=False)
             for g in r["그래프"]:
                 self.assertTrue(all(len(s["y"]) == len(g["x"]) for s in g["값"]), q)
+
+    def test_price_forecast_and_history(self):
+        d = full()
+        r = web.reply("내일 저녁 6시 도매가격은?", d, TODAY)
+        self.assertTrue(r["답"].startswith("18시의 예측 값은 118.0원/kWh"), r["답"])
+        self.assertEqual(r["그래프"][0]["값"][0]["이름"], "우리 모델")
+        r = web.reply("2022년과 2025년 SMP 비교", d, TODAY)
+        self.assertIn("앞 기간이 82.99원/kWh 비쌌습니다", r["답"])
+        self.assertIn("2022년 193.75원/kWh", web.reply("해마다 도매가격 추이", d, TODAY)["답"])
+        d.price_model = d.price_model[:0]
+        self.assertFalse(web.reply("내일 도매가격은?", d, TODAY)["됨"])
 
     def test_asked_hour_comes_first(self):
         self.assertTrue(web.reply("오늘 저녁 7시 예측은?", full(), TODAY)["답"].startswith("19시의 예측 값은 60,019MW"))

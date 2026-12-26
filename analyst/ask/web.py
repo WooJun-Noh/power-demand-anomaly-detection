@@ -57,7 +57,16 @@ def chart(st, f, data):
                 "x단위": "시간" if c == "일조" else "°C", "x": _vals(j[c], 1), "값": [{"이름": "하루", "y": _vals(j["수요"])}],
                 "이름표": [f"{t:%Y-%m-%d}" for t in j.index]}
     if k == "가격":
+        if "비교" in f:
+            name = [f"{a}~{b}", f"{st['비교_시작']}~{st['비교_끝']}"]
+            by = [_slice(data.smp["SMP"], x, y).dropna() for x, y in [(a, b), (st["비교_시작"], st["비교_끝"])]]
+            return {"꼴": "선", "제목": "하루 시간대별 평균 SMP", "단위": "원/kWh", "x": [f"{h}시" for h in range(24)],
+                    "값": [{"이름": n, "y": _vals(s.groupby(s.index.hour).mean().reindex(range(24)), 2)} for n, s in zip(name, by)]}
         return _line("SMP(육지)", "원/kWh", {"SMP": _slice(data.smp["SMP"], a, b)}, 2)
+    if k == "가격예측":
+        d = f["예측한 날"]
+        s = {"실제": _slice(data.smp["SMP"], d, d), "우리 모델": _slice(data.price_model, d, d)}
+        return _line(f"{d} SMP 예측", "원/kWh", {n: v for n, v in s.items() if v.notna().any()}, 1)
     if k == "예측":
         day = f.get("우리 모델", {}).get("예측한 날")
         a, b = (day, day) if day else (a, b)
