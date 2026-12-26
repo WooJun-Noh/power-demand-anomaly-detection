@@ -13,8 +13,8 @@
   같은 내용인 것을 확인함, 2026-11-23)
 
 한계
-- 입력은 시간별 값이다. 요금의 최대수요는 15분 평균이라, 한 시간 평균은 그보다 낮게 나온다(한 시간 안에서 들쭉날쭉할수록 더).
-  그래서 여기 나오는 최대는 실제 최대수요의 하한이다.
+- 시간별 값을 넣으면, 요금의 최대수요는 15분 평균이라, 한 시간 평균은 그보다 낮게 나온다(한 시간 안에서 들쭉날쭉할수록 더).
+  그래서 그때 나오는 최대는 실제 최대수요의 하한이다. 15분 값(kWh)을 넣으면 15분 최대로 셈한다.
 - 검침월 대신 달력 월(1일~말일)로 묶는다. 검침일이 달 중간인 고객은 한두 날짜가 옆 달로 간다.
 - 경부하시간대는 별표3의 22:00~08:00을 기본으로 쓴다. 2026년 계절·시간대별 요금 개편(약관 부칙 2026. 3. 16 — 산업용(을)
   2026-04-16, 산업용(갑)Ⅱ · 일반용(갑)Ⅱ · 일반용(을) · 교육용(을) 2026-06-01)은 봄 · 여름 · 가을의 중간부하 · 최대부하
@@ -60,17 +60,23 @@ HOURLY_NOTE = ("시간별 값으로 낸 최대입니다. 요금에 쓰는 최대
                "검침월 대신 달력 월로 묶었습니다. 직전 12개월 값이 다 없는 달은 실제보다 낮게 나올 수 있습니다.")
 
 
-def monthly(x: pd.Series) -> pd.DataFrame:
-    """달마다 최대 · 그 시각 · 평균 · 부하율. 값이 없는 달은 뺀다."""
+QUARTER_NOTE = ("15분처럼 한 시간보다 촘촘한 값에서 낸 최대라 요금의 최대수요와 같은 잣대입니다. 요금적용전력 후보는 기본공급약관 "
+                "제68조 제1항과 별표3(경부하 22:00~08:00 · 일요일 · 공휴일 제외)으로 셈했고, 검침월 대신 달력 월로 묶었습니다. "
+                "직전 12개월 값이 다 없는 달은 실제보다 낮게 나올 수 있습니다. 「넘친 양」은 그 시간 내내 최대였다고 본 값이라 실제보다 큽니다.")
+
+
+def monthly(x: pd.Series, top=None) -> pd.DataFrame:
+    """달마다 최대 · 그 시각 · 평균 · 부하율. 값이 없는 달은 뺀다. top은 최대를 볼 15분 최대(없으면 x)."""
     rows = []
     for m, g in x.groupby(x.index.to_period("M")):
         g = g.dropna()
         if g.empty:
             continue
-        t = g.idxmax()
-        rows.append({"월": str(m), "최대": round(float(g.max()), 1), "최대 시각": f"{t:%Y-%m-%d %H시}",
+        h = g if top is None else top.reindex(g.index).dropna()
+        t, high = h.idxmax(), float(h.max())
+        rows.append({"월": str(m), "최대": round(high, 1), "최대 시각": f"{t:%Y-%m-%d %H시}",
                      "요일": DOW[t.dayofweek], "평균": round(float(g.mean()), 1),
-                     "부하율": round(float(g.mean() / g.max()), 3) if g.max() > 0 else np.nan,
+                     "부하율": round(float(g.mean() / high), 3) if high > 0 else np.nan,
                      "값 있는 시간": int(len(g))})
     return pd.DataFrame(rows)
 
@@ -190,8 +196,10 @@ def main() -> None:
     a = p.parse_args()
     off = tuple(int(t) for t in a.off_peak.split("-"))
 
-    x = detect.to_series(detect.read_any(a.csv), a.time, a.value)
-    mo, se = monthly(x), season_max(x)
+    raw = detect.read_any(a.csv)
+    x, use = detect.to_peak(raw, a.time, a.value), detect.to_series(raw, a.time, a.value)
+    fine = detect.read_values(raw, a.time, a.value)[1] > 1
+    mo, se = monthly(use, x), season_max(x)
     sv = shave(x, CAPS, a.country, None, off, a.contract, a.price)
     stem = a.csv.with_suffix("")
     mo.to_csv(f"{stem}_피크_월별.csv", index=False, encoding="utf-8-sig")
@@ -208,7 +216,7 @@ def main() -> None:
     print(f"\n상위 1% 시간({len(ph)}시간)이 몰린 시각: " +
           " · ".join(f"{h}시 {c}" for h, c in ph["시"].value_counts().head(5).items()))
     print("\n요금적용전력 후보(제68조 제1항 · 경부하 · 일요일 · 공휴일 제외)\n" + bd.to_string(index=False))
-    print("\n" + HOURLY_NOTE)
+    print("\n" + (QUARTER_NOTE if fine else HOURLY_NOTE))
 
 
 if __name__ == "__main__":
