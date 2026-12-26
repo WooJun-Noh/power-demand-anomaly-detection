@@ -34,7 +34,7 @@ class AskedTest(unittest.TestCase):
         return web.reply(q, self.data, today)
 
     def test_much_or_little_is_compared(self):
-        self.assertIn("한 주 전 같은 요일보다 평균", self.answer("작년 설날에 전기 덜 썼어?")["한줄"])
+        self.assertIn("일주일 전 같은 요일보다 전기를 평균", self.answer("작년 설날에 전기 덜 썼어?")["한줄"])
         self.assertIn("2025년 12월 25일보다", self.answer("작년 크리스마스랑 비교하면?")["한줄"])
         self.assertIn("「비교」는 답에 넣지 못했습니다", self.answer("작년 설날이랑 비교하면?")["알림"])
 
@@ -50,8 +50,8 @@ class AskedTest(unittest.TestCase):
 
     def test_two_places_and_lease_first(self):
         say = lambda q: money.reply(q, {"nation": NATION})["답"]  # noqa: E731
-        self.assertTrue(say("부평구랑 남동구 중 어디가 더 올랐어?").startswith("1년 사이 아파트값 변화는 부평구가 +1.7%"))
-        self.assertTrue(say("송도랑 청라 어디가 더 비싸?").startswith("아파트 1㎡ 값은 연수구 송도동이 가장 비싸 889만 원"))
+        self.assertTrue(say("부평구랑 남동구 중 어디가 더 올랐어?").startswith("지난 1년 아파트값 변화는 부평구가 +1.7%"))
+        self.assertTrue(say("송도랑 청라 어디가 더 비싸?").startswith("아파트값은 1㎡로 치면 연수구 송도동이 889만 원으로 가장 비쌉니다"))
         self.assertTrue(say("청라 전세 얼마").startswith("서해구 청라동 아파트 전세금은"))
         self.assertTrue(say("부평구 전세 올랐어?").startswith("부평구 전세는 1년 사이 6.4% 올랐습니다"))
         self.assertIsNone(money.reply("부평구 전기 많이 썼어?", {"nation": NATION}))
@@ -72,7 +72,7 @@ class AskedTest(unittest.TestCase):
         for q in ("작년보다 전기 많이 써?", "올해가 작년보다 전기 더 써?", "이번 달이랑 작년 12월 전기 비교", "요새 전기 사용 작년에 비해 늘었어?"):
             r = web.reply(q, d, date(2026, 12, 26))
             self.assertIn("10.0%", r["한줄"], q)
-            self.assertIn("240시간만 견주었습니다", r["답"], q)
+            self.assertIn("240시간만 비교했습니다", r["답"], q)
         two = analyses.pair(x, date(2025, 6, 1), date(2025, 8, 31), date(2024, 6, 1), date(2024, 8, 31))
         self.assertEqual((len(two[0]), len(two[1]), two[2]), (92 * 24, 92 * 24, ""))
 
@@ -86,7 +86,7 @@ class AskedTest(unittest.TestCase):
 
     def test_nothing_yet_today(self):
         d = replace(self.data, demand=self.data.demand[:f"{TODAY - timedelta(days=1)} 23:00"])
-        self.assertTrue(web.reply("오늘 전력 사용량 어제보다 많아?", d, TODAY)["답"].startswith("오늘 실제로 쓴 양은 아직"))
+        self.assertTrue(web.reply("오늘 전력 사용량 어제보다 많아?", d, TODAY)["답"].startswith("오늘 자료는 아직"))
         self.assertEqual(web.human(f"{TODAY}에 18시에", TODAY, True), "오늘 18시에")
 
     def test_tomorrow_price_before_it_is_made(self):
@@ -148,7 +148,7 @@ class AskedTest(unittest.TestCase):
         self.assertIn("서울이 더 추웠습니다", say("서울이랑 부산 중 어디가 더 추웠어?")["한줄"])
         self.assertIn("김해 평균기온은 5.0°C", say("이번 주 김해 기온")["한줄"])
         late = say("오늘 서울 날씨")
-        self.assertIn("오늘 하루치는 아직 들어오지 않아", late["알림"])
+        self.assertIn("오늘 자료가 아직 다 들어오지 않아", late["알림"])
         self.assertIn("어제 서울", late["한줄"])
         for q in ("서울 전기 얼마나 써?", "작년보다 서울 추워?", "송도 어제 추웠어?", "서울 12월 3일 날씨"):
             self.assertFalse(say(q)["됨"], q)
@@ -160,14 +160,14 @@ class AskedTest(unittest.TestCase):
         """자정부터 새벽까지: 두 시간치로 가장 많이 · 적게 쓴 때를 말하지 않는다."""
         d = replace(self.data, demand=self.data.demand[:f"{TODAY} 01:00"])
         a = web.reply("오늘 전기 얼마나 쓰고 있어?", d, TODAY)["답"]
-        self.assertIn("한 주 전 같은 시각", a)
+        self.assertIn("일주일 전 같은 시각", a)
         self.assertIn("가장 최근 값은 오늘 1시", a)
-        self.assertNotIn("가장 적게 쓴 때", a)
-        self.assertNotIn("시간만 본 값", a)
+        self.assertNotIn("가장 적었습니다", a)
+        self.assertNotIn("시간으로 계산했습니다", a)
 
     def test_than_last_year_starts_from_now(self):
         head = self.answer("작년보다 이번 겨울 전기 많이 써?")["한줄"]
-        self.assertRegex(head, r"^12월.*2025년 12월보다 평균")
+        self.assertRegex(head, r"^12월.*2025년 12월보다 전기를 평균")
 
     def test_than_the_week_before(self):
         """「지난주보다」만 말하면 이번 주를 지난주의 같은 요일들과 견준다. 지난주 값만 말하지 않는다."""
@@ -179,8 +179,8 @@ class AskedTest(unittest.TestCase):
         d.smp = pd.DataFrame({"SMP": x / 500, "예측수요": x})
         self.assertIn("평균 10.0%(5,000MW) 더 썼습니다", web.reply("전기 지난주보다 많이 써?", d, day)["한줄"])
         self.assertIn("평균 10.00원/kWh 비쌌습니다", web.reply("전기 도매가격 지난주보다 올랐어?", d, day)["한줄"])
-        self.assertIn("오늘은 어제보다 평균 0.0%", web.reply("어제보다 전기 많이 써?", d, day)["한줄"])
-        self.assertIn("11월에는 수요 자료가 없어 견주지 못했습니다", web.reply("지난달보다 전기 많이 썼어?", d, day)["답"])
+        self.assertIn("오늘은 어제보다 전기를 평균 0.0%", web.reply("어제보다 전기 많이 써?", d, day)["한줄"])
+        self.assertIn("11월에는 수요 자료가 없어 비교하지 못했습니다", web.reply("지난달보다 전기 많이 썼어?", d, day)["답"])
 
     def test_two_months_are_of_the_same_year(self):
         """올해 11월 자료가 없을 때 작년 11월을 올해 12월과 견주지 않는다."""
@@ -202,10 +202,10 @@ class AskedTest(unittest.TestCase):
         n["인천"]["구"][0] |= {"84㎡(만원)": 45000, "1년 거래": 300}
         n["인천"]["동"][0] |= {"전세 84㎡(만원)": 42000, "거래": 3061}
         n["인천"]["동"][1] |= {"전세 84㎡(만원)": 29000}
-        self.assertTrue(say("부평구 집 얼마야").startswith("부평구 아파트는 84㎡ 안팎의 가운데값이 4억 5,000만 원입니다"))
+        self.assertTrue(say("부평구 집 얼마야").startswith("부평구의 84㎡ 안팎 아파트는 중간값이 4억 5,000만 원입니다"))
         self.assertTrue(say("부평구 아파트 얼마나 올랐어?").startswith("부평구 아파트값은 1년 사이"))
         self.assertIn("2곳 가운데 1곳입니다. 비싼 곳부터 서해구 청라동(2억 9,000만 원)", say("3억 전세 가능한 동네"))
-        self.assertTrue(say("송도 전세 얼마야").startswith("연수구 송도동 아파트 전세금은 84㎡ 안팎의 가운데값이 4억 2,000만 원"))
+        self.assertTrue(say("송도 전세 얼마야").startswith("연수구 송도동 아파트 전세금은 84㎡ 안팎의 중간값이 4억 2,000만 원"))
         self.assertIn("가장 많은 동은 연수구 송도동(3,061건)", say("인천에서 거래 제일 많은 동네"))
         self.assertIn("가장 많은 구는 부평구(300건)", say("인천 거래량 많은 구"))
         self.assertIn("100건 팔렸습니다. 인천의 구 2곳 가운데 2번째로", say("남동구 거래 많아?"))

@@ -59,7 +59,7 @@ class LeftTest(unittest.TestCase):
 
     def test_lead(self):
         self.assertEqual(left.lead([]), "")
-        self.assertEqual(left.lead(["인구"]), "「인구」는 답에 넣지 못했습니다. 그것을 빼고 답합니다. ")
+        self.assertEqual(left.lead(["인구"]), "「인구」는 답에 넣지 못했습니다. 나머지만 답합니다. ")
         self.assertEqual(left.lead(["환율"], after=""), "「환율」은 답에 넣지 못했습니다. ")
 
 

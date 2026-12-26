@@ -14,13 +14,13 @@ MADE = r"(?:이거|이건|여기|여긴|너|넌|너는|이\s*(?:사이트|화면
 FROM = r"(?:자료|데이터|숫자|값|출처)\S*\s*(?:어디|뭐|출처|믿)\S*(?:\s*\S+)?"
 CAN = r"(?:여기|여긴|여기서|여기선|너|넌|너는|이거|이건)?\s*(?:뭐|뭘|무엇을?|무슨|어떤|어떻게)\s*(?:(?:것|거|걸|질문)을?\s*)?(?:물어|물을|질문|할\s*수|답할|해\s*줄|알려\s*줄|써|쓰는)[^전]*"
 TERMS = [  # (낱말, 뜻, 이어서 물을 것)
-    (r"SMP|도매\s*가격|계통\s*한계\s*가격", "도매가격(SMP)은 발전소가 전기를 팔 때 받는 값입니다. 시간마다 달라지고, 집에서 내는 전기요금과는 다릅니다. 여기서는 제주를 뺀 육지 값을 씁니다.",
+    (r"SMP|도매\s*가격|계통\s*한계\s*가격", "도매가격(SMP)은 발전소가 전기를 팔 때 받는 값입니다. 시간마다 달라지고, 집에서 내는 전기요금과는 다릅니다. 이곳에서 보여 드리는 값은 제주를 뺀 육지 가격입니다.",
      ["내일 도매가격 예측은?", "작년과 올해 1월 도매가격 비교"]),
-    (r"MW|메가\s*와트", "MW(메가와트)는 전기를 한순간에 얼마나 세게 쓰는지 나타내는 단위입니다. 1MW는 1,000W 전열기 1,000대를 한꺼번에 켠 세기입니다.", POWER_ASKS[:2]),
-    (r"k[Ww]h|킬로와트시", "kWh(킬로와트시)는 전기를 쓴 양입니다. 1,000W 전열기를 한 시간 켜면 1kWh입니다. 전기요금 고지서의 사용량이 이 단위입니다.", ["내일 도매가격 예측은?"]),
-    (r"전력\s*수요|수요", "전력수요는 그 시각에 전국에서 쓰고 있는 전기의 크기입니다. 여기서는 한국전력거래소가 내는 5분 값을 한 시간씩 평균해 씁니다.", POWER_ASKS[:2]),
-    (r"발전원", "발전원은 전기를 만드는 방법입니다. 여기서는 원자력, 유연탄, 국내탄, 가스, 유류, 수력, 양수, 신재생, 태양광 아홉 가지로 나눕니다.", ["어제 원자력 비중은?"]),
-    (r"전세가율", "전세가율은 전세금이 집값의 몇 퍼센트인지입니다. 전세가율이 70%면 1억 원짜리 집의 전세금이 7,000만 원이라는 뜻입니다.", HOME_ASKS),
+    (r"MW|메가\s*와트", "MW(메가와트)는 한순간에 전기를 얼마나 쓰고 있는지 나타내는 단위입니다. 1MW는 1,000W 전열기 1,000대를 한꺼번에 켠 것과 같습니다.", POWER_ASKS[:2]),
+    (r"k[Ww]h|킬로와트시", "kWh(킬로와트시)는 쓴 전기의 양을 나타내는 단위입니다. 1,000W 전열기를 한 시간 켜면 1kWh입니다. 전기요금 고지서에 나오는 사용량도 이 단위로 적혀 있습니다.", ["내일 도매가격 예측은?"]),
+    (r"전력\s*수요|수요", "전력수요는 그 시각에 전국에서 쓰고 있는 전기를 모두 더한 것입니다. 한국전력거래소가 5분마다 내는 값을 한 시간씩 평균해서 보여 드립니다.", POWER_ASKS[:2]),
+    (r"발전원", "발전원은 무엇으로 전기를 만드는지를 가리킵니다. 원자력, 유연탄, 국내탄, 가스, 유류, 수력, 양수, 신재생, 태양광 아홉 가지로 나눕니다.", ["어제 원자력 비중은?"]),
+    (r"전세가율", "전세가율은 전세금이 집값의 몇 퍼센트인지를 나타냅니다. 전세가율이 70%라면 1억 원짜리 집의 전세금이 7,000만 원이라는 뜻입니다.", HOME_ASKS),
     (r"코스피\s*200", "코스피 200은 유가증권시장의 대표 종목 200개로 만든 주가지수입니다.", STOCK_ASKS),
     (r"코스피", "코스피는 유가증권시장에 오른 회사들의 주가를 하나로 묶어 나타낸 지수입니다.", STOCK_ASKS),
     (r"코스닥", "코스닥은 코스닥시장에 오른 회사들의 주가를 하나로 묶어 나타낸 지수입니다.", STOCK_ASKS),
@@ -30,7 +30,7 @@ PAIR = r"비교|보다|비해|대비|차이"
 WEATHER = r"날씨|기온|온도|추[워운웠울]|춥|더[워운웠울]|덥|일조|햇[빛볕]"
 OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광"
 AHEAD = r"내일|낼|모레|글피|다음|이번\s*주말|앞으로|예보|[추더]울까|올까|(?:추워|더워)질"
-NO_FORECAST = "비와 눈의 예보는 모으지 않습니다. 앞날의 날씨는 전국 평균기온만 엿새 뒤까지 답합니다. 예: 「내일 추워?」"
+NO_FORECAST = "비나 눈 예보는 없습니다. 앞으로의 날씨는 전국 평균기온만 엿새 뒤까지 답할 수 있습니다. 예: 「내일 추워?」"
 
 
 def outlook(question, data, today):
@@ -59,8 +59,8 @@ def outlook(question, data, today):
         return None if not got else {"됨": False, "답": NO_FORECAST if re.search(rf"{RAIN}|{spots.ALONE}", rest) else why}
     d = t[str(a):str(b)] if len(t) else t
     if d.empty:
-        return {"됨": False, "답": f"그날의 기온 예상은 아직 없습니다. {t.index[0]:%Y-%m-%d}부터 {t.index[-1]:%Y-%m-%d}까지 있습니다." if len(t) else "오늘 받은 날씨 예보가 아직 없습니다. 하루에 한 번, 자정이 지나 새로 받습니다."}
-    lead = f"{said[0][0]}만의 예보는 없어 전국 평균으로 답합니다. " if said else ""
+        return {"됨": False, "답": f"그날의 예상 기온은 아직 없습니다. 지금은 {t.index[0]:%Y-%m-%d}부터 {t.index[-1]:%Y-%m-%d}까지 있습니다." if len(t) else "오늘 날씨 예보를 아직 받지 못했습니다. 예보는 하루에 한 번, 자정이 지나 새로 받습니다."}
+    lead = f"{said[0][0]} 예보는 따로 없어 전국 평균으로 답합니다. " if said else ""
     real = data.weather["기온"].dropna()
     known = pd.concat([real[real.index < t.index[0]].tail(1), t["기온"]])
     if len(d) == 1:
@@ -72,15 +72,15 @@ def outlook(question, data, today):
             text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
         past = real.get(pd.Timestamp(_last_year(day)))
         text += f" 작년 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
-        text += f" 지난해로 시험했을 때 열에 아홉은 {wide:.1f}°C 안에서 맞았습니다."
+        text += f" 지난해 자료로 시험했을 때 열에 아홉은 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     else:
         low, high = d["기온"].idxmin(), d["기온"].idxmax()
         ends = [f"가장 추울 날은 {low:%Y-%m-%d}({d['기온'].min():.1f}°C)", f"가장 따뜻할 날은 {high:%Y-%m-%d}({d['기온'].max():.1f}°C)"]
         ends = ends[::-1] if re.search(r"더[워운웠울]|덥|따뜻|따듯", question) else ends
-        text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}로 예상합니다. {ends[1]}입니다. 전국 하루 평균기온이고, 뒷날일수록 덜 맞습니다. "
-                f"지난해로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 안에서 맞았습니다.")
+        text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}, {ends[1]}로 예상합니다. 전국의 하루 평균기온이고, 먼 날일수록 잘 맞지 않습니다. "
+                f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다.")
         if b > d.index[-1].date():
-            text += " 그 뒤의 날은 아직 예상이 없습니다."
+            text += " 그 뒤는 아직 예상이 없습니다."
     chart = {"꼴": "선", "제목": "전국 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "y": [round(float(x), 1) for x in t["기온"]]}]}
     return _ok(lead + text, f"기온 예상 {a}" + (f"~{b}" if b != a else ""), ["어제 날씨 어땠어?", "내일 전기 얼마나 쓸까?"], 그래프=[chart] if len(t) > 2 else [],
                메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
@@ -98,7 +98,7 @@ def _ok(text, read, asks=(), **more):
 def latest(a, b, last, today):
     """물은 하루의 자료가 아직 안 들어왔으면(오늘, 오전까지의 어제) 가장 최근 날로 바꾸고 그 사정을 앞에 적는다. (시작, 끝, 앞말)."""
     if a == b and last < a <= today:
-        return last, last, f"{a} 하루치는 아직 들어오지 않아 가장 최근 날로 답합니다. "
+        return last, last, f"{a} 자료가 아직 다 들어오지 않아 가장 최근 날로 답합니다. "
     return a, b, ""
 
 
@@ -125,20 +125,20 @@ def rain(question, data, today):
     a, b, lead = latest(a, b, last, today)
     d = w[str(a):str(b)]
     if d.empty:
-        return {"됨": False, "답": f"그때의 비와 눈 기록은 {'아직 ' if a > last else ''}없습니다. 비와 눈은 {w.index.min():%Y-%m-%d}부터 {last}까지 있습니다."}
-    credit = {"메모": ["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점. 눈은 녹인 물의 양으로 함께 잽니다"]}
+        return {"됨": False, "답": f"그때의 비와 눈 기록은 {'아직 ' if a > last else ''}없습니다. 비와 눈 기록은 {w.index.min():%Y-%m-%d}부터 {last}까지 있습니다."}
+    credit = {"메모": ["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점. 눈은 녹인 물의 양으로 재어 함께 더합니다"]}
     top = d["비온곳"].idxmax()
     r = d.loc[top]
     snow = lambda r: f" 눈이 쌓여 있던 곳은 {int(r['눈쌓인곳'])}곳입니다." if r["눈쌓인곳"] else " 눈이 쌓인 곳은 없었습니다." if "눈" in question else ""  # noqa: E731
     if len(d) == 1:
         head = ("비나 눈이 온 곳이 없었습니다." if not r["비온곳"] else
-                f"전국 {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 비나 눈이 왔습니다. 지점 평균은 {r['강수']:.1f}mm입니다.")
+                f"전국 {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 비나 눈이 왔습니다. 평균 {r['강수']:.1f}mm입니다.")
         return _ok(f"{lead}{top:%Y-%m-%d}에는 {head}{snow(r)}", f"비 · 눈 {top:%Y-%m-%d}", ["어제 날씨 어땠어?"], **credit)
     many = int((d["비온곳"] >= d["곳"] / 2).sum())
-    text = (f"{a}~{b}에 비나 눈이 가장 널리 온 날은 {top:%Y-%m-%d}입니다. {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔고 지점 평균은 {r['강수']:.1f}mm입니다. "
-            f"절반이 넘는 곳에 온 날은 {many}일입니다.")
+    text = (f"{a}~{b}에 비나 눈이 가장 널리 온 날은 {top:%Y-%m-%d}입니다. {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔고, 평균 {r['강수']:.1f}mm였습니다. "
+            f"절반이 넘는 곳에 비나 눈이 온 날은 {many}일입니다.")
     if len(d) < (b - a).days + 1:
-        text += f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일만 본 값입니다."
+        text += f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일로 계산했습니다."
     chart = {"꼴": "막대", "제목": "비나 눈이 온 지점 수", "단위": "곳", "x": [f"{t:%m-%d}" for t in d.index], "값": [{"이름": "지점", "y": [int(v) for v in d["비온곳"]]}]}
     return _ok(text, f"비 · 눈 {a}~{b}", ["어제 날씨 어땠어?"], 그래프=[chart] if len(d) <= 31 else [], **credit)
 
@@ -163,7 +163,7 @@ def weather(question, data, today):
     except ValueError:
         return None
     if re.search(r"평소|평년|예년|보통", question):
-        return {"됨": False, "답": "평년 기온 자료는 없습니다. 「이번 겨울 작년보다 추워?」처럼 작년 같은 때와는 견줄 수 있습니다."}
+        return {"됨": False, "답": "평년 기온 자료는 없습니다. 대신 작년 같은 때와는 비교할 수 있습니다. 예: 「이번 겨울 작년보다 추워?」"}
     if re.search(PAIR, question) or len(ps) > 1:
         return colder(q, ps, w, today)
     a, b = ps[0] if ps else (last, last)
@@ -179,17 +179,17 @@ def weather(question, data, today):
         ends = "" if pd.isna(r.get("최저")) else f"최저기온은 {r['최저']:.1f}°C, 최고기온은 {r['최고']:.1f}°C"
         mean = f"전국 평균기온은 {r['기온']:.1f}°C"
         if re.search(r"최저|최고", question) and ends:
-            text = f"{d.index[0]:%Y-%m-%d} {ends}였습니다. 지점마다의 값을 전국에서 평균한 것입니다. {mean}입니다."
+            text = f"{d.index[0]:%Y-%m-%d} {ends}였습니다. 전국 지점의 값을 평균한 것입니다. {mean}입니다."
         elif re.search(r"최저|최고", question):
-            text = f"{d.index[0]:%Y-%m-%d}의 최저 · 최고기온 자료는 없습니다. {mean}였습니다."
+            text = f"{d.index[0]:%Y-%m-%d} 최저 · 최고기온 자료는 없습니다. {mean}였습니다."
         else:
             text = f"{d.index[0]:%Y-%m-%d} {mean}였습니다.{' ' + ends + '입니다.' if ends else ''}{sun}"
             if not pd.isna(r.get("비온곳")):
                 text += f" 비나 눈은 {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔습니다." if r["비온곳"] else " 비나 눈이 온 곳은 없었습니다."
         return _ok(lead + text, read, ["추운 날 전기를 더 써?", *PLACE_ASKS[:1]], **credit)
     cold, hot = d["기온"].idxmin(), d["기온"].idxmax()
-    few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일만 본 값입니다." if len(d) < (b - a).days + 1 else ""
-    ends = [f"가장 추웠던 날은 {cold:%Y-%m-%d}({d['기온'].min():.1f}°C)입니다.", f"가장 더웠던 날은 {hot:%Y-%m-%d}({d['기온'].max():.1f}°C)입니다."]
+    few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""
+    ends = [f"가장 추웠던 날은 {cold:%Y-%m-%d}({d['기온'].min():.1f}°C)입니다.", f"가장 {spots.warm(d['기온'].max())} 날은 {hot:%Y-%m-%d}({d['기온'].max():.1f}°C)입니다."]
     mean = f"{a}~{b} 전국 평균기온은 {d['기온'].mean():.1f}°C였습니다."
     if re.search(words.MOST, question):
         if re.search(r"더[워운웠울]|덥|높|최고", question):
@@ -198,7 +198,7 @@ def weather(question, data, today):
     else:
         text = f"{mean} {ends[0]} {ends[1]}"
     if re.search(r"최저|최고", question):
-        few = " 하루 평균기온으로 견준 것입니다." + few
+        few = " 하루 평균기온으로 비교했습니다." + few
     chart = {"꼴": "선", "제목": "하루 평균기온", "단위": "°C", "x": [f"{t:%Y-%m-%d}" for t in d.index], "값": [{"이름": "기온", "y": [round(float(v), 1) for v in d["기온"]]}]}
     return _ok(text + few, read, ["추운 날 전기를 더 써?"], 그래프=[chart], **credit)
 
@@ -207,7 +207,7 @@ def colder(q, ps, w, today):
     """두 때의 기온을 견준다. 한쪽만 말했으면 한 해 전(지난해를 말했으면 올해)의 같은 날들과 견준다."""
     from .planner import _year_back
     if len(ps) > 2 or not ps and not re.search(r"작년|지난해|20\d\d년", q):
-        return {"됨": False, "답": "언제와 언제를 견줄지 읽지 못했습니다. 예: 「이번 겨울 작년보다 추워?」"}
+        return {"됨": False, "답": "언제와 언제를 비교할지 알아듣지 못했습니다. 예: 「이번 겨울 작년보다 추워?」"}
     if len(ps) == 2:
         one, two = (w[str(a):str(b)]["기온"] for a, b in ps)
         same = False
@@ -222,7 +222,7 @@ def colder(q, ps, w, today):
         two = pd.Series({pd.Timestamp(_year_back(t.date())): before[t] for t in one.index}, dtype=float)
         same = True
     if one.empty or two.empty:
-        return {"됨": False, "답": f"견줄 두 때의 날씨 자료가 모두 있지는 않습니다. 올해 날씨는 {(w[w.index.year == today.year].index.min()):%Y-%m-%d}부터 있습니다." if (w.index.year == today.year).any() else "올해 날씨 자료가 아직 없습니다."}
+        return {"됨": False, "답": f"두 기간 가운데 날씨 자료가 없는 쪽이 있어 비교하지 못합니다. 올해 날씨는 {(w[w.index.year == today.year].index.min()):%Y-%m-%d}부터 있습니다." if (w.index.year == today.year).any() else "올해 날씨 자료가 아직 없습니다."}
     gap = one.mean() - two.mean()
     if re.search(r"더[워운웠울]|덥", q):
         word = "더웠" if gap > 0 else "덜 더웠"
@@ -233,9 +233,9 @@ def colder(q, ps, w, today):
     span = lambda s: f"{s.index[0]:%Y-%m-%d}" + (f"~{s.index[-1]:%Y-%m-%d}" if len(s) > 1 else "")  # noqa: E731
     then = "작년 같은 " + ("날들" if len(one) > 1 else "날") if same and one.index[0].year == today.year else span(two)
     how = "과 비슷했" if abs(gap) < .3 else f"보다 평균 {abs(gap):.1f}°C {word}"
-    text = f"{span(one)}은 {then}{how}습니다. 전국 평균기온은 {one.mean():.1f}°C와 {two.mean():.1f}°C입니다."
+    text = f"{span(one)}은 {then}{how}습니다. 전국 평균기온은 각각 {one.mean():.1f}°C와 {two.mean():.1f}°C입니다."
     if same and len(one) > 1:
-        text += f" 두 해에 하루치 자료가 다 있는 {len(one)}일만 견주었습니다."
+        text += f" 두 해 모두 자료가 있는 {len(one)}일만 비교했습니다."
     elif not same and max(len(one), len(two)) > 1:
         text += f" 자료가 있는 {len(one)}일과 {len(two)}일의 평균입니다."
     return _ok(text, f"날씨 비교 {span(one)}, {span(two)}", ["추운 날 전기를 더 써?"], 메모=["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점 평균"])
@@ -244,15 +244,15 @@ def colder(q, ps, w, today):
 def reply(question, data, today):
     q = question.strip()
     if re.fullmatch(rf"(?:{THANKS})(?:[\s,.!~]+(?:{THANKS}))*[\s.!~]*", q, re.I):
-        return _ok("도움이 되었다면 다행입니다. 더 궁금한 것이 있으면 이어서 물어보십시오.", "인사", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
+        return _ok("도움이 됐다니 다행입니다. 더 궁금한 것이 있으면 이어서 물어보세요.", "인사", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"(?:{HELLO}|{CAN})(?:[\s,.!~]+(?:{HELLO}|{CAN}))*[\s?.!~]*", q, re.I):
-        return _ok("전기, 집값, 주가를 물어보실 수 있습니다. 모아 둔 공공데이터로 계산해 답하고, 자료에 없는 것은 없다고 말합니다. 아래 질문을 눌러 보십시오.",
+        return _ok("전기, 집값, 주가, 날씨를 물어보세요. 공공데이터로 직접 계산해서 답하고, 자료에 없는 것은 없다고 말씀드립니다. 아래 질문을 눌러 보셔도 됩니다.",
                    "쓰는 법", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"{MADE}[\s?.!~]*", q):
-        return _ok("시리우스넛은 한 사람이 만들고 있는 개인 프로젝트입니다. 전력거래소, 기상청, 국토교통부, 금융위원회가 공개한 자료를 날마다 모아 직접 계산해 답합니다. 코드는 GitHub에 공개되어 있습니다.",
+        return _ok("시리우스넛은 한 사람이 만들고 있는 개인 프로젝트입니다. 전력거래소, 기상청, 국토교통부, 금융위원회가 공개한 자료를 날마다 모아 직접 계산합니다. 코드는 GitHub에서 누구나 볼 수 있습니다.",
                    "만든 곳", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"{FROM}[\s?.!~]*", q):
-        return _ok("전기는 한국전력거래소, 날씨는 기상청, 집값은 국토교통부 아파트 실거래가, 주가지수는 금융위원회가 공개한 자료입니다. 답마다 아래에 출처와 언제까지 모은 자료인지 적습니다. 예측만 직접 만든 모델이 냅니다.",
+        return _ok("전기는 한국전력거래소, 날씨는 기상청, 집값은 국토교통부 아파트 실거래가, 주가지수는 금융위원회가 공개한 자료입니다. 답 아래에 출처와 자료의 날짜를 함께 적습니다. 전력수요와 도매가격 예측은 직접 만든 모델로 냅니다.",
                    "자료의 출처", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     for name, text, asks in TERMS:
         if re.fullmatch(rf"(?:{name}){MEAN}", q):

@@ -66,7 +66,7 @@ def summary(data, a, b, **_):
         before = data.demand.reindex(s.index - pd.Timedelta(days=shift)).to_numpy() if shift else np.array([np.nan])
         both = ~np.isnan(before)
         if both.sum() >= 8 * days:  # 하루에 여덟 시간꼴은 겹쳐야 견준다
-            f["견줌"] = {"때": "한 주 전 같은 요일" if shift == 7 else "작년 같은 때", "차이(%)": round((s[both].sum() / before[both].sum() - 1) * 100, 1)}
+            f["견줌"] = {"때": "일주일 전 같은 요일" if shift == 7 else "1년 전 같은 때", "차이(%)": round((s[both].sum() / before[both].sum() - 1) * 100, 1)}
     wk = s[s.index.dayofweek < 5]
     we = s[s.index.dayofweek >= 5]
     if len(wk):
@@ -84,7 +84,7 @@ def summary(data, a, b, **_):
     if "견줌" in f:
         lines.append(f"- {f['견줌']['때']}보다 평균 {f['견줌']['차이(%)']:+.1f}%")
     if "한 주 전보다(%)" in f:
-        lines.append(f"- 마지막 값 {mw(f['마지막 값'])}({f['마지막 시각']}) · 지금까지 한 주 전 같은 시각들보다 평균 {f['한 주 전보다(%)']:+.1f}%")
+        lines.append(f"- 마지막 값 {mw(f['마지막 값'])}({f['마지막 시각']}) · 지금까지 일주일 전 같은 시각보다 평균 {f['한 주 전보다(%)']:+.1f}%")
     if a != b:
         lines.append(f"- 시간대별 평균은 {f['많이 쓰는 시간대']}시가 가장 많고({mw(f['그때 평균'])}) {f['적게 쓰는 시간대']}시가 가장 적음({mw(f['그때 최소 평균'])})")
     return f, lines
@@ -105,9 +105,9 @@ def yearly(data, a, b, **_):
     # 며칠만 있는 해는 계절이 치우쳐 평균을 견줄 수 없으므로 뺀다
     years = [(y, v) for y, v in s.groupby(s.index.year) if len(v) >= 300 * 24]
     if len(years) < 2:
-        return None, [f"{a}~{b}에 거의 온전한 해(300일 이상)가 둘이 안 되어 해끼리 견주지 않았습니다."]
+        return None, [f"{a}~{b}에 거의 온전한 해(300일 이상)가 둘이 안 되어 비교하지 않았습니다."]
     f = {"해": []}
-    lines = [f"**{years[0][0]}~{years[-1][0]}년 해마다의 수요**", "", "| 해 | 평균 | 앞 해 대비 | 최대(시각) | 최소(시각) |",
+    lines = [f"**{years[0][0]}~{years[-1][0]}년 연도별 수요**", "", "| 해 | 평균 | 앞 해 대비 | 최대(시각) | 최소(시각) |",
              "| --- | --- | --- | --- | --- |"]
     prev = None
     for y, v in years:
@@ -153,7 +153,7 @@ def anomalies(data, a, b, **_):
         s = s[(s.index - pd.Timedelta(days=7)).isin(week.index)]
         if len(s) >= 12:
             f["지난주보다(%)"] = round((s.mean() / week.mean() - 1) * 100, 1)
-            lines.append(f"- 한 주 전 같은 시각({len(s)}시간)보다 평균 {f['지난주보다(%)']:+.1f}%")
+            lines.append(f"- 일주일 전 같은 시각({len(s)}시간)보다 평균 {f['지난주보다(%)']:+.1f}%")
     if len(seg):
         top = seg.reindex(seg["최대 |z|"].sort_values(ascending=False).index).head(10)
         f["구간"] = []
@@ -180,7 +180,7 @@ def pair(x, a, b, a2, b2):
         both = set(s1.index.hour) & set(s2.index.hour)
         if len(s1) == len(s2) or not both:
             return s1, s2, ""
-        return (s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)], f"두 날에 다 있는 {min(both)}~{max(both)}시만")
+        return (s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)], f"두 날 모두 자료가 있는 {min(both)}~{max(both)}시만")
     size = [((pd.Timestamp(q) - pd.Timestamp(p)).days + 1) * x.index.hour.nunique() for p, q in ((a, b), (a2, b2))]
     gap = (pd.Timestamp(a) - pd.Timestamp(a2)).days
     if len(s1) >= .9 * size[0] and len(s2) >= .9 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
@@ -191,7 +191,7 @@ def pair(x, a, b, a2, b2):
         at = s1.index.intersection(moved.index)
         if len(at) >= 24:
             return s1[at], moved[at].set_axis(at - pd.Timedelta(days=round(gap / 7) * 7)), (
-                f"요일을 맞춘 같은 시각에 두 때의 자료가 다 있는 {at[0]:%Y-%m-%d}~{at[-1]:%Y-%m-%d}의 {len(at):,}시간만")
+                f"요일과 시각을 맞춰, 두 기간 모두 자료가 있는 {at[0]:%Y-%m-%d}~{at[-1]:%Y-%m-%d}의 {len(at):,}시간만")
     if len(s1) < .9 * size[0] or len(s2) < .9 * size[1]:
         return s1, s2, f"자료가 있는 {len(s1):,}시간과 {len(s2):,}시간만"
     return s1, s2, ""
@@ -202,7 +202,7 @@ def compare(data, a, b, a2=None, b2=None, **_):
         return None, ["비교할 두 번째 기간이 없습니다."]
     s1, s2, same = pair(data.demand, a, b, a2, b2)
     if s1.empty or s2.empty:
-        return None, [" ".join(f"{p}~{q}에는 수요 자료가 없어 견주지 못했습니다." for s, p, q in ((s1, a, b), (s2, a2, b2)) if s.empty)]
+        return None, [" ".join(f"{p}~{q}에는 수요 자료가 없어 비교하지 못했습니다." for s, p, q in ((s1, a, b), (s2, a2, b2)) if s.empty)]
     f1, f2 = _stats(s1), _stats(s2)
     diff = f1["평균"] - f2["평균"]
     f = {"기간": f1, "비교 기간": f2, "평균 차이": diff, "평균 차이(%)": round(diff / f2["평균"] * 100, 1),
@@ -212,7 +212,7 @@ def compare(data, a, b, a2=None, b2=None, **_):
              f"| {a}~{b} | {mw(f1['평균'])} | {mw(f1['최대'])}({f1['최대 시각']}) | {mw(f1['최소'])}({f1['최소 시각']}) | {f1['자료 시간']} |",
              f"| {a2}~{b2} | {mw(f2['평균'])} | {mw(f2['최대'])}({f2['최대 시각']}) | {mw(f2['최소'])}({f2['최소 시각']}) | {f2['자료 시간']} |",
              "", f"- 평균 차이 {diff:+,}MW({f['평균 차이(%)']:+.1f}%) · 최대 차이 {f['최대 차이']:+,}MW"]
-    lines += [f"- {same} 견줌"] if same else []
+    lines += [f"- {same} 비교함"] if same else []
     return f, lines
 
 
@@ -222,7 +222,7 @@ def weather_relation(data, a, b, **_):
     day = day[(day["count"] == 24) & (day.index.dayofweek < 5)]["mean"]
     j = pd.concat([day.rename("수요"), data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
     if len(j) < 10:
-        return None, [f"{a}~{b}에 수요와 날씨가 다 있는 평일이 {len(j)}일뿐이라 상관을 내지 않았습니다(10일 이상 필요)."]
+        return None, [f"{a}~{b}에 수요와 날씨가 다 있는 평일이 {len(j)}일뿐이라 상관계수를 계산하지 않았습니다(10일 이상 있어야 합니다)."]
     f = {"평일 수": int(len(j))}
     lines = [f"**{a}~{b} 평일 {len(j)}일의 하루 평균 수요와 날씨**", ""]
     for c, unit in (("기온", "°C"), ("일조", "시간")):
@@ -266,10 +266,10 @@ def price(data, a, b, a2=None, b2=None, **_):
     if a2 and b2:
         s1, s2, same = pair(data.smp["SMP"], a, b, a2, b2)
         if s2.empty:
-            return None, [f"{a2}~{b2}에는 SMP 자료가 없어 견주지 못했습니다."]
+            return None, [f"{a2}~{b2}에는 SMP 자료가 없어 비교하지 못했습니다."]
         m0, m = round(float(s1.mean()), 2), round(float(s2.mean()), 2)
         f["비교"] = {"앞 평균": m0, "평균": m, "차이": round(m0 - m, 2), "자료 시간": int(len(s2))} | ({"견준 시각": same} if same else {})
-        lines.append(f"- {a2}~{b2} 평균 {won(m)}(자료 {len(s2)}시간) · 앞 기간과의 차이 {f['비교']['차이']:+,.2f}원/kWh" + (f" · {same} 견줌(앞 기간 평균 {won(m0)})" if same else ""))
+        lines.append(f"- {a2}~{b2} 평균 {won(m)}(자료 {len(s2)}시간) · 앞 기간과의 차이 {f['비교']['차이']:+,.2f}원/kWh" + (f" · {same} 비교함(앞 기간 평균 {won(m0)})" if same else ""))
     lines.append(f"- 하루 중 가장 비싼 때 {f['가장 비싼 시간대']}시({won(f['가장 비싼 시간대 평균'])}) · "
                  f"가장 싼 때 {f['가장 싼 시간대']}시({won(f['가장 싼 시간대 평균'])}) — 시간대별 평균")
     return f, lines

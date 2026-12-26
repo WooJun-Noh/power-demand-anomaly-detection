@@ -20,9 +20,9 @@ const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" })
 const ready = fetch(READY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
   .then(d => ({ ...d, at: new Map(Object.entries(d["답"]).map(([q, r]) => [same(q), r])) })).catch(() => null);
 
-let worker = null, dead = false, seq = 0, made = "", step = "계산 도구를 받는 중입니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
+let worker = null, dead = false, seq = 0, made = "", step = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
 const jobs = new Map(), watchers = [];
-const DEAD = { "됨": false, "답": "계산 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 보십시오.", "예시": [] };
+const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 보세요.", "예시": [] };
 
 /* 계산 도구를 받기 시작한다. 질문 칸을 누르면 미리 불러, 적는 동안 기다림을 줄인다 */
 function warm() {
@@ -31,7 +31,7 @@ function warm() {
   worker.onerror = () => fail();
   worker.onmessage = ({ data: m }) => {
     if (m.step) { step = m.step; document.querySelectorAll(".a .wait").forEach(p => { p.textContent = step; }); }
-    if (m.ready) { made = m.ready["만든 시각"]; step = "계산하는 중입니다."; watchers.forEach(f => f(m.ready)); }
+    if (m.ready) { made = m.ready["만든 시각"]; step = "계산하고 있습니다."; watchers.forEach(f => f(m.ready)); }
     if (m.dead) fail();
     if (m.id) { jobs.get(m.id)(m.r); jobs.delete(m.id); }
   };
@@ -56,13 +56,13 @@ async function show(box, q, again) {
   const [r, when] = await reply(q);
   clearTimeout(slow);
   const next = (r["예시"] || []).length ? `<div class="next">${r["예시"].map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
-  if (!r["됨"]) box.innerHTML = `<p class="head">이 질문에는 답하지 못합니다.</p><p>${esc(r["답"])}</p>${next ? `<p class="note">이런 것은 답할 수 있습니다.</p>${next}` : ""}`;
+  if (!r["됨"]) box.innerHTML = `<p class="head">이 질문에는 답하지 못합니다.</p><p>${esc(r["답"])}</p>${next ? `<p class="note">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
     box.innerHTML = (r["알림"] ? `<p class="notice">${esc(r["알림"])}</p>` : "") + `<p class="head">${esc(r["한줄"])}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : "")
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
-      + (money ? `<p class="note">지난 기록입니다. 앞으로를 예측하거나 사고팔기를 권하는 것이 아닙니다.</p>` : "")
+      + (money ? `<p class="note">지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다.</p>` : "")
       + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
     for (const g of r["그래프"]) {
       const s = document.createElement("section");

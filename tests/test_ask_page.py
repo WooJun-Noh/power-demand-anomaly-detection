@@ -82,9 +82,9 @@ class PageTest(unittest.TestCase):
         """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨와 기온 예상에 답하고, 비 예보는 없다고 한다."""
         d = full()
         d.money = money()
-        for q, want in (("안녕", "물어보실 수 있습니다"), ("뭐 물어볼 수 있어?", "물어보실 수 있습니다"), ("SMP가 뭐야?", "발전소가"), ("코스피가 뭐야", "유가증권시장"),
-                        ("지금 전기 많이 쓰는 편이야?", "한 주 전 같은 시각"), ("전기", "한 주 전 같은 시각"), ("작년에 제일 추웠던 날은?", "가장 추웠던 날은 2025년 1월"), ("작년 여름 날씨", "전국 평균기온은"),
-                        ("추운 날 전기를 더 써?", "2025년 1~2월 평일"), ("코스닥은?", "로 마쳤")):
+        for q, want in (("안녕", "날씨를 물어보세요"), ("뭐 물어볼 수 있어?", "날씨를 물어보세요"), ("SMP가 뭐야?", "발전소가"), ("코스피가 뭐야", "유가증권시장"),
+                        ("지금 전기 많이 쓰는 편이야?", "일주일 전 같은 시각"), ("전기", "일주일 전 같은 시각"), ("작년에 제일 추웠던 날은?", "가장 추웠던 날은 2025년 1월"), ("작년 여름 날씨", "전국 평균기온은"),
+                        ("추운 날 전기를 더 써?", "2025년 1~2월 평일"), ("코스닥은?", "종가는")):
             r = web.reply(q, d, TODAY)
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
@@ -125,7 +125,7 @@ class PageTest(unittest.TestCase):
     def test_price_forecast_and_history(self):
         d = full()
         r = web.reply("내일 저녁 6시 도매가격은?", d, TODAY)
-        self.assertTrue(r["답"].startswith("18시의 예측 값은 118.0원/kWh"), r["답"])
+        self.assertTrue(r["답"].startswith("18시 예측값은 118.0원/kWh"), r["답"])
         self.assertEqual(r["그래프"][0]["값"][0]["이름"], "우리 모델")
         r = web.reply("2022년과 2025년 SMP 비교", d, TODAY)
         self.assertIn("2025년보다 평균 82.99원/kWh 비쌌습니다", r["답"])
@@ -134,12 +134,12 @@ class PageTest(unittest.TestCase):
         self.assertFalse(web.reply("내일 도매가격은?", d, TODAY)["됨"])
 
     def test_asked_hour_comes_first(self):
-        self.assertTrue(web.reply("오늘 저녁 7시 예측은?", full(), TODAY)["답"].startswith("19시의 예측 값은 60,019MW"))
+        self.assertTrue(web.reply("오늘 저녁 7시 예측은?", full(), TODAY)["답"].startswith("19시 예측값은 60,019MW"))
 
     def test_not_judged_is_not_called_normal(self):
         d = full()
         d.demand = d.demand["2026-12-12":]
-        self.assertIn("아직 판정할 수 없습니다", web.reply("12월 20일 평소와 달랐어?", d, TODAY)["답"])
+        self.assertIn("아직 알 수 없습니다", web.reply("12월 20일 평소와 달랐어?", d, TODAY)["답"])
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ def josa(word):
     return "은" if word[-1].isdigit() or 0 <= code < 11172 and code % 28 else "는"  # 숫자로 끝나는 것은 날짜(「…31일」로 읽힘)
 
 
-def lead(left, after="그것을 빼고 답합니다."):
+def lead(left, after="나머지만 답합니다."):
     """빼고 답한 것을 답 맨 앞에서 밝히는 문장. 뺀 것이 없으면 빈 문자열."""
     if not left:
         return ""

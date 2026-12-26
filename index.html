@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Siriusnaut — 생활 자료에 묻기</title>
-<meta name="description" content="전기, 집값, 주가를 물으면 모아 둔 공공데이터로 계산해 답합니다. 오늘 전력 사용과 예측, 도매가격, 인천 아파트값, 주가지수도 한 화면에서 봅니다.">
+<meta name="description" content="전기, 집값, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답합니다. 오늘 전력 사용량과 예측, 도매가격, 인천 아파트값, 주가지수도 한눈에 볼 수 있습니다.">
 <link rel="preload" href="site/fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/fonts/fonts.css">
 <link rel="stylesheet" href="site/base.css">
@@ -63,7 +63,7 @@
   <nav aria-label="화면"><a href="./" aria-current="page">묻기</a><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav></div></header>
 <section class="top"><div>
   <h1>무엇이 궁금하세요?</h1>
-  <p>시리우스넛은 전기, 집값, 주가 질문에 공공데이터로 계산해 답합니다.</p>
+  <p>시리우스넛에 전기, 집값, 주가, 날씨를 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
   <form id="form" action="site/ask.html" method="get">
     <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
     <button type="submit">묻기</button>
@@ -79,11 +79,11 @@
   <div id="cards" class="wait"></div>
 
   <h2>더 자세히</h2>
-  <a class="go" href="site/ask.html"><b>질문 예시 모두 보기</b><span class="note">무엇을 물을 수 있는지, 자료가 언제부터 있는지 봅니다.</span></a>
-  <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 전력 사용과 평소와 달랐던 시간, 예측이 맞았는지 봅니다.</span></a>
-  <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 사용량 파일을 넣으면 평소와 다른 시간과 유리한 요금제를 찾습니다.</span></a>
+  <a class="go" href="site/ask.html"><b>질문 예시 모두 보기</b><span class="note">물어볼 수 있는 질문과 자료가 있는 기간을 모아 뒀습니다.</span></a>
+  <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 동안 전기를 얼마나 썼는지, 평소와 달랐던 때는 언제인지, 예측은 맞았는지 볼 수 있습니다.</span></a>
+  <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 전기 사용량 파일을 넣으면 평소와 달랐던 때와 더 싼 요금제를 찾아 줍니다.</span></a>
 
-  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소). 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>이 냅니다. 자료에 없는 것은 답하지 않습니다.</p>
+  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소). 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
 </main>
 <script src="site/answer.js"></script>
 <script>
@@ -205,7 +205,7 @@ function demandCard(d) {
   const f = d.예측, now = d.수요, notes = [];
   if (now) {
     const p = now.지난주 ? (now.값 / now.지난주 - 1) * 100 : null;
-    notes.push(`가장 최근 값은 ${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시 ${num(now.값)}MW입니다.`
+    notes.push(`가장 최근 값은 ${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시의 ${num(now.값)}MW입니다.`
       + (p == null ? "" : Math.abs(p) < .5 ? " 지난주 같은 시각과 비슷합니다." : ` 지난주 같은 시각보다 ${num(Math.abs(p), 1)}% ${p > 0 ? "많습니다" : "적습니다"}.`));
   }
   if (!f) { if (now) card({ title: "전국 전력 사용", big: `${num(now.값)}MW`, line: `${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시.`, notes }); return; }
@@ -216,22 +216,22 @@ function demandCard(d) {
     const gap = (mean(done.map(r => r[2])) / mean(done.map(r => r[1])) - 1) * 100;
     line = `${done.length === 24 ? "하루" : "지금까지"} ` + (Math.abs(gap) < 1 ? "예측과 비슷하게 썼습니다." : `예측보다 ${num(Math.abs(gap), 1)}% ${gap > 0 ? "더" : "덜"} 썼습니다.`);
     notes.push(done.length === 24 || Math.abs(gap) < 1
-      ? `실제와 예측의 하루 평균 차이는 ${num(Math.abs(gap), 1)}%입니다.`.replace("하루", done.length === 24 ? "하루" : "지금까지")
+      ? `${done.length === 24 ? "하루" : "지금까지"} 평균을 내면 실제와 예측의 차이는 ${num(Math.abs(gap), 1)}%입니다.`
       : `지금까지는 예측보다 평균 ${num(Math.abs(gap), 1)}% ${gap > 0 ? "더" : "덜"} 쓰고 있습니다.`);
   }
   const fix = dayGap(f.날짜) === 0 && d["고친 예측"] || [], best = fix.length && fix.reduce((m, r) => r[1] > m[1] ? r : m), s = f.채점[f.채점.length - 1];
   const round = v => num(Math.round(v / 100) * 100);
-  if (fix.length) notes.push(`그래서 남은 시간의 예측을 ${fix[0][0]}시부터 고쳤습니다. 자정에 낸 예측으로는 ${top}시, ${round(model[top])}MW였습니다.`);
+  if (fix.length) notes.push(`그래서 ${fix[0][0]}시부터는 예측을 고쳤습니다. 자정에는 ${top}시에 ${round(model[top])}MW로 가장 많을 것으로 봤습니다.`);
   const k = d["고친 예측 채점"];
-  if (k) notes.push(`${dayName(k.날짜)} 낮에 고친 예측은 시간마다 평균 ${num(k["고침 오차율(%)"], 1)}% 빗나갔습니다.`);
+  if (k) notes.push(`${dayName(k.날짜)} 낮에 고쳐 낸 예측은 시간마다 평균 ${num(k["고침 오차율(%)"], 1)}% 빗나갔습니다.`);
   else if (s) notes.push(`${dayName(s.날짜)} 예측은 시간마다 평균 ${num(s.오차율, 1)}% 빗나갔습니다.`);
   const lines = [{ 이름: "실제", 값: real, 색: "series-1" }, { 이름: fix.length ? "자정 예측" : "예측", 값: model, 색: "base", 점선: true }];
-  let big = `${name}은 ${top}시에 가장 많이 쓸 것으로 예측합니다. 약 ${round(model[top])}MW입니다.`;
+  let big = `${name}은 ${top}시에 약 ${round(model[top])}MW로 가장 많이 쓸 것으로 예측합니다.`;
   if (fix.length) {
     const v = Array(24).fill(null);
     for (const r of fix) v[r[0]] = r[1];
     lines.splice(1, 0, { 이름: "고친 예측", 값: v, 색: "series-2", 점선: true });
-    big = `남은 ${name}은 ${best[0]}시에 가장 많이 쓸 것으로 봅니다. 약 ${round(best[1])}MW, 대개 ${round(best[2])}~${round(best[3])}MW 사이입니다.`;
+    big = `${name} 남은 시간에는 ${best[0]}시에 가장 많이 쓸 것으로 봅니다. 약 ${round(best[1])}MW이고, 대개 ${round(best[2])}~${round(best[3])}MW 사이에 듭니다.`;
   }
   card({ title: "전국 전력 사용", big: now ? `${num(now.값)}MW` : `최대 ${round(model[top])}MW 예측`, line: (now ? `${dayName(now.시각.slice(0, 10))} ${+now.시각.slice(11)}시. ` : "") + line,
     say: big, notes, lines, unit: "MW", digits: 0, mini: done.length > 1 ? lines[0] : lines[lines.length - 1] });
@@ -245,8 +245,8 @@ function weekCard(rows) {
   const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()];
   const lo = Math.min(...rows.map(r => r[3])), hi = Math.max(...rows.map(r => r[4])), x = v => ((v - lo) / (hi - lo) * 112 + 4).toFixed(1);
   const last = `${+rows[rows.length - 1][0].slice(5, 7)}월 ${+rows[rows.length - 1][0].slice(8)}일`;
-  card({ title: "앞으로 며칠의 전력 사용", big: `${dayName(top[0])}(${wd(top[0])})에 가장 많이`, line: `${last}까지 가운데 최대 약 ${round(top[1])}MW로 봅니다.`,
-    say: `${dayName(top[0])}(${wd(top[0])}) ${top[2]}시쯤, 약 ${round(top[1])}MW를 쓸 것으로 봅니다.`, notes: ["막대는 열에 아홉이 들어올 범위입니다. 뒷날일수록 덜 맞습니다."],
+  card({ title: "앞으로 며칠 동안의 전력 사용", big: `${dayName(top[0])}(${wd(top[0])})에 가장 많이`, line: `${last}까지 가장 많을 때가 약 ${round(top[1])}MW일 것으로 봅니다.`,
+    say: `${dayName(top[0])}(${wd(top[0])}) ${top[2]}시쯤 약 ${round(top[1])}MW로 가장 많이 쓸 것으로 봅니다.`, notes: ["막대는 실제 값이 열에 아홉은 들어올 범위입니다. 먼 날일수록 잘 맞지 않습니다."],
     mini: rows.length > 1 && { 값: rows.map(r => r[1]), 점선: true }, body: `<table><thead><tr><th>날</th><th>시각</th><th>최대(MW)</th><th><span class="sr">범위</span></th></tr></thead><tbody>${rows.map(r =>
       `<tr><td>${+r[0].slice(5, 7)}/${+r[0].slice(8)}(${wd(r[0])})</td><td>${r[2]}시</td><td>${round(r[1])}</td><td class="span"><svg width="120" height="14" role="img" aria-label="${round(r[3])}~${round(r[4])}MW"><title>${round(r[3])}~${round(r[4])}MW</title><line x1="${x(r[3])}" x2="${x(r[4])}" y1="7" y2="7" stroke="var(--base)" stroke-width="4" stroke-linecap="round" opacity=".45"/><circle cx="${x(r[1])}" cy="7" r="4.5" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/></svg></td></tr>`).join("")}</tbody></table>` });
 }
@@ -263,32 +263,32 @@ function priceCards(p) {
   }
   if (f) {
     const l = { 이름: "예측", 값: f.값, 색: "base", 점선: true }, gap = a && mean(f.값) - mean(a.값);
-    card({ title: `${dayName(f.날짜)} 도매가격 예측(1kWh)`, big: `평균 ${won(mean(f.값))}`, line: `${ends(f)}로 봅니다.`,
+    card({ title: `${dayName(f.날짜)} 도매가격 예측(1kWh)`, big: `평균 ${won(mean(f.값))}`, line: `${ends(f)}로 예측합니다.`,
       notes: [a && (Math.abs(gap) < 1 ? `${dayName(a.날짜)}과 비슷할 것으로 봅니다.` : `${dayName(a.날짜)}보다 평균 ${won(Math.abs(gap))} ${gap > 0 ? "비쌀" : "쌀"} 것으로 봅니다.`),
-        p.채점 ? `${dayName(p.채점.날짜)} 예측은 시간마다 평균 ${won(p.채점.오차)} 빗나갔습니다.` : "아직 실제 가격과 견준 날이 없습니다. 지난 자료로 시험했을 때는 시간마다 평균 8원쯤 빗나갔습니다."],
+        p.채점 ? `${dayName(p.채점.날짜)} 예측은 시간마다 평균 ${won(p.채점.오차)} 빗나갔습니다.` : "아직 실제 가격과 비교해 본 날이 없습니다. 지난 자료로 시험했을 때는 시간마다 평균 8원쯤 빗나갔습니다."],
       lines: [l], unit: "원/kWh", digits: 1, mini: l });
   }
 }
 
-const ended = v => Math.abs(v) < .05 ? "그대로입니다" : `${num(Math.abs(v), 1)}% ${v > 0 ? "올랐습니다" : "내렸습니다"}`;
+const ended = v => Math.abs(v) < .05 ? "거의 그대로입니다" : `${num(Math.abs(v), 1)}% ${v > 0 ? "올랐습니다" : "내렸습니다"}`;
 const sign = v => v == null ? "–" : `${v > 0 ? "+" : ""}${num(v, 1)}%`;
 const day = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
 function homeCards(h) {
   const gu = h.구 || [], dong = h.동 || [];
-  if (h["1년(%)"] != null) card({ title: "인천 아파트값", big: `1년 새 ${ended(h["1년(%)"])}`, line: h["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(h["3달(%)"])}.`,
-    notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, "같은 단지, 같은 면적끼리 견준 값입니다. 출처: 국토교통부 실거래가"], mini: h.흐름 && { 값: h.흐름 } });
-  if (gu.length) card({ title: "1년 새 가장 많이 오른 구", big: `${gu[0][0]} ${sign(gu[0][1])}`, line: `가장 덜 오르거나 내린 구는 ${gu[gu.length - 1][0]}(${sign(gu[gu.length - 1][1])})입니다.`,
+  if (h["1년(%)"] != null) card({ title: "인천 아파트값", big: `1년 사이 ${ended(h["1년(%)"])}`, line: h["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(h["3달(%)"])}.`,
+    notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, "같은 단지, 같은 면적끼리 비교한 값입니다. 출처: 국토교통부 실거래가"], mini: h.흐름 && { 값: h.흐름 } });
+  if (gu.length) card({ title: "1년 사이 가장 많이 오른 구", big: `${gu[0][0]} ${sign(gu[0][1])}`, line: `가장 ${gu[gu.length - 1][1] < 0 ? "많이 내린" : "적게 오른"} 구는 ${gu[gu.length - 1][0]}(${sign(gu[gu.length - 1][1])})입니다.`,
     body: table(["구", "집값 1년", "전세 1년", "전세금/집값"], gu.map(g => [g[0], sign(g[1]), sign(g[2]), g[3] == null ? "–" : `${num(g[3])}%`])) });
-  if (dong.length) card({ title: "1년 새 가장 많이 오른 동", big: `${dong[0][0]} ${sign(dong[0][1])}`, line: "거래가 적은 동은 값이 크게 흔들립니다.",
+  if (dong.length) card({ title: "1년 사이 가장 많이 오른 동", big: `${dong[0][0]} ${sign(dong[0][1])}`, line: "거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다.",
     body: table(["동", "집값 1년", "1년 거래"], dong.map(r => [r[0], sign(r[1]), `${num(r[2])}건`])) });
 }
 
 function stockCards(m) {
-  for (const [name, r] of Object.entries(m)) card({ title: `${name} ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `한 해 전보다 ${ended(r["1년(%)"])}.`,
+  for (const [name, r] of Object.entries(m)) card({ title: `${name} ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
     notes: [r["하루(%)"] == null ? "" : `하루 전보다 ${ended(r["하루(%)"])}.`, r["1달(%)"] == null ? "" : `한 달 전보다 ${ended(r["1달(%)"])}.`, r["3달(%)"] == null ? "" : `석 달 전보다 ${ended(r["3달(%)"])}.`,
-      r["1년 최고"] == null ? "" : `지난 1년 가장 높았던 ${num(r["1년 최고"], 2)}보다 ${num(Math.abs(r["최고에서(%)"]), 1)}% 낮습니다.`, "출처: 금융위원회 지수시세정보(한국거래소)"], mini: r.흐름 && { 값: r.흐름 } });
+      r["1년 최고"] == null ? "" : `지난 1년 최고(${num(r["1년 최고"], 2)})보다는 ${num(Math.abs(r["최고에서(%)"]), 1)}% 낮습니다.`, "출처: 금융위원회 지수시세정보(한국거래소)"], mini: r.흐름 && { 값: r.흐름 } });
 }
 
 function weatherCards(w) {
@@ -297,29 +297,29 @@ function weatherCards(w) {
   if (next) {
     const base = ahead[0][0] === from ? ahead[0] : null, up = base && next[1] - base[1];
     card({ title: "내일 전국 평균기온 예상", big: `${num(next[1], 1)}°C`, line: base ? (Math.abs(up) < .5 ? `오늘(${num(base[1], 1)}°C)과 비슷합니다.` : `오늘(${num(base[1], 1)}°C)보다 ${num(Math.abs(up), 1)}°C ${up > 0 ? "높습니다" : "낮습니다"}.`) : "",
-      notes: [`지난해로 시험했을 때 내일 치는 열에 아홉이 ${num(next[2], 1)}°C 안에서 맞았고, 뒷날일수록 덜 맞습니다. 비와 눈, 지역마다의 예보는 없습니다.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      notes: [`지난해 자료로 시험했을 때 내일 예상은 열에 아홉이 ${num(next[2], 1)}°C 넘게 빗나가지 않았습니다. 먼 날일수록 잘 맞지 않습니다. 비나 눈 예보와 지역별 예보는 없습니다.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
       body: table(["날", "평균기온 예상"], ahead.map(r => [day(r[0]), `${num(r[1], 1)}°C`])) });
   }
   card({ title: `${dayName(d)} 전국 평균기온`, big: `${num(t, 1)}°C`, line: sun == null ? "" : `햇빛이 난 시간은 ${num(sun, 1)}시간입니다.`,
     notes: [gap == null ? "" : `작년 같은 날(${num(w.작년, 1)}°C)${Math.abs(gap) < .5 ? "과 비슷했습니다." : `보다 ${num(Math.abs(gap), 1)}°C ${gap > 0 ? "높았습니다" : "낮았습니다"}.`}`, "전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)"] });
-  if (w.날.length > 1) card({ title: "최근 날씨", big: `${dayName(cold[0])}에 가장 추움`, line: `평균기온 ${num(cold[1], 1)}°C. 최근 두 주에서 자료가 있는 ${w.날.length}일 가운데입니다.`,
-    notes: ["하루치를 다 받지 못한 날은 뺐습니다."], body: table(["날", "평균기온", "햇빛"], [...w.날].reverse().map(r => [day(r[0]), `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}시간`])) });
+  if (w.날.length > 1) card({ title: "최근 날씨", big: `${dayName(cold[0])}에 가장 추움`, line: `평균기온 ${num(cold[1], 1)}°C. 최근 두 주 가운데 자료가 있는 ${w.날.length}일을 비교했습니다.`,
+    notes: ["하루 자료가 다 들어오지 않은 날은 뺐습니다."], body: table(["날", "평균기온", "햇빛"], [...w.날].reverse().map(r => [day(r[0]), `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}시간`])) });
 }
 
 /* 분야마다 [제목, 자료가 언제 것인지, 그리기]. 자료가 없으면 null */
-const PAST = "지난 기록이며, 예측도 사고팔기를 권하는 것도 아닙니다.";
+const PAST = "지난 기록일 뿐, 예측이나 매매 권유가 아닙니다.";
 const NOW = {
   "전기": d => ["오늘 전기는 이렇습니다", fresh(d), () => {
     demandCard(d);
-    if (d.어제 && d.어제.이상) card({ title: "평소와 다르게 쓴 시간", big: `${dayName(d.어제.날짜)} ${d.어제.이상}시간`, line: "언제, 왜 그런지는 「매일 보고」에 있습니다." });
+    if (d.어제 && d.어제.이상) card({ title: "평소와 다르게 쓴 시간", big: `${dayName(d.어제.날짜)} ${d.어제.이상}시간`, line: "언제, 왜 달랐는지는 「매일 보고」에서 볼 수 있습니다." });
     weekCard(d.앞으로 || []);
     priceCards(d.가격);
   }],
   "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `인천, ${day(d.집값["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
   "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
-  "날씨": d => d.날씨 && ["날씨는 이렇습니다", `지난 기록은 ${day(d.날씨.날[d.날씨.날.length - 1][0])}까지 있습니다.`, () => weatherCards(d.날씨)]
+  "날씨": d => d.날씨 && ["요즘 날씨는 이렇습니다", `지난 기록은 ${day(d.날씨.날[d.날씨.날.length - 1][0])}까지 있습니다.`, () => weatherCards(d.날씨)]
 };
-const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)}에 새로 고침`;
+const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)}에 받은 자료`;
 
 function cards(topic) {
   const d = got, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[topic](d);
@@ -328,14 +328,14 @@ function cards(topic) {
   $("cards").style.animation = "none"; $("cards").offsetWidth; $("cards").style.animation = "";  // 탭을 바꿀 때마다 다시 나타나게
   $("now").textContent = now ? now[0] : `${topic} 자료`;
   $("status").textContent = now ? now[1] : "이 분야의 자료를 아직 받지 못했습니다.";
-  if (old > 120) warn("새 자료가 들어오지 않고 있습니다.", `${num(Math.floor(old / 60))}시간 전 자료입니다. 아래 내용은 지금과 다를 수 있습니다.`);
+  if (old > 120) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
   for (const p of d.문제) warn(p.제목, p.설명);
   if (now) now[2]();
 }
 
 asks("전기");
 fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = d; cards($("tabs").querySelector("[aria-pressed=true]").textContent); })
-  .catch(e => { $("cards").className = ""; $("status").textContent = `오늘 자료를 불러오지 못했습니다(${e.message}). 아래 화면들은 그대로 쓸 수 있습니다.`; });
+  .catch(e => { $("cards").className = ""; $("status").textContent = `오늘 자료를 불러오지 못했습니다(${e.message}). 아래 다른 화면은 그대로 쓸 수 있습니다.`; });
 </script>
 </body>
 </html>
