@@ -46,6 +46,8 @@ def sentence(st, f, lines):
     """분석 하나의 사실(dict)로 정해진 틀의 문장을 만든다. 숫자는 모두 f에 있는 값."""
     k = st["종류"]
     span = f"{st['시작']}~{st['끝']}" if st["시작"] != st["끝"] else f"{st['시작']}"
+    a2, b2 = st.get("비교_시작"), st.get("비교_끝")
+    then = f"{a2}~{b2}" if a2 != b2 else f"{a2}"
     if f is None:
         return lines[0]
     if k == "요약":
@@ -55,9 +57,11 @@ def sentence(st, f, lines):
             s += f" 평일 평균은 {_mw(f['평일 평균'])}, 주말 평균은 {_mw(f['주말 평균'])}입니다."
         return s
     if k == "이상":
+        w = f.get("지난주보다(%)")
+        week = "" if w is None else f" 한 주 전 같은 시각보다는 평균 {abs(w):.1f}% {'많이' if w > 0 else '적게'} 썼습니다."
         if f.get("판정 불가 시간") and f["판정 불가 시간"] == f["전체 시간"]:
             return (f"{span}은 평소와 달랐는지 아직 판정할 수 없습니다. 앞뒤 4주에 견줄 같은 요일의 자료가 3주는 있어야 하는데 "
-                    "모자랍니다.")
+                    "모자랍니다." + week)
         if not f["이상 시간"]:
             s = f"{span}에는 앞뒤 4주 같은 요일·같은 시각보다 2.5표준편차 넘게 벗어난 시간(공휴일 제외)이 없었습니다."
         else:
@@ -72,11 +76,14 @@ def sentence(st, f, lines):
     if k == "비교":
         f1, f2, d = f["기간"], f["비교 기간"], f["평균 차이"]
         more = "많았" if d > 0 else "적었"
-        return (f"{span} 평균은 {_mw(f1['평균'])}, {st['비교_시작']}~{st['비교_끝']} 평균은 {_mw(f2['평균'])}로, "
+        return (f"{span} 평균은 {_mw(f1['평균'])}, {then} 평균은 {_mw(f2['평균'])}로, "
                 f"앞 기간이 {abs(d):,}MW({abs(f['평균 차이(%)']):.1f}%) {more}습니다. "
-                f"최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다.")
+                f"최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다." + (f" {f['견준 시각']} 견주었습니다." if "견준 시각" in f else ""))
     if k == "날씨관계":
-        return (f"{span} 평일 {f['평일 수']}일을 보면 하루 평균 수요와 기온의 상관계수는 {f['기온 상관계수']:.2f}"
+        r = f["기온 상관계수"]
+        way = f"기온이 {'높은' if r > 0 else '낮은'} 날일수록 전기를 더 쓰는 경향이 {'뚜렷합니다' if abs(r) >= .6 else '약하게 보입니다'}."
+        return ((way if abs(r) >= .3 else "기온과 전기 사용 사이에 뚜렷한 관계가 보이지 않습니다.")
+                + f" {span} 평일 {f['평일 수']}일을 보면 하루 평균 수요와 기온의 상관계수는 {f['기온 상관계수']:.2f}"
                 f"(1°C에 {f['기온 기울기(MW/°C)']:+,}MW), 일조와의 상관계수는 {f['일조 상관계수']:.2f}"
                 f"(1시간에 {f['일조 기울기(MW/시간)']:+,}MW)입니다. 상관은 원인을 말하지 않습니다.")
     if k == "가격":
@@ -88,7 +95,7 @@ def sentence(st, f, lines):
         if "비교" in f:
             c = f["비교"]
             more = "비쌌" if c["차이"] > 0 else "쌌"
-            s = (f"{span} SMP(육지) 평균은 {f['평균']:,.2f}원/kWh, {st['비교_시작']}~{st['비교_끝']} 평균은 {c['평균']:,.2f}원/kWh로, "
+            s = (f"{span} SMP(육지) 평균은 {f['평균']:,.2f}원/kWh, {then} 평균은 {c['평균']:,.2f}원/kWh로, "
                  f"앞 기간이 {abs(c['차이']):,.2f}원/kWh {more}습니다.")
         elif "해" in f:
             s = "SMP(육지)의 해마다 평균은 " + ", ".join(f"{r['해']}년{r['까지']} {r['평균']:,.2f}원/kWh" for r in f["해"]) + "입니다. " + s
@@ -141,17 +148,67 @@ def first(st, f):
     return f"{at['시']}시의 {what}은 {at['값']:,}{unit}입니다. "
 
 
+def direct(question, st, f):
+    """가장 많은 · 적은 때, 지금 값, 평일과 주말 차이처럼 하나를 콕 집어 물었으면 그것만 짧게 답한다. 아니면 빈 문자열."""
+    if not f or f.get("물은 시각"):
+        return ""
+    span = f"{st['시작']}~{st['끝']}" if st["시작"] != st["끝"] else f"{st['시작']}"
+    most = re.search(r"제일|가장|젤|최고|최대|최저|최소|피크", question)
+    if st["종류"] == "요약":
+        if re.search(r"주말|평일", question) and re.search(r"차이|덜|더|비교|보다|적|많|줄|늘", question) and "평일 평균" in f and "주말 평균" in f:
+            d = f["주말 평균"] - f["평일 평균"]
+            return (f"{span} 주말에는 평일보다 평균 {_mw(abs(d))}({abs(d) / f['평일 평균'] * 100:.1f}%) {'더' if d > 0 else '덜'} 썼습니다. "
+                    f"평일 평균은 {_mw(f['평일 평균'])}, 주말 평균은 {_mw(f['주말 평균'])}입니다.")
+        if most and re.search(r"시간대|보통|하루\s*중|하루에", question) and "많이 쓰는 시간대" in f:
+            return (f"{span} 시간대별로 평균을 내면 {f['많이 쓰는 시간대']}시에 가장 많이 쓰고({_mw(f['그때 평균'])}), "
+                    f"{f['적게 쓰는 시간대']}시에 가장 적게 씁니다({_mw(f['그때 최소 평균'])}).")
+        low = re.search(r"적게|적은|적었|낮|최저|최소|덜", question)
+        high = re.search(r"많|높|최고|최대|피크", question)
+        if most and bool(low) != bool(high):
+            w = "최소" if low else "최대"
+            return f"{span}에 가장 {'적게' if low else '많이'} 쓴 때는 {f[w + ' 시각']}, {_mw(f[w])}입니다. 이 기간 평균은 {_mw(f['평균'])}입니다."
+        if re.search(r"지금|현재", question) and "까지" not in question and st["시작"] == st["끝"]:
+            return (f"가장 최근 값은 {f['마지막 시각']} {_mw(f['마지막 값'])}입니다. 이날 지금까지 평균은 {_mw(f['평균'])}, "
+                    f"가장 많이 쓴 때는 {f['최대 시각']}({_mw(f['최대'])})입니다.")
+    if st["종류"] == "가격" and most and "비교" not in f:
+        if re.search(r"시간대|보통|하루\s*중|하루에", question) and f["자료 시간"] > 24:
+            return (f"{span} SMP(육지)를 시간대별로 평균 내면 {f['가장 비싼 시간대']}시가 가장 비싸고({f['가장 비싼 시간대 평균']:,.2f}원/kWh), "
+                    f"{f['가장 싼 시간대']}시가 가장 쌉니다({f['가장 싼 시간대 평균']:,.2f}원/kWh).")
+        low, high = re.search(r"(?<!비)(?:쌌|싼|싸|쌀)|낮|최저", question), re.search(r"비싸|비쌌|비싼|비쌀|높|최고", question)
+        if bool(low) != bool(high):
+            w = "최저" if low else "최고"
+            return (f"{span}에 SMP(육지)가 가장 {'쌌던' if low else '비쌌던'} 때는 {f[w + ' 시각']}, {f[w]:,.2f}원/kWh입니다. "
+                    f"이 기간 평균은 {f['평균']:,.2f}원/kWh입니다.")
+    if st["종류"] == "예측" and "채점 시간" in f.get("우리 모델", {}) and re.search(r"오차|정확|맞|틀|빗나", question):
+        g = f["우리 모델"]
+        s = f"실제 값이 들어온 {g['채점 시간']}시간에서 우리 모델의 예측은 평균 {_mw(g['평균 절대 오차'])}({g['평균 절대 오차(%)']:.1f}%) 빗나갔습니다."
+        return s + (" " + sentence(st, {k: v for k, v in f.items() if k != "우리 모델"}, []) if "평균 오차" in f else "")
+    if st["종류"] == "발전원" and not most:
+        said = re.sub(r"원전", "원자력", re.sub(r"(?<!유연)석탄", "유연탄 국내탄", re.sub(r"LNG", "가스", question)))
+        rows = [r for r in f["발전원"] if r["이름"] in said]
+        if rows:
+            s = f"{span} 발전량에서 " + ", ".join(f"{r['이름']}은 {r['비중']:.1f}%({r['평균']:,}MW)".replace("가스은", "가스는").replace("유류은", "유류는") for r in rows)
+            s += f"입니다. 전체는 평균 {f['합계 평균']:,}MW입니다."
+            if "태양광" in said and "태양광 최대" in f:
+                s += f" 태양광이 가장 많았던 때는 {f['태양광 최대 시각']}({f['태양광 최대']:,}MW)입니다."
+            return s
+    return ""
+
+
 def extra(question, st, f):
     """묻는 말에 꼭 붙여야 하는 단서: 물은 발전원, 자료가 빈 기간, 원인은 말하지 못함."""
-    out = ""
+    out = f" {f['하루의 한때']}만 본 값입니다." if f and "하루의 한때" in f else ""
     if f and st["종류"] == "발전원":
-        for r in f["발전원"][3:]:  # 물은 발전원이 위 셋에 없으면 따로 말한다
+        for r in f["발전원"][3:] if not direct(question, st, f) else []:  # 물은 발전원이 위 셋에 없으면 따로 말한다
             if r["이름"] in question:
                 out += f" {r['이름']}은 {r['비중']:.1f}%({r['평균']:,}MW)입니다."
     if f and "자료 시간" in f and st["종류"] != "예측":
-        asked = ((st["끝"] - st["시작"]).days + 1) * 24
+        a, b = map(int, re.search(r"(\d+)~(\d+)시", f["하루의 한때"]).groups()) if "하루의 한때" in f else (0, 23)
+        asked = ((st["끝"] - st["시작"]).days + 1) * (b - a + 1)
         if f["자료 시간"] < 0.9 * asked:
             out += f" 이 기간 {asked:,}시간 가운데 자료가 있는 {f['자료 시간']:,}시간만 본 값입니다."
+    if f and st["종류"] == "발전원" and re.search(r"늘|줄|추세|추이|증가|감소", question) and (st["끝"] - st["시작"]).days < 60:
+        out += " 모은 기간이 짧아 늘거나 주는 흐름은 말할 수 없습니다."
     if f and re.search(r"왜|이유|원인|때문", question) and st["종류"] != "이상":
         out += " 왜 그랬는지는 이 숫자만으로 알 수 없습니다."
     return out
@@ -163,7 +220,7 @@ def template(question, sections):
         if f and "우리 모델" in f and not re.search(r"거래소|오차|정확|맞|틀|빗나", question):
             return {k: v for k, v in f.items() if k != "평균 오차"}
         return f
-    s = " ".join(first(st, f) + sentence(st, told(f), lines) + extra(question, st, f) for st, f, lines in sections)
+    s = " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
     if "내일" in question and any(st["종류"] == "예측" for st, _, _ in sections):
         s += " 내일 하루의 예측은 자정이 지나 오늘 수요가 다 모인 뒤에 만듭니다."
     return s

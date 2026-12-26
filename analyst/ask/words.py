@@ -1,0 +1,178 @@
+"""질문의 말을 계획기가 아는 꼴로 고쳐 쓴다. 입말 · 줄임말은 표준말로, 「지난 주말」 「재작년」 「일주일」 같은 때는 날짜로.
+
+고쳐 쓰기만 하고 분석을 고르지 않는다. 바꿀 것이 없으면 질문을 그대로 돌려준다.
+"""
+
+import re
+from datetime import date, timedelta
+
+import holidays
+import pandas as pd
+
+HOURS = ["한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열", "열한", "열두"]
+SPELL = [  # 앞의 것부터 차례로
+    (r"\S+\s*말고(?=\s)", " "), (r"(?<![가-힣])젤(?=\s|[가-힣])", "제일 "), (r"얼만큼|얼마큼|얼마만큼", "얼마나"), (r"어저께", "어제"), (r"엊그저께|엊그제|그제께", "그제"),
+    (r"(?<![가-힣])낼(?=\s|은|의|도|$)", "내일"), (r"담\s*(주|달|해)", r"다음 \1"), (r"도매\s*값|전력\s*값|도매가(?!격)", "도매가격"), (r"저번\s*달", "지난달"), (r"(?<=[봄름을울])철", ""), (r"올\s*한\s*해|올해\s*한\s*해", "올해"),
+    (r"(?:크리스마스|성탄절?)\s*이브", "12월 24일"), (r"(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두)\s*시(?!간)", lambda m: f"{HOURS.index(m[1]) + 1}시"), (r"스엠피|에스엠피", "SMP"),
+    (r"프로(?=야|예|이|나|쯤|정도|\s|\?|$)", "퍼센트"), (r"어디가|어느\s*쪽(?:이|은)?", "어느 게"), (r"(?<=월)\s*들어서?|(?<=올해)\s*들어서?|(?<=겨울)\s*들어서?", " "),
+    (r"(?<![가-힣])발전(?=은|이|을|\s)", "발전원"), (r"(?<![가-힣])싸(?=[\s?지질져나면요]|$)", "도매가격 싼"),
+    (r"(?<![\d.])(2\d)년(?!\s*(?:동안|간|치|전|뒤|후|만|째))", r"20\1년"),
+    (r"(20\d\d)\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2})(?!\d)\.?", r"\1-\2-\3"),
+    (r"(?<![\d./])(1[0-2]|[1-9])[./](3[01]|[12]\d|[1-9])(?=\s|에|의|부터|$)", r"\1월 \2일"),
+]
+COUNT = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "다섯": 5, "여섯": 6, "일": 1, "이": 2, "삼": 3}
+DAYS = {"하루": 1, "이틀": 2, "사흘": 3, "나흘": 4, "닷새": 5, "열흘": 10, "보름": 15, "일주일": 7, "반년": 182}
+N = r"(?P<n>\d+|한|두|세|석|네|넉|다섯|여섯|일|이|삼)\s*(?P<u>일|주일|주|개월|달|년|해)|(?P<w>하루|이틀|사흘|나흘|닷새|열흘|보름|일주일|반년)"
+WD = "월화수목금토일"
+MOST = r"제일|가장|최고|최대|최저|최소"
+HOLIDAY = {r"설날|설\s*연휴|구정|(?<![가-힣])설(?=\s|에|은|이랑|과|때|$)": "설날", r"추석|한가위": "추석", r"크리스마스|성탄절?": "기독탄신일",
+           r"어린이날": "어린이날", r"광복절": "광복절", r"개천절": "개천절", r"한글날": "한글날", r"현충일": "현충일", r"삼일절|3\.1절": "삼일절",
+           r"부처님\s*오신\s*날|석가탄신일": "부처님오신날", r"신정|새해\s*첫날": "신정연휴"}
+
+
+def _span(a, b):
+    return f"{a} ~ {b}" if a != b else f"{a}"
+
+
+def _back(d, years):
+    return (pd.Timestamp(d) - pd.DateOffset(years=years)).date()
+
+
+def _length(m):
+    """「일주일」 「3주」 「두 달」의 날수."""
+    if m["w"]:
+        return DAYS[m["w"]]
+    n = int(m["n"]) if m["n"].isdigit() else COUNT[m["n"]]
+    return n * {"일": 1, "주": 7, "주일": 7, "개월": 30, "달": 30, "년": 365, "해": 365}[m["u"]]
+
+
+def holiday(name, year):
+    """그해 그 공휴일. 설 · 추석은 앞뒤 하루를 더한 (시작, 끝)."""
+    cal = holidays.country_holidays("KR", years=year, language="ko")
+    day = next((d for d, n in sorted(cal.items()) if d.year == year and name in n
+                and not re.search("대체|다음날|전날", n)), None)
+    pad = timedelta(days=1 if name in ("설날", "추석") else 0)
+    return (day - pad, day + pad) if day else None
+
+
+def _holidays(q, today, days):
+    """공휴일 이름을 날짜로. 해를 말하지 않으면 자료가 있는 가장 최근 것."""
+    said = re.search(r"20\d\d(?=년)", re.sub(r"작년|지난해", f"{today.year - 1}년", q))
+    for pat, name in HOLIDAY.items():
+        def put(m):
+            near = {"작년": 1, "지난해": 1, "올해": 0, "금년": 0}
+            years = [today.year - near[m["y"]] if m["y"] in near else int(m["y"][:4])] if m["y"] else [int(said[0])] if said else range(today.year, today.year - 6, -1)
+            for y in years:
+                got = holiday(name, y)
+                if got and (len(years) == 1 or (got[1] <= today and got[0] in days)):
+                    return f" {_span(*got)} "
+            return m[0]
+        q = re.sub(rf"(?:(?P<y>20\d\d년|작년|지난해|올해|금년)에?\s*)?(?:{pat})", put, q)
+    return q
+
+
+def spell(q):
+    """입말 · 줄임말만 표준말로."""
+    for pat, to in SPELL:
+        q = re.sub(pat, to, q)
+    return q
+
+
+def plain(q, today, demand, smp):
+    """q를 고쳐 쓴 것. demand · smp는 빈 값을 뺀 시간별 자료(언제 것이 있는지만 봄)."""
+    q = spell(q)
+    q = re.sub(r"재작년|그러께", f"{today.year - 2}년", q)
+    x = smp if re.search(r"SMP|smp|가격|단가|비쌌|비싼|쌌|싼", q) else demand
+    days = set(x.index.date) if len(x) else set()
+    last = min(max(days, default=today), today)
+
+    # 해를 붙여 말한 날: 「작년 오늘」, 「작년 이맘때」
+    def last_year(m):
+        n = 1 if m[1] != f"{today.year - 2}년" else 2
+        if m[2] in ("오늘", "어제"):
+            return str(_back(today - timedelta(days=m[2] == "어제"), n))
+        a, b = last - timedelta(days=6), last
+        then = _span(_back(a, n), _back(b, n))
+        return f"{_span(a, b)} 비교 {then} " if re.search(r"보다|비교|대비|비해|차이", q) and not re.search(r"올해|최근|지난\s*주|이번", q) else then + " "
+    q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간))", last_year, q)
+
+    # 올여름 · 올겨울. 1~2월에 말하는 올겨울은 지난 12월부터다
+    if today.month <= 2:
+        q = re.sub(r"(?:올|이번)\s*겨울", _span(date(today.year - 1, 12, 1), today), q)
+    q = re.sub(r"(?:올|이번)\s*(?=봄|여름|가을|겨울)", "올해 ", q)
+
+    # 요일과 주말
+    monday = today - timedelta(days=today.weekday())
+    sat = monday - timedelta(days=2)
+    q = re.sub(r"(?:지난|저번)\s*주말", _span(sat, sat + timedelta(days=1)), q)
+    if today.weekday() >= 5:
+        q = re.sub(r"이번\s*주말", _span(monday + timedelta(days=5), today), q)
+
+    def weekday(m):
+        d = monday - timedelta(days=7 if m[1] else 0) + timedelta(days=WD.index(m[3]))
+        if m[2] and d > today:
+            return "다음 주"  # 아직 오지 않은 날
+        if not (m[1] or m[2]) and d >= today:
+            d -= timedelta(days=7)
+        return str(d)
+    q = re.sub(rf"(?:((?:지난|저번)\s*주)|(이번\s*주)|지난|저번)\s*([{WD}])요일", weekday, q)
+
+    # 「사흘 전」, 「최근 일주일」, 「지난 한 달」, 「5년 동안」
+    def ago(m):
+        n = _length(m)
+        if m["u"] in ("년", "해"):
+            return f"{today.year - n // 365}년"
+        if m["u"] in ("개월", "달"):
+            t = pd.Timestamp(today) - pd.DateOffset(months=n // 30)
+            return f"{t.year}년 {t.month}월"
+        d = today - timedelta(days=n)
+        return _span(d - timedelta(days=d.weekday()), d - timedelta(days=d.weekday() - 6)) if m["u"] == "주" else str(d)
+    q = re.sub(rf"(?:{N})\s*전(?=\s|에|의|은|이|과|하|보|$)", ago, q)
+
+    def recent(m):
+        n = _length(m)
+        if m["u"] in ("년", "해") and n > 365:
+            return f"{today.year - n // 365}년부터 {today.year}년까지 해마다 "
+        return f"최근 {n}일 "
+    q = re.sub(rf"(?:최근|지난|(?<![가-힣])요)\s*(?:{N})\s*(?:간|동안|치)?", recent, q)
+    q = re.sub(rf"(?<![\d가-힣])(?:{N})\s*(?:간|동안|치)(?=\s|의|에|$)", recent, q)
+
+    # 7월 초 · 중순 · 말
+    def tenth(m):
+        y = int(m[1]) if m[1] else (today.year - 1 if m[2] in ("작년", "지난해") else today.year)
+        if not (m[1] or m[2]) and not any(date(y, int(m[3]), d) in days for d in (1, 15, 28)):
+            y -= 1
+        end = (pd.Timestamp(y, int(m[3]), 1) + pd.offsets.MonthEnd(0)).day
+        a, b = {"초": (1, 10), "중": (11, 20), "말": (21, end)}[m[4][0]]
+        return _span(date(y, int(m[3]), a), date(y, int(m[3]), b))
+    q = re.sub(r"(?:(20\d\d)년\s*|(작년|지난해|올해|금년)\s*)?(?<!\d)(1[0-2]|[1-9])월\s*(초|중순|말)(?=\s|에|의|쯤|께|$)", tenth, q)
+
+    q = _holidays(q, today, days)
+
+    # 때를 말하지 않은 「역대 최고」, 「제일 비쌌던 날」은 자료 전체에서, 「화요일」은 가장 최근 화요일에서 찾는다
+    from .planner import SCAN  # planner가 이 파일을 쓰므로 여기서 부른다
+    if days and not SCAN.search(q):
+        whole = _span(min(days), last)
+        if re.search(r"역대|사상|통틀어|(?:지금|여태|이제)\s*까지|여태|(?:최고|최대|최저|최소)\s*기록", q) or (
+                re.search(MOST, q) and re.search(r"(?:[썼쌌었았였]던|[가-힣]*쓴|높은|낮은)\s*(?:날|때|적)|[썼쌌었았였](?:어|나|지|을까|니)", q)
+                and not re.search(r"예측|최근|요즘|요새", q)):
+            q = f"{whole} " + re.sub(r"역대|사상|통틀어|(?:지금|여태|이제)\s*까지|여태", " ", q)
+        elif not re.search(r"마다|평균|보통|별로|주말|평일", q):
+            q = re.sub(rf"(?<![가-힣])([{WD}])요일", lambda m: str(monday + timedelta(days=WD.index(m[1]) - (7 if WD.index(m[1]) >= today.weekday() else 0))), q)
+    if not SCAN.search(q) and re.search(r"점점|추세|갈수록|늘고|줄고|늘어나|줄어드|줄어들", q) and not re.search(r"최근|요즘|요새|예측|발전|원전|원자력|석탄|가스|수력|태양광|신재생", q):
+        q = "해마다 " + q
+    if not SCAN.search(q) and re.search(r"지금|현재", q) and "까지" not in q:
+        q = "오늘 " + q
+    if re.search(r"예측", q) and re.search(r"실제", q):
+        q += " 오차"
+    return " ".join(q.split())
+
+
+# 계획기의 NOUN · VERB에 더해 알아듣는 말
+MORE = (r"퍼센트|갈수록|실제|흐름|역대|기록|폭염|한파|무더위|한여름|한겨울|점점|계속|아직|벌써|거의|혹시|대략|대충|잘|좀|딱|"
+        r"(?:같아|같은|같|뭐로|뭘로|뭔|돌렸|돌리|돌아|떨어지|떨어진|떨어졌|커|작아|싸지|싸졌|비싸지|비싸졌|오를|내릴|줄어|늘어|추워|더워|추워지|더워지|괜찮|이랬|그랬|찍|넘|걸리|들었|드는|들어)\w*")
+
+
+def not_ours(q):
+    """시각 · 날짜 · 요일 자체를 묻는 말(「지금 몇 시야?」)이면 True."""
+    return bool(re.fullmatch(r"(?:오늘|지금|내일|어제|이번\s*달|은|이|는|\s)*(?:무슨\s*요일|며칠|몇\s*(?:시|월|년|일)|[월화수목금토일]요일(?:이|은)?\s*언제)\s*(?:이야|야|예요|이에요|인가요|이지|지|입니까)?\s*[?.!]*\s*", q))
