@@ -2,12 +2,13 @@
 import http.client
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 import pandas as pd
 
-from places import portal, run, tables
+from places import link, portal, run, tables
 
 
 def shops(rows):
@@ -45,6 +46,55 @@ class Tables(unittest.TestCase):
     def test_month(self):
         self.assertEqual([tables.month(s) for s in ("202609", "2026-11-30", "2026-11")], ["2026-09", "2026-11", "2026-11"])
         self.assertEqual(run.months_between("2025-12", "2026-03"), 3)
+
+
+def shop(lot, dong, addr="인천광역시 남동구 구월동 1-2", lon="126.70", lat="37.45", sigungu="남동구"):
+    return {"sido": "28", "sigungu": sigungu, "bjd": lot[:10], "dong": dong, "dong_name": "동" + dong[-1], "lot": lot, "addr": addr, "lon": lon, "lat": lat}
+
+
+class Link(unittest.TestCase):
+    A, B = "2820010100", "2820010200"
+    SHOPS = pd.DataFrame([shop(A + "100010001", "2820052100"), shop(A + "100010001", "2820052100"), shop(A + "100010001", "2820052200"),
+                          shop(A + "100020001", "2820052200", lon="126.71"), shop(A + "100020005", "2820052200", lon="126.71"),
+                          shop(B + "100070000", "2820055000", "인천광역시 남동구 간석동 7"), shop("282001010010001", "2820052100")])
+
+    def test_ways_to_join(self):
+        known = link.lots(self.SHOPS)
+        self.assertEqual(len(known), 4)
+        d = pd.DataFrame([(self.A, "1-1", None, None), (self.A, "2-9", None, None), (self.B, "산 99", None, None),
+                          (self.A, "55", 126.7101, 37.45), (self.A, "55", 127.5, 37.45), (self.A, "", None, None)],
+                         columns=["bjd", "jibun", "lon", "lat"])
+        t = link.attach(d, known)
+        self.assertEqual(t["how"].tolist(), ["번지", "본번", "한 동", "가까움", "모름", "모름"])
+        self.assertEqual(t["dong"].tolist(), ["28200521", "28200522", "28200550", "28200522", "", ""])
+
+    def test_lot_code(self):
+        j = pd.Series(["12-3", "산 12", "1234", "", "12345", "가-1"])
+        self.assertEqual(link.lot_code(pd.Series([self.A] * 6), j).tolist(),
+                         [self.A + "100120003", self.A + "200120000", self.A + "112340000", "", "", ""])
+
+    def test_names_and_shares(self):
+        t = link.shares(self.SHOPS)
+        self.assertEqual(t.loc[t.bjd == self.B, ["bjd_name", "share"]].values.tolist(), [["간석동", 1.0]])
+        self.assertAlmostEqual(t[t.bjd == self.A].share.sum(), 1, places=3)
+        d = pd.DataFrame({"addr": ["인천광역시 강화군 삼산면 매음리 647-5", "경기도 수원시 장안구 파장동 산 3"], "sigungu": ["강화군", "수원시 장안구"]})
+        self.assertEqual(link.bjd_name(d).tolist(), ["삼산면 매음리", "파장동"])
+
+    def test_run_makes_link_once_per_file(self):
+        back = {v: k for k, v in link.COLS.items()}
+
+        def download(pk, uddi, path):
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("상가_인천_202609.csv", self.SHOPS.rename(columns=back).to_csv(index=False))
+            return Path(path)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(portal, "download", side_effect=download) as got, \
+                mock.patch.object(portal, "versions", lambda pk: [("상가(상권)정보_20260630", "b"), ("상가(상권)정보_20260930", "a")]):
+            done = {}
+            run.links(d, done, d)
+            run.links(d, done, d)
+            self.assertEqual((got.call_count, got.call_args[0][1]), (1, "a"))
+            t = pd.read_csv(Path(d) / "link/lots/28.csv.gz", dtype=str)
+            self.assertEqual(t["dong"].tolist(), ["28200521", "28200522", "28200522", "28200550"])
 
 
 class Portal(unittest.TestCase):
