@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyst.sources.base import service_key  # noqa: E402
 from part5_money import realty  # noqa: E402
-from part5_money.realty_fetch import DAILY, complete, update  # noqa: E402
+from part5_money.realty_fetch import DAILY, SPARE, complete, update  # noqa: E402
 from part5_money.regions import REGIONS  # noqa: E402
 
 TAG = "realty-data"
@@ -92,7 +92,12 @@ def main(argv=None):
         try:
             down(code, store)
             bad = update(store, codes, key, today, left=left, until=until)
-            failed += [f"{sido} {b}" for b in bad]
+            # 몇 달만 못 받은 것은 다음 실행이 채우므로 실패로 치지 않고 적어만 둔다. 거절(「sale: …」)은 늘 실패다
+            if len(bad) <= SPARE and not any(b.startswith(("sale:", "rent:")) for b in bad):
+                for b in bad:
+                    print(f"다음에 다시 받을 달: {sido} {b[:60]}")
+            else:
+                failed += [f"{sido} {b}" for b in bad]
             if (store / "months.json").exists():
                 up(code, store)
             if not complete(store, codes, today):

@@ -1,4 +1,5 @@
 import sys
+import json
 import tempfile
 import unittest
 from datetime import date
@@ -76,6 +77,11 @@ class FetchTest(unittest.TestCase):
             get = lambda u, p: xml([one(p)])  # noqa: E731
             rf.update(Path(t) / "a", ["1"], "k", day, get, left)
             self.assertTrue(rf.complete(Path(t) / "a", ["1"], day))
+            book = Path(t) / "a" / "months.json"
+            done = json.loads(book.read_text())
+            for month, ok in (("202407", True), ("202606", False)):
+                book.write_text(json.dumps({**done, "rent/1": [m for m in done["rent/1"] if m != month]}))
+                self.assertEqual(rf.complete(Path(t) / "a", ["1"], day), ok)
             rf.update(Path(t) / "b", ["2"], "k", day, get, left)
             self.assertEqual(left, {"sale": 0, "rent": 1000 - 192 * 2})
             self.assertFalse(rf.complete(Path(t) / "b", ["2"], day))
