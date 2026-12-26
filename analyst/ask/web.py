@@ -76,7 +76,9 @@ def chart(st, f, data):
         s = {"실제": _slice(data.demand, a, b)}
         if day:
             s["우리 모델"] = _slice(data.model, day, day)
-        if len(data.smp):
+        if day and "고친 예측" in f["우리 모델"]:  # 선이 넷이면 알아보기 어려워 전력거래소 예측은 뺀다
+            s = {"실제": s["실제"], "고친 예측": data.fixed["예측"], "자정 예측": s["우리 모델"]}
+        elif len(data.smp):
             s["전력거래소"] = _slice(data.smp["예측수요"], a, b)
         return _line(f"{a} 예측과 실제" if day else "하루 전 예측과 실제", "MW", s)
     if k == "연도별":
