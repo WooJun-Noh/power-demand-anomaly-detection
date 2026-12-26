@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from analyst.ask import analyses, data, money, web
+from analyst.ask import analyses, data, money, spots, web
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -99,6 +99,7 @@ class AskedTest(unittest.TestCase):
         say = lambda q: money.reply(q, {"nation": NATION})["답"]  # noqa: E731
         self.assertIn("1㎡ 값이 가장 비싼 동은 연수구 송도동(889만 원)", say("인천에서 제일 비싼 동네 어디야?"))
         self.assertIn("가장 싼 동은 서해구 청라동", say("인천에서 제일 싼 동네는?"))
+        self.assertIn("가장 싼 동은 서해구 청라동", say("집값 제일 낮은 동네"))
         self.assertIn("가장 비싼 구는 부평구(535만 원)", say("인천에서 어느 구가 제일 비싸?"))
         self.assertIn("전세가율이 가장 높은 동은 연수구 송도동(60%)", say("전세가율 높은 동네"))
         self.assertIn("가장 많이 내린 구는 남동구(-0.2%)", say("집값 하락한 구"))
@@ -126,10 +127,46 @@ class AskedTest(unittest.TestCase):
         self.assertIn("눈이 쌓여 있던 곳은 14곳", say("크리스마스에 눈 왔어?")["답"])
         self.assertIn("최저기온은 -3.3°C", say("어제 최저기온 몇 도였어?")["답"])
         self.assertIn("최저 · 최고기온 자료는 없습니다", say("작년 1월 9일 최저기온")["답"])
-        for q in ("내일 비 와?", "비 오나?", "작년 7월 비 많이 왔어?", "눈 온 날 전기 많이 써?", "서울 어제 비 왔어?"):
+        for q in ("내일 비 와?", "비 오나?", "작년 7월 비 많이 왔어?", "눈 온 날 전기 많이 써?", "서울 전기 얼마나 써?"):
             self.assertFalse(say(q)["됨"], q)
         again = data.unpack(data.pack(d)).weather  # 화면이 받는 파일에도 들어 있어야 한다
         self.assertEqual(again.loc["2026-12-25", "비온곳"], 55)
+
+    def test_weather_of_a_place(self):
+        """곳을 말한 지난 날씨. 전국 값으로 답하지 않는다."""
+        at = pd.MultiIndex.from_product([pd.to_datetime(["2026-12-24", "2026-12-25"]), ["서울", "부산", "제주", "성산", "대관령", "김해시"]])
+        s = pd.DataFrame({"일조": 5.0, "기온": [1, 7, 9, 9, -4, 6, -1, 5, 8, 6, -9, 4], "최저": -8.0, "최고": 9.0, "강수": [0.0] * 7 + [3.5, 10, 20, 0, 0], "눈": [None] * 10 + [31.0, None]}, index=at, dtype=float)
+        d = data.unpack(data.pack(replace(self.data, spots=s)))  # 화면이 받는 파일을 거친 값으로
+        say = lambda q, day=TODAY: web.reply(q, d, day)  # noqa: E731
+        self.assertIn("어제 서울 평균기온은 -1.0°C", say("어제 서울 추웠어?")["한줄"])
+        self.assertIn("어제 부산에 비나 눈이 3.5mm 왔습니다", say("부산 어제 비 왔어?")["한줄"])
+        self.assertIn("2개 지점 가운데 2곳에 비나 눈이 왔고, 평균 15.0mm", say("제주도 어제 비 왔어?")["한줄"])
+        self.assertIn("가장 추웠던 곳은 대관령(-9.0°C)", say("어제 제일 추운 곳은 어디야?")["한줄"])
+        self.assertIn("비나 눈이 가장 많이 온 곳은 성산(20.0mm)", say("어제 비 제일 많이 온 지역")["한줄"])
+        self.assertIn("눈이 가장 깊이 쌓인 곳은 대관령(31.0cm)", say("눈 제일 많이 온 곳")["한줄"])
+        self.assertIn("서울이 더 추웠습니다", say("서울이랑 부산 중 어디가 더 추웠어?")["한줄"])
+        self.assertIn("김해 평균기온은 5.0°C", say("이번 주 김해 기온")["한줄"])
+        late = say("오늘 서울 날씨")
+        self.assertIn("오늘 하루치는 아직 들어오지 않아", late["알림"])
+        self.assertIn("어제 서울", late["한줄"])
+        for q in ("서울 전기 얼마나 써?", "작년보다 서울 추워?", "서울 내일 추워?", "송도 어제 추웠어?", "서울 12월 3일 날씨"):
+            self.assertFalse(say(q)["됨"], q)
+        for q in ("서울 집값", "최고로 비싼 동네 어디", "집값 제일 낮은 동네"):
+            self.assertIsNone(spots.reply(q, d, TODAY), q)
+        self.assertIsNone(spots.reply("추운 날 전기를 더 써?", d, TODAY))
+
+    def test_first_hours_of_the_day(self):
+        """자정부터 새벽까지: 두 시간치로 가장 많이 · 적게 쓴 때를 말하지 않는다."""
+        d = replace(self.data, demand=self.data.demand[:f"{TODAY} 01:00"])
+        a = web.reply("오늘 전기 얼마나 쓰고 있어?", d, TODAY)["답"]
+        self.assertIn("한 주 전 같은 시각", a)
+        self.assertIn("가장 최근 값은 오늘 1시", a)
+        self.assertNotIn("가장 적게 쓴 때", a)
+        self.assertNotIn("시간만 본 값", a)
+
+    def test_than_last_year_starts_from_now(self):
+        head = self.answer("작년보다 이번 겨울 전기 많이 써?")["한줄"]
+        self.assertRegex(head, r"^12월.*2025년 12월보다 평균")
 
     def test_hello_and_thanks(self):
         for q in ("안녕하세요 처음인데요", "안녕 반가워", "고마워", "감사해요 잘 봤어요"):

@@ -5,8 +5,8 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import words
-from .easy import HOME_ASKS, POWER_ASKS, STOCK_ASKS
+from . import spots, words
+from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
 THANKS = r"(?:(?:정말|너무|진짜|아주|잘|덕분에)\s*)*(?:고마\S*|고맙\S*|감사\S*|땡큐|thanks?|수고\S*|최고(?:야|예요|네\S*)|(?:봤|썼|알겠|알았)(?:어|습니다|네)\S*)"
@@ -37,6 +37,13 @@ def _ok(text, read, asks=(), **more):
     return {"됨": True, "답": text, "읽은 뜻": read, "메모": [], "줄": [], "그래프": [], "예시": list(asks)} | more
 
 
+def latest(a, b, last, today):
+    """물은 하루의 자료가 아직 안 들어왔으면(오늘, 오전까지의 어제) 가장 최근 날로 바꾸고 그 사정을 앞에 적는다. (시작, 끝, 앞말)."""
+    if a == b and last < a <= today:
+        return last, last, f"{a} 하루치는 아직 들어오지 않아 가장 최근 날로 답합니다. "
+    return a, b, ""
+
+
 RAIN = r"(?<![가-힣])(?:비|눈)(?:가|이|는|은|도)?\s*(?:많이\s*|제일\s*많이\s*)?(?:(?:오|온|올|왔|내리|내린|내렸|쌓)[가-힣]*|와(?:요)?(?=\s*(?:[?.!]|$)))|강수량?|강우량?|적설량?"
 
 
@@ -57,6 +64,7 @@ def rain(question, data, today):
     except ValueError:
         return None
     a, b = ps[0] if ps else (last, last) if not re.search(rf"{words.MOST}|날", question) else (w.index.min().date(), last)
+    a, b, lead = latest(a, b, last, today)
     d = w[str(a):str(b)]
     if d.empty:
         return {"됨": False, "답": f"그때의 비와 눈 기록은 {'아직 ' if a > last else ''}없습니다. 비와 눈은 {w.index.min():%Y-%m-%d}부터 {last}까지 있습니다."}
@@ -67,7 +75,7 @@ def rain(question, data, today):
     if len(d) == 1:
         head = ("비나 눈이 온 곳이 없었습니다." if not r["비온곳"] else
                 f"전국 {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 비나 눈이 왔습니다. 지점 평균은 {r['강수']:.1f}mm입니다.")
-        return _ok(f"{top:%Y-%m-%d}에는 {head}{snow(r)}", f"비 · 눈 {top:%Y-%m-%d}", ["어제 날씨 어땠어?"], **credit)
+        return _ok(f"{lead}{top:%Y-%m-%d}에는 {head}{snow(r)}", f"비 · 눈 {top:%Y-%m-%d}", ["어제 날씨 어땠어?"], **credit)
     many = int((d["비온곳"] >= d["곳"] / 2).sum())
     text = (f"{a}~{b}에 비나 눈이 가장 널리 온 날은 {top:%Y-%m-%d}입니다. {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔고 지점 평균은 {r['강수']:.1f}mm입니다. "
             f"절반이 넘는 곳에 온 날은 {many}일입니다.")
@@ -101,6 +109,7 @@ def weather(question, data, today):
     if re.search(PAIR, question) or len(ps) > 1:
         return colder(q, ps, w, today)
     a, b = ps[0] if ps else (last, last)
+    a, b, lead = latest(a, b, last, today)
     d = w[str(a):str(b)]
     if d.empty:
         return {"됨": False, "답": f"그날의 날씨는 아직 없습니다. 가장 최근은 {last.month}월 {last.day}일입니다."}
@@ -119,7 +128,7 @@ def weather(question, data, today):
             text = f"{d.index[0]:%Y-%m-%d} {mean}였습니다.{' ' + ends + '입니다.' if ends else ''}{sun}"
             if not pd.isna(r.get("비온곳")):
                 text += f" 비나 눈은 {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔습니다." if r["비온곳"] else " 비나 눈이 온 곳은 없었습니다."
-        return _ok(text, read, ["추운 날 전기를 더 써?"], **credit)
+        return _ok(lead + text, read, ["추운 날 전기를 더 써?", *PLACE_ASKS[:1]], **credit)
     cold, hot = d["기온"].idxmin(), d["기온"].idxmax()
     few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일만 본 값입니다." if len(d) < (b - a).days + 1 else ""
     ends = [f"가장 추웠던 날은 {cold:%Y-%m-%d}({d['기온'].min():.1f}°C)입니다.", f"가장 더웠던 날은 {hot:%Y-%m-%d}({d['기온'].max():.1f}°C)입니다."]
@@ -190,4 +199,4 @@ def reply(question, data, today):
     for name, text, asks in TERMS:
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
-    return rain(q, data, today) or weather(q, data, today)
+    return spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

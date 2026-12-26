@@ -73,9 +73,11 @@ def load_demand(root):
 WEATHER = ["일조", "기온", "최저", "최고", "강수", "비온곳", "눈쌓인곳", "곳"]
 
 
-def load_weather(root):
-    """날짜 → 전국 평균 일조(시간) · 기온(°C). check_weather.read_asos와 같은 모양에, 지점마다의 하루 최저 · 최고기온을 평균한 것과
-    강수(mm, 지점 평균) · 비나 눈이 기록된 지점 수(비온곳) · 눈이 쌓여 있던 지점 수(눈쌓인곳) · 지점 수(곳)를 더한다."""
+SPOT = ["일조", "기온", "최저", "최고", "강수", "눈"]
+
+
+def load_spots(root):
+    """(날짜, 지점 번호) → 그 지점의 하루 일조(시간) · 평균 · 최저 · 최고기온(°C) · 강수(mm) · 쌓인 눈(cm, 눈이 없으면 빈 값). 23시까지 다 있는 날만."""
     rows = []
     for path in sorted((Path(root) / "raw" / "kma_asos").glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -89,12 +91,21 @@ def load_weather(root):
                                      "ss": _num(it.get("ss")), "ta": _num(it.get("ta")),
                                      "rn": _num(it.get("rn")), "dsnw": _num(it.get("dsnw"))})
     if not rows:
-        return pd.DataFrame(columns=WEATHER)
+        return pd.DataFrame(columns=SPOT, dtype=float, index=pd.MultiIndex.from_arrays([pd.DatetimeIndex([]), []], names=["일시", "stn"]))
     a = pd.DataFrame(rows).drop_duplicates(["stn", "tm"], keep="last")
     a["일시"] = a["tm"].dt.normalize()
     per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"), 끝=("tm", "max"),
                                          최저=("ta", "min"), 최고=("ta", "max"), 강수=("rn", "sum"), 눈=("dsnw", "max"))  # 비가 없는 시간은 빈 칸으로 온다
-    per = per[per["끝"].dt.hour == 23]  # 새벽에 받아 09시까지만 있는 날로 하루 평균을 내면 틀린다
+    return per.loc[per["끝"].dt.hour == 23, SPOT]  # 새벽에 받아 09시까지만 있는 날로 하루 평균을 내면 틀린다
+
+
+def load_weather(root, per=None):
+    """날짜 → 전국 평균 일조(시간) · 기온(°C). check_weather.read_asos와 같은 모양에, 지점마다의 하루 최저 · 최고기온을 평균한 것과
+    강수(mm, 지점 평균) · 비나 눈이 기록된 지점 수(비온곳) · 눈이 쌓여 있던 지점 수(눈쌓인곳) · 지점 수(곳)를 더한다.
+    per는 이미 읽어 둔 load_spots()의 결과."""
+    per = load_spots(root) if per is None else per
+    if per.empty:
+        return pd.DataFrame(columns=WEATHER)
     per = per.assign(비온곳=per["강수"] > 0, 눈쌓인곳=per["눈"] > 0, 곳=1)
     day = per.groupby("일시")
     return day[["일조", "기온", "최저", "최고", "강수"]].mean().join(day[["비온곳", "눈쌓인곳", "곳"]].sum())[WEATHER]
