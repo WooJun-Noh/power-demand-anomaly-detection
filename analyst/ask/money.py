@@ -77,6 +77,14 @@ def place(q, r):
     return None, None
 
 
+def quarter(k):
+    return f"{k[:4]}년 {k[-1]}분기"
+
+
+def gain(v):
+    return f"{abs(v):.0f}%만큼 {'이득을' if v >= 0 else '손해를'} 봤"
+
+
 def bought(r, years=None):
     """샀을 때와 전세로 살았을 때."""
     t = [x for x in r["샀으면"] if x["굴린 이자"] == 0.03]
@@ -85,13 +93,13 @@ def bought(r, years=None):
     x = next((x for x in t if x["해"] == years), None) or min(t, key=lambda x: abs(x["해"] - (years or 4)))
     y5 = next((v for v in r["샀으면"] if v["해"] == x["해"] and v["굴린 이자"] == 0.05), None)
     text = (f"{r['지역']}에서 대출 없이 아파트를 사서 {x['해']}년 뒤 판 경우와 같은 집에 전세로 산 경우를 견주면, "
-            f"산 쪽이 나았던 비율은 {x['산 쪽이 나은 비율(%)']:.0f}%입니다({x['처음']}~{x['끝']}에 산 {x['견준 수']:,}건, 남는 돈의 이자는 한 해 3%로 가정). ")
+            f"산 쪽이 나았던 비율은 {x['산 쪽이 나은 비율(%)']:.0f}%입니다({quarter(x['처음'])}~{quarter(x['끝'])}에 산 {x['견준 수']:,}건, 남는 돈의 이자는 한 해 3%로 가정). ")
     if y5:
         text += f"이자를 5%로 치면 {y5['산 쪽이 나은 비율(%)']:.0f}%입니다. "
     q = x["분기별"]
     best, worst = max(q, key=q.get), min(q, key=q.get)
-    text += (f"언제 샀느냐에 따라 크게 달라, {best[:4]}년 {best[-1]}분기에 산 집은 처음 집값의 {q[best]:+.0f}%, "
-             f"{worst[:4]}년 {worst[-1]}분기에 산 집은 {q[worst]:+.0f}%만큼 전세보다 나았습니다(음수면 손해).")
+    text += (f"언제 샀느냐에 따라 크게 달라, {quarter(best)}에 산 집은 전세로 산 쪽보다 처음 집값의 {gain(q[best])}고, "
+             f"{quarter(worst)}에 산 집은 {gain(q[worst])}습니다.")
     rows = [(f"{v['해']}년", f"{v['굴린 이자']:.0%}", f"{v['산 쪽이 나은 비율(%)']:.0f}%", pct(v["차이 가운데(%)"]),
              f"{pct(v['나쁜 10%'])} ~ {pct(v['좋은 10%'])}") for v in r["샀으면"]]
     lines = _table(["보유", "이자", "산 쪽이 나음", "차이 가운데", "나쁜 10% ~ 좋은 10%"], rows)
