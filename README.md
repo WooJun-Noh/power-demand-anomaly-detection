@@ -346,7 +346,7 @@
 - 어제 보고서: 매일 아침 `data` 브랜치 `reports/`
 - 대시보드: https://woojun-noh.github.io/power-demand-anomaly-detection/site/dashboard.html
 - 질문 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/site/ask.html 에 적으면 바로 답과 그래프가 나옵니다. 자료에 없는 것과 모르는 말은 답하지 않습니다.
-- 질문 실행: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계 · 가격 · 예측 · 발전원)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.
+- 질문 실행: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계 · 가격 · 가격예측 · 예측 · 발전원)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.
 
 같은 요일이 3주 쌓이는 2027년 1월 초부터 판정이 나옵니다. 쓰는 법과 설계는 [`analyst/README.md`](analyst/README.md)에 있습니다.
 

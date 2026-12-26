@@ -19,6 +19,7 @@ class Data:
     smp: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=["SMP", "예측수요"], dtype=float))
     gen: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(FUELS.values()), dtype=float))
     model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 매일 자정에 낸 우리 모델의 예측(MW)
+    price_model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 전날 오전에 낸 SMP 예측(원/kWh)
 
     def ranges(self, s):
         """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""
@@ -37,26 +38,36 @@ class Data:
                 f"{fmt(self.ranges(self.weather['기온']))}\n"
                 f"- SMP(육지, 원/kWh) · 하루 전 예측수요(MW): {fmt(self.ranges(self.smp['SMP']))}\n"
                 f"- 발전원별 발전량(원자력 · 석탄 · 가스 · 태양광 등 9가지): {fmt(self.ranges(self.gen.sum(axis=1, min_count=1)))}\n"
-                f"- 우리 모델이 자정에 낸 그날 수요 예측(MW): {fmt(self.ranges(self.model))}")
+                f"- 우리 모델이 자정에 낸 그날 수요 예측(MW): {fmt(self.ranges(self.model))}\n"
+                f"- 우리 모델이 전날 오전에 낸 SMP 예측(원/kWh): {fmt(self.ranges(self.price_model))}")
 
 
-def load_model(root):
-    """data 브랜치 forecast/<날짜>.csv(part4_forecast/live.py)를 이어 붙인다."""
-    files = sorted((Path(root) / "forecast").glob("20*.csv"))
+def load_model(root, folder="forecast"):
+    """data 브랜치 forecast/<날짜>.csv(part4_forecast/live.py) 또는 price_forecast/(price_live.py)를 이어 붙인다."""
+    files = sorted((Path(root) / folder).glob("20*.csv"))
     if not files:
         return pd.Series(dtype=float)
     return pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True)["모델"].astype(float) for f in files])
 
 
+def load_smp_history():
+    """연간 가격 파일(날짜 × 00~23시) → 시각별 SMP."""
+    t = pd.concat([pd.read_csv(f, index_col="날짜", parse_dates=True) for f in sorted(HISTORY.glob("smp_20??.csv"))])
+    s = t.stack()
+    s.index = s.index.get_level_values(0) + pd.to_timedelta(s.index.get_level_values(1).astype(int), unit="h")
+    return pd.DataFrame({"SMP": s.astype(float), "예측수요": float("nan")})
+
+
 def load_collected(root):
     """data 브랜치에 쌓인 것만(연간 파일 빼고)."""
-    return Data(store.load_demand(root), store.load_weather(root), store.load_smp(root), store.load_gen(root), load_model(root))
+    return Data(store.load_demand(root), store.load_weather(root), store.load_smp(root), store.load_gen(root), load_model(root),
+                load_model(root, "price_forecast"))
 
 
 # ---------- 질문 화면용 작은 파일 ----------
 # 쌓인 원본은 수 MB이고 날마다 늘어, 휴대폰이 통째로 받지 않게 시간별 값만 추려 둔다.
 
-FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h"}
+FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h", "price_model": "h"}
 
 
 def pack(data):
@@ -78,7 +89,7 @@ def unpack(d):
         if name in d:
             cols = d[name]["칸"]
             t = pd.DataFrame(cols, dtype=float, index=pd.date_range(d[name]["시작"], periods=len(next(iter(cols.values()))), freq=freq))
-            got[name] = t["값"] if name in ("demand", "model") else t
+            got[name] = t["값"] if list(cols) == ["값"] else t
     got.setdefault("demand", pd.Series(dtype=float))
     got.setdefault("weather", pd.DataFrame(columns=["일조", "기온"], dtype=float))
     return Data(**got)
@@ -87,14 +98,16 @@ def unpack(d):
 def load(collected=None):
     hist = pd.concat([anomaly.load_year_csv(f) for f in sorted(HISTORY.glob("kpx_20??.csv"))])
     w = pd.read_csv(HISTORY / "weather_2025.csv", index_col=0, parse_dates=True)
+    p = load_smp_history()
     if collected is None:
-        return Data(hist, w)
+        return Data(hist, w, p)
     if isinstance(collected, dict):  # pack.py가 줄여 둔 것(질문 화면)
         new = unpack(collected)
     elif Path(collected).exists():
         new = load_collected(collected)
     else:
-        return Data(hist, w)
+        return Data(hist, w, p)
     if not new.weather.empty:
         w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
-    return Data(store.with_history(new.demand, hist), w, new.smp, new.gen, new.model)
+    return Data(store.with_history(new.demand, hist), w,
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model)

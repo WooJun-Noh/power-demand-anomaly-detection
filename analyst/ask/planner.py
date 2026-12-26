@@ -205,6 +205,8 @@ def _iso(s):
 
 
 YEARLY = r"해마다|연도별|해별|매년|연간\s*추|여러\s*해|몇\s*년간|\d+년간|20\d\d년?\s*(?:~|부터|에서)\s*20\d\d년?(?!\s*\d*월)"
+SCORE = r"오차|정확|맞|빗나|틀"  # 예측이 얼마나 맞았는지 묻는 말
+PRICE = r"SMP|smp|가격|단가|요금|비쌌|비싼|비쌀|비싸|쌌|싼|쌀"
 GEN = r"발전원|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광|발전량|비중"
 DOMAIN = r"수요|평소|덥|더운|추운|추웠|전력|전기|사용|쓴|썼|쓰|써|쓸|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측|" + GEN
 
@@ -274,7 +276,8 @@ class RulePlanner:
         last = data.demand.dropna().index.max().date()
         if re.search(r"SMP|smp|가격|단가|요금|예측", q) and not data.smp["SMP"].dropna().empty:
             last = max(last, data.smp["SMP"].dropna().index.max().date())
-        if re.search(r"예측|전망", q) and len(data.model):
+        priced = bool(re.search(PRICE, q))
+        if not priced and re.search(r"예측|전망", q) and len(data.model):
             last = max(last, data.model.index.max().date())
         if re.search(GEN, q) and not data.gen.dropna(how="all").empty:
             last = max(last, data.gen.dropna(how="all").index.max().date())
@@ -288,8 +291,19 @@ class RulePlanner:
         if not found and not re.search(DOMAIN, q):
             return no | {"못_하는_이유": "무엇을 볼지, 언제를 볼지 읽지 못했습니다. 예: 「작년 7월 수요 요약」"}
         ps = found or [(last - timedelta(days=27), last)]
-        if re.search(r"예측|전망", q):
+        if priced and re.search(r"예측|전망|예상|내일", q) and len(data.price_model):
+            kind = "가격예측"
+            if not found:
+                a, b = data.price_model.index.min().date(), data.price_model.index.max().date()
+                ps = [(a if re.search(SCORE, q) else b, b)]
+        elif re.search(r"예측|전망", q) and not priced:
             kind = "예측"
+        elif re.search(YEARLY, q) and priced:
+            kind = "가격"
+            said = [int(y) for y in re.findall(r"(20\d\d)년?", q)]
+            if len(set(said)) < 2:
+                said = [data.smp["SMP"].dropna().index.min().year, last.year]
+            ps, marked = [(date(min(said), 1, 1), date(max(said), 12, 31))], []
         elif re.search(YEARLY, q):
             kind = "연도별"
             said = [int(y) for y in re.findall(r"(20\d\d)년?", q)]
@@ -298,7 +312,7 @@ class RulePlanner:
             ps, marked = [(date(min(said), 1, 1), date(max(said), 12, 31))], []
         elif re.search(GEN, q):
             kind = "발전원"
-        elif re.search(r"SMP|smp|가격|단가|요금|비쌌|비싼|쌌", q):
+        elif priced:
             kind = "가격"
         elif len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s|랑\s|하고\s|중에?\s", q):
             kind = "비교"
@@ -313,9 +327,11 @@ class RulePlanner:
         s = _series(data, kind)
         ps = [(_year_back(a), _year_back(b)) if implied and not _has(s, a, b) and _has(s, _year_back(a), _year_back(b))
               else (a, b) for (a, b), (_, _, implied) in zip(ps, marked)] + ps[len(marked):]
-        years = list(dict.fromkeys(int(y) for y in re.findall(r"(20\d\d)년", q)))
-        if kind == "요약" and len(ps) == 1 and len(years) == 2:  # 「2022년이랑 2024년 여름」 → 두 해의 같은 때
-            kind, (a, b) = "비교", ps[0]
+        ago = {"작년": 1, "지난해": 1, "올해": 0, "금년": 0}
+        years = list(dict.fromkeys(today.year - ago[y] if y in ago else int(y[:4]) for y in re.findall(r"20\d\d년|작년|지난해|올해|금년", q)))
+        if kind in ("요약", "가격") and len(ps) == 1 and len(years) == 2 and not re.search(YEARLY, q):  # 「2022년이랑 2024년 여름」 → 두 해의 같은 때
+            (a, b) = ps[0]
+            kind = "비교" if kind == "요약" else kind
             gap = b.year - a.year
             ps = [(a.replace(year=y), b.replace(year=y + gap)) for y in years]
         (a, b) = ps[0]
@@ -323,9 +339,9 @@ class RulePlanner:
             kind = "예측"
         if kind == "예측" and "내일" in q and len(data.model):  # 내일 예측은 아직 없으니 가장 최근 예측(오늘)을 보인다
             a = b = data.model.index.max().date()
-        elif kind == "예측" and not found and len(data.model) and not re.search(r"오차|정확|맞|빗나|틀", q):
+        elif kind == "예측" and not found and len(data.model) and not re.search(SCORE, q):
             a = b = data.model.index.max().date()
-        a2, b2 = ps[1] if kind == "비교" else ("", "")
+        a2, b2 = ps[1] if kind == "비교" or (kind == "가격" and len(ps) == 2) else ("", "")
         steps = [{"종류": kind, "시작": str(a), "끝": str(b), "비교_시작": str(a2), "비교_끝": str(b2)}]
         if kind == "요약" and a == b == today and len(data.model) and data.model.index.max().date() == today:
             steps.append({"종류": "예측", "시작": str(a), "끝": str(b), "비교_시작": "", "비교_끝": ""})  # 남은 시간은 예측으로
@@ -339,6 +355,8 @@ def _series(data, kind):
     """그 분석에 쓰는 자료(시각 색인, 빈 값 뺌)."""
     if kind == "가격":
         return data.smp["SMP"].dropna()
+    if kind == "가격예측":
+        return data.price_model.dropna()
     if kind == "발전원":
         return data.gen.sum(axis=1, min_count=1).dropna()
     if kind == "예측":
@@ -353,7 +371,7 @@ def span(data, kind):
     return (s.index.min().date(), s.index.max().date()) if len(s) else None
 
 
-WHAT = {"가격": "SMP", "예측": "예측 · 실제 수요", "발전원": "발전원별 발전량"}
+WHAT = {"가격": "SMP", "가격예측": "SMP 예측", "예측": "예측 · 실제 수요", "발전원": "발전원별 발전량"}
 
 
 def no_data(plan, data):
