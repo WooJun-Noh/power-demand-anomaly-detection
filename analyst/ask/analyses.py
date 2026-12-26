@@ -172,7 +172,7 @@ def pair(x, a, b, a2, b2):
     """견줄 두 기간의 값과, 일부만 견주었으면 그 사실을 적은 말. x는 시각 → 값.
 
     올해처럼 자료가 군데군데 빈 기간을 온전한 해와 그대로 견주면 계절이 다른 때끼리 견주게 된다(12월 며칠과 지난해 전체).
-    그래서 해만 다른 같은 때이고 어느 한쪽이 덜 찼으면, 요일을 맞춘 같은 시각에 두 쪽 자료가 다 있는 것만 남긴다."""
+    그래서 해만 다른 같은 때이거나 한 주 차이이고 어느 한쪽이 덜 찼으면, 요일을 맞춘 같은 시각에 두 쪽 자료가 다 있는 것만 남긴다."""
     s1, s2 = _slice(x, a, b).dropna(), _slice(x, a2, b2).dropna()
     if s1.empty or s2.empty:
         return s1, s2, ""
@@ -185,13 +185,13 @@ def pair(x, a, b, a2, b2):
     gap = (pd.Timestamp(a) - pd.Timestamp(a2)).days
     if len(s1) >= .9 * size[0] and len(s2) >= .9 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
         return s1, s2, ""
-    if abs(gap) >= 300 and min(abs(gap) % 365.25, 365.25 - abs(gap) % 365.25) <= 7:
+    if gap == 7 and size[0] == size[1] or abs(gap) >= 300 and min(abs(gap) % 365.25, 365.25 - abs(gap) % 365.25) <= 7:
         moved = s2.copy()
         moved.index = moved.index + pd.Timedelta(days=round(gap / 7) * 7)
         at = s1.index.intersection(moved.index)
         if len(at) >= 24:
             return s1[at], moved[at].set_axis(at - pd.Timedelta(days=round(gap / 7) * 7)), (
-                f"요일을 맞춘 같은 시각에 두 해 자료가 다 있는 {at[0]:%Y-%m-%d}~{at[-1]:%Y-%m-%d}의 {len(at):,}시간만")
+                f"요일을 맞춘 같은 시각에 두 때의 자료가 다 있는 {at[0]:%Y-%m-%d}~{at[-1]:%Y-%m-%d}의 {len(at):,}시간만")
     if len(s1) < .9 * size[0] or len(s2) < .9 * size[1]:
         return s1, s2, f"자료가 있는 {len(s1):,}시간과 {len(s2):,}시간만"
     return s1, s2, ""
@@ -202,7 +202,7 @@ def compare(data, a, b, a2=None, b2=None, **_):
         return None, ["비교할 두 번째 기간이 없습니다."]
     s1, s2, same = pair(data.demand, a, b, a2, b2)
     if s1.empty or s2.empty:
-        return None, [f"{a}~{b} 또는 {a2}~{b2}에 수요 자료가 없습니다."]
+        return None, [" ".join(f"{p}~{q}에는 수요 자료가 없어 견주지 못했습니다." for s, p, q in ((s1, a, b), (s2, a2, b2)) if s.empty)]
     f1, f2 = _stats(s1), _stats(s2)
     diff = f1["평균"] - f2["평균"]
     f = {"기간": f1, "비교 기간": f2, "평균 차이": diff, "평균 차이(%)": round(diff / f2["평균"] * 100, 1),

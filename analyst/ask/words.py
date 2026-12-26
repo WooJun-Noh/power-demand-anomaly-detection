@@ -96,6 +96,29 @@ def _than_last_year(q, last):
     return f"{_span(a, last)} 비교 {_span(a - timedelta(days=364), last - timedelta(days=364))} {rest}"
 
 
+def _than_before(q, today):
+    """「지난주보다 내렸어?」처럼 견줄 때만 말했으면 이쪽은 오늘 · 이번 주 · 이번 달이다. 이번 주는 지난주의 같은 요일들과 견준다."""
+    from .planner import GEN, SCAN, YEARLY
+    than = r"(어제|그제|그저께|(?:지난|저번)\s*주|지난달|전\s*달)\s*(?:보다|대비|에?\s*비해서?|(?:과|와|이랑|랑|하고)?\s*비교(?:해서|하면|해)?)"
+    m = re.search(than, q)
+    if not m or re.search(rf"{GEN}|{YEARLY}|예측|전망|예상|평소", q):
+        return q
+    rest = re.sub(r"(?:요즘|요새|최근|지금)(?:에는|에|은|는|이|가)?", " ", re.sub(than, " ", q))
+    if SCAN.search(rest) or re.search("|".join(HOLIDAY), rest):
+        return q
+    if "주" in m[1]:
+        a, b = today - timedelta(days=today.weekday()), today
+        then = _span(a - timedelta(days=7), b - timedelta(days=7))
+    elif "달" in m[1]:
+        a, b = today.replace(day=1), today
+        end = a - timedelta(days=1)
+        then = _span(end.replace(day=1), end)
+    else:
+        a = b = today
+        then = str(today - timedelta(days=1 if m[1] == "어제" else 2))
+    return f"{_span(a, b)} 비교 {then} {rest}"
+
+
 def _groups(q, x):
     """「무슨 요일」 「월별」처럼 갈래를 묻는데 때를 말하지 않았으면, 자료가 온전한(300일 이상) 가장 최근 해로."""
     from .analyses import asked_group
@@ -126,6 +149,7 @@ def plain(q, today, demand, smp):
     q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간))", last_year, q)
 
     q = _than_last_year(q, last)
+    q = _than_before(q, today)
     q = _groups(q, x)
 
     # 올여름 · 올겨울. 1~2월에 말하는 올겨울은 지난 12월부터다
@@ -202,7 +226,7 @@ def plain(q, today, demand, smp):
 
 # 계획기의 NOUN · VERB에 더해 알아듣는 말
 MORE = (r"퍼센트|계절별|계절|비해서|비해|월별|이렇게|그렇게|이만큼|그만큼|편(?:이|인)?|갈수록|실제|흐름|역대|기록|폭염|한파|무더위|한여름|한겨울|점점|계속|아직|벌써|거의|혹시|대략|대충|잘|좀|딱|"
-        r"(?:같아|같은|같|뭐로|뭘로|뭔|돌렸|돌리|돌아|떨어지|떨어진|떨어졌|커|작아|싸지|싸졌|비싸지|비싸졌|오를|내릴|줄어|늘어|추워|더워|추워지|더워지|괜찮|이랬|그랬|찍|넘|걸리|들었|드는|들어)\w*")
+        r"(?:같아|같은|같|뭐로|뭘로|뭔|돌렸|돌리|돌려|돌아|떨어지|떨어진|떨어졌|커|작아|싸지|싸졌|비싸지|비싸졌|오를|내릴|줄어|늘어|추워|더워|추워지|더워지|괜찮|이랬|그랬|찍|넘|걸리|들었|드는|들어)\w*")
 
 
 def not_ours(q):

@@ -1,5 +1,6 @@
 """공개 화면을 써 보며 물은 것과 다르게 답한 질문들. 고친 뒤 다시 어긋나지 않게 둔다."""
 
+import json
 import unittest
 from dataclasses import replace
 from datetime import date, timedelta
@@ -167,6 +168,61 @@ class AskedTest(unittest.TestCase):
     def test_than_last_year_starts_from_now(self):
         head = self.answer("작년보다 이번 겨울 전기 많이 써?")["한줄"]
         self.assertRegex(head, r"^12월.*2025년 12월보다 평균")
+
+    def test_than_the_week_before(self):
+        """「지난주보다」만 말하면 이번 주를 지난주의 같은 요일들과 견준다. 지난주 값만 말하지 않는다."""
+        d, day = replace(self.data), date(2026, 12, 23)  # 수요일
+        x = pd.Series(50000.0, index=pd.date_range("2026-12-14", "2026-12-23 23:00", freq="h"))
+        x["2026-12-21":] = 55000
+        x["2026-12-17":"2026-12-20"] = 90000  # 아직 견줄 수 없는 요일
+        d.demand = x
+        d.smp = pd.DataFrame({"SMP": x / 500, "예측수요": x})
+        self.assertIn("평균 10.0%(5,000MW) 더 썼습니다", web.reply("전기 지난주보다 많이 써?", d, day)["한줄"])
+        self.assertIn("평균 10.00원/kWh 비쌌습니다", web.reply("전기 도매가격 지난주보다 올랐어?", d, day)["한줄"])
+        self.assertIn("오늘은 어제보다 평균 0.0%", web.reply("어제보다 전기 많이 써?", d, day)["한줄"])
+        self.assertIn("11월에는 수요 자료가 없어 견주지 못했습니다", web.reply("지난달보다 전기 많이 썼어?", d, day)["답"])
+
+    def test_two_months_are_of_the_same_year(self):
+        """올해 11월 자료가 없을 때 작년 11월을 올해 12월과 견주지 않는다."""
+        x = self.data.demand
+        d = replace(self.data, demand=x[(x.index < "2026-11-01") | (x.index >= "2026-12-01")])
+        self.assertIn("2025년 11월에는 2025년 12월보다", web.reply("11월이랑 12월 전기 어느 쪽이 많아?", d, TODAY)["한줄"])
+
+    def test_this_weekend_is_what_is_left(self):
+        d = replace(self.data, demand=self.data.demand[:"2025-12-31"])
+        for day in (date(2026, 12, 26), date(2026, 12, 27)):
+            r = web.reply("이번 주말 전기 사용량 예상", d, day)
+            self.assertNotIn("요약", r.get("읽은 뜻", ""), day)
+
+    def test_price_and_deals_of_a_place(self):
+        n = json.loads(json.dumps(NATION))
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        self.assertTrue(say("부평구 아파트 평균 가격").startswith("부평구 아파트는 1㎡에 535만 원입니다"))
+        self.assertIn("전세금이 얼마인지는 아직", say("3억 전세 가능한 동네"))
+        n["인천"]["구"][0] |= {"84㎡(만원)": 45000, "1년 거래": 300}
+        n["인천"]["동"][0] |= {"전세 84㎡(만원)": 42000, "거래": 3061}
+        n["인천"]["동"][1] |= {"전세 84㎡(만원)": 29000}
+        self.assertTrue(say("부평구 집 얼마야").startswith("부평구 아파트는 84㎡ 안팎의 가운데값이 4억 5,000만 원입니다"))
+        self.assertTrue(say("부평구 아파트 얼마나 올랐어?").startswith("부평구 아파트값은 1년 사이"))
+        self.assertIn("2곳 가운데 1곳입니다. 비싼 곳부터 서해구 청라동(2억 9,000만 원)", say("3억 전세 가능한 동네"))
+        self.assertTrue(say("송도 전세 얼마야").startswith("연수구 송도동 아파트 전세금은 84㎡ 안팎의 가운데값이 4억 2,000만 원"))
+        self.assertIn("가장 많은 동은 연수구 송도동(3,061건)", say("인천에서 거래 제일 많은 동네"))
+        self.assertIn("가장 많은 구는 부평구(300건)", say("인천 거래량 많은 구"))
+        self.assertIn("100건 팔렸습니다. 인천의 구 2곳 가운데 2번째로", say("남동구 거래 많아?"))
+        self.assertNotIn("건)", say("실거래가 많이 오른 동네"))
+        self.assertIn("「거래량」", say("인천 아파트 거래량 늘었어?"))
+
+    def test_big_moves_of_the_market(self):
+        days = pd.bdate_range("2024-01-01", "2024-06-28")
+        s = pd.Series(100.0, index=days)
+        s["2024-03-13":] = 80
+        s["2024-05-15":] = 92
+        x = market.state(s)
+        m = {"market": {"지수": {"코스피": x | market.moves(s), "코스닥": x}}}
+        self.assertIn("하루에 가장 많이 내린 날은 2024-03-13입니다. 20.00% 내려 80.00으로", money.reply("주식 언제 제일 많이 떨어졌어?", m)["답"])
+        self.assertIn("하루에 가장 많이 오른 날은 2024-05-15입니다. 15.00% 올라", money.reply("코스피 제일 많이 오른 날", m)["답"])
+        self.assertIn("한 달에 가장 많이 내린 때는 2024년 3월", money.reply("코스닥 폭락한 날", m)["답"])  # 예전 자료
+        self.assertTrue(money.reply("코스피 어제 올랐어?", m)["답"].startswith("가장 최근 거래일인 2024-06-28에 코스피는"))
 
     def test_hello_and_thanks(self):
         for q in ("안녕하세요 처음인데요", "안녕 반가워", "고마워", "감사해요 잘 봤어요"):
