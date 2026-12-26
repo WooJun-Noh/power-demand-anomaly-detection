@@ -1,0 +1,149 @@
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from part5_money import market, realty, realty_fetch as rf, stock_rules as sr  # noqa: E402
+
+ITEM = ("<item><aptNm>가</aptNm><buildYear>2010</buildYear><cdealType>{c}</cdealType><dealAmount>50,000</dealAmount>"
+        "<dealDay>3</dealDay><dealMonth>{m}</dealMonth><dealYear>{y}</dealYear><dealingGbn>중개거래</dealingGbn>"
+        "<deposit>30,000</deposit><monthlyRent>0</monthlyRent><contractType>신규</contractType>"
+        "<excluUseAr>84.9</excluUseAr><floor>7</floor><jibun>1</jibun><umdNm>나동</umdNm></item>")
+
+
+def xml(items, total=None, code="000"):
+    return (f"<response><header><resultCode>{code}</resultCode><resultMsg>OK</resultMsg></header><body><items>"
+            f"{''.join(items)}</items><totalCount>{len(items) if total is None else total}</totalCount></body></response>")
+
+
+def one(params, c=""):
+    ym = params["DEAL_YMD"]
+    return ITEM.format(c=c, y=ym[:4], m=int(ym[4:]))
+
+
+class FetchTest(unittest.TestCase):
+    def test_pages_are_joined_and_short_months_fail(self):
+        df = rf.month("sale", "1", "202501", "k", lambda u, p: xml([one(p)], total=3))
+        self.assertEqual((len(df), df.iloc[0]["price"], df.iloc[0]["ymd"]), (3, "50000", "20250103"))
+        with self.assertRaises(RuntimeError):
+            rf.month("sale", "1", "202501", "k", lambda u, p: xml([one(p)] if p["pageNo"] == 1 else [], total=3))
+
+    def test_refusal_stops_and_key_is_hidden(self):
+        calls = []
+
+        def get(u, p):
+            calls.append(1)
+            return "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMIT</returnAuthMsg>" \
+                   "<returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>"
+        with tempfile.TemporaryDirectory() as t:
+            failed = rf.update(t, ["1", "2"], "k", date(2026, 12, 26), get, workers=1)
+        self.assertEqual((len(calls), len(failed)), (2, 2))
+        self.assertNotIn("a+b", rf.scrub("x serviceKey=a%2Bb&y a+b", "a+b"))
+
+    def test_update_refetches_recent_months_without_doubling(self):
+        with tempfile.TemporaryDirectory() as t:
+            seen = []
+
+            def get(u, p):
+                seen.append(p["DEAL_YMD"])
+                return xml([one(p)])
+            self.assertEqual(rf.update(t, ["1"], "k", date(2026, 12, 26), get), [])
+            n = len(rf.read(t, "sale", "1"))
+            self.assertEqual(n, 252)  # 2006-01 ~ 2026-12
+            seen.clear()
+            rf.update(t, ["1"], "k", date(2026, 12, 27), get)
+            self.assertEqual(sorted(set(seen)), ["202609", "202610", "202611", "202612"])
+            self.assertEqual(len(rf.read(t, "sale", "1")), n)
+
+
+def fake(growth=0.01, n_units=60, months=120, seed=0):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for m in range(months):
+        # 뒤로 갈수록 비싼 단지가 더 많이 팔린다 — 평균만 보면 실제보다 많이 오른 것처럼 보인다
+        for u in rng.choice(n_units, 30, p=(w := np.exp(np.arange(n_units) * m / 3000)) / w.sum()):
+            rows.append((f"1|나동|{u}|가|84", pd.Period("2015-01", "M") + m,
+                         20000 * (1 + u / 20) * np.exp(growth * m + rng.normal(0, 0.03))))
+    d = pd.DataFrame(rows, columns=["unit", "month", "won"])
+    return d.assign(code="1", dong="나동", apt="가", m2=84.0, built="2010", floor="5", day=d["month"].dt.to_timestamp())
+
+
+class RealtyTest(unittest.TestCase):
+    def test_index_recovers_growth_despite_mix_shift(self):
+        d = fake()
+        s = realty.index(d)
+        self.assertAlmostEqual(np.log(s.iloc[-1] / s.iloc[0]), 0.01 * 119, delta=0.03)
+        self.assertAlmostEqual(realty.change(s, 12), (np.exp(0.12) - 1) * 100, delta=1.5)
+
+    def test_buy_tax_steps(self):
+        np.testing.assert_allclose(realty.buy_tax([50000, 75000, 120000]) * 100, [1.1, 2.2, 3.3])
+
+    def test_flat_prices_make_buying_lose_and_boom_wins(self):
+        for g, better in ((0.0, False), (0.01, True)):
+            s = fake(g)
+            b = realty.buy_or_rent(s, s.assign(won=s["won"] * 0.6), 4, 0.03)
+            self.assertGreater(len(b), 50)
+            self.assertEqual(bool(b["차이"].median() > 0), better)
+
+    def test_buy_or_rent_by_hand(self):
+        q = lambda p: pd.Period(p, "M")  # noqa: E731
+        f = lambda rows: pd.DataFrame([{"unit": "u", "month": q(m), "day": q(m).to_timestamp(), "won": w}  # noqa: E731
+                                       for m, w in rows])
+        b = realty.buy_or_rent(f([("2015-01", 10000), ("2017-01", 12000)]), f([("2015-01", 6000)]), 2, 0.0)
+        start = 10000 * (1 + 0.011 + realty.FEE_SALE)
+        rentside = start - 6000 * realty.FEE_RENT + 2 * 10000 * (realty.HOLD_TAX + realty.FIX)
+        self.assertAlmostEqual(b["차이"].iloc[0], (12000 * (1 - realty.FEE_SALE) - rentside) / 100, places=6)
+
+    def test_persistence_is_near_zero_for_noise(self):
+        rng, rows = np.random.default_rng(3), []
+        for dong in range(30):
+            for u in range(8):
+                for m in range(0, 96, 3):
+                    rows.append((f"1|{dong}동|{u}|가|84", pd.Period("2015-01", "M") + m, 30000 * np.exp(rng.normal(0, 0.05))))
+        d = pd.DataFrame(rows, columns=["unit", "month", "won"])
+        p = realty.persistence(d.assign(day=d["month"].dt.to_timestamp()))
+        self.assertLess(abs(p["상관"].mean()), 0.12)
+
+
+class StockTest(unittest.TestCase):
+    def test_run_costs_and_tax(self):
+        w, n = sr.run([0.1, 0.1], [True, True], [0, 0], cost=0.01, tax=0.2)
+        gross = 0.99 * 1.21 * 0.99
+        self.assertAlmostEqual(w, gross - 0.2 * (gross - 0.99))
+        self.assertEqual(n, 1)
+        self.assertAlmostEqual(sr.run([0.5, 0.5], [False, False], [0.01, 0.01])[0], 1.01 ** 2)
+
+    def test_signal_does_not_see_the_future(self):
+        idx = pd.date_range("2000-01-01", periods=60, freq="MS")
+        d = pd.DataFrame({"주가": np.linspace(100, 160, 60), "배당": 0.0, "물가": 100.0, "장기금리": 3.0}, index=idx)
+        e = d.copy()
+        e.loc[idx[50]:, "주가"] = 1.0
+        a = sr.compare(d, "2002-01", idx[49])
+        b = sr.compare(e, "2002-01", idx[49])
+        pd.testing.assert_frame_equal(a, b)
+
+    def test_market_state_and_rules(self):
+        days = pd.bdate_range("2020-01-02", "2026-12-24")
+
+        def get(url, p):
+            rows = [{"idxNm": "코스피", "basDt": f"{d:%Y%m%d}", "clpr": str(1000 + i)} for i, d in enumerate(days)]
+            n, k = p["numOfRows"], p["pageNo"]
+            return {"response": {"header": {"resultCode": "00"}, "body": {
+                "totalCount": len(rows), "items": {"item": rows[(k - 1) * n:k * n]}}}}
+        s = market.fetch("코스피", "k", get)
+        self.assertEqual(len(s), len(days))
+        st = market.state(s)
+        self.assertEqual((st["날"], st["최고에서(%)"]), ("2026-12-24", 0.0))
+        r = market.rules(s)
+        self.assertEqual(r["끝"], "2026-11")
+        self.assertGreater(r["사서 들고 있기"]["한 해(%)"], r["떨어지면 사기"]["한 해(%)"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,42 @@
+# 부동산 실거래가와 주가지수를 받아 정리한다(part5_money/).
+# 거래 원자료는 realty 브랜치에 커밋 하나로만 둔다(매번 덮어써 이력이 쌓이지 않게). 정리한 값은 data 브랜치 dashboard/에 낸다.
+# 포털에 안 닿는 실행기가 있어(collect.yml 설명 참고) 안 닿으면 새 실행기에서 세 번까지 한다.
+
+name: money
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "all · realty · market · probe(지역 코드 확인)"
+        required: true
+        default: "all"
+      region:
+        description: "부동산 지역"
+        required: true
+        default: "인천"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: money
+  cancel-in-progress: false
+
+jobs:
+  try1:
+    uses: ./.github/workflows/money-run.yml
+    with: { mode: "${{ inputs.mode }}", region: "${{ inputs.region }}" }
+    secrets: inherit
+  try2:
+    needs: try1
+    if: needs.try1.outputs.blocked == 'true'
+    uses: ./.github/workflows/money-run.yml
+    with: { mode: "${{ inputs.mode }}", region: "${{ inputs.region }}" }
+    secrets: inherit
+  try3:
+    needs: try2
+    if: needs.try2.outputs.blocked == 'true'
+    uses: ./.github/workflows/money-run.yml
+    with: { mode: "${{ inputs.mode }}", region: "${{ inputs.region }}", last: true }
+    secrets: inherit
