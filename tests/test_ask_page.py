@@ -33,6 +33,9 @@ def full():
     d.smp = pd.concat([data_mod.load_smp_history(), d.smp])
     d.price_model = pd.Series(100.0 + pd.RangeIndex(24), pd.date_range("2026-12-27", periods=24, freq="h"))
     d.model = pd.Series(60000.0 + idx[-24:].hour, idx[-24:])
+    d.outlook = pd.DataFrame({"기온": [2.0, -1.0, 0, 1, 3, 4, 5], "폭": [1.3, 1.3, 1.6, 1.9, 2.2, 2.6, 3.0]}, index=pd.date_range("2026-12-26", periods=7))
+    at = pd.MultiIndex.from_product([pd.date_range("2026-12-20", "2026-12-25"), ["서울", "대관령"]])
+    d.spots = pd.DataFrame({"일조": 5.0, "기온": [1.0, -4] * 6, "최저": -8.0, "최고": 9.0, "강수": 0.0, "눈": None}, index=at, dtype=float)
     return d
 
 
@@ -76,7 +79,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(web.reply("연수구 집값", d, TODAY)["알림"], "")
 
     def test_first_visitor_questions(self):
-        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨에 답하고, 예보는 없다고 한다."""
+        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨와 기온 예상에 답하고, 비 예보는 없다고 한다."""
         d = full()
         d.money = money()
         for q, want in (("안녕", "물어보실 수 있습니다"), ("뭐 물어볼 수 있어?", "물어보실 수 있습니다"), ("SMP가 뭐야?", "발전소가"), ("코스피가 뭐야", "유가증권시장"),
@@ -85,11 +88,11 @@ class PageTest(unittest.TestCase):
             r = web.reply(q, d, TODAY)
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
-        r = web.reply("내일 추워?", d, TODAY)
+        r = web.reply("내일 비 와?", d, TODAY)
         self.assertFalse(r["됨"])
         self.assertIn("예보", r["답"])
         self.assertTrue(r["예시"])
-        self.assertFalse(web.reply("어제 서울 날씨", d, TODAY)["됨"])
+        self.assertTrue(web.reply("어제 서울 날씨", d, TODAY)["됨"])
 
     def test_number_particle(self):
         self.assertEqual([ro(x) for x in ("740.53", "740.51", "4,000.50", "5,223.44")], ["740.53으로", "740.51로", "4,000.50으로", "5,223.44로"])

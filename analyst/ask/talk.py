@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import spots, words
+from . import ahead, spots, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -30,7 +30,62 @@ PAIR = r"비교|보다|비해|대비|차이"
 WEATHER = r"날씨|기온|온도|추[워운웠울]|춥|더[워운웠울]|덥|일조|햇[빛볕]"
 OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광"
 AHEAD = r"내일|낼|모레|글피|다음|이번\s*주말|앞으로|예보|[추더]울까|올까|(?:추워|더워)질"
-NO_FORECAST = "날씨 예보는 모으지 않습니다. 지나간 날의 기온, 햇빛이 난 시간, 비와 눈만 있습니다."
+NO_FORECAST = "비와 눈의 예보는 모으지 않습니다. 앞날의 날씨는 전국 평균기온만 엿새 뒤까지 답합니다. 예: 「내일 추워?」"
+
+
+def outlook(question, data, today):
+    """오늘부터 엿새 뒤까지의 전국 평균기온. 앞날을 묻지 않았거나 예상이 없으면 None."""
+    if not re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도", question) or re.search(OTHER, question):
+        return None
+    t = data.outlook[data.outlook.index >= pd.Timestamp(today)] if len(data.outlook) else data.outlook
+    q = words.spell(question)
+    q = re.sub(r"이번\s*주말", "오늘", q) if today.weekday() == 6 else q  # 일요일에 말하는 이번 주말은 오늘만 남았다
+    if re.search(AHEAD, q) or re.search(r"\d\s*월\s*\d+\s*일", q) and not re.search(r"[웠었였했]", q):
+        q = re.sub(r"예보", " ", q) + " 예상"
+        q = q if ahead.find(q, today) or re.search(r"오늘|\d\s*월", q) else "앞으로 " + q
+    got = ahead.find(q, today)
+    a, b, rest = got or (today, today, q)
+    if got and re.search(r"오늘", rest) and not re.search(PAIR, rest):
+        a = today
+    if not got and not (re.search(r"오늘|지금|현재", q) and not re.search(PAIR + "|최저|최고", q) and len(t) and t.index[0].date() == today):
+        return {"됨": False, "답": NO_FORECAST} if re.search(AHEAD, q) else None
+    said, rest = spots.find(rest, spots.names(data))
+    from .planner import cannot
+    why = cannot(re.sub(r"예보|따뜻\S*|따듯\S*|몇\s*도\S*|지금|현재|추울까\S*|더울까\S*|추워\S*|더워\S*", " ", rest))
+    if why:
+        return None if not got else {"됨": False, "답": NO_FORECAST if re.search(rf"{RAIN}|{spots.ALONE}", rest) else why}
+    d = t[str(a):str(b)] if len(t) else t
+    if d.empty:
+        return {"됨": False, "답": f"그날의 기온 예상은 아직 없습니다. {t.index[0]:%Y-%m-%d}부터 {t.index[-1]:%Y-%m-%d}까지 있습니다." if len(t) else "오늘 받은 날씨 예보가 아직 없습니다. 하루에 한 번, 자정이 지나 새로 받습니다."}
+    lead = f"{said[0][0]}만의 예보는 없어 전국 평균으로 답합니다. " if said else ""
+    real = data.weather["기온"].dropna()
+    known = pd.concat([real[real.index < t.index[0]].tail(1), t["기온"]])
+    if len(d) == 1:
+        day, v, wide = d.index[0], d["기온"].iloc[0], d["폭"].iloc[0]
+        text = f"{day:%Y-%m-%d} 전국 평균기온은 {v:.1f}°C쯤으로 예상합니다."
+        if known.index[0] < day:
+            base = known[known.index < day].index[-1] if a > today else known.index[0]
+            gap = v - known[base]
+            text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
+        past = real.get(pd.Timestamp(_last_year(day)))
+        text += f" 작년 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
+        text += f" 지난해로 시험했을 때 열에 아홉은 {wide:.1f}°C 안에서 맞았습니다."
+    else:
+        low, high = d["기온"].idxmin(), d["기온"].idxmax()
+        ends = [f"가장 추울 날은 {low:%Y-%m-%d}({d['기온'].min():.1f}°C)", f"가장 따뜻할 날은 {high:%Y-%m-%d}({d['기온'].max():.1f}°C)"]
+        ends = ends[::-1] if re.search(r"더[워운웠울]|덥|따뜻|따듯", question) else ends
+        text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}로 예상합니다. {ends[1]}입니다. 전국 하루 평균기온이고, 뒷날일수록 덜 맞습니다. "
+                f"지난해로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 안에서 맞았습니다.")
+        if b > d.index[-1].date():
+            text += " 그 뒤의 날은 아직 예상이 없습니다."
+    chart = {"꼴": "선", "제목": "전국 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "y": [round(float(x), 1) for x in t["기온"]]}]}
+    return _ok(lead + text, f"기온 예상 {a}" + (f"~{b}" if b != a else ""), ["어제 날씨 어땠어?", "내일 전기 얼마나 쓸까?"], 그래프=[chart] if len(t) > 2 else [],
+               메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
+
+
+def _last_year(day):
+    from .planner import _year_back
+    return _year_back(day.date())
 
 
 def _ok(text, read, asks=(), **more):
@@ -199,4 +254,4 @@ def reply(question, data, today):
     for name, text, asks in TERMS:
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
-    return spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return outlook(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

@@ -8,6 +8,7 @@
 
 data 브랜치 forecast/week/ 에 남긴다.
 - <만든 날>.csv: 내일부터 엿새의 시간별 예측. 한 번 만들면 고치지 않는다
+- ../weather/<만든 날>.csv: 그때 본 내일부터 엿새의 날씨 예보(fetch_gfs의 칸). 기온 예상(outlook.py)이 읽는다
 - scores.csv: 하루가 다 지난 예측의 채점
 
     python part4_forecast/week_ahead.py --store store [--date 2026-12-26]
@@ -135,10 +136,13 @@ def main():
     folder = args.store / "forecast" / "week"
     folder.mkdir(parents=True, exist_ok=True)
     recent = collected.load_demand(args.store)
-    path = folder / f"{day:%Y-%m-%d}.csv"
-    if not path.exists():
+    path, seen = folder / f"{day:%Y-%m-%d}.csv", args.store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv"
+    if not path.exists() or not seen.exists():
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         weather = fetch_gfs.later(day - pd.Timedelta(days=1), DAYS)
+        seen.parent.mkdir(exist_ok=True)
+        pd.DataFrame(weather.values(), index=[day + pd.Timedelta(days=a - 1) for a in weather]).to_csv(seen, index_label="날짜", encoding="utf-8")
+    if not path.exists():
         x, gfs = live.known(recent, args.store / "forecast" / "gfs.csv")
         predict(x, gfs, weather, day).to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name}")
