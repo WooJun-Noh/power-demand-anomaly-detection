@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import llm, words
+from . import ahead, llm, words
 from .analyses import KINDS
 
 SCHEMA = {
@@ -192,7 +192,7 @@ DOMAIN = r"평일|주말|수요|평소|덥|더운|추운|추웠|전력|전기|�
 CANNOT = [  # (꼴, 못 하는 까닭). 새 분석을 KINDS · RUN에 더하면 여기서 그 낱말을 빼고 NOUN에 넣는다
     (r"집값|전세|월세|매매|부동산|아파트\s*(?:값|가격|시세)|코스피|코스닥|증시|주가|주식", "집값과 주식은 전력과 함께 묻지 말고 따로 물어보십시오."),
     (r"내년|내후년|다음\s*(?:주|달|해|분기|계절)|모레|글피|앞으로|미래|\d+\s*(?:년|달|개월|주|일)\s*(?:뒤|후)",
-     "내일 이후는 예측하지 않습니다. 수요 예측은 그날 하루치만, 자정이 지난 뒤에 만듭니다."),
+     "앞날은 전력수요를 엿새 뒤까지, 도매가격(SMP)을 내일까지만 예측합니다. 예: 「모레 전기 얼마나 쓸까」"),
     (r"서울|부산|대구|인천|광주|(?<!최)대전|울산|세종|경기도|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주|수도권|지역별|시도별|도시별",
      "자료가 전국을 합친 값이라 지역별로는 답할 수 없습니다."),
     (r"(?:우리|내|저희)\s*(?:집|공장|회사|건물|가게|사무실)|아파트|가정용|주택용|일반용|산업용|농사용|업종별|용도별|가구당|1인당|(?:공장|건물|병원|학교|회사)(?:의|은|는|이|가)?\s",
@@ -217,7 +217,7 @@ NOUN = (r"전국|우리\s*나라|한국|국내|전력\s*거래소|거래소|전�
         r"봄|여름|가을|겨울|날|달|주|해|때|시|월|일|년|쯤|점|중|더|덜|좀|왜|뭐|몇|것|거|게|수|한|두|번|순|값|설|첫|그|이|저|전|후|안")
 VERB = (r"(?:쓰|쓴|썼|써|쓸|쓰이|벗어|달랐|달라|다르|다른|튀|튄|비싸|비싼|비쌌|비쌀|싸|싼|쌌|맞|틀리|틀렸|틀린|빗나|많|적(?!자|금)|높|낮|크|큰|컸|작|늘|줄|덥|더운|더웠|더울|춥|추운|추웠|추울|"
         r"어느|어떤|어떻|어땠|어때|무엇|무슨|얼마|언제|알려|알고|보여|말해|궁금|있|없|했|되|됐|된|나오|나왔|나온|나는|차지|비슷|심했|심한|오르|올랐|내리|내렸|떨어|만들|만든|줘|줬|주었|주나|주는|주세|이상한|이상하|하는|하나|하면|하고|하지|해줘|해봐|해서|해요|해주|할까|할지|한가|한지|부탁|변하|변한|변했|바뀌|바뀐|바뀌었|미치|미쳤|생기|생겼|생긴|움직|나뉘|보이|봐|보면|본)\w*")
-PART = (r"에서는|에서|에는|에도|에|으로는|으로|로는|로|부터|까지|이랑|랑|하고|보다|처럼|마다|만|도|은|는|이|가|을|를|의|과|와|야|나|요|이야|이에요|예요|인가요|인가|인지|입니까|이었어|였어|였나|이었나|였지|별|대|들|간|째|때")
+PART = (r"에서는|에서|에는|엔|에도|에|으로는|으로|로는|로|부터|까지|이랑|랑|하고|보다|처럼|마다|만|도|은|는|이|가|을|를|의|과|와|야|나|요|이야|이에요|예요|인가요|인가|인지|입니까|이었어|였어|였나|이었나|였지|별|대|들|간|째|때")
 KNOWN = re.compile(f"(?:{NOUN}|{VERB}|{PART}|{words.MORE}|\\d+)+")
 
 
@@ -250,9 +250,30 @@ class RulePlanner:
     """키 없이 도는 계획기 — 낱말로 분석을 고르고 날짜 꼴로 기간을 뽑는다. 지금 프로그램의 본 경로."""
     name = "규칙"
 
+    def coming(self, question, data, today):
+        """내일부터의 수요를 물으면 그 계획, 아니면 None."""
+        got = len(data.week) and ahead.find(words.spell(question), today)
+        if not got:
+            return None
+        a, b, rest = got
+        rest = words.plain(rest, today, data.demand.dropna(), data.smp["SMP"].dropna())
+        if re.search(f"{PRICE}|{GEN}|(?:전기|전력)\\s*(?:값|세|료)|날씨|기온|온도|일조|햇|더위|추위|덥|더[운울워]|춥|추[운울워]|이상|평소|특이", rest):
+            return None
+        why = cannot(rest)
+        if why:
+            return {"못_하는_이유": why}
+        steps = [("며칠예측", a, b)]
+        if "오늘" in rest and len(data.model) and data.model.index.max().date() == today:
+            steps.insert(0, ("예측", today, today))
+        return {"답할_수_있음": True, "못_하는_이유": "",
+                "분석": [{"종류": k, "시작": str(x), "끝": str(y), "비교_시작": "", "비교_끝": ""} for k, x, y in steps]}
+
     def plan(self, question, data, today):
         q = words.plain(question, today, data.demand.dropna(), data.smp["SMP"].dropna())
         no = {"이해": question, "답할_수_있음": False, "분석": []}
+        coming = self.coming(question, data, today)
+        if coming:
+            return no | coming
         why = cannot(question if words.not_ours(question) else q)
         if why:
             return no | {"못_하는_이유": why}
@@ -342,6 +363,8 @@ def _series(data, kind):
         return data.smp["SMP"].dropna()
     if kind == "가격예측":
         return data.price_model.dropna()
+    if kind == "며칠예측":
+        return data.week["예측"].dropna() if len(data.week) else pd.Series(dtype=float)
     if kind == "발전원":
         return data.gen.sum(axis=1, min_count=1).dropna()
     if kind == "예측":
@@ -356,7 +379,7 @@ def span(data, kind):
     return (s.index.min().date(), s.index.max().date()) if len(s) else None
 
 
-WHAT = {"가격": "SMP", "가격예측": "SMP 예측", "예측": "예측 · 실제 수요", "발전원": "발전원별 발전량"}
+WHAT = {"가격": "SMP", "가격예측": "SMP 예측", "예측": "예측 · 실제 수요", "며칠예측": "앞날의 수요 예측", "발전원": "발전원별 발전량"}
 
 
 def no_data(plan, data):

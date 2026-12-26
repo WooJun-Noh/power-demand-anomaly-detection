@@ -18,7 +18,7 @@ import pandas as pd
 from . import alert, store
 from .dashboard import _num, forecast
 from .sources.base import now_kst
-from part4_forecast import update_today
+from part4_forecast import update_today, week_top
 
 NOON = (11, 13)  # 마지막 값이 이 시각일 때 처음 고친 예측을 채점용으로 남긴다
 
@@ -99,6 +99,15 @@ def score_noon(root, demand):
     return s
 
 
+def week(root, now):
+    """내일부터의 [날짜, 최대, 그 시각, 범위 아래, 위]. 지난 날은 뺀다."""
+    w = week_top.latest(root)
+    if w.empty:
+        return []
+    top = week_top.top_days(w)
+    return [[f"{d:%Y-%m-%d}", _num(r["최대"]), int(r["시"]), _num(r["아래"]), _num(r["위"])] for d, r in top.iterrows() if d.date() > now.date()]
+
+
 def money(root):
     """part5_money가 낸 요약에서 첫 화면에 실을 값만: 인천 집값과 코스피 · 코스닥. 없는 것은 None."""
     folder = Path(root) / "dashboard"
@@ -117,6 +126,7 @@ def build(root, now):
             "수요": demand_now(demand), "예측": forecast(root, demand, smp["예측수요"], n=1),
             "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
             "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
+            "앞으로": week(root, now),
             "어제": yesterday(root), "가격": prices(root, smp["SMP"]), **money(root)}
 
 

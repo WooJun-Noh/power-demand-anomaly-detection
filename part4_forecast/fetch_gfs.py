@@ -57,14 +57,14 @@ def city_mean(message: bytes) -> float:
     return sum(near) / len(near)
 
 
-def fields(run, hour) -> dict:
-    """예보 파일 하나에서 필요한 부분만 잘라 도시 평균을 낸다."""
+def fields(run, hour, more=0) -> dict:
+    """예보 파일 하나에서 필요한 부분만 잘라 도시 평균을 낸다. more를 주면 그만큼(시간) 더 뒤의 같은 시각을 본다."""
     want = {}
     if hour in TEMPS:
         want[":TMP:2 m above ground:"] = TEMPS[hour]
     if hour in SUNS:
         want[":DSWRF:surface:"] = SUNS[hour]
-    url = URL.format(d=run, h=hour)
+    url = URL.format(d=run, h=hour + more)
     lines = get(url + ".idx").decode().splitlines()
     out = {}
     for i, line in enumerate(lines):
@@ -87,6 +87,17 @@ def one_day(day) -> dict:
         print(f"{day:%Y-%m-%d} 건너뜀: {e}", file=sys.stderr)
         return {}
     return row
+
+
+def later(run, days=range(2, 8)) -> dict:
+    """run일 15시에 시작한 예보로 본 며칠 뒤의 날씨. {며칠 뒤: 칸별 값}. 하나라도 못 받으면 멈춘다."""
+    jobs = [(a, h) for a in days for h in sorted(set(TEMPS) | set(SUNS))]
+    with ThreadPoolExecutor(16) as ex:
+        got = list(ex.map(lambda j: fields(run, j[1], 24 * (j[0] - 1)), jobs))
+    out = {a: {} for a in days}
+    for (a, _), row in zip(jobs, got):
+        out[a].update(row)
+    return out
 
 
 def main(first, last, path):

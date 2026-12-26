@@ -1,0 +1,99 @@
+"""며칠 뒤 예측: 그때 모르는 수요가 힌트에 섞이지 않는지, 앞날을 묻는 말을 맞게 읽는지 본다."""
+
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "part4_forecast"))
+
+from analyst import today as home  # noqa: E402
+from analyst.ask import ahead, data, web  # noqa: E402
+from part4_forecast import week_top  # noqa: E402
+
+TODAY = date(2026, 12, 26)  # 토요일
+
+
+def week_frame(first="2026-12-27", days=6):
+    idx = pd.date_range(first, periods=24 * days, freq="h")
+    return pd.DataFrame({"예측": 60000 + idx.hour * 100.0 + (idx.day == 29) * 9000, "오차율(%)": 2.5, "최대 폭(%)": 5.0}, index=idx)
+
+
+class TableTest(unittest.TestCase):
+    def test_no_future_demand(self):
+        import week_ahead
+        rng = np.random.default_rng(0)
+        idx = pd.date_range("2025-03-01", "2025-05-31 23:00", freq="h")
+        x = pd.Series(rng.normal(60000, 5000, len(idx)), idx)
+        cols = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"]
+        days = pd.date_range("2025-03-01", "2025-05-31")
+        gfs = pd.DataFrame(rng.normal(10, 3, (len(days), len(cols))), days, cols)
+        target = pd.Timestamp("2025-05-20")
+        for a in week_ahead.DAYS:
+            known = target - pd.Timedelta(days=a)  # 이날까지의 수요와 하루 뒤 예보만 안다
+            y, near = x.copy(), gfs.copy()
+            y[known + pd.Timedelta(days=1):] = 1.0
+            near[known + pd.Timedelta(days=1):] = 99.0
+            one, two = (week_ahead.make_table(v, gfs, n, a).loc["2025-05-20"].drop(columns="수요") for v, n in ((x, gfs), (y, near)))
+            self.assertFalse(one.isna().any().any(), a)
+            pd.testing.assert_frame_equal(one, two)
+            self.assertEqual(one["어제 같은 시각"].iloc[5], x[known + pd.Timedelta(hours=5)])
+
+
+class ReadTest(unittest.TestCase):
+    def test_days(self):
+        d = lambda m, n: date(2027 if m == 1 else 2026, m, n)  # noqa: E731
+        for q, a, b in (("내일 수요", d(12, 27), d(12, 27)), ("내일모레 수요", d(12, 28), d(12, 28)), ("글피 수요", d(12, 29), d(12, 29)),
+                        ("다음 주 화요일 수요", d(12, 29), d(12, 29)), ("다음 주 수요", d(12, 28), d(1, 3)), ("사흘 뒤 수요", d(12, 29), d(12, 29)),
+                        ("앞으로 일주일 예측", d(12, 27), d(1, 2)), ("이번 주말 예측", d(12, 27), d(12, 27)), ("월요일에 얼마나 쓸까", d(12, 28), d(12, 28)),
+                        ("1월 1일 수요 예측", d(1, 1), d(1, 1)), ("다음 주 월요일이랑 화요일", d(12, 28), d(12, 29)), ("내일이랑 모레", d(12, 27), d(12, 28))):
+            self.assertEqual(ahead.find(q, TODAY)[:2], (a, b), q)
+
+    def test_past_is_not_ahead(self):
+        for q in ("이번 주 수요 지난주보다 늘었어?", "월요일 평균 수요", "12월 25일 수요 예측", "어제 수요", "지난주 화요일 수요", "2025년 12월 28일 예측", "다음 달 수요"):
+            self.assertIsNone(ahead.find(q, TODAY), q)
+
+
+class AnswerTest(unittest.TestCase):
+    def setUp(self):
+        self.data = data.load()
+        self.data.week = week_frame()
+
+    def test_answers(self):
+        r = web.reply("모레 저녁 7시 수요", self.data, TODAY)
+        self.assertTrue(r["답"].startswith("19시의 예측 값은 61,900MW입니다."), r["답"])
+        r = web.reply("다음 주에 전기 제일 많이 쓸 날은?", self.data, TODAY)
+        self.assertIn("12월 29일(화) 23시에 가장 많은 71,300MW", r["답"])
+        self.assertIn("~2027년 1월 1일", r["읽은 뜻"])  # 예측이 없는 날은 뺀다
+        self.assertEqual(r["그래프"][0]["제목"], "앞날의 전력수요 예측")
+
+    def test_refuses(self):
+        for q in ("열흘 뒤 수요", "모레 전기값", "내일 서울 수요", "모레 날씨", "다음 달 수요", "모레 비트코인"):
+            self.assertFalse(web.reply(q, self.data, TODAY)["됨"], q)
+
+    def test_pack(self):
+        got = data.unpack(data.pack(self.data)).week
+        pd.testing.assert_frame_equal(got, self.data.week, check_freq=False)
+
+
+class FileTest(unittest.TestCase):
+    def test_width_and_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "forecast" / "week"
+            folder.mkdir(parents=True)
+            week_frame()[["예측"]].rename(columns={"예측": "모델"}).to_csv(folder / "2026-12-26.csv", index_label="시각")
+            w = week_top.latest(tmp)
+            table = pd.read_csv(week_top.FILE, index_col="며칠 뒤")
+            self.assertEqual(w["최대 폭(%)"].iloc[0], table.at[2, "최대 폭(%)"])   # 자정에 본 내일은 이틀 뒤
+            self.assertEqual(w["최대 폭(%)"].iloc[-1], table.at[7, "최대 폭(%)"])
+            rows = home.week(tmp, pd.Timestamp("2026-12-28 09:00"))
+            self.assertEqual([r[0] for r in rows], ["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"])  # 지난 날과 오늘은 뺀다
+
+
+if __name__ == "__main__":
+    unittest.main()
