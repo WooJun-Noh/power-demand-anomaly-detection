@@ -33,6 +33,29 @@ class TestStore(unittest.TestCase):
         self.assertAlmostEqual(s[pd.Timestamp("2026-12-16 00:00")], 1027.5)
         self.assertTrue(pd.isna(s[pd.Timestamp("2026-12-16 01:00")]))
 
+    def test_missing_hours_filled_with_generation_total(self):
+        """수요가 빈 시간은 그날 발전량 합계로 메우고, 있는 시간과 수요를 하나도 못 받은 날은 그대로 둔다."""
+        d = self.root / "raw" / "kpx_today"
+        d.mkdir(parents=True)
+        items = [{"baseDatetime": f"2026121610{m:02d}00", "currPwrTot": 70000} for m in range(0, 60, 5)]
+        (d / "2026-12-16.json").write_text(json.dumps({"pages": [page(items)]}), encoding="utf-8")
+        g = self.root / "raw" / "kpx_gen"
+        g.mkdir(parents=True)
+        for day in ("20261215", "20261216"):
+            rows = [{"baseDatetime": f"{day}{h:02d}{m:02d}00", "fuelPwr1": 9, "fuelPwr8": 60000, "fuelPwrTot": 50000 + h}
+                    for h in (10, 11, 12) for m in range(0, 60, 5)][:-5]  # 12시는 7개뿐
+            (g / f"{day[:4]}-{day[4:6]}-{day[6:]}.jsonl").write_text(json.dumps({"date": day, "pages": [page(rows)]}) + "\n", encoding="utf-8")
+        s = store.load_demand(self.root)
+        self.assertEqual(list(s.index), [pd.Timestamp("2026-12-16 10:00"), pd.Timestamp("2026-12-16 11:00")])
+        self.assertEqual(list(s), [70000, 50011])  # 발전원을 더한 60,009가 아니라 합계
+
+    def test_with_history_fills_empty_hours(self):
+        idx = pd.date_range("2026-12-16", periods=24, freq="h")
+        now, old = pd.Series(1.0, index=idx), pd.Series(2.0, index=idx)
+        now.iloc[5] = float("nan")
+        x = store.with_history(now, old)
+        self.assertEqual((x.iloc[5], x.iloc[6]), (2.0, 1.0))
+
     def test_demand_drops_bad_rows_and_duplicates(self):
         items = [{"baseDatetime": f"2026121610{m:02d}00", "currPwrTot": 70000} for m in range(0, 60, 5)]
         items += [{"baseDatetime": "2026121610xx00", "currPwrTot": 1},      # 시각을 못 읽음

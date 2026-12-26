@@ -62,7 +62,12 @@ def load_demand(root):
     g = s.groupby(s.index.floor("h"))
     hourly = g.mean()
     hourly[g.count() < MIN_SAMPLES] = float("nan")
-    return hourly
+    # 수요 API는 하루 100번 한도 · 연결 실패로 저녁이 비는 날이 있고 지난 날은 다시 주지 않는다. 다음 날 받는 발전량의
+    # 합계(fuelPwrTot)가 같은 값이라 빈 시간을 메운다. 2026-12-16~23의 겹치는 158시간은 평균 차이 0.01%, 2023~2025년
+    # 연간 파일과는 스무여 날을 골라 견줘 하루 평균 0.5% 안이었다. 수요를 하나도 못 받은 날은 메우지 않는다.
+    total = load_gen_total(root)
+    total = total[total.index.normalize().isin(hourly.dropna().index.normalize())]
+    return hourly.dropna().combine_first(total).combine_first(hourly).sort_index()
 
 
 WEATHER = ["일조", "기온", "최저", "최고", "강수", "비온곳", "눈쌓인곳", "곳"]
@@ -130,9 +135,26 @@ def _when(it, day):
     return None
 
 
+def load_gen_total(root):
+    """시각(시간 단위) → 발전량 합계(fuelPwrTot, MW). 5분 값이 모자란 시간은 뺀다. 발전원 9개를 더한 값은 쓰지 않는다:
+    2025-12-19 16시~12-30 05시에는 신재생에 겹친 몫이 들어 합계보다 1,400MW쯤 컸고, 수요와 맞은 것은 합계였다."""
+    x = _gen_rows(root, ["fuelPwrTot"])
+    if x.empty:
+        return pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    s = x["fuelPwrTot"][lambda v: v > 0]
+    g = s.groupby(s.index.floor("h"))
+    return g.mean()[g.count() >= MIN_SAMPLES]
+
+
 def load_gen(root):
     """시각(시간 단위) → 발전원별 평균 출력(MW 가정). 자료가 없으면 빈 표."""
     from .sources.kpx_gen import FUELS
+    g = _gen_rows(root, list(FUELS)).rename(columns=FUELS)
+    return g if g.empty else g.groupby(g.index.floor("h")).mean()
+
+
+def _gen_rows(root, cols):
+    """raw/kpx_gen의 5분 줄에서 cols 칸만 읽은 표."""
     rows = {}
     for path in sorted((Path(root) / "raw" / "kpx_gen").glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -142,11 +164,10 @@ def load_gen(root):
                 for it in _items(page):
                     t = _when(it, day)
                     if t is not None:
-                        rows[t] = [_num(it.get(k)) for k in FUELS]
+                        rows[t] = [_num(it.get(k)) for k in cols]
     if not rows:
-        return pd.DataFrame(columns=list(FUELS.values()), dtype=float)
-    g = pd.DataFrame.from_dict(rows, orient="index", columns=list(FUELS.values())).sort_index()
-    return g.groupby(g.index.floor("h")).mean()
+        return pd.DataFrame(columns=cols, dtype=float)
+    return pd.DataFrame.from_dict(rows, orient="index", columns=cols).sort_index()
 
 
 def with_history(collected, history):
@@ -155,6 +176,6 @@ def with_history(collected, history):
         return collected
     if collected.empty:
         return history
-    s = pd.concat([history[~history.index.isin(collected.index)], collected]).sort_index()
+    s = collected.combine_first(history)  # 쌓인 자료의 빈 시간도 연간 파일에 있으면 채운다
     full = pd.date_range(s.index.min().floor("D"), s.index.max().floor("D") + pd.Timedelta(hours=23), freq="h")
     return s.reindex(full)
