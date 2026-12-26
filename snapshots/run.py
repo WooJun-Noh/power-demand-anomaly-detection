@@ -41,8 +41,8 @@ def collect(root, env, now=None, sources=SOURCES):
             continue
         try:
             rows, errors = src.fetch(key)
-            if not rows:
-                raise RuntimeError("0줄")
+            if not rows and (errors or not src.may_be_empty):
+                raise RuntimeError(errors[0] if errors else "0줄")
         except NotApproved as err:
             st["problem"] = str(err)
             print(f"{src.name}: {err}")
@@ -51,6 +51,12 @@ def collect(root, env, now=None, sources=SOURCES):
             st["problem"] = f"{type(err).__name__}: {err}"[:200]
             st["problem_at"] = t.isoformat(timespec="seconds")
             print(f"::warning::{src.name}: {st['problem']}")
+            continue
+        if rows:
+            st["last_rows"] = t.isoformat(timespec="seconds")
+        else:
+            st.update(last_ok=t.isoformat(timespec="seconds"), rows=0, bytes=0, problem="")
+            print(f"{src.name}: 0줄(닫힌 시간)")
             continue
         file = store.write(root, src, t, rows, errors)
         st.update(last_ok=t.isoformat(timespec="seconds"), rows=len(rows), bytes=file.stat().st_size,
@@ -68,6 +74,9 @@ def stale(status, now, sources=SOURCES, hours=6):
         st = status.get(s.name, {})
         if st.get("last_ok") and now - datetime.fromisoformat(st["last_ok"]) > timedelta(minutes=s.gap, hours=hours):
             out.append(f"- {s.title}: 마지막 {st['last_ok'][:16]} · {st.get('problem') or '까닭 모름'}")
+        elif s.may_be_empty and st.get("last_rows") and now - datetime.fromisoformat(st["last_rows"]) > timedelta(days=8):
+            # 가장 긴 연휴보다 오래 0줄이면 닫힌 것이 아니라 주소나 응답이 바뀐 것
+            out.append(f"- {s.title}: {st['last_rows'][:10]} 뒤로 줄곧 0줄")
     return out
 
 

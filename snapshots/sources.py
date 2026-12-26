@@ -114,6 +114,8 @@ def pages(path, params, key, size=1000, fetch=get, workers=1, timeout=30, short=
         url = f"{PORTAL}{path}?{q}"
         resp = parse(fetch(url, timeout) if fetch is get else fetch(url))
         code = find(resp, "resultCode")
+        if str(code) in ("3", "03", "K3"):  # NODATA. 창구나 출국장이 닫힌 때
+            return {"totalCount": 0}
         if code is not None and str(code) not in ("0", "00", "000", "K0"):
             raise RuntimeError(f"API 오류 {code} {find(resp, 'resultMsg')}")
         return resp
@@ -212,6 +214,29 @@ def bikes(key, fetch=get):
     return rows, errors
 
 
+def bank_queue(key, fetch=get):
+    """전 영업점이 한 번에 온다. 창구 목록이 영업점 안에 들어 있어 영업점 하나를 한 줄로 둔다."""
+    resp = parse(fetch(f"{PORTAL}B190021/totBrStateInq/gettotBrStateInq?{urllib.parse.urlencode({'serviceKey': key})}"))
+    rows = find(resp, "brcdList")
+    if rows is None:
+        raise RuntimeError(f"IBK 응답 {find(resp, 'tncd')} {find(resp, 'tncdCon')}")
+    return ([rows] if isinstance(rows, dict) else rows or []), []
+
+
+def departure(key, fetch=get):
+    """인천공항은 터미널마다 활용신청이 따로다. 한쪽만 되면 되는 쪽을 받는다."""
+    rows, errors = [], []
+    for terminal, path in (("T1", "statusOfDepartureCongestion/getDepartureCongestion"),
+                           ("T2", "statusOfDepartureCongestionT2/getDepartureCongestionT2")):
+        try:
+            rows += [{"terminal": terminal, **r} for r in pages(f"B551177/{path}", {"type": "json"}, key, 100, fetch)]
+        except (RuntimeError, ValueError, ET.ParseError) as err:
+            errors.append(err)
+    if len(errors) == 2:
+        raise errors[0]
+    return rows, [str(e) for e in errors]
+
+
 def simple(path, params, size=1000, **kw):
     return lambda key, fetch=get: (pages(path, params, key, size, fetch, **kw), [])
 
@@ -227,6 +252,7 @@ class Source:
     fetch: Callable = field(repr=False)
     key: str = "DATA_GO_KR_KEY"
     key_optional: bool = False
+    may_be_empty: bool = False  # 밤 · 휴일에 0줄이 정상인 자료. 0줄이면 파일 없이 받은 것으로만 친다
 
 
 D = "https://www.data.go.kr/data/%s/openapi.do"
@@ -245,6 +271,16 @@ SOURCES = [
            simple("B551178/airport-congestion/v1", {"type": "JSON"}, 100)),
     Source("airport_parking", "전국 공항 주차장 실시간", "한국공항공사", FREE, D % 15158681, 18,
            simple("B551178/parking-realtime-status/info", {"type": "JSON"}, 100)),
+    # 아래 다섯은 활용신청 전이라 실제 응답을 아직 못 봤다. 칸과 주소는 포털 명세 기준(2026-12-26)
+    Source("bank_queue", "기업은행 전 영업점 창구별 대기 손님", "중소기업은행", FREE, D % 15125567, 9, bank_queue, may_be_empty=True),
+    Source("office_queue", "전국 민원실 창구별 대기", "행정안전부 · 한국지역정보개발원", FREE, D % 15156872, 9,
+           simple("B551982/cso_v2/cso_realtime_v2", {"type": "JSON"}), may_be_empty=True),
+    Source("departure_queue", "인천공항 출국장별 대기 인원 · 시간", "인천국제공항공사", FREE, D % 15148225, 9, departure,
+           may_be_empty=True),
+    Source("library_seat", "전국 공공도서관 열람실 좌석", "행정안전부 · 한국지역정보개발원", FREE, D % 15142580, 28,
+           simple("B551982/plr_v3/rlt_rdrm_info_v3", {"type": "JSON"}), may_be_empty=True),
+    Source("locker", "역 · 관광지 공영 물품보관함 빈 칸", "행정안전부 · 한국지역정보개발원", FREE, D % 15142469, 28,
+           simple("B551982/psl_v3/locker_realtime_use_v3", {"type": "JSON"}), may_be_empty=True),
     # 53만 대 · 54쪽 · 쪽마다 12초쯤(2026-12-26). 오래 걸리므로 맨 뒤에 둔다
     Source("ev_charger", "전국 전기차 충전기 목록", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 7 * 1440 - 30,
            simple("B552584/EvCharger/getChargerInfo", {"dataType": "JSON"}, 9999, workers=4, timeout=90)),
