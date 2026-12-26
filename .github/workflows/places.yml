@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "population · work · stores 중 하나만(비우면 모두)"
+        description: "population · work · stores · link 중 하나만(비우면 모두)"
         required: false
 
 permissions:

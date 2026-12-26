@@ -3,6 +3,7 @@
     python -m places.run --root tables [--only population]
 
 <root>/population/<달>.csv.gz · stores/<달>.csv.gz · work/<달>.csv.gz · work_industry/<달>.csv.gz · dong_latest.csv.gz
+<root>/link/shares.csv.gz · link/lots/<시도 코드>.csv.gz (법정동과 행정동을 잇는 표, 가장 최근 상가 파일로만)
 원자료는 포털에서 다시 받을 수 있어 쌓지 않는다. 받은 파일 이름은 done.json에 남긴다.
 기록 화면은 누구나 보므로 줄 수만 찍는다.
 """
@@ -13,11 +14,12 @@ import json
 import re
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 import pandas as pd
 
-from . import portal, tables
+from . import link, portal, tables
 
 # 한 번에 받을 수: 포털에 부담을 주지 않게 나눠서 채운다. since보다 앞선 파일은 꼴이나 분류가 달라 받지 않는다
 POP = {"pk": "15097972", "limit": 12, "since": "20220101"}
@@ -112,6 +114,36 @@ def stores(root, done, tmp):
         made += 1
 
 
+def links(root, done, tmp):
+    """가장 최근 상가 파일에서 법정동 · 행정동 이음표를 만든다. 새 분기 파일이 나오면 갈아 끼운다."""
+    name, uddi = max(((n, u) for n, u in portal.versions(STORE["pk"]) if "상가(상권)정보" in n), key=lambda v: stamp(v[0]))
+    if done.get("_link") == name or late():
+        return
+    file = portal.download(STORE["pk"], uddi, Path(tmp) / "link.zip")
+    folder, parts, count = Path(root) / "link", [], 0
+    (folder / "lots").mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(file) as z:
+            for n in z.namelist():
+                if not n.lower().endswith(".csv"):
+                    continue
+                with z.open(n) as f:  # 시도마다 파일 하나
+                    d = tables.read_csv(f, usecols=list(link.COLS)).rename(columns=link.COLS)
+                parts.append(link.shares(d))
+                lots = link.lots(d)
+                count += len(lots)
+                write(folder / "lots" / f"{d['sido'].iloc[0]}.csv.gz", lots)
+    finally:
+        file.unlink()
+    write(folder / "shares.csv.gz", pd.concat(parts, ignore_index=True))
+    done["_link"] = name
+    print(f"link: 번지 {count:,} · 법정동×행정동 {sum(map(len, parts)):,}", flush=True)
+
+
+def write(path, table):
+    table.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
+
+
 def months_between(a, b):
     n = lambda s: int(s[:4]) * 12 + int(s[5:])
     return n(b) - n(a)
@@ -125,7 +157,7 @@ def newest(root, name):
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--root", default="tables")
-    p.add_argument("--only", choices=["population", "work", "stores"])
+    p.add_argument("--only", choices=["population", "work", "stores", "link"])
     a = p.parse_args(argv)
     root = Path(a.root)
     root.mkdir(parents=True, exist_ok=True)
@@ -133,7 +165,8 @@ def main(argv=None):
     done = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     jobs = {"population": lambda t: simple(root, done, POP, make_pop, t),
             "work": lambda t: simple(root, done, WORK, make_work, t),
-            "stores": lambda t: stores(root, done, t)}
+            "stores": lambda t: stores(root, done, t),
+            "link": lambda t: links(root, done, t)}
     today = dt.datetime.now(dt.timezone.utc).date()
     if not portal.reachable():  # 다음 예약은 다른 기계에서 돈다. 여러 날 이어지면 실패로 알린다
         last = done.get("_reached")
