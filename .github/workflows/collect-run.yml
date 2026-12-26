@@ -112,6 +112,18 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/live.py --store store --date "$DAY"
 
+      # 내일 가격(SMP)이 발표되기 전에 예측을 남긴다. 오전 9시가 지난 첫 회차가 만들고 뒤 회차는 건너뛴다.
+      - name: 내일 전력가격 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          if [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ]; then echo "오전 9시 전"; exit 0; fi
+          DAY=$(TZ=Asia/Seoul date -d tomorrow +%F)
+          if [ -f "store/price_forecast/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/price_live.py --store store --date "$DAY"
+
       - name: 대시보드 요약
         if: always() && steps.collect.outcome != 'skipped'
         env:
