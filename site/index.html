@@ -20,7 +20,8 @@
   main button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; min-height: 48px; border: 1px solid var(--accent); cursor: pointer; background: var(--accent); color: var(--accent-ink); }
   button.ghost { background: transparent; color: var(--accent); }
   button:disabled { opacity: .5; cursor: default; }
-  .how { margin-top: 16px; }
+  .how { margin-top: 6px; }
+  .how > summary, #peak summary { padding: 10px 0; }
   .how p:first-of-type { margin-top: 10px; }
   .status { margin-top: 14px; min-height: 1.65em; }
   .status.err { color: var(--hot); }
@@ -127,11 +128,19 @@
     <h2>월별 최대</h2>
     <div class="scroll"><table id="peak-month"></table></div>
     <h2 style="margin-top:20px">피크를 낮추려면</h2>
-    <p class="note">기본요금을 정할 때 보는 시간은 경부하시간대(22:00~08:00)와 일요일, 공휴일을 뺀 나머지입니다. 이 시간의 최대 사용량에 상한을 둔다면 얼마나 자주, 얼마나 많이 넘쳤는지 셌습니다. 넘친 만큼 줄이거나 경부하시간대, 일요일, 공휴일로 옮기면 기본요금을 정하는 피크가 상한까지 내려갑니다. 그러면 최근 12개월(자료가 짧으면 있는 달 전부)의 요금적용전력 후보를 더한 값이 얼마로 줄어드는지도 아래 「요금적용전력 후보」와 같은 규칙으로 다시 계산했습니다. 단가를 넣으면 1년 기본요금이 얼마나 줄어드는지도 나옵니다. 평일의 다른 낮 시간으로 옮길 때는 옮겨 간 시간도 상한을 넘지 않아야 이 값이 맞습니다.</p>
+    <p>가장 많이 쓴 때의 전기를 줄이거나 밤, 일요일, 공휴일로 옮기면 기본요금을 낮출 수 있습니다. 최대 사용량에 상한을 둔다면 얼마나 자주 넘쳤는지, 요금은 얼마나 줄어드는지 계산했습니다.</p>
+    <details><summary>어떻게 계산했나요?</summary>
+      <p class="note">기본요금을 정할 때 보는 시간은 경부하시간대(22:00~08:00)와 일요일, 공휴일을 뺀 나머지입니다. 이 시간에 상한을 넘친 만큼 줄이거나 경부하시간대, 일요일, 공휴일로 옮기면 기본요금을 정하는 피크가 상한까지 내려갑니다.</p>
+      <p class="note">그러면 최근 12개월(자료가 짧으면 있는 달 전부)의 요금적용전력 후보를 더한 값이 얼마로 줄어드는지, 아래 「요금적용전력 후보」와 같은 규칙으로 다시 계산했습니다. 단가를 넣으면 1년 기본요금이 얼마나 줄어드는지도 나옵니다.</p>
+      <p class="note">평일의 다른 낮 시간으로 옮길 때는 옮겨 간 시간도 상한을 넘지 않아야 이 값이 맞습니다.</p>
+    </details>
     <div class="scroll"><table id="peak-shave"></table></div>
     <p class="note" id="peak-hours" style="margin-top:12px"></p>
     <h2 style="margin-top:20px">요금적용전력 후보</h2>
-    <p class="note">기본공급약관 제68조 제1항에 따라, 달마다 「직전 12개월 중 12 · 1 · 2 · 7 · 8 · 9월분과 당월분」의 최대 가운데 가장 큰 값을 골랐습니다. 경부하시간대(22:00~08:00)와 일요일, 공휴일 값은 별표3에 따라 뺐습니다. 계약전력을 넣으면 30% 하한을, 단가를 넣으면 기본요금을 함께 계산합니다.</p>
+    <p>요금적용전력은 기본요금을 매길 때 단가에 곱하는 값입니다. 이번 달만이 아니라 지난 1년의 7~9월과 12~2월에 가장 많이 쓴 때도 함께 봅니다.</p>
+    <details><summary>어떻게 골랐나요?</summary>
+      <p class="note">기본공급약관 제68조 제1항에 따라, 달마다 「직전 12개월 중 12 · 1 · 2 · 7 · 8 · 9월분과 당월분」의 최대 가운데 가장 큰 값을 골랐습니다. 경부하시간대(22:00~08:00)와 일요일, 공휴일 값은 별표3에 따라 뺐습니다. 계약전력을 넣으면 30% 하한을, 단가를 넣으면 기본요금을 함께 계산합니다.</p>
+    </details>
     <p id="bill-sum"></p>
     <div class="scroll"><table id="peak-bill"></table></div>
     <p class="limit" id="peak-note"></p>
