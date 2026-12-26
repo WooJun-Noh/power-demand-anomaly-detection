@@ -48,13 +48,53 @@ def load_model(root):
     return pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True)["모델"].astype(float) for f in files])
 
 
+def load_collected(root):
+    """data 브랜치에 쌓인 것만(연간 파일 빼고)."""
+    return Data(store.load_demand(root), store.load_weather(root), store.load_smp(root), store.load_gen(root), load_model(root))
+
+
+# ---------- 질문 화면용 작은 파일 ----------
+# 쌓인 원본은 수 MB이고 날마다 늘어, 휴대폰이 통째로 받지 않게 시간별 값만 추려 둔다.
+
+FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h"}
+
+
+def pack(data):
+    out = {}
+    for name, freq in FREQ.items():
+        t = getattr(data, name)
+        t = t.to_frame("값") if isinstance(t, pd.Series) else t
+        if t.empty:
+            continue
+        t = t.reindex(pd.date_range(t.index.min(), t.index.max(), freq=freq))
+        out[name] = {"시작": t.index[0].isoformat(),
+                     "칸": {c: [None if pd.isna(v) else round(float(v), 2) for v in t[c]] for c in t}}
+    return out
+
+
+def unpack(d):
+    got = {}
+    for name, freq in FREQ.items():
+        if name in d:
+            cols = d[name]["칸"]
+            t = pd.DataFrame(cols, dtype=float, index=pd.date_range(d[name]["시작"], periods=len(next(iter(cols.values()))), freq=freq))
+            got[name] = t["값"] if name in ("demand", "model") else t
+    got.setdefault("demand", pd.Series(dtype=float))
+    got.setdefault("weather", pd.DataFrame(columns=["일조", "기온"], dtype=float))
+    return Data(**got)
+
+
 def load(collected=None):
     hist = pd.concat([anomaly.load_year_csv(f) for f in sorted(HISTORY.glob("kpx_20??.csv"))])
     w = pd.read_csv(HISTORY / "weather_2025.csv", index_col=0, parse_dates=True)
-    if collected is not None and Path(collected).exists():
-        x = store.with_history(store.load_demand(collected), hist)
-        cw = store.load_weather(collected)
-        if not cw.empty:
-            w = pd.concat([w[~w.index.isin(cw.index)], cw]).sort_index()
-        return Data(x, w, store.load_smp(collected), store.load_gen(collected), load_model(collected))
-    return Data(hist, w)
+    if collected is None:
+        return Data(hist, w)
+    if isinstance(collected, dict):  # pack.py가 줄여 둔 것(질문 화면)
+        new = unpack(collected)
+    elif Path(collected).exists():
+        new = load_collected(collected)
+    else:
+        return Data(hist, w)
+    if not new.weather.empty:
+        w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
+    return Data(store.with_history(new.demand, hist), w, new.smp, new.gen, new.model)

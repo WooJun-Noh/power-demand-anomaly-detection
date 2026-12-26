@@ -7,6 +7,7 @@ RulePlanner(본 경로)는 키 없이 낱말과 날짜 꼴 규칙으로, ClaudeP
 import re
 from datetime import date, timedelta
 
+import holidays
 import pandas as pd
 
 from . import llm
@@ -77,7 +78,7 @@ PATTERNS = [  # 앞의 것이 먼저. 이름 있는 묶음으로 어떤 꼴인�
     ("half", Y.format(n="y") + r"(?P<h>상반기|하반기)"),
     ("month", Y.format(n="y") + r"(?P<m>\d{1,2})월"),
     ("season", Y.format(n="y") + r"(?P<s>봄|여름|가을|겨울)(?!\s*\(\s*\d)"),  # 「겨울(1~2월)」은 괄호 속 달을 따름
-    ("rel_day", r"(?P<rd>그저께|그제|어제|오늘)"),
+    ("rel_day", r"(?P<rd>그저께|그제|어제|오늘|내일)"),
     ("rel_week", r"(?P<rw>지난\s*주|저번\s*주|이번\s*주|금주)(?!\s*말)"),
     ("rel_month", r"(?P<rm>지난\s*달|지난달|이번\s*달|이달)"),
     ("recent", r"최근\s*(?P<n>\d+)\s*(?P<u>일|주|개월|달)"),
@@ -143,7 +144,7 @@ def _periods_marked(q, today, last):
             a, b = SEASON[g["s"]]
             out.append((_month_range(y, a)[0], _month_range(y, b)[1]))
         elif kind == "rel_day":
-            d = today - timedelta(days={"오늘": 0, "어제": 1, "그제": 2, "그저께": 2}[g["rd"]])
+            d = today - timedelta(days={"내일": -1, "오늘": 0, "어제": 1, "그제": 2, "그저께": 2}[g["rd"]])
             out.append((d, d))
         elif kind == "rel_week":
             mon = today - timedelta(days=today.weekday())
@@ -165,6 +166,28 @@ def _periods_marked(q, today, last):
     return out or ([(*whole, False)] if whole else [])  # 해만 말하고 다른 기간이 없으면 그해 전체
 
 
+HOLIDAY = {r"설날|설\s*연휴|구정": "설날", r"추석|한가위": "추석", r"크리스마스|성탄": "기독탄신일", r"어린이날": "어린이날",
+           r"광복절": "광복절", r"개천절": "개천절", r"한글날": "한글날", r"현충일": "현충일", r"삼일절|3\.1절": "삼일절",
+           r"부처님|석가탄신": "부처님오신날", r"신정|새해\s*첫날": "신정연휴"}
+
+
+def _holiday(q, today, last):
+    """날짜 대신 공휴일 이름을 말했을 때의 기간. 설 · 추석은 앞뒤 하루를 더한다. 해를 말하지 않으면 지난 것 가운데 가장 최근."""
+    name = next((v for k, v in HOLIDAY.items() if re.search(k, q)), None)
+    if name is None:
+        return []
+    m = re.search(r"(20\d\d)년?|(작년|지난해)|(올해|금년)", q)
+    years = [last.year, last.year - 1] if not m else [int(m[1]) if m[1] else today.year - 1 if m[2] else today.year]
+    for y in years:
+        cal = holidays.country_holidays("KR", years=y, language="ko")
+        day = next((d for d, n in sorted(cal.items()) if d.year == y and name in n
+                    and "대체" not in n and "다음날" not in n and "전날" not in n), None)
+        if day and (day <= last or m):
+            pad = timedelta(days=1 if name in ("설날", "추석") else 0)
+            return [(day - pad, day + pad, False)]
+    return []
+
+
 def _year_back(d):
     try:
         return d.replace(year=d.year - 1)
@@ -183,7 +206,59 @@ def _iso(s):
 
 YEARLY = r"해마다|연도별|해별|매년|연간\s*추|여러\s*해|몇\s*년간|\d+년간|20\d\d년?\s*(?:~|부터|에서)\s*20\d\d년?(?!\s*\d*월)"
 GEN = r"발전원|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광|발전량|비중"
-DOMAIN = r"수요|전력|전기|사용|쓴|썼|쓰|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측|" + GEN
+DOMAIN = r"수요|평소|덥|더운|추운|추웠|전력|전기|사용|쓴|썼|쓰|써|쓸|피크|부하|MW|날씨|기온|일조|이상|SMP|smp|가격|단가|요금|예측|" + GEN
+
+
+# 낱말 하나만 맞아도 전국 수요로 답해 버리면, 묻지 않은 것에 자신 있게 답하는 꼴이 된다. 자료에 없는 것을 먼저 거른다.
+CANNOT = [  # (꼴, 못 하는 까닭). 새 분석을 KINDS · RUN에 더하면 여기서 그 낱말을 빼고 NOUN에 넣는다
+    (r"집값|전세|월세|매매|부동산|아파트\s*(?:값|가격|시세)|코스피|코스닥|증시|주가|주식", "집값과 주식 자료는 아직 없습니다."),
+    (r"내년|내후년|다음\s*(?:주|달|해|분기|계절)|모레|글피|앞으로|미래|\d+\s*(?:년|달|개월|주|일)\s*(?:뒤|후)",
+     "내일 이후는 예측하지 않습니다. 수요 예측은 그날 하루치만, 자정이 지난 뒤에 만듭니다."),
+    (r"서울|부산|대구|인천|광주|(?<!최)대전|울산|세종|경기도|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주|수도권|지역별|시도별|도시별",
+     "자료가 전국을 합친 값이라 지역별로는 답할 수 없습니다."),
+    (r"(?:우리|내|저희)\s*(?:집|공장|회사|건물|가게|사무실)|아파트|가정용|주택용|일반용|산업용|농사용|업종별|용도별|가구당|1인당|(?:공장|건물|병원|학교|회사)(?:의|은|는|이|가)?\s",
+     "전국 자료만 있어 집 · 건물 · 업종별로는 답할 수 없습니다. 사용량 파일이 있으면 「전력 사용량 진단」 화면을 쓰십시오."),
+    (r"전기\s*(?:요금|세|료)|누진|고지서|요금제",
+     "소비자가 내는 전기요금 자료는 없습니다. 여기 있는 가격은 발전사와 한전이 사고파는 도매가격(SMP)입니다."),
+    (r"전기\s*(?:자동)?차|데이터\s*센터|반도체|지하철|철도|에어컨|냉장고|히트\s*펌프|가전|ESS|배터리|수소|풍력",
+     "전체를 합친 값과 발전원 9가지만 있어 그것만 따로는 답할 수 없습니다."),
+    (r"예비율|예비력|공급\s*능력|설비\s*용량|정전|송전|배전", "예비율 · 설비 · 송배전 자료는 모으지 않습니다."),
+    (r"탄소|온실|배출|미세\s*먼지|습도|강수|강우|장마|태풍|바람|풍속|(?<![가-힣])(?:비|눈)(?:가|이)?\s*(?:오|온|올|내|많)",
+     "날씨는 기온과 일조시간만 있습니다. 배출량 자료도 없습니다."),
+    (r"환율|유가|원유|금리|물가|GDP|인구|(?:가스|LNG|석탄|석유)\s*(?:가격|값|요금)", "전력 밖의 경제 자료는 없습니다."),
+    (r"미국|일본|중국|북한|유럽|독일|영국|프랑스|대만|세계|해외|외국", "우리나라 자료만 있습니다."),
+]
+# 알아듣는 말. 질문에 이 밖의 낱말이 남으면(비트코인 · 설치 비용) 답하지 않는다. 남은 낱말을 무시하고 전국 수요로 답하면 틀린 답이 된다.
+NOUN = (r"전국|우리\s*나라|한국|국내|전력\s*거래소|거래소|전력량|전력|전기|수요량|수요|사용량|사용|소비량|소비|피크|부하|최대|최소|최고|최저|평균|합계|총|전체|"
+        r"날씨|기온|온도|일조시간|일조|햇빛|햇볕|더위|추위|이상|평소|특이|SMP|smp|MW|LNG|도매|계통|한계|가격|단가|예측|전망|예상|모델|오차율|오차|정확도|정확|"
+        r"발전량|발전원|발전|원자력|원전|석탄|유연탄|국내탄|가스|유류|수력|양수|신재생|재생에너지|에너지|태양광|비중|비율|비교|대비|차이|순위|순서|추세|추이|변화|증가율|감소율|증감|증가|감소|"
+        r"관계|상관|영향|관련|이유|원인|때문|요약|정리|그래프|수치|숫자|자료|데이터|시간대|시간|시각|기간|동안|사이|무렵|요일|월요일|화요일|수요일|목요일|금요일|토요일|일요일|"
+        r"평일|주말|공휴일|휴일|연휴|명절|하루|매일|매년|해마다|연도별|해별|월별|날마다|연간|아침|점심때|낮|저녁|밤|새벽|오전|오후|지금|현재|최근|요즘|요새|정도|기준|보통|제일|가장|각각|모두|"
+        r"설날|구정|추석|한가위|크리스마스|성탄절|어린이날|광복절|개천절|한글날|현충일|삼일절|부처님오신날|석가탄신일|신정|새해|첫날|여러|년간|"
+        r"봄|여름|가을|겨울|날|달|주|해|때|시|월|일|년|쯤|점|중|더|덜|좀|왜|뭐|몇|것|거|게|수|한|두|번|순|값|설|첫|그|이|저|전|후|안")
+VERB = (r"(?:쓰|쓴|썼|써|쓸|쓰이|벗어|달랐|달라|다르|다른|튀|튄|비싸|비싼|비쌌|비쌀|싸|싼|쌌|맞|틀리|틀렸|틀린|빗나|많|적(?!자|금)|높|낮|크|큰|컸|작|늘|줄|덥|더운|더웠|더울|춥|추운|추웠|추울|"
+        r"어느|어떤|어떻|어땠|어때|무엇|무슨|얼마|언제|알려|알고|보여|말해|궁금|있|없|했|되|됐|된|나오|나왔|나온|나는|차지|비슷|심했|심한|오르|올랐|내리|내렸|떨어|만들|만든|줘|줬|주었|주나|주는|주세|이상한|이상하|하는|하나|하면|하고|하지|해줘|해봐|해서|해요|해주|할까|할지|한가|한지|부탁|변하|변한|변했|바뀌|바뀐|바뀌었|미치|미쳤|생기|생겼|생긴|움직|나뉘|보이|봐|보면|본)\w*")
+PART = (r"에서는|에서|에는|에도|에|으로는|으로|로는|로|부터|까지|이랑|랑|하고|보다|처럼|마다|만|도|은|는|이|가|을|를|의|과|와|야|나|요|이야|이에요|예요|인가요|인가|인지|입니까|이었어|였어|였나|이었나|였지|별|대|들|간|째|때")
+KNOWN = re.compile(f"(?:{NOUN}|{VERB}|{PART}|\\d+)+")
+
+
+def unknown_words(q):
+    """질문에서 날짜와 알아듣는 말을 뺀 나머지 낱말."""
+    for pat in HOLIDAY:
+        q = re.sub(pat, " ", q)
+    return [w for w in re.findall(r"\w+", SCAN.sub(" ", q)) if not KNOWN.fullmatch(w)]
+
+
+def cannot(q):
+    """자료에 없는 것을 물으면 그 까닭, 아니면 빈 문자열."""
+    for pat, why in CANNOT:
+        if re.search(pat, q):
+            return why
+    left = unknown_words(q)
+    if left:
+        return (" ".join(f"「{w}」" for w in left[:3]) + " 때문에 답하지 않았습니다. 자료에 없는 것이거나 제가 모르는 말입니다. "
+                "전국 전력수요 · 날씨 · 도매가격(SMP) · 발전원 · 수요 예측은 물을 수 있습니다.")
+    return ""
 
 
 class RulePlanner:
@@ -192,6 +267,10 @@ class RulePlanner:
 
     def plan(self, question, data, today):
         q = question
+        no = {"이해": q, "답할_수_있음": False, "분석": []}
+        why = cannot(q)
+        if why:
+            return no | {"못_하는_이유": why}
         last = data.demand.dropna().index.max().date()
         if re.search(r"SMP|smp|가격|단가|요금|예측", q) and not data.smp["SMP"].dropna().empty:
             last = max(last, data.smp["SMP"].dropna().index.max().date())
@@ -199,11 +278,15 @@ class RulePlanner:
             last = max(last, data.model.index.max().date())
         if re.search(GEN, q) and not data.gen.dropna(how="all").empty:
             last = max(last, data.gen.dropna(how="all").index.max().date())
-        marked = _periods_marked(q, today, last)
+        try:
+            marked = _periods_marked(q, today, last)
+            if not marked or all((b - a).days >= 364 for a, b, _ in marked):  # 날짜가 없거나 해만 말함
+                marked = _holiday(q, today, last) or marked
+        except ValueError:  # 13월, 2월 30일
+            return no | {"못_하는_이유": "달력에 없는 날짜가 들어 있습니다. 날짜를 다시 적어 주십시오."}
         found = [(a, b) for a, b, _ in marked]
         if not found and not re.search(DOMAIN, q):
-            return {"이해": q, "답할_수_있음": False, "분석": [],
-                    "못_하는_이유": "전력수요 · 날씨에 대한 질문으로 읽지 못했습니다. 지금 답할 수 있는 것: " + ", ".join(KINDS) + "."}
+            return no | {"못_하는_이유": "무엇을 볼지, 언제를 볼지 읽지 못했습니다. 예: 「작년 7월 수요 요약」"}
         ps = found or [(last - timedelta(days=27), last)]
         if re.search(r"예측|전망", q):
             kind = "예측"
@@ -217,9 +300,9 @@ class RulePlanner:
             kind = "발전원"
         elif re.search(r"SMP|smp|가격|단가|요금|비쌌|비싼|쌌", q):
             kind = "가격"
-        elif len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s", q):
+        elif len(ps) >= 2 and re.search(r"비교|대비|차이|보다|어느|어떤|와\s|과\s|랑\s|하고\s|중에?\s", q):
             kind = "비교"
-        elif re.search(r"날씨|기온|온도|일조|햇빛|햇볕|더위|추위|더울|추울", q):
+        elif re.search(r"날씨|기온|온도|일조|햇빛|햇볕|더위|추위|더울|추울|더운|추운|덥|춥", q):
             kind = "날씨관계"
         elif re.search(r"이상|평소|특이|튀|벗어|달랐|다르", q):
             kind = "이상"
@@ -230,10 +313,23 @@ class RulePlanner:
         s = _series(data, kind)
         ps = [(_year_back(a), _year_back(b)) if implied and not _has(s, a, b) and _has(s, _year_back(a), _year_back(b))
               else (a, b) for (a, b), (_, _, implied) in zip(ps, marked)] + ps[len(marked):]
+        years = list(dict.fromkeys(int(y) for y in re.findall(r"(20\d\d)년", q)))
+        if kind == "요약" and len(ps) == 1 and len(years) == 2:  # 「2022년이랑 2024년 여름」 → 두 해의 같은 때
+            kind, (a, b) = "비교", ps[0]
+            gap = b.year - a.year
+            ps = [(a.replace(year=y), b.replace(year=y + gap)) for y in years]
         (a, b) = ps[0]
+        if kind == "요약" and "내일" in q:
+            kind = "예측"
+        if kind == "예측" and "내일" in q and len(data.model):  # 내일 예측은 아직 없으니 가장 최근 예측(오늘)을 보인다
+            a = b = data.model.index.max().date()
+        elif kind == "예측" and not found and len(data.model) and not re.search(r"오차|정확|맞|빗나|틀", q):
+            a = b = data.model.index.max().date()
         a2, b2 = ps[1] if kind == "비교" else ("", "")
-        return {"이해": question, "답할_수_있음": True, "못_하는_이유": "",
-                "분석": [{"종류": kind, "시작": str(a), "끝": str(b), "비교_시작": str(a2), "비교_끝": str(b2)}]}
+        steps = [{"종류": kind, "시작": str(a), "끝": str(b), "비교_시작": str(a2), "비교_끝": str(b2)}]
+        if kind == "요약" and a == b == today and len(data.model) and data.model.index.max().date() == today:
+            steps.append({"종류": "예측", "시작": str(a), "끝": str(b), "비교_시작": "", "비교_끝": ""})  # 남은 시간은 예측으로
+        return {"이해": question, "답할_수_있음": True, "못_하는_이유": "", "분석": steps}
 
 
 StubPlanner = RulePlanner  # 예전 이름
@@ -257,6 +353,19 @@ def span(data, kind):
     return (s.index.min().date(), s.index.max().date()) if len(s) else None
 
 
+WHAT = {"가격": "SMP", "예측": "예측 · 실제 수요", "발전원": "발전원별 발전량"}
+
+
+def no_data(plan, data):
+    """계획한 기간이 모두 자료 밖일 때의 답."""
+    out = []
+    for k in dict.fromkeys(st.get("종류") for st in plan.get("분석", [])):
+        rng = span(data, k) if k in KINDS else None
+        if rng:
+            out.append(f"{WHAT.get(k, '수요')} 자료는 {rng[0]}부터 {rng[1]}까지 있습니다.")
+    return "물은 기간의 자료가 없습니다. " + " ".join(out)
+
+
 def check(plan, data):
     """날짜를 읽고, 자료가 있는 범위로 줄이고, 고친 것을 메모로 남긴다."""
     out, notes = [], []
@@ -274,7 +383,7 @@ def check(plan, data):
         if a > b:
             a, b = b, a
         rng = span(data, st["종류"])
-        what = {"가격": "SMP", "예측": "예측·실제 수요", "발전원": "발전원별 발전량"}.get(st["종류"], "수요")
+        what = WHAT.get(st["종류"], "수요")
         if rng is None:
             notes.append(f"{st['종류']} {a}~{b}: {what} 자료가 아직 없어 뺌")
             continue

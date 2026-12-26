@@ -118,6 +118,12 @@ jobs:
           COLLECT: ${{ steps.collect.outcome }}
         run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
 
+      # 질문 화면(site/ask.html)이 받는 자료. 실패해도 수집은 그대로 두고, 화면은 앞 회차의 자료로 답한다
+      - name: 질문 화면 자료
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        run: python -m analyst.ask.pack --collected store --out store/ask/pack.json
+
       - name: data 브랜치에 올리기
         if: always() && steps.collect.outcome != 'skipped'
         run: |

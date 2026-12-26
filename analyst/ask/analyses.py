@@ -10,6 +10,8 @@
 발전원   발전원 9가지의 평균 출력과 비중, 태양광이 가장 많았던 시각
 """
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -113,7 +115,9 @@ def anomalies(data, a, b, **_):
              f"- 이상 {f['이상 시간']}시간 · 공휴일(정상) {f['공휴일(정상) 시간']}시간 · 판정 불가 {f['판정 불가 시간']}시간"]
     if f["이상 구간 수"]:
         # 표에는 |z| 상위 10개만 싣는다. 공휴일 구간이 그 10개를 다 채워도 답 문장이 가장 큰 「이상」을 쓸 수 있게 따로 둔다
-        r = seg[seg["분류"] == "이상"].sort_values("최대 |z|", ascending=False).iloc[0]
+        odd = seg[seg["분류"] == "이상"]
+        f["그래프 구간"] = list(zip(odd["시작"], odd["끝"]))
+        r = odd.sort_values("최대 |z|", ascending=False).iloc[0]
         f["가장 큰 이상 구간"] = {"시작": f"{r['시작']:%Y-%m-%d %H}시", "끝": f"{r['끝']:%Y-%m-%d %H}시",
                              "분류": r["분류"], "방향": r["방향"], "최대 z": float(r["최대 |z|"])}
     if len(seg):
@@ -260,6 +264,43 @@ def generation(data, a, b, **_):
         lines.append(f"- 태양광이 가장 많았던 때 {f['태양광 최대 시각']}({mw(f['태양광 최대'])})")
     lines.append("- 계통기준(전력시장에 들어온 발전)이라 자가소비 태양광은 빠집니다. 단위는 응답 그대로(MW로 가정)입니다.")
     return f, lines
+
+
+HOUR = re.compile(r"(?:(오전|아침|새벽|오후|저녁|밤|낮)\s*)?(?<!\d)(\d{1,2})시(?!간)")
+
+
+def asked_hour(question):
+    """질문이 말한 시각(0~23) 하나. 없거나 여럿이면 None."""
+    found = HOUR.findall(question)
+    if len(found) != 1:
+        return None
+    part, h = found[0][0], int(found[0][1])
+    if h < 12 and (part in ("오후", "저녁") or (part == "낮" and h < 6) or (part == "밤" and h > 5)):
+        h += 12
+    elif h == 12 and part in ("오전", "새벽", "밤"):
+        h = 0
+    return h % 24 if h <= 24 else None
+
+
+def run(question, steps, data):
+    """계획한 분석을 차례로 돌려 [(계획, 사실, 줄들), …]을 낸다."""
+    out = []
+    for st in steps:
+        try:
+            f, lines = RUN[st["종류"]](data, st["시작"], st["끝"], a2=st["비교_시작"], b2=st["비교_끝"])
+            h = asked_hour(question)
+            src = {"요약": data.demand, "가격": data.smp["SMP"], "예측": data.model}.get(st["종류"])
+            if f and h is not None and src is not None and len(src):
+                s = _slice(src, st["시작"], st["끝"]).dropna()
+                s = s[s.index.hour == h]
+                if len(s):
+                    v = float(s.mean())
+                    f["물은 시각"] = {"시": h, "값": round(v, 2) if st["종류"] == "가격" else round(v), "날 수": int(len(s))}
+        except Exception as err:  # noqa: BLE001 — 한 분석이 실패해도 나머지 분석과 보고서는 낸다
+            f, lines = None, [f"{st['종류']} 분석({st['시작']}~{st['끝']})이 실패했습니다: "
+                              f"{type(err).__name__}: {' '.join(str(err).split())[:160]}"]
+        out.append((st, f, lines))
+    return out
 
 
 RUN = {"요약": summary, "이상": anomalies, "비교": compare, "날씨관계": weather_relation,

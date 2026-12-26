@@ -345,7 +345,8 @@
 - 수집: 수요(매시간) · 태양광 · 기상청 ASOS · SMP와 하루 전 예측수요 · 발전원별 발전량(매일) → 저장소의 `data` 브랜치
 - 어제 보고서: 매일 아침 `data` 브랜치 `reports/`
 - 대시보드: https://woojun-noh.github.io/power-demand-anomaly-detection/site/dashboard.html
-- 질문: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계 · 가격 · 예측 · 발전원)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.
+- 질문 화면: https://woojun-noh.github.io/power-demand-anomaly-detection/site/ask.html 에 적으면 바로 답과 그래프가 나옵니다. 자료에 없는 것과 모르는 말은 답하지 않습니다.
+- 질문 실행: 저장소 Actions › ask에 「2025년 7월에 평소와 다르게 쓴 시간이 있었어?」처럼 적으면, 질문을 분석 종류(요약 · 이상 · 비교 · 날씨관계 · 가격 · 예측 · 발전원)와 기간으로 바꿔 코드가 숫자를 내고 정해진 틀로 답합니다. 미리 적은 질문 20개에서 분석과 기간을 모두 맞게 골랐습니다.
 
 같은 요일이 3주 쌓이는 2027년 1월 초부터 판정이 나옵니다. 쓰는 법과 설계는 [`analyst/README.md`](analyst/README.md)에 있습니다.
 
@@ -368,7 +369,7 @@ power-demand-anomaly-detection/
 │                              #   holiday_hints.py(공휴일 힌트), neural.py(신경망 · 매일 쓰는 모델), peak_tomorrow.py(건물의 내일 최대), error_range.py(빗나갈 범위),
 │                              #   compare_anomaly.py(이상탐지 방법 네 가지 비교)
 ├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
-├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html)
+├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html), 질문 화면(ask.html)
 ├── tests/                     # analyst 시험(가짜 응답 · 가짜 자료). python -m pytest
 ├── .github/workflows/         # collect.yml(예약 수집 · 보고서 · 대시보드 요약), ask.yml(질문)
 ├── requirements.txt

@@ -100,7 +100,7 @@ class AskTest(unittest.TestCase):
     def test_analysis_error_does_not_stop_answer(self):
         from analyst.ask import analyses
         old = analyses.RUN["요약"]
-        import analyst.ask.__main__ as m
+        import analyst.ask.analyses as m
         m.RUN["요약"] = lambda *a, **k: (_ for _ in ()).throw(KeyError("칸"))
         try:
             text, _ = answer("2025년 3월 수요 요약", fake_data(), date(2026, 12, 16))
