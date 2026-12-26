@@ -3,6 +3,7 @@
 포털은 한꺼번에 많이 받으면 보안문자를 띄운다. 받기 전에 그 여부를 묻고, 띄우면 그만둔다(풀지 않는다).
 """
 
+import http.client
 import json
 import re
 import time
@@ -12,31 +13,35 @@ import urllib.request
 from pathlib import Path
 
 SITE = "https://www.data.go.kr"
+TRIES = 8
 
 
 class Limited(RuntimeError):
     """포털이 보안문자를 요구함. 오늘은 더 받지 않는다."""
 
 
-def _open(url, data=None, timeout=60):
+def _open(url, data=None, timeout=30, use=lambda r: r):
+    """포털은 답 없이 끊는 일이 잦아 여러 번 다시 청한다. use가 답을 읽다 끊긴 것도 다시 청한다."""
     body = urllib.parse.urlencode(data).encode() if data else None
     last = None
-    for attempt in range(4):
+    for attempt in range(TRIES):
         try:
-            return urllib.request.urlopen(url, body, timeout=timeout)
+            return use(urllib.request.urlopen(url, body, timeout=timeout))
         except urllib.error.HTTPError as err:
             if err.code == 403:
                 raise Limited("HTTP 403") from None
             last = err
-        except OSError as err:
+        except (OSError, http.client.HTTPException) as err:
             last = err
-        time.sleep(5 * 2 ** attempt)
+        time.sleep(min(5 * 2 ** attempt, 60))
     raise RuntimeError(f"요청 실패: {url} ({type(last).__name__})")
 
 
 def _text(url, data=None):
-    with _open(url, data) as r:
-        return r.read().decode("utf-8", "replace")
+    def read(r):
+        with r:
+            return r.read().decode("utf-8", "replace")
+    return _open(url, data, use=read)
 
 
 def versions(pk):
@@ -73,7 +78,7 @@ def download(pk, uddi, path):
                 raise OSError("덜 받음")
             tmp.rename(path)
             return path
-        except OSError as err:
+        except (OSError, http.client.HTTPException) as err:
             last = err
             time.sleep(20)
     raise RuntimeError(f"{pk}: 내려받기 실패 ({type(last).__name__})")

@@ -1,4 +1,5 @@
 """places/ — 작은 가짜 파일로 시험."""
+import http.client
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,21 @@ class Portal(unittest.TestCase):
         answers = iter(['{"status": true, "atchFileId": "F", "fileDetailSn": 1}', '{"needCaptcha": true}'])
         with mock.patch.object(portal, "_text", lambda *a: next(answers)), self.assertRaises(portal.Limited):
             portal.download("1", "uddi:x", "/nonexistent")
+
+    def test_asks_again_when_cut_off(self):
+        good = mock.MagicMock()
+        good.read.return_value = "답".encode()
+        cut = mock.MagicMock()
+        cut.read.side_effect = http.client.IncompleteRead(b"")
+        with mock.patch.object(portal.time, "sleep"), \
+                mock.patch.object(portal.urllib.request, "urlopen", side_effect=[ConnectionResetError(), cut, good]):
+            self.assertEqual(portal._text("https://x"), "답")
+
+    def test_late_run_starts_no_new_file(self):
+        with mock.patch.object(run, "late", lambda: True), \
+                mock.patch.object(portal, "versions", lambda pk: [("인구_20261130", "u")]), \
+                mock.patch.object(portal, "download", side_effect=AssertionError):
+            run.simple("x", {}, run.POP, None, "x")
 
     def test_stores_downloads_each_file_once(self):
         vs = [(f"소상공인시장진흥공단_상가(상권)정보_{d}", d) for d in ("20260930", "20260630", "20260331", "20251231")]

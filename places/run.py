@@ -11,6 +11,7 @@ import argparse
 import json
 import re
 import tempfile
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -21,6 +22,12 @@ from . import portal, tables
 POP = {"pk": "15097972", "limit": 12, "since": "20220101"}
 WORK = {"pk": "15083277", "limit": 5, "since": "20230101"}
 STORE = {"pk": "15083033", "limit": 2, "since": "20230301"}
+ENOUGH = 50 * 60  # 초. 이만큼 돌았으면 새 파일을 시작하지 않는다. 실행 제한(90분)에 걸리면 받은 것도 못 올린다
+START = time.monotonic()
+
+
+def late():
+    return time.monotonic() - START > ENOUGH
 
 
 def stamp(name):
@@ -39,6 +46,8 @@ def simple(root, done, spec, make, tmp):
     """달마다 파일 하나로 끝나는 자료(인구 · 사업장)."""
     todo = [(n, u) for n, u in portal.versions(spec["pk"]) if stamp(n) >= spec["since"] and n not in done]
     for name, uddi in todo[:spec["limit"]]:
+        if late():
+            break
         file = portal.download(spec["pk"], uddi, Path(tmp) / "one")
         try:
             done[name] = make(root, file)
@@ -80,7 +89,7 @@ def stores(root, done, tmp):
 
     made = 0
     for i, v in enumerate(vs):
-        if v[0] in done or made >= STORE["limit"]:
+        if v[0] in done or made >= STORE["limit"] or late():
             continue
         before = vs[i + 1] if i + 1 < len(vs) else None
         try:
