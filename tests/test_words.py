@@ -61,7 +61,7 @@ class WordsTest(unittest.TestCase):
 
     def test_direct_answers(self):
         self.assertTrue(self.answer("작년에 제일 적게 쓴 때").startswith("2025년에 전기를 가장 적게 쓴 때는"))
-        self.assertIn("주말에는 평일보다", self.answer("작년 평일이랑 주말 차이"))
+        self.assertIn("주말에는 평일(공휴일 제외)보다", self.answer("작년 평일이랑 주말 차이"))
         self.assertIn("원자력은", self.answer("어제 원전 비중").split("입니다.")[0])
         self.assertIn("알아듣지 못했습니다", self.answer("99.99 수요"))
 

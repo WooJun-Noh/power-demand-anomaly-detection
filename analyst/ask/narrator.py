@@ -64,7 +64,7 @@ def _ends(st, f):
     """가장 많이 쓴 때와 가장 적게 쓴 때 한 문장, 있으면 평일과 주말의 평균까지."""
     s = f"{_when(st, f['최대 시각'])}에 {_mw(f['최대'])}로 가장 많았고, {_when(st, f['최소 시각'])}에 {_mw(f['최소'])}로 가장 적었습니다."
     if "평일 평균" in f and "주말 평균" in f:
-        s += f" 평일에는 평균 {_mw(f['평일 평균'])}, 주말에는 {_mw(f['주말 평균'])}를 썼습니다."
+        s += f" {'공휴일을 뺀 ' if f.get('공휴일 뺌') else ''}평일에는 평균 {_mw(f['평일 평균'])}, 주말에는 {_mw(f['주말 평균'])}를 썼습니다."
     return s
 
 
@@ -116,7 +116,7 @@ def sentence(st, f, lines):
         much = lambda v: f"{abs(v):,}MW {'많' if v > 0 else '적'}"  # noqa: E731
         way = f"기온이 {'높은' if r > 0 else '낮은'} 날일수록 전기를 많이 쓰는 경향이 {'뚜렷합니다' if abs(r) >= .6 else '약하게나마 보입니다'}."
         return ((way if abs(r) >= .3 else "기온과 전기 사용량 사이에 뚜렷한 관계는 보이지 않습니다.")
-                + f" {span} 평일 {f['평일 수']}일을 보면 기온이 1°C 높을 때마다 하루 평균 수요가 {much(f['기온 기울기(MW/°C)'])}았고(상관계수 {f['기온 상관계수']:.2f}), "
+                + f" {span}의 {'자료가 있는 ' if '빠진 날' in f else ''}평일 {f['평일 수']}일(공휴일 제외)을 보면 기온이 1°C 높을 때마다 하루 평균 수요가 {much(f['기온 기울기(MW/°C)'])}았고(상관계수 {f['기온 상관계수']:.2f}), "
                 f"햇빛이 1시간 길 때마다 {much(f['일조 기울기(MW/시간)'])}았습니다(상관계수 {f['일조 상관계수']:.2f}). "
                 "함께 움직였다는 뜻일 뿐, 그것이 원인이라는 뜻은 아닙니다.")
     if k == "가격":
@@ -245,10 +245,11 @@ def direct(question, st, f):
     most = re.search(r"제일|가장|젤|최고|최대|최저|최소|피크", question)
     if "갈래" in f:
         return grouped(question, st, f, span)
+    red = "(공휴일 제외)" if f.get("공휴일 뺌") else ""
     if st["종류"] == "요약":
         if re.search(r"주말|평일", question) and re.search(r"차이|덜|더|비교|보다|적|많|줄|늘", question) and "평일 평균" in f and "주말 평균" in f:
             d = f["주말 평균"] - f["평일 평균"]
-            return (f"{span} 주말에는 평일보다 전기를 평균 {_mw(abs(d))}({abs(d) / f['평일 평균'] * 100:.1f}%) {'더' if d > 0 else '덜'} 썼습니다. "
+            return (f"{span} 주말에는 평일{red}보다 전기를 평균 {_mw(abs(d))}({abs(d) / f['평일 평균'] * 100:.1f}%) {'더' if d > 0 else '덜'} 썼습니다. "
                     f"평균은 평일이 {_mw(f['평일 평균'])}, 주말이 {_mw(f['주말 평균'])}입니다.")
         if most and re.search(r"시간대|보통|하루\s*중|하루에|쓰는\s*(?:시간|시각|때)", question) and "많이 쓰는 시간대" in f:
             if re.search(r"적게|적은|낮|덜", question) and not re.search(r"많|높", question):
@@ -268,6 +269,10 @@ def direct(question, st, f):
             if _now(f):
                 return _now(f) + f"지금까지 평균은 {_mw(f['평균'])}이고, {_when(st, f['최대 시각'])}에 {_mw(f['최대'])}로 가장 많이 썼습니다."
             return f"{_latest(f)} 이날 평균은 {_mw(f['평균'])}이고, {_when(st, f['최대 시각'])}에 {_mw(f['최대'])}로 가장 많이 썼습니다."
+    if st["종류"] == "가격" and "비교" not in f and re.search(r"주말|평일", question) and "평일 평균" in f and "주말 평균" in f:
+        d = f["주말 평균"] - f["평일 평균"]
+        return (f"{span} 도매가격(SMP)은 주말이 평일{red}보다 평균 {abs(d):,.2f}원/kWh({abs(d) / f['평일 평균'] * 100:.1f}%) {'비쌌' if d > 0 else '쌌'}습니다. "
+                f"평균은 평일이 {f['평일 평균']:,.2f}원/kWh, 주말이 {f['주말 평균']:,.2f}원/kWh입니다.")
     clock = re.search(r"시간대|보통|하루\s*중|하루에|(?:싼|비싼)\s*(?:시간|시각|때)", question)  # 「싼 시간」은 하루 중 어느 때인지, 「쌌던 시간」은 그 한 시각
     if st["종류"] == "가격" and (most or clock) and "비교" not in f:
         if clock and f["자료 시간"] > 24:
