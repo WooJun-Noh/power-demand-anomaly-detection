@@ -1,0 +1,76 @@
+# 지난 값을 다시 받을 수 없는 공개 자료를 받아 쌓는다(snapshots/).
+# 오늘 회차는 live 브랜치에, 지난 날은 하루 파일로 묶어 릴리스 snapshots-YYYY-MM에 둔다.
+# live 브랜치는 실행마다 커밋 하나로 새로 써서 저장소가 커지지 않는다. 다른 곳에서 이 브랜치에 커밋하지 말 것.
+#
+# GitHub 예약은 자주 빠지므로 12분마다 도는 collect가 끝날 때 이어서 돈다.
+# Secrets: DATA_GO_KR_KEY(포털), SEOUL_KEY(서울 열린데이터광장 일반 인증키. 없으면 견본 한 곳만 받는다)
+
+name: snapshots
+
+on:
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
+  schedule:
+    - cron: "27,57 * * * *"  # collect가 멈춰도 돌게
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write  # 오래 멈추면 알림
+
+concurrency:
+  group: snapshots
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: live 브랜치 열기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir live && cd live && git init -q -b live
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # 브랜치가 없는 것과 못 받은 것을 가른다. 못 받았는데 새로 쓰면 오늘 회차를 잃는다
+          if [ -n "$(git ls-remote --heads origin live)" ]; then
+            git fetch -q --depth 1 origin live && git reset -q --hard FETCH_HEAD
+            echo "BASE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          fi
+
+      - name: 받기
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
+        run: python3 -m snapshots.run collect --root live
+
+      - name: 지난 날 묶어 올리기
+        id: archive
+        continue-on-error: true
+        run: python3 -m snapshots.run archive --root live
+
+      - name: live 브랜치 새로 쓰기
+        run: |
+          cd live
+          git checkout -q --orphan next
+          git add -A
+          git commit -qm "snapshots: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          # 읽은 뒤로 브랜치가 바뀌었으면 덮지 않고 실패한다
+          git push -q --force-with-lease="live:${BASE:-}" origin next:live
+
+      - name: 멈춘 자료 알림
+        if: always()
+        continue-on-error: true
+        run: python3 -m snapshots.run alert --root live
+
+      - name: 묶기 실패 알림
+        if: steps.archive.outcome == 'failure'
+        run: |
+          echo "::error::지난 날 묶기 실패 — 회차 파일은 live 브랜치에 그대로 있음"
+          exit 1
