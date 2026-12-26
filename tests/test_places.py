@@ -62,6 +62,13 @@ class Portal(unittest.TestCase):
                 mock.patch.object(portal.urllib.request, "urlopen", side_effect=[ConnectionResetError(), cut, good]):
             self.assertEqual(portal._text("https://x"), "답")
 
+    def test_unreachable_machine_rests_then_fails(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(portal, "reachable", lambda: False):
+            f = Path(d) / "done.json"
+            for day, code in ((run.dt.datetime.now(run.dt.timezone.utc).date().isoformat(), 0), ("2020-01-01", 1)):
+                f.write_text(f'{{"_reached": "{day}"}}')
+                self.assertEqual(run.main(["--root", d]), code)
+
     def test_late_run_starts_no_new_file(self):
         with mock.patch.object(run, "late", lambda: True), \
                 mock.patch.object(portal, "versions", lambda pk: [("인구_20261130", "u")]), \

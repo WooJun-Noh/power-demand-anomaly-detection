@@ -6,6 +6,7 @@
 import http.client
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -18,6 +19,17 @@ TRIES = 8
 
 class Limited(RuntimeError):
     """포털이 보안문자를 요구함. 오늘은 더 받지 않는다."""
+
+
+def reachable():
+    """이 기계에서 포털까지 연결이 되는가. GitHub 실행 기계 가운데 일부는 아예 닿지 않는다."""
+    for _ in range(3):
+        try:
+            socket.create_connection(("www.data.go.kr", 443), timeout=20).close()
+            return True
+        except OSError:
+            time.sleep(5)
+    return False
 
 
 def _open(url, data=None, timeout=30, use=lambda r: r):
