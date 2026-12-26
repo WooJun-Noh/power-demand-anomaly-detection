@@ -16,6 +16,7 @@ from . import data as data_mod
 from . import llm, words
 from .analyses import run
 from .fetch import fill
+from .left import lead
 from .money import reply as money_reply
 from .narrator import ClaudeNarrator, TemplateNarrator
 from .planner import ClaudePlanner, StubPlanner, check, no_data
@@ -61,7 +62,7 @@ def answer(question, data, today, cl=None, fetcher=None):
     else:
         narrator = ClaudeNarrator(cl, usage) if cl else TemplateNarrator()
         text, warn = narrator.write(said, sections)
-        lines.append(text)
+        lines.append(lead(plan.get("뺀_말")) + text)
         if warn:
             notes.append(warn)
     lines += ["", "## 계획", "", f"- 이해: {plan.get('이해', question)}"]

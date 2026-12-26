@@ -6,7 +6,7 @@
 
 import re
 
-HOME = r"집값|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔)"
+HOME = r"집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔)"
 STOCK = r"코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
 AHEAD = r"오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
@@ -21,6 +21,9 @@ CREDIT = {"집": "국토교통부 실거래가(공공데이터포털)", "주식"
 
 def pct(v):
     return "자료 부족" if v is None else f"{v:+.1f}%"
+
+
+BOUGHT = r"샀으면|샀다면|샀을|사는\s*(?:게|것)|나았|나아|유리|벌었|벌\s*수|이득|손해"
 
 
 def eok(v):
@@ -147,13 +150,39 @@ def pick(q, nation):
     return nation.get(hit[0] if hit else HERE) or next(iter(nation.values())), ""
 
 
+def names(nation):
+    """답할 수 있는 시도 · 구 · 동 이름과 그 줄임말."""
+    out = {n for p in SIDO.values() for n in p.split("|")} | {"경상도", "전라도", "충청도", "경기도", "강원도", "제주도", "특별시", "광역시", "전국", "수도권"}
+    for r in nation.values():
+        for n in [g["구"] for g in r["구"]] + [d["동"] for d in r["동"]]:
+            out |= {n, *n.split(), short(n)}
+    return {n for n in out if len(n) > 1}
+
+
 def home(q, nation):
+    """집값 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
+    from .left import lead, money_left  # left가 planner를, data가 이 파일을 불러와 위에서 부르면 서로 물린다
+    trade = bool(re.search(BOUGHT, q))
+    left = money_left(q, names(nation), trade=trade)
+    a = _home(q, nation, left)
+    if a["됨"] and re.search(r"전세(?!가율)", q) and "전세" not in a["답"]:
+        a["답"] += " 전세가 얼마나 올랐는지는 구 이름을 함께 물으시면 답합니다."
+    if left and a["됨"]:
+        a["답"] = lead(left, "아파트 실거래로 알 수 있는 것만 답합니다.") + a["답"]
+    else:  # 못 찾은 동네 이름은 거절하는 까닭에 이미 들어 있다
+        a["답"] = lead([w for w in left if not re.search(r"(?:구|동|군|읍|면)$", w) or w == "학군"], after="") + a["답"]
+    if a["됨"] and re.search(r"왜|이유|원인|때문", q):
+        a["답"] += " 왜 그런지는 이 자료로 알 수 없습니다."
+    return a
+
+
+def _home(q, nation, left):
     r, why = pick(q, nation)
     if why:
         return _no(why)
     ahead = NOT_AHEAD if re.search(AHEAD, q) else ""
     years = re.search(r"(\d+)\s*년\s*(?:뒤|후|살|보유|들고|전에\s*샀)", q)
-    if re.search(r"샀으면|샀다면|샀을|사는\s*(?:게|것)|나았|나아|유리|벌었|벌\s*수|이득|손해", q):
+    if re.search(BOUGHT, q):
         a = bought(r, int(years[1]) if years else None)
     elif re.search(r"계속|이어|많이\s*오른\s*(?:곳|동|데)", q):
         a = keeps(r)
@@ -163,7 +192,7 @@ def home(q, nation):
             a = _dong(p, r)
         elif kind == "구":
             a = _gu(p, r)
-        elif re.search(r"\w+(?:동|구|군|읍|면)(?=\s|의|은|는|이|$)", re.sub(r"부동산|어느\s*구|구별|어느\s*동|동별|변동|동안", "", q)):
+        elif any(re.fullmatch(r"[가-힣]{2,}(?:동|구|군|읍|면)", w) and w != "학군" for w in left):
             return _no(f"{r['지역']}에서 그 이름의 구나 동을 찾지 못했거나, 최근 한 해 거래가 20건이 안 됩니다.")
         elif re.search(r"어느\s*동|동별|동네", q):
             a = _dongs(r)
@@ -232,6 +261,14 @@ def _all(r):
 
 
 def stock(q, m):
+    """주가지수 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
+    from .left import lead, money_left
+    a = _stock(q, m)
+    a["답"] = lead(money_left(q, [], stock=True), "주가지수의 지난 값만 답합니다." if a["됨"] else "") + a["답"]
+    return a
+
+
+def _stock(q, m):
     one = re.search(r"(\w+?)(?:의|은|는|이|가)?\s*(?:주가|주식)", q)
     if (one and not re.fullmatch(GENERAL, one[1])) or re.search(r"종목|미국|일본|중국|나스닥|S&P|비트코인|코인", q):
         return _no("주식은 코스피 · 코스닥 · 코스피 200 지수만 있습니다. 종목마다의 값이나 무엇을 살지는 답하지 않습니다.")
@@ -241,15 +278,18 @@ def stock(q, m):
     if re.search(r"규칙|사고\s*팔|단타|들고|보유|타이밍|벌\s*수|벌어|수익|투자|재테크|벌", q):
         ru = {k: v for k, v in x["규칙"].items() if isinstance(v, dict)}
         hold = ru.pop("사서 들고 있기")
-        text = (f"{name}를 {x['규칙']['처음']}~{x['규칙']['끝']}에 사서 들고 있었으면 한 해 {pct(hold['한 해(%)'])}였고, 흔한 사고팔기 규칙은 "
+        text = (f"{name}{'을' if name == '코스닥' else '를'} {x['규칙']['처음']}~{x['규칙']['끝']}에 사서 들고 있었으면 한 해 {pct(hold['한 해(%)'])}였고, 흔한 사고팔기 규칙은 "
                 + ", ".join(f"「{k}」 {pct(v['한 해(%)'])}" for k, v in ru.items())
                 + "였습니다(배당 빼고, 거래 비용 0.25%씩). 몇 해뿐인 짧은 기록이라 이것만으로 어느 쪽이 낫다고 할 수 없습니다. "
                 "미국 1926~2026년 기록에서는 세 규칙 모두 들고 있기보다 못 벌었습니다.")
-        return _out(ahead + text, f"{name}를 사고팔 때와 들고 있을 때", _table(["방법", "한 해", "옮긴 횟수"],
+        return _out(ahead + text, f"{name}{'을' if name == '코스닥' else '를'} 사고팔 때와 들고 있을 때", _table(["방법", "한 해", "옮긴 횟수"],
                     [("사서 들고 있기", pct(hold["한 해(%)"]), hold["옮긴 횟수"])] + [(k, pct(v["한 해(%)"]), v["옮긴 횟수"]) for k, v in ru.items()]),
                     [_bar("한 해 수익률", "%", [("보유", hold["한 해(%)"])] + [(k[:4], v["한 해(%)"]) for k, v in ru.items()])], "주식")
-    text = (f"{name}는 {x['날']}에 {x['종가']:,.2f}로 마쳤습니다. 하루 {x['하루(%)']:+.2f}%, 한 달 {pct(x['1달(%)'])}, 1년 {pct(x['1년(%)'])}이고, "
+    text = (f"{name}{'은' if name == '코스닥' else '는'} {x['날']}에 {x['종가']:,.2f}로 마쳤습니다. 하루 {x['하루(%)']:+.2f}%, 한 달 {pct(x['1달(%)'])}, 1년 {pct(x['1년(%)'])}이고, "
             f"지난 1년 최고({x['1년 최고']:,.2f})보다 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일로 하루 늦습니다.")
+    if "코스피" in q and "코스닥" in q:
+        y = m["지수"]["코스닥"]
+        text += f" 코스닥은 {y['종가']:,.2f}로 마쳤고, 하루 {y['하루(%)']:+.2f}%, 한 달 {pct(y['1달(%)'])}, 1년 {pct(y['1년(%)'])}입니다."
     rows = [(k, f"{v['종가']:,.2f}", *(pct(v[c]) for c in ("1달(%)", "3달(%)", "올해(%)", "1년(%)", "3년(%)"))) for k, v in m["지수"].items()]
     return _out(ahead + text, f"{name} 흐름", _table(["지수", "종가", "1달", "3달", "올해", "1년", "3년"], rows),
                 [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")

@@ -11,6 +11,7 @@ import pandas as pd
 from ..sources.base import now_kst
 from . import data as data_mod
 from . import words
+from .left import lead
 from .analyses import _slice, run
 from .money import reply as money_reply
 from .narrator import template
@@ -128,7 +129,7 @@ def reply(question, data, today):
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
     charts = [c for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": human(template(question, sections), today), "읽은 뜻": human(" · ".join(read), today),
+    return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + template(question, sections), today), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}
 
 
