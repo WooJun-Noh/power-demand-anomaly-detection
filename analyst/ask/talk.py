@@ -27,7 +27,7 @@ TERMS = [  # (낱말, 뜻, 이어서 물을 것)
 ]
 MEAN = r"\s*(?:이라는\s*게|라는\s*게|이란|란|이|가|은|는|의)?\s*(?:뭐|뭔|무슨\s*(?:뜻|말)|무엇|뜻|의미)(?!\s*때문)[가-힣\s]*[?.!~]*"
 PAIR = r"비교|보다|비해|대비|차이"
-WEATHER = r"날씨|기온|온도|추[워운웠울]|춥|더[워운웠울]|덥|일조|햇[빛볕]"
+WEATHER = r"날씨|기온|온도|추[위워운웠울]|춥|더[위워운웠울]|덥|일조|햇[빛볕]"
 OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광"
 AHEAD = r"내일|낼|모레|글피|다음|이번\s*주말|앞으로|예보|[추더]울까|올까|(?:추워|더워)질"
 NO_FORECAST = "비나 눈 예보는 없습니다. 앞으로의 날씨는 하루 평균기온만 엿새 뒤까지 답할 수 있습니다. 예: 「내일 서울 추워?」"
@@ -240,9 +240,9 @@ def colder(q, ps, w, today):
     if one.empty or two.empty:
         return {"됨": False, "답": f"두 기간 가운데 날씨 자료가 없는 쪽이 있어 비교하지 못합니다. 올해 날씨는 {(w[w.index.year == today.year].index.min()):%Y-%m-%d}부터 있습니다." if (w.index.year == today.year).any() else "올해 날씨 자료가 아직 없습니다."}
     gap = one.mean() - two.mean()
-    if re.search(r"더[워운웠울]|덥", q):
+    if re.search(r"더[위워운웠울]|덥", q):
         word = "더웠" if gap > 0 else "덜 더웠"
-    elif re.search(r"추[워운웠울]|춥", q):
+    elif re.search(r"추[위워운웠울]|춥", q):
         word = "추웠" if gap < 0 else "덜 추웠"
     else:
         word = "높았" if gap > 0 else "낮았"
