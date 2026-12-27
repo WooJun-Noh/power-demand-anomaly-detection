@@ -1,0 +1,193 @@
+"""서로 겨루는 예측 방법들. 어느 것을 쓸지는 learn.py가 날마다의 점수로 정한다.
+
+live.py · price_live.py · spots_ahead.py는 지금 쓰는 방법으로 예측을 낸다. 그 뒤에 이 파일을 돌리면, 같은 자료로 나머지 방법의
+예측도 만들어 data 브랜치 learn/<분야>/<날짜>.csv에 함께 남긴다. 모두 그날보다 앞선 자료만 쓴다.
+
+    python part4_forecast/learn_ways.py --store store --what 수요 [--date 2026-12-28]    # 방법 다섯을 학습, 약 2분
+    python part4_forecast/learn_ways.py --store store --what 가격 [--date 2026-12-29]
+"""
+
+import argparse
+import os
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).parent))
+
+FROZEN = pd.Timestamp("2026-12-28")  # 「새로 배우지 않기」가 배우는 마지막 날의 다음 날
+LAST = "최근 오차만큼 고치기"
+STALE = "새로 배우지 않기"
+
+
+# ---------- 최근 오차만큼 고치기 ----------
+
+def recent_error(folder: Path, base: str, day, actual: pd.Series, days: int = 60) -> pd.DataFrame:
+    """남겨 둔 base 방법의 하루 평균이 실제보다 얼마나 낮았나(실제 ÷ 예측 - 1, 날짜마다 하나). day보다 앞선 날만 본다."""
+    rows = {}
+    for path in sorted(folder.glob("20*.csv"))[-days:]:
+        if pd.Timestamp(path.stem) < pd.Timestamp(day):
+            p = pd.read_csv(path, index_col=0, parse_dates=True)[base]
+            real = actual.reindex(p.index).dropna()
+            if len(real) >= 20 and p[real.index].sum() > 0:
+                rows[pd.Timestamp(path.stem)] = real.sum() / p[real.index].sum() - 1
+    return pd.Series(rows, dtype=float).to_frame("하루")
+
+
+def shift(errors: pd.DataFrame, half: float, keep: float, least: int = 7) -> pd.Series | float:
+    """지난 오차(날짜 × 칸)를 최근일수록 무겁게 평균해, 다음 예측에 더할 몫을 낸다. half일 전 오차는 절반만 친다.
+    keep은 그 가운데 고치는 데 쓰는 비율. 잰 날이 least일이 안 되면 고치지 않는다."""
+    errors = errors.dropna(how="all")
+    if len(errors) < least:
+        return 0.0
+    age = (errors.index[-1] - errors.index).days.to_numpy()
+    w = errors.notna().mul(0.5 ** (age / half), axis=0)
+    return ((errors.fillna(0) * w).sum() / w.sum()).fillna(0) * keep
+
+
+def level(errors: pd.DataFrame) -> float:
+    """하루 전체가 요즘 얼마나 낮거나 높게 나왔나(비율)."""
+    got = shift(errors, 5, .5)
+    return got if isinstance(got, float) else float(got["하루"])
+
+
+# ---------- 수요 ----------
+
+DEMAND = ["두 모델 평균", "신경망만", "최근 1년 반만 배우기", LAST, STALE]
+DEMAND_FIRST = LAST  # 처음에 쓰는 방법. 2024-01 ~ 2025-10에 「두 모델 평균」보다 오차가 1.6% 작았다(95% 범위 5 ~ 34MW)
+
+
+def _demand_part(job) -> pd.Series:
+    import holiday_hints
+    import neural
+    from threadpoolctl import threadpool_limits
+    kind, past, today = job
+    with threadpool_limits(1):  # 여러 방법을 나란히 학습시키므로 하나는 한 갈래만 쓴다
+        return (holiday_hints if kind == "나무" else neural).fit_predict(past, today)
+
+
+def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: pd.DataFrame) -> pd.DataFrame:
+    """past로 배워 today의 24시간을 방법마다 예측한다. errors는 recent_error()의 결과."""
+    day = today.index[0]
+    rows = {"모두": past, "최근": past[past.index >= day - pd.DateOffset(months=18)], "처음": past[past.index < FROZEN]}
+    need = {("모두", "신경망")}
+    if set(ways) & {"두 모델 평균", LAST}:
+        need.add(("모두", "나무"))
+    for way, part in (("최근 1년 반만 배우기", "최근"), (STALE, "처음")):
+        if way in ways:
+            need |= {(part, "나무"), (part, "신경망")}
+    need = sorted(need)
+    with ProcessPoolExecutor(min(len(need), os.cpu_count())) as pool:
+        got = dict(zip(need, pool.map(_demand_part, [(k, rows[r], today) for r, k in need])))
+    both = lambda r: (got[r, "나무"] + got[r, "신경망"]) / 2  # noqa: E731
+    make = {"두 모델 평균": lambda: both("모두"), "신경망만": lambda: got["모두", "신경망"], "최근 1년 반만 배우기": lambda: both("최근"),
+            STALE: lambda: both("처음"), LAST: lambda: both("모두") * (1 + level(errors))}
+    return pd.DataFrame({w: make[w]() for w in ways})
+
+
+# ---------- 가격 ----------
+
+PRICE = ["기본 모델", "기본 모델과 기준값 평균", "최근 1년만 배우기", LAST, STALE]
+
+
+def price(table: pd.DataFrame, day: pd.Timestamp, ways: list, errors: pd.DataFrame) -> pd.DataFrame:
+    """price.make_table()의 표로 day의 24시간 가격을 방법마다 예측한다(원/kWh)."""
+    import price as p
+    when = table.index.get_level_values("날짜")
+    hints, rows = p.hints_of(table), table[when == day]
+    fit = lambda a, b: p.fit_predict(table[(when >= a) & (when < b)], rows, hints)  # noqa: E731
+    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE} else None
+    make = {"기본 모델": lambda: base, "기본 모델과 기준값 평균": lambda: (base + rows[p.BASE]) / 2,
+            "최근 1년만 배우기": lambda: fit(day - pd.DateOffset(years=1), day), STALE: lambda: fit(pd.Timestamp(p.START), min(day, FROZEN)),
+            LAST: lambda: base * (1 + level(errors))}
+    return pd.DataFrame({w: make[w]() for w in ways}).set_axis(pd.date_range(day, periods=24, freq="h", name="시각"))
+
+
+# ---------- 지점별 기온 ----------
+
+TEMP = [LAST, "그대로"]
+FAR = 4  # 며칠 뒤까지 온전히 고치나. 2026년으로 재면 이레 뒤에는 고쳐도 나아지지 않아 그 뒤는 절반만 고친다
+
+
+def temp_shift(folder: Path, day, actual: pd.Series) -> pd.Series | float:
+    """지점마다 요즘 예상이 실제보다 낮거나 높았던 만큼(°C). folder의 지난 「그대로」와 actual((날짜, 지점) → 기온)로 구한다."""
+    rows = {}
+    for path in sorted(folder.glob("20*.csv"))[-60:]:
+        d = pd.Timestamp(path.stem)
+        if d < pd.Timestamp(day):
+            g = pd.read_csv(path, index_col=0)["그대로"]
+            rows[d] = actual.reindex([(d, s) for s in g.index]).set_axis(g.index) - g
+    return shift(pd.DataFrame(rows).T, 5, .65)
+
+
+def begin_temp(folder: Path) -> None:
+    """처음 돌릴 때, 다시 계산해 둔 지난 세 주의 예측(learn_temp.csv)을 넣는다. 첫날부터 빗나간 만큼을 알 수 있게."""
+    import learn
+    past = pd.read_csv(Path(__file__).with_name("learn_temp.csv"))
+    learn.save_state(folder, learn.start(TEMP[0]) | {"되짚음": past["날짜"].max()})
+    for day, t in past.groupby("날짜"):
+        t.drop(columns="날짜").to_csv(folder / f"{day}.csv", index=False, encoding="utf-8")
+
+
+def temp(plain: pd.DataFrame, way: str, more) -> pd.DataFrame:
+    """plain(날짜 × 지점, 오늘부터 이레)을 way로 고친 것."""
+    if way == "그대로" or isinstance(more, float):
+        return plain
+    out = plain.copy()
+    for i, d in enumerate(plain.index):
+        out.loc[d] += more.reindex(plain.columns).fillna(0) * (1 if i < FAR else .5)
+    return out
+
+
+# ---------- 나머지 방법의 예측 남기기 ----------
+
+def shadow(root: Path, what: str, day: pd.Timestamp) -> pd.DataFrame:
+    """day 예측을 모든 방법으로 만든다. day보다 앞선 자료만 쓰므로 언제 돌려도 같다."""
+    from analyst import store as collected
+    folder = root / "learn" / what
+    if what == "수요":
+        import live
+        recent = collected.load_demand(root)
+        past, today = live.rows(*live.known(recent, root / "forecast" / "gfs.csv"), day)
+        out = demand(past, today, DEMAND, recent_error(folder, DEMAND[0], day, recent))
+        n = len(past)
+    else:
+        import price_live
+        recent = collected.load_smp(root)["SMP"].dropna()
+        t = price_live.table(*price_live.known(root, recent, day), day)
+        out = price(t, day, PRICE, recent_error(folder, PRICE[0], day, recent))
+        n = int(t["가격"][t.index.get_level_values("날짜") >= "2022-02-01"].notna().sum())
+    note(folder, day, n)
+    return out
+
+
+def note(folder: Path, day: pd.Timestamp, n: int) -> None:
+    """언제 몇 시간 치로 배웠는지. 화면의 학습 기록이 읽는다."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "log.csv"
+    old = pd.read_csv(path, dtype=str) if path.exists() else pd.DataFrame()
+    new = pd.DataFrame([{"날짜": f"{day:%Y-%m-%d}", "배운 시간": str(n), "배운 때": f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"}])
+    pd.concat([old[old["날짜"] != f"{day:%Y-%m-%d}"] if len(old) else old, new]).sort_values("날짜").to_csv(path, index=False, encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--store", type=Path, required=True, help="data 브랜치를 연 폴더")
+    ap.add_argument("--what", choices=["수요", "가격"], required=True)
+    ap.add_argument("--date", help="예측할 날(기본: 수요는 오늘, 가격은 내일)")
+    args = ap.parse_args()
+    day = pd.Timestamp(args.date) if args.date else pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize() + pd.Timedelta(days=args.what == "가격")
+    path = args.store / "learn" / args.what / f"{day:%Y-%m-%d}.csv"
+    if path.exists():
+        return print(f"이미 있음: {path.name}")
+    out = shadow(args.store, args.what, day)
+    out.round(2 if args.what == "가격" else 0).to_csv(path, index_label="시각", encoding="utf-8")
+    print(f"{args.what} 방법 {len(out.columns)}가지: {path.name}\n{out.mean().round(1).to_string()}")
+
+
+if __name__ == "__main__":
+    main()

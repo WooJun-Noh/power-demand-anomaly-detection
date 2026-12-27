@@ -102,6 +102,15 @@ def tune(path):
     print(out.round(2))
 
 
+def actual(store):
+    """(날짜, 지점 이름) → 하루 평균기온."""
+    sys.path.insert(0, str(HERE.parent))
+    from analyst import store as collected
+    t = collected.load_spots(store)["기온"].dropna()
+    names = pd.read_csv(NAMES, dtype=str).set_index("stnId")["stnNm"]
+    return t.set_axis(pd.MultiIndex.from_arrays([t.index.get_level_values(0), t.index.get_level_values(1).map(names)]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
@@ -115,9 +124,17 @@ def main():
     if path.exists():
         return print(f"이미 있음: {path.name}")
     grid = forecast([(day - pd.Timedelta(days=1), a) for a in DAYS]).droplevel(0)
+    import learn
+    import learn_ways
+    ways, real = args.store / "learn" / "기온", actual(args.store)
+    if not ways.exists():
+        learn_ways.begin_temp(ways)
+    way = learn.turn(ways, real, 50, day, learn_ways.TEMP[0])
+    plain, more = fixed(grid, pd.read_csv(FIX, index_col="지점")), learn_ways.temp_shift(ways, day, real)
+    pd.DataFrame({w: learn_ways.temp(plain, w, more).iloc[0] for w in learn_ways.TEMP}).round(2).to_csv(ways / path.name, index_label="지점", encoding="utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
-    fixed(grid, pd.read_csv(FIX, index_col="지점")).round(1).to_csv(path, index_label="날짜", encoding="utf-8")
-    print(f"지점별 기온 예상: {path.name}")
+    learn_ways.temp(plain, way, more).round(1).to_csv(path, index_label="날짜", encoding="utf-8")
+    print(f"지점별 기온 예상: {path.name} · {way}")
 
 
 if __name__ == "__main__":

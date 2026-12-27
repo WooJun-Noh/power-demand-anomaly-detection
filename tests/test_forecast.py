@@ -52,7 +52,7 @@ class NoFuture(unittest.TestCase):
         day = pd.Timestamp("2025-04-01")
         x2 = x.copy()
         x2[day:] *= 2
-        a, b = live.predict(x, g, day), live.predict(x2, g, day)
+        a, b = live.predict(*live.rows(x, g, day)), live.predict(*live.rows(x2, g, day))
         self.assertEqual(len(a), 24)
         pd.testing.assert_frame_equal(a, b)
         self.assertTrue(((a["범위 아래"] < a["모델"]) & (a["모델"] < a["범위 위"])).all())
