@@ -2,13 +2,13 @@ name: snapshots
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: {n: [1, 2, 3]}
+      matrix: {n: [1, 2]}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +36,8 @@ jobs:
               gzip.open(f"out/{n}.json.gz", "wt").write(json.dumps(rows, ensure_ascii=False))
               print(n, len(rows), time.time() - t); t = time.time()
           P
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: "probe${{ matrix.n }}", path: out, retention-days: 1}
+      - run: |
+          cd out && ls -la && git init -q -b now && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f ev_charger.json.gz ] || exit 0
+          git add -A && git commit -qm "now: 응답 모양 보기(곧 새로 씀)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" now
