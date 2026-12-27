@@ -17,6 +17,7 @@ from .analyses import _slice, pair, run, workdays
 from .easy import finish
 from .ever import reply as ever_reply
 from .left import lead
+from .match import reply as match_reply
 from .money import reply as money_reply
 from .narrator import template
 from .planner import RulePlanner, check, no_data
@@ -166,7 +167,7 @@ def reply(question, data, today):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = ALIAS.get(question.rstrip("?!. "), question)
-    r = ever_reply(question, data, today) or talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
+    r = ever_reply(question, data, today) or talk_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)
