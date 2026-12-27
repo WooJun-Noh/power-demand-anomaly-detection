@@ -26,6 +26,11 @@ class FuelTest(unittest.TestCase):
         self.assertIn("2024년 평균 1,261MW에서 2026년", self.answer("태양광 해마다 늘고 있어?")["한줄"])
         self.assertIn("2월 17일 12시", self.answer("올해 원전이 가장 적었던 때는?")["한줄"])
 
+    def test_which_year(self):
+        self.assertIn("2024년", self.answer("재작년 원전이 제일 많았던 날은?")["한줄"])
+        self.assertIn("2025년 평균 3,", self.answer("신재생 발전 작년보다 늘었나요")["한줄"])
+        self.assertIn("2026년", self.answer("신재생 발전 작년보다 늘었나요")["한줄"])
+
     def test_missing_days_are_said(self):
         r = self.answer("작년 12월 25일과 올해 12월 25일 태양광 비교")
         self.assertFalse(r["됨"])
