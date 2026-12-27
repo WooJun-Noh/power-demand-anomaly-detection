@@ -4,6 +4,7 @@
 
 모두 포털에서 로그인이나 활용신청 없이 받는 파일이다. 포털의 파일 이름(판)이 지난번과 같으면 다시 받지 않는다.
 한 자료를 못 받으면 지난번 것을 그대로 두고 나머지를 이어서 한다. 어느 하나라도 못 받았으면 1로 끝난다.
+포털에 아예 닿지 않는 기계에서는 아무것도 쓰지 않고 바로 끝낸다.
 """
 
 import argparse
@@ -12,6 +13,7 @@ import re
 import sys
 import tempfile
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -183,7 +185,12 @@ def main(argv=None):
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     old = json.loads(a.old.read_text(encoding="utf-8")) if a.old and a.old.exists() else {}
-    out, failed = dict(old), 0
+    today = date.today()
+    if not portal.reachable():  # 워크플로가 곧 다른 기계에서 다시 한다. 두 주 넘게 이어지면 실패로 알린다
+        late = (today - date.fromisoformat(old["닿은 날"])).days if old.get("닿은 날") else 0
+        print(f"::warning::이 기계에서는 포털에 닿지 않음(마지막으로 닿은 지 {late}일)")
+        return int(late > 14)
+    out, failed = dict(old) | {"닿은 날": today.isoformat()}, 0
     save = lambda: a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")  # noqa: E731 — 시간이 모자라 멈춰도 받은 데까지는 남게 자료마다 쓴다
     with tempfile.TemporaryDirectory() as tmp:
         for name, (pk, make, word, many) in PLAN.items():

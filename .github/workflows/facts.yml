@@ -20,6 +20,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:  # GitHub 기계 가운데 일부는 포털에 닿지 않는다. 기계를 바꿔 가며 하고, 이미 받은 것은 다시 받지 않아 금방 끝난다
+      fail-fast: false
+      max-parallel: 1
+      matrix: { try: [1, 2, 3, 4, 5] }
     steps:
       - uses: actions/checkout@v4
 
