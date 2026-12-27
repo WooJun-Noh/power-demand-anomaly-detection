@@ -17,6 +17,8 @@ GOT = {}
 
 
 def get(path):
+    if path.startswith("analyst/"):  # 저장소에 있는 옛 자료
+        return (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
     if path not in GOT:
         branch = "data/" if path.startswith(("ask/", "dashboard/")) else "now/"  # site/worker.js와 같은 규칙
         try:

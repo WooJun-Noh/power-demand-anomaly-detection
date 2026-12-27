@@ -4,8 +4,8 @@ const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-
 const LIVE = DATA.replace(/data\/$/, "now/");  // 지금 붐비는 정도와 충전기 상태. 물을 때마다 새로 받는다
 // 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
-  "analyst/sources/base.py", "analyst/sources/kpx_gen.py", "analyst/ask/habit.py",
-  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/facts.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/sky.py", "analyst/ask/spare.py", "analyst/ask/spots.py", "analyst/ask/talk.py", "analyst/ask/topic.py", "analyst/ask/town.py", "analyst/ask/mix.py",
+  "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
+  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/facts.py", "analyst/ask/fuel.py", "analyst/ask/habit.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/sky.py", "analyst/ask/spare.py", "analyst/ask/spots.py", "analyst/ask/talk.py", "analyst/ask/topic.py", "analyst/ask/town.py", "analyst/ask/mix.py",
   "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
   "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/kpx_2026.csv", "analyst/history/weather_2025.csv",
@@ -59,7 +59,7 @@ onmessage = async e => {
     // 받는 것은 정해진 이름의 파일뿐이다. 지난 해의 지역 날씨와 미세먼지 · 주가 표(ask/ · dashboard/)는 자료 자리에서, 나머지는 지금 값 자리에서 받는다. 동네를 물으면 그 시군구의 충전소 목록 하나를 받고, 적은 질문은 보내지 않는다
     for (let n = 0; r["받을 것"] && n < 12; n++) {
       const paths = [r["받을 것"], ...r["함께"] || []];  // 한 시도의 급속 충전기를 셀 때는 시군구마다 하나씩 여럿이다
-      const got = await Promise.all(paths.map(p => get((/^(ask|dashboard)\//.test(p) ? DATA : LIVE) + p, "text").catch(() => "")));
+      const got = await Promise.all(paths.map(p => get((/^analyst\//.test(p) ? "../" : /^(ask|dashboard)\//.test(p) ? DATA : LIVE) + p, "text").catch(() => "")));
       paths.forEach((p, i) => f.give(p, got[i]));
       r = JSON.parse(f.again(e.data.q));
     }

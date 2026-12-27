@@ -1,0 +1,194 @@
+"""지난 발전원 자료를 붙이고, 「작년과 올해 원전 비중 비교」 「태양광 해마다 늘고 있어?」에 답한다.
+
+쌓이는 자료(data.gen)에는 최근 몇 주만 있다. 그 앞은 해마다 한 파일(analyst/history/gen_<해>.json)이고 넷을 더하면 1.4MB라,
+화면은 옛 기간의 발전원을 물을 때만 받는다(live.Missing). 받은 뒤에는 data.gen에 이어 붙여 다른 분석도 함께 쓴다.
+"""
+
+import json
+import re
+
+import pandas as pd
+
+from . import words
+from .analyses import _slice, pair
+from .left import lead, power_left
+from .live import Missing
+from .narrator import FUEL
+from .planner import SCAN, YEARLY, RulePlanner, _year_back, check
+
+YEARS = range(2023, 2027)
+NAMES = r"발전원|발전량|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광"
+NOT_POWER = r"주가|주식|종목|코스피|코스닥|가스공사|아파트|집값|미세먼지"
+NEAR = r"오늘|어제|그제|그저께|지금|이번\s*주|지난\s*주|최근|요즘|요새"
+FAR = r"작년|지난해|재작년|올해|해마다|매년|20\d\d|년|보다"
+TREND = r"늘[고어었]|늘[었는]|줄[고어었]|줄[었는]|추세|추이|변화|변했|바뀌"
+AGO = r"(?:작년|지난해|전년)(?:의|에)?\s*(?:같은|이맘때|보다|대비|이랑|과|와|하고|비교|에?\s*비해)"
+MOST = r"(?:가장|제일|최고로|최대로?)\s*(?P<w>많|높|적|낮)\S*\s*(?P<d>날|때|시간|순간|언제)"
+CREDIT = "출처: 한국전력거래소"
+
+
+def attach(question, data):
+    """옛 기간의 발전원을 묻는 질문이면 지난 자료를 이어 붙인다. 아직 안 받았으면 live.Missing."""
+    if data.gen_full or not re.search(NAMES, question) or re.search(NOT_POWER, question):
+        return
+    if re.search(NEAR, question) and not re.search(FAR, question):
+        return
+    from .data import HISTORY
+    texts = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(HISTORY.glob("gen_20??.json"))]
+    if not texts and data.live is not None:
+        paths = [f"analyst/history/gen_{y}.json" for y in YEARS]
+        need = [p for p in paths if p not in data.live.got]
+        if need:
+            raise Missing(*need)
+        texts = [t for t in map(data.live.get, paths) if t]
+        if len(texts) < len(paths):  # 하나라도 못 받으면 해끼리 견준 값이 틀어지므로 쌓인 자료로만 답한다
+            return
+    if not texts:
+        return
+    past = pd.concat([pd.DataFrame(t["칸"], dtype=float, index=pd.date_range(t["시작"], periods=len(t["칸"]["원자력"]), freq="h")) for t in texts])
+    data.gen = pd.concat([past, data.gen[data.gen.index > past.index[-1]]])  # 겹치는 때는 잘못된 시간을 비워 둔 지난 자료만 쓴다
+    data.gen_full = True
+
+
+def _said(question):
+    return [(k, names) for k, (pat, names) in FUEL.items() if re.search(pat, question)]
+
+
+def _of(g, names):
+    """(평균 출력, 비중 %)"""
+    avg = g.mean().fillna(0)
+    return float(avg[names].sum()), float(avg[names].sum() / avg.sum() * 100)
+
+
+def _change(new, old):
+    """「3.2% 늘었습니다」"""
+    r = (new / old - 1) * 100
+    return "거의 그대로입니다" if abs(r) < .05 else f"{abs(r):.1f}% {'늘었습니다' if r > 0 else '줄었습니다'}"
+
+
+def _point(new, old):
+    d = round(new, 1) - round(old, 1)
+    return "그대로입니다" if abs(d) < .05 else f"{abs(d):.1f}%포인트 {'높아졌습니다' if d > 0 else '낮아졌습니다'}"
+
+
+def _bars(title, unit, x, values):
+    return [{"꼴": "막대", "제목": title, "단위": unit, "x": x, "값": [{"이름": n, "y": y} for n, y in values]}]
+
+
+def _two(question, plan, data, today):
+    """두 기간의 발전원을 견준 답."""
+    steps, notes = check(plan, data)
+    if len(steps) == 1 and re.search(AGO, question) and steps[0]["시작"].year == steps[0]["끝"].year == today.year:  # 「지난달 원전 비중 작년 같은 달이랑 비교」
+        steps = [*steps, steps[0] | {k: _year_back(steps[0][k]) for k in ("시작", "끝")}]
+    if len(steps) != 2 or any(st["종류"] != "발전원" for st in steps):
+        return None
+    old, new = sorted(((st["시작"], st["끝"]) for st in steps))
+    g = data.gen.dropna(how="all")
+    s1, s2, only = pair(g.sum(axis=1), *new, *old)
+    if len(s1) < 24 or len(s2) < 24:
+        a, b = new if len(s1) < 24 else old
+        return {"됨": False, "답": f"{a}~{b}의 발전원 자료가 빠져 있어 두 기간을 견주지 못합니다."}
+    if "양수" in question and not _said(question):  # 물을 끌어올릴 때 쓰는 전기가 더 많아 평균이 0보다 작다. 몇 % 늘었는지로 말할 수 없다
+        return None
+    season = 60 < (new[0] - old[0]).days % 365.25 < 305  # 봄과 겨울처럼 철이 다르면 늘었다 · 줄었다고 하지 않는다
+    g1, g2 = g.loc[s1.index], g.loc[s2.index]
+    end = g.index[-1].date()
+    name = [f"{a.year}년" if (a.month, a.day) == (1, 1) and b == min(end, b.replace(month=12, day=31)) else f"{a}~{b}" if a != b else str(a) for a, b in (old, new)]
+    said = _said(question)
+    share_first = "비중" in question
+    lines = []
+    for k, names in said or list({k: v[1] for k, v in FUEL.items()}.items()):
+        (v1, p1), (v2, p2) = _of(g1, names), _of(g2, names)
+        lines.append((k, v1, p1, v2, p2))
+    if not said:
+        lines.sort(key=lambda r: -abs(r[2] - r[4]))
+        k, v1, p1, v2, p2 = lines[0]
+        text = f"{name[0]}보다 {name[1]}에 비중이 가장 크게 달라진 발전원은 {k}입니다. {p2:.1f}%에서 {p1:.1f}%로 {_point(p1, p2)}. "
+        text += "그다음은 " + ", ".join(f"{k}({p2:.1f}%에서 {p1:.1f}%)" for k, _, p1, _, p2 in lines[1:3]) + "입니다."
+    else:
+        out = []
+        for k, v1, p1, v2, p2 in lines:
+            if season:
+                more, high = ("많습니다" if v1 > v2 else "적습니다"), ("높습니다" if p1 > p2 else "낮습니다")
+                out.append(f"{k} 발전량은 {name[0]} 평균 {v2:,.0f}MW, {name[1]} 평균 {v1:,.0f}MW로 뒤 기간이 {abs(v1 / v2 - 1) * 100 if v2 else 0:.1f}% {more}. "
+                           f"전체에서 차지하는 비중은 {p2:.1f}%와 {p1:.1f}%로 뒤 기간이 {abs(round(p1, 1) - round(p2, 1)):.1f}%포인트 {high}.")
+                continue
+            share = f"{{}}{p2:.1f}%에서 {{}}{p1:.1f}%로 {_point(p1, p2)}."
+            amount = f"{{}}{v2:,.0f}MW에서 {{}}{v1:,.0f}MW로 {_change(v1, v2)}." if v2 >= 1 else ""  # 양수처럼 0이거나 음수면 몇 %인지 말할 수 없다
+            when, bare = (f"{name[0]} ", f"{name[1]} "), ("", "")
+            if share_first or not amount:
+                out.append(f"{k} 비중은 {share.format(*when)}" + (f" 평균 발전량은 {amount.format(*bare)}" if amount else ""))
+            else:
+                out.append(f"{k} 발전량은 {amount.format(when[0] + '평균 ', when[1])} 전체에서 차지하는 비중은 {share.format(*bare)}")
+        text = " ".join(out)
+    if only:
+        text += f" {only} 견주었습니다."
+    if any(k == "태양광" for k, _ in said):
+        text += " 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
+    show = lines if said else sorted(lines, key=lambda r: -r[2])
+    return {"됨": True, "답": lead([w for w in plan.get("뺀_말", []) if w != "비교"]) + text, "읽은 뜻": f"발전원 비교, {name[1]}과 {name[0]}", "메모": [*notes, CREDIT],
+            "줄": ["| 발전원 | 앞 기간 | 뒤 기간 |", "| --- | --- | --- |", *(f"| {k} | {v2:,.0f}MW({p2:.1f}%) | {v1:,.0f}MW({p1:.1f}%) |" for k, v1, p1, v2, p2 in show)],
+            "그래프": _bars("발전원별 비중", "%", [r[0] for r in show], [(name[0], [round(r[4], 1) for r in show]), (name[1], [round(r[2], 1) for r in show])]),
+            "예시": ["어제 원자력 비중은?"]}
+
+
+def _yearly(question, data):
+    """발전원 하나나 둘의 해마다 값. 한 해의 90% 넘게 자료가 있는 해만 견준다."""
+    g = data.gen.dropna(how="all")
+    n = g.index.year.value_counts()
+    years = sorted(y for y in n.index if n[y] >= .9 * 8760)
+    said = _said(question) or ([(k, FUEL[k][1]) for k in ("원자력", "석탄", "가스")] if re.search("발전원|비중", question) else [])
+    if len(years) < 2 or not said:
+        return None
+    out, bars, rows = [], [], []
+    for k, names in said[:3]:
+        v = {y: _of(g[g.index.year == y], names) for y in years}
+        a, b = years[0], years[-1]
+        out.append(f"{k} 발전량은 {a}년 평균 {v[a][0]:,.0f}MW에서 {b}년 {v[b][0]:,.0f}MW로 {_change(v[b][0], v[a][0])}. "
+                   f"전체에서 차지하는 비중은 {v[a][1]:.1f}%에서 {v[b][1]:.1f}%로 {_point(v[b][1], v[a][1])}.")
+        bars.append((k, [round(v[y][0]) for y in years]))
+        rows += [f"| {k} | {y}년 | {v[y][0]:,.0f}MW | {v[y][1]:.1f}% |" for y in years]
+    last = g.index[-1]
+    text = " ".join(out) + (f" {last.year}년은 {last.month}월 {last.day}일까지입니다." if (last.month, last.day) != (12, 31) else "")
+    if any(k == "태양광" for k, _ in said):
+        text += " 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
+    return {"됨": True, "답": lead(power_left(question, ["발전원"])) + text, "읽은 뜻": f"발전원의 해마다 평균, {years[0]}~{years[-1]}년", "메모": [CREDIT],
+            "줄": ["| 발전원 | 해 | 평균 | 비중 |", "| --- | --- | --- | --- |", *rows],
+            "그래프": _bars("해마다 평균 발전량", "MW", [f"{y}년" for y in years], bars), "예시": ["작년과 올해 원전 비중 비교"]}
+
+
+def _most(question, data, today, m):
+    """발전원 하나가 가장 많았던(적었던) 날이나 시각."""
+    from .ever import _span
+    said = _said(question)
+    if len(said) != 1:
+        return None
+    g, span = _span(data.gen.dropna(how="all"), words.spell(question), today)
+    if g is None or g.empty:
+        return None
+    (k, names), day = said[0], m["d"] == "날"
+    s = g[names].sum(axis=1)
+    if day:
+        n = s.groupby(s.index.normalize()).agg(["mean", "count"])
+        s = n["mean"][n["count"] == 24]
+    if s.empty:
+        return None
+    t = s.idxmax() if m["w"] in "많높" else s.idxmin()
+    word = "많았던" if m["w"] in "많높" else "적었던"
+    text = f"{k} 발전량이 가장 {word} {'날은' if day else '때는'} {t:%Y-%m-%d}{'' if day else f' {t.hour}시'}, {'하루 평균 ' if day else ''}{s[t]:,.0f}MW입니다. {span}의 자료에서 찾았습니다."
+    if k == "태양광":
+        text += " 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"{k} 발전량이 가장 {word} {m['d']}, {span}", "메모": [CREDIT], "줄": [], "그래프": [], "예시": [f"{k} 해마다 비교"]}
+
+
+def reply(question, data, today):
+    """두 기간의 발전원을 견주거나 해마다의 발전원을 묻는 질문이면 답 dict, 아니면 None(발전원 하나의 기간 하나는 planner가 답한다)."""
+    attach(question, data)
+    if not data.gen_full or not re.search(NAMES, question) or re.search(NOT_POWER, question):
+        return None
+    if m := re.search(MOST, question):
+        return _most(question, data, today, m)
+    if re.search(YEARLY, question) or re.search(TREND, question) and not SCAN.search(words.spell(question)):
+        return _yearly(question, data)
+    plan = RulePlanner().plan(question, data, today)
+    return _two(question, plan, data, today) if plan["답할_수_있음"] else None

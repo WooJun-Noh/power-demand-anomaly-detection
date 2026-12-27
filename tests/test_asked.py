@@ -281,6 +281,7 @@ class AskedTest(unittest.TestCase):
         d.demand["2025-01-01 18:00"] = 91000
         d.gen = pd.DataFrame({k: 0.0 for k in d.gen.columns}, index=t) + 10
         d.gen["원자력"], d.gen["태양광"] = 20000.0, 5000.0
+        d.gen_full = True  # 지어낸 값에 지난 자료를 잇지 않는다
         d.gen.loc["2025-01-01 12:00", "태양광"] = 21000
         say = lambda q: web.reply(q, d, date(2025, 1, 2))  # noqa: E731
         r = say("전기 도매가격 0원이었던 적 있어?")

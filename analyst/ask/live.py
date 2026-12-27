@@ -42,7 +42,7 @@ class Files:
 
     def renew(self):
         """질문이 새로 오면 충전소 목록(판이 바뀌면 경로도 바뀐다)과 지난 해의 지역 날씨만 남기고 다시 받는다."""
-        self.got = {k: v for k, v in self.got.items() if k.startswith(("ev/list/", "ask/", "dashboard/")) and v is not None}
+        self.got = {k: v for k, v in self.got.items() if k.startswith(("ev/list/", "ask/", "dashboard/", "analyst/")) and v is not None}
 
 
 def clock(t, now=None):

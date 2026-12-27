@@ -1,0 +1,69 @@
+"""지난 발전원 자료: 물을 때만 받는지, 두 기간과 해마다를 견주는지, 파일이 연간 수요와 맞는지."""
+
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from analyst.ask import data as data_mod, fuel, live, web
+from tests.test_ask_page import TODAY, full
+
+HISTORY = data_mod.HISTORY
+
+
+class FuelTest(unittest.TestCase):
+    def answer(self, q):
+        return web.reply(q, full(), TODAY)
+
+    def test_two_periods(self):
+        r = self.answer("작년과 올해 원전 비중 비교")
+        self.assertTrue(r["한줄"].startswith("원자력 비중은 2025년 32.8%에서 2026년 30.8%로 2.0%포인트 낮아졌습니다"), r["한줄"])
+        self.assertIn("2025년 11월", self.answer("올해 11월 가스 발전량이 작년보다 늘었어?")["한줄"])
+        self.assertIn("가장 크게 달라진 발전원은 석탄", self.answer("작년과 올해 발전원 비교")["한줄"])
+        self.assertIn("뒤 기간이", self.answer("작년 봄 태양광이 작년 여름보다 많아?")["한줄"])  # 철이 다르면 늘었다고 하지 않는다
+
+    def test_years_and_peak(self):
+        self.assertIn("2024년 평균 1,261MW에서 2026년", self.answer("태양광 해마다 늘고 있어?")["한줄"])
+        self.assertIn("2월 17일 12시", self.answer("올해 원전이 가장 적었던 때는?")["한줄"])
+
+    def test_missing_days_are_said(self):
+        r = self.answer("작년 12월 25일과 올해 12월 25일 태양광 비교")
+        self.assertFalse(r["됨"])
+        self.assertIn("자료가 빠져 있어", r["답"])
+
+    def test_downloaded_only_when_asked(self):
+        """화면에는 지난 파일이 없다. 옛 기간의 발전원을 물을 때만 네 파일을 한꺼번에 받는다."""
+        d = full()
+        d.live = live.Files()
+        lost = full()
+        lost.live = live.Files()
+        with mock.patch.object(data_mod, "HISTORY", Path("/없음")):
+            web.reply("어제 원자력 비중은?", d, TODAY)
+            web.reply("작년 7월 수요 요약", d, TODAY)
+            with self.assertRaises(live.Missing) as need:
+                web.reply("작년 원전 비중은?", d, TODAY)
+            self.assertEqual(len(need.exception.args), 4)
+            for p in need.exception.args:
+                d.live.put(p, (HISTORY / Path(p).name).read_text(encoding="utf-8"))
+            self.assertIn("32.8%", web.reply("작년 원전 비중은?", d, TODAY)["답"])
+            d.live = live.Files()  # 이어 붙인 뒤에는 다시 받지 않는다
+            self.assertTrue(web.reply("작년 석탄 비중은?", d, TODAY)["됨"])
+            for p in need.exception.args:
+                lost.live.put(p, "")
+            self.assertFalse(web.reply("작년 원전 비중은?", lost, TODAY)["됨"])  # 못 받았으면 지어내지 않는다
+
+    def test_files_match_demand(self):
+        """발전원을 더한 값은 같은 시각의 전국 수요와 1% 안에서 맞는다."""
+        d = full()
+        fuel.attach("작년 원전", d)
+        demand = data_mod.load().demand
+        total = d.gen["2023":"2026-10"].dropna(how="all").sum(axis=1)
+        gap = (total / demand.reindex(total.index) - 1).abs().dropna()
+        self.assertGreater(len(gap), 30000)
+        self.assertLess(gap.mean(), .002)
+        for f in HISTORY.glob("gen_20??.json"):
+            self.assertEqual(len({len(v) for v in json.loads(f.read_text(encoding="utf-8"))["칸"].values()}), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,6 +20,7 @@ class Data:
     weather: pd.DataFrame  # 날짜 → 일조(시간) · 기온(°C), 97개 지점 평균
     smp: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=["SMP", "예측수요"], dtype=float))
     gen: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(FUELS.values()), dtype=float))
+    gen_full: bool = field(default=False, kw_only=True)  # 2023년부터의 발전원 자료를 이어 붙였는지(fuel.attach)
     model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 매일 자정에 낸 우리 모델의 예측(MW)
     price_model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 전날 오전에 낸 SMP 예측(원/kWh)
     fixed: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘 남은 시간을 지금까지의 실제 값으로 고친 예측(예측 · 범위 아래 · 범위 위)
@@ -50,7 +51,7 @@ class Data:
                 f"- 전국 날씨(하루 일조시간 합 · 평균기온, 기상청 ASOS 97개 지점 평균): "
                 f"{fmt(self.ranges(self.weather['기온']))}\n"
                 f"- SMP(육지, 원/kWh) · 하루 전 예측수요(MW): {fmt(self.ranges(self.smp['SMP']))}\n"
-                f"- 발전원별 발전량(원자력 · 석탄 · 가스 · 태양광 등 9가지): {fmt(self.ranges(self.gen.sum(axis=1, min_count=1)))}\n"
+                f"- 발전원별 발전량(원자력 · 석탄 · 가스 · 태양광 등 9가지): {fmt(self.ranges(self.gen.sum(axis=1, min_count=1)))}. 2023-03-28부터의 지난 자료는 물을 때 붙임\n"
                 f"- 우리 모델이 자정에 낸 그날 수요 예측(MW): {fmt(self.ranges(self.model))}\n"
                 f"- 우리 모델이 전날 오전에 낸 SMP 예측(원/kWh): {fmt(self.ranges(self.price_model))}"
                 + (f"\n- 내일부터의 수요 예측(MW): {fmt(self.ranges(self.week['예측']))}" if len(self.week) else "")
