@@ -83,20 +83,29 @@ def spell(q):
     return q
 
 
-def _than_last_year(q, last):
+def _than_last_year(q, last, today):
     """「작년보다 많이 써?」처럼 언제를 견줄지 말하지 않았으면 최근 4주와 요일을 맞춘 한 해 전(364일)으로."""
-    from .planner import GEN, SCAN, YEARLY
+    from .planner import GEN, SCAN, YEARLY, _periods
     priced = re.search(r"SMP|smp|가격|단가|비싸|비싼|비쌌|싼|쌌|싸", q)
     rest = re.sub(r"(?:작년|지난해)\s*(?:보다|대비|에?\s*비해서?|(?:과|와|이랑|랑|하고)?\s*비교(?:해서|하면|해)?)", " ", q)
-    if rest == q or re.search(rf"{GEN}|{YEARLY}|날씨|기온|온도|[추더][워운웠울]|춥|덥", q) or priced and re.search(r"올해|금년", q):
+    if rest == q or re.search(rf"{GEN}|{YEARLY}|날씨|기온|온도|[추더][위워운웠울]|춥|덥", q) or priced and re.search(r"올해|금년", q):
         return q
-    this = re.search(r"이번\s*(달|주)(?!\s*말)|이달", rest)
-    if this and len(SCAN.findall(rest)) == 1:  # 「이번 달 작년이랑 비교」. 요일을 맞춘 한 해 전(364일)의 같은 날들과
-        a = last.replace(day=1) if this[1] != "주" else last - timedelta(days=last.weekday())
-        return f"{_span(a, last)} 비교 {_span(a - timedelta(days=364), last - timedelta(days=364))} {rest.replace(this[0], ' ')}"
+    if len(SCAN.findall(rest)) == 1 and not re.search(r"올해|금년|20\d\d|봄|여름|가을|겨울|분기|반기|내일|추위|더위", rest):  # 「어제 작년보다」 「11월 도매가격 작년보다」
+        try:
+            (a, b), = _periods(rest, today, last)
+        except ValueError:
+            return q
+        b = min(b, last)
+        if a > b:
+            return q
+        near = re.search(r"어제|오늘|그제|그저께|주", SCAN.search(rest)[0])  # 며칠은 요일을 맞추고(364일), 날짜나 달은 한 해 전의 그 날짜
+        then = (a - timedelta(days=364), b - timedelta(days=364)) if near else (_back(a, 1), _back(b, 1))
+        return f"{_span(a, b)} 비교 {_span(*then)} {SCAN.sub(' ', rest)}"
     rest = re.sub(r"(?:올해|금년|요즘|요새|최근|지금)(?:에는|에|은|는|이|가)?", " ", rest)
-    if SCAN.search(rest) or re.search("|".join(HOLIDAY), rest):
+    if SCAN.search(rest):
         return q
+    if re.search("|".join(HOLIDAY), rest):  # 「크리스마스에 작년보다」 → 「작년 크리스마스보다」. _holidays가 올해와 견준다
+        return re.sub(rf"({'|'.join(HOLIDAY)})(?:에는|에|은|는)?", lambda m: f"작년 {m[1]}보다 ", rest, count=1)
     a = last - timedelta(days=27)
     return f"{_span(a, last)} 비교 {_span(a - timedelta(days=364), last - timedelta(days=364))} {rest}"
 
@@ -153,7 +162,7 @@ def plain(q, today, demand, smp):
         return f"{_span(a, b)} 비교 {then} " if re.search(r"보다|비교|대비|비해|차이", q) and not re.search(r"올해|최근|지난\s*주|이번", q) else then + " "
     q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간))", last_year, q)
 
-    q = _than_last_year(q, last)
+    q = _than_last_year(q, last, today)
     q = _than_before(q, today)
     q = _groups(q, x)
 

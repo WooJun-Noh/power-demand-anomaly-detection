@@ -298,8 +298,12 @@ class AskedTest(unittest.TestCase):
 
     def test_this_month_and_last_year(self):
         r = self.answer("이번 달 전기 작년이랑 비교")
-        self.assertRegex(r["한줄"], r"^12월 1일~12월 \d+일에는 2025년 12월 2일~.*보다 전기를 평균")
+        self.assertRegex(r["한줄"], r"^올해 12월 1일~12월 \d+일에는 2025년 12월 1일~.*보다 전기를 평균")
         self.assertEqual("", r["알림"])
+        self.assertIn("2025년 12월 25일보다 전기를 평균", self.answer("12월 25일 작년보다 전기 많이 썼어?")["한줄"])
+        self.assertIn("올해 12월 25일에는 2025년 12월 25일보다", self.answer("크리스마스에 작년보다 전기 더 썼어?", date(2026, 12, 27))["한줄"])
+        self.assertRegex(self.answer("어제 작년보다 전기 많이 썼어?")["한줄"], "^어제는 2025년 12월 .*보다 전기를 평균")
+        self.assertIn("2025년 12월 25일보다 평균", self.answer("12월 25일 도매가격 작년보다 비쌌어?")["한줄"])
         self.assertEqual("2025년 12월 1일에는 올해 12월 1일보다", web.human("2025-12-01에는 2026-12-01보다", TODAY))
         self.assertEqual("2024년 1월 1일~2025년 2월 1일 중 2025년 1월 3일 9시", web.human("2024-01-01~2025-02-01 중 2025-01-03 09시", TODAY))
 
@@ -329,6 +333,8 @@ class AskedTest(unittest.TestCase):
         self.assertIn("그때보다 10.0% 높습니다", text)
         self.assertIn("같은 면적끼리만 비교하면 5년 전보다 1.0% 올랐습니다", text)
         self.assertTrue(say("2016년 부평구 아파트 가격").startswith("2016년에 팔린"))
+        self.assertIn("「7년」은 답에 넣지 못했습니다. 계산해 둔 석 달, 1년, 3년, 5년, 10년 변화로 답합니다.", say("부평구 아파트 7년 전보다 올랐어?"))
+        self.assertIn("「5년」은", say("송도 아파트 5년 전보다 올랐어?"))
         self.assertTrue(say("부평구 아파트 5년 전보다 올랐어?").startswith("부평구 아파트값은"))
         n["인천"]["동"][0] |= {"전세 84㎡(만원)": 42000}
         n["인천"]["동"][1] |= {"전세 84㎡(만원)": 29000}

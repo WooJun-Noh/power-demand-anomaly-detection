@@ -406,6 +406,11 @@ def _home(q, nation, left):
             return _no(f"{r['지역']}에서 그런 이름의 구나 동을 찾지 못했습니다. 최근 한 해 거래가 20건이 안 되는 동도 나오지 않습니다.")
         else:
             a = _all(r, lease, bool(re.search(PRICED, q)))
+        said = asked_span(q, p or r) if len(many) < 2 else (None, "")
+        if a["됨"] and said[1] and not said[0] and not re.match(r"\d{4}", said[1]) and then_year(q, 0) is None:
+            from .left import lead
+            have = [k[:-3].replace("3달", "석 달") for k in ("3달(%)", "1년(%)", "3년(%)", "5년(%)", "10년(%)") if (p or r).get(k) is not None]
+            a["답"] = lead([" ".join(said[1].split())], f"계산해 둔 {', '.join(have)} 변화로 답합니다.") + a["답"]
     if ahead and a["됨"]:
         a["답"] = ahead + a["답"]
     return a
@@ -510,6 +515,7 @@ def _all(r, lease=False, priced=False):
     if not gs:
         return _no("구끼리 비교하기에는 거래가 모자랍니다.")
     text = (f"{r['지역']} 아파트값은 1년 사이 {moved(r['1년(%)'])}. 최근 석 달만 보면 {moved(r['3달(%)'])}. "
+            + (f"3년 전보다는 {moved(r['3년(%)'])}. " if r.get("3년(%)") is not None else "") +
             f"5년 전보다는 {moved(r['5년(%)'])}. 1년 동안의 변화를 구별로 보면 {ends(gs, '1년(%)')} "
             f"{r['마지막 거래']}까지의 거래로 계산했습니다.")
     text = (worth(r, r["지역"]) if priced and not lease else "") + text
