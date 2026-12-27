@@ -192,7 +192,7 @@ def _reply(question, data, today, now):
     r = live_reply(question, data.live, now)
     if not r:
         attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
-    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today)
+    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)

@@ -13,7 +13,7 @@ HOME = r"자취방?|집값|땅값|오피스텔|빌라|원룸|전세|월세|부�
 DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))|(?:많이|적게|덜|잘|안|몇\s*(?:채|건)(?:나|이나)?)\s*(?:팔[린리렸]|거래된)"  # 얼마나 많이 팔렸나
 PRICED = r"얼마(?!나)|가격|시세|평균|몇\s*억"
 STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
-POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
+POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금|도매\s*가격"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
 AHEAD = r"넘을|오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
 GENERAL = r"요즘|요새|최근|지금|현재|오늘|어제|올해|작년|한국|국내|우리나라|나라|전체|코스피|코스닥|내|나|돈|그냥|왜"
 SIDO = {"인천": "인천", "서울": "서울", "경기": "경기", "부산": "부산", "대구": "(?<!해운)대구", "대전": "대전", "세종": "세종", "울산": "울산",
@@ -250,6 +250,21 @@ def pick(q, nation):
     return nation.get(hit[0] if hit else HERE) or next(iter(nation.values())), ""
 
 
+def elsewhere(q, nation, town):
+    """자료가 없는 시도의 도시나 구를 물었으면 그 까닭. 「수원 집값」에 인천 값을 내밀지 않는다. 그런 곳을 말하지 않았으면 빈 문자열."""
+    if town is None or any(re.search(p, q) for p in SIDO.values()) or any(place(q, r)[0] for r in nation.values()):
+        return ""
+    got = town.find(re.sub(r"(?:사상|수영)\s*(?=최|처음|장)", " ", q))[0]
+    for cands in [] if isinstance(got, str) else got:
+        level, rows = cands[0]
+        sidos = {town.t.at[min(c[1]), "시도"] for c in cands}
+        typed = level == "시군구" or any(re.sub(r"\d[\d·]*(?=[동읍면]$)", "", town.t.at[i, "동"]) in q for i in rows)  # 「○○동」이라고 다 적지 않은 동 이름은 흔한 말일 수 있다
+        if level in ("시군구", "동") and typed and not sidos & set(nation):
+            name = town.label(level, rows) if len(cands) == 1 else f"{', '.join(sorted(sidos))}에 있는 {town.label(level, rows, True)}"
+            return f"{name} 집값 자료는 아직 모으지 못했습니다. 지금은 {', '.join(nation)} 집값을 볼 수 있고, 나머지 지역도 날마다 차례로 더하고 있습니다."
+    return ""
+
+
 def names(nation):
     """답할 수 있는 시도 · 구 · 동 이름과 그 줄임말."""
     out = {n for p in SIDO.values() for n in p.split("|")} | {"경상도", "전라도", "충청도", "경기도", "강원도", "제주도", "특별시", "광역시", "전국", "수도권"}
@@ -259,9 +274,11 @@ def names(nation):
     return {n for n in out if len(n) > 1}
 
 
-def home(q, nation):
+def home(q, nation, town=None):
     """집값 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     from .left import THEN, lead, money_left  # left가 planner를, data가 이 파일을 불러와 위에서 부르면 서로 물린다
+    if why := elsewhere(q, nation, town):
+        return _no(why)
     trade = bool(re.search(BOUGHT, q))
     left = [w for w in money_left(renamed(q, nation)[0], names(nation), trade=trade) if not (w.startswith("거래") and counted(q))]
     a = _home(q, nation, left)
@@ -813,7 +830,7 @@ def _stock(q, m, today=None):
                 [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
 
 
-def reply(question, money, today=None):
+def reply(question, money, today=None, town=None):
     """집값 · 주식 질문이면 답, 아니면 None. money: {"nation": {시도: 요약}, "market": …}(없을 수 있음)."""
     if re.search(POWER, question):
         return None
@@ -821,7 +838,7 @@ def reply(question, money, today=None):
     if re.search(HOME, question) or (r and not re.search(STOCK, question) and re.search(r"올랐|오른|올라|내렸|내린|비싸|비싼|싼|싸|얼마(?!나)", question)
                                      and any(re.search(rf"(?<![가-힣]){g['구']}", question) for s in r.values() for g in s["구"])
                                      or r and not re.search(STOCK, question) and (re.search(r"\d\s*억", question) or counted(question) or re.search(FEWER, question) or re.search(PLACE_RANK, question) and re.search(f"{DEAR}|{CHEAP}|{DOWN}|{UP}", question)) or r and HERE in r and len(places(question, r[HERE])) > 1):  # 「부평구랑 남동구 중 어디가 더 올랐어?」
-        return home(question, r) if r else _no("집값 자료를 아직 받지 못했습니다.")
+        return home(question, r, town) if r else _no("집값 자료를 아직 받지 못했습니다.")
     if re.search(STOCK, question):
         m = (money or {}).get("market")
         return stock(question, m, today) if m else _no("주가지수 자료를 아직 받지 못했습니다.")

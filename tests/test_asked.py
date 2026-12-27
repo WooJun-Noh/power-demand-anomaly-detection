@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from analyst.ask import analyses, data, live, money, past, planner, spots, sun, web, words
+from analyst.ask import analyses, data, live, money, past, planner, spots, sun, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -608,6 +608,67 @@ class AskedTest(unittest.TestCase):
         self.assertIn("흐린 평일보다 전기를 평균 2.5% 덜 썼습니다", a["한줄"])
         self.assertIn("낮(10~16시)만 보면 평균 10.0% 덜", a["답"])
         self.assertIn("맑은 평일보다 전기를 평균 2.6% 더 썼습니다", web.reply("흐린 날 전기 더 쓰나", d, TODAY)["한줄"])
+
+    def test_price_of_a_city_we_do_not_have(self):
+        """「수원 집값」에 인천 값을 답하면 틀린 답이다."""
+        t = Places()
+        for q, name in (("수원 집값", "경기 수원시"), ("전주 집값", "전북 전주시"), ("천안 아파트 시세", "충남 천안시")):
+            a = money.reply(q, {"nation": NATION}, TODAY, t)
+            self.assertFalse(a["됨"], q)
+            self.assertIn(f"{name} 집값 자료는 아직", a["답"])
+        self.assertIn("인천으로 답합니다", money.reply("요즘 집값 어때", {"nation": NATION}, TODAY, t)["답"])
+        self.assertIn("부평구 아파트값은", money.reply("부평구 집값", {"nation": NATION}, TODAY, t)["답"])
+        self.assertIsNone(money.reply("공장 돌리는데 도매가격 제일 싼 시간대 언제야", {"nation": NATION}, TODAY, t))
+
+    def test_without_a_place(self):
+        t = Places()
+        say = lambda q: town.reply(q, t)["답"]  # noqa: E731
+        self.assertTrue(say("경기 말고 인구 제일 많은 도시").startswith("경기를 뺀 전국에서 사람이 가장 많이 사는 도시는 전북 전주시"), say("경기 말고 인구 제일 많은 도시"))
+        self.assertTrue(say("인구 제일 많은 도시").startswith("전국에서 사람이 가장 많이 사는 도시는 경기 수원시"))
+        self.assertEqual(town.without(t, "수원이랑 전주 빼고 인구 많은 시")[1:], ("경기 수원시와 전북 전주시", "인구 많은 시"))
+        self.assertEqual(town.without(t, "수원 인구")[1:], ("", "수원 인구"))
+
+    def test_electricity_of_a_day_and_a_degree(self):
+        for q in ("대한민국 하루 전기 사용량 얼마야", "고등학생 과제인데 우리나라 하루 전기 사용량 얼마야"):
+            self.assertRegex(self.answer(q)["한줄"], r"하루에 전기를 평균 \d+만 MWh 씁니다")
+        self.assertNotIn("MWh", self.answer("어제 하루 전기 얼마나 썼어")["한줄"])
+        self.assertIn("MW", self.answer("어제 최대부하 몇 메가와트였어")["한줄"])
+        days = pd.date_range("2024-01-01", "2025-12-31")
+        temp = pd.Series([-3.0 if d.month in (12, 1, 2) else 27.0 if d.month in (6, 7, 8) else 15.0 for d in days], days) + pd.Series(range(len(days)), days) % 5
+        use = pd.Series([70000 - 700 * v if d.month in (12, 1, 2) else 20000 + 2000 * v if d.month in (6, 7, 8) else 60000 for d, v in temp.items()], days)
+        d = replace(self.data, demand=use.repeat(24).set_axis(pd.date_range("2024-01-01", "2025-12-31 23:00", freq="h")), weather=pd.DataFrame({"기온": temp, "일조": 5.0}))
+        a = web.reply("기온이 1도 내려가면 전기 얼마나 더 써", d, TODAY)
+        self.assertIn("(700MW) 더 씁니다", a["한줄"])
+        self.assertIn("(2,000MW) 더 씁니다", web.reply("더워지면 전기 얼마나 더 써", d, TODAY)["한줄"])
+
+    def test_hot_days_are_counted_by_the_afternoon(self):
+        days = pd.date_range("2025-01-01", "2025-12-31")
+        w = pd.DataFrame({"기온": 20.0, "최고": [31.0 if d.month == 7 else 25.0 for d in days], "최저": [-1.0 if d.month == 1 else 10.0 for d in days], "일조": 5.0}, index=days)
+        d = replace(self.data, weather=w)
+        self.assertIn("전국 평균 최고기온이 30°C를 넘은 날은 31일", web.reply("작년에 30도 넘는 날 며칠이었어", d, TODAY)["답"])
+        self.assertIn("영하로 내려간 날은 31일", web.reply("작년에 영하로 떨어진 날 며칠이나 돼", d, TODAY)["답"])
+
+    def test_heat_waves(self):
+        at = pd.MultiIndex.from_product([pd.date_range("2025-01-01", "2025-12-31"), ["서울", "대구"]])
+        hot = [(34.0 if t.month == 8 and (s == "대구" or t.day <= 11) else 20.0) for t, s in at]
+        d = replace(self.data, spots=pd.DataFrame({"기온": 20.0, "최고": hot, "최저": 15.0, "강수": 0.0}, index=at))
+        self.assertIn("평균 21.0일", web.reply("폭염 며칠 있었어 작년에", d, TODAY)["답"])
+        self.assertIn("2025년 서울에서 낮 기온이 33°C 이상 오른 날은 11일", web.reply("작년 서울 폭염일수", d, TODAY)["답"])
+        self.assertFalse(web.reply("내년 폭염 며칠일까", d, TODAY)["됨"])
+
+    def test_tomorrow_morning(self):
+        a = self.answer("내일 아침에 많이 추워?", date(2026, 12, 26))
+        self.assertIn("아침 기온은 하루 최저기온으로 답합니다", a["알림"])
+        self.assertIn("최저기온", a["한줄"])
+
+
+def Places():
+    """시군구 셋만 있는 동네 자료."""
+    where = [("경기도", "수원시"), ("전북특별자치도", "전주시"), ("충청남도", "천안시")]
+    cols = ["인구", "앞인구", "남자", *town.AGES, "일자리", "가게", *town.BIG, *dict.fromkeys(c for k in town.KINDS for c in k[2])]
+    cols = list(dict.fromkeys(cols))
+    return town.Town({"달": {"인구": "2026-11", "앞인구": "2025-11", "가게": "2026-09", "일자리": "2026-11"}, "칸": cols, "시군구": where, "못견줌": [],
+                      "동": [[i, f"가{i}나동", *[(3 - i) * 100000.0 if c == "인구" else 10.0 for c in cols]] for i in range(3)]})
 
 
 if __name__ == "__main__":

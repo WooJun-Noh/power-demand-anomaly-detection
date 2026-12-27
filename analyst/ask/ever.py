@@ -49,6 +49,7 @@ def _span(x, q, today):
     return x, f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}"
 
 
+DAYS = r"며칠|몇\s*(?:일|번)"  # 있었는지가 아니라 몇 날이었는지를 물었다
 DEGREE = r"영하\s*(?P<cold>\d+)\s*도|(?P<zero>영하)|(?P<n>\d+)\s*도"
 EXTREME = r"(?:제일|가장)\s*(?P<w>더운|더울|더웠던|추운|추울|추웠던)\s*(?:날|때)(?:에는|에|엔|은|는)?"
 
@@ -91,8 +92,10 @@ def degrees(q, data, today):
         t = _spots(data, re.sub(DEGREE, " ", rest), today)
         x = t[t.index.isin(said[0][1], level=1)][col].groupby(level=0).agg("max" if over else "min").dropna()
         what = f"{said[0][0]} {col}기온이"
-    else:
-        x, what = data.weather["기온"].dropna(), "전국의 하루 평균기온이"
+    else:  # 「30도 넘는 날」은 한낮을, 「영하 10도」는 새벽을 말한다. 최고 · 최저가 없는 옛 자료에서만 하루 평균으로 센다
+        x, col = data.weather["기온"].dropna(), "최고" if over else "최저"
+        both = data.weather[col].dropna() if col in data.weather else x[:0]
+        x, what = (both, f"전국 평균 {col}기온이") if len(both) and len(both) >= .9 * len(x) else (x, "전국의 하루 평균기온이")
     rest = re.sub(rf"{DEGREE}|날씨|기온|온도|며칠\S*|몇\s*[일번]\S*", " ", rest)
     rest = re.sub(rf"(?:{OVER}|{UNDER}|내려)\S*|(?:적|때|날)(?:이|가|은|도)?\s*(?=있|없)|(?<!\S)(?:로|으로|가|이|까지)(?=\s)", " ", rest)
     rest = words.plain(rest, today, x, x) if len(x) and len(said) < 2 else "?"
@@ -113,11 +116,55 @@ def degrees(q, data, today):
     if hit.empty:
         text = f"{span}에 {what} {state} 날은 없습니다. {end} 자료가 있는 {len(x)}일을 살펴봤습니다."
     else:
-        text = f"{what} {state} 날이 있습니다. {span}에 자료가 있는 {len(x)}일 가운데 {len(hit)}일입니다. {end}" + (f" 가장 최근은 {hit.index[-1]:%Y-%m-%d}입니다." if hit.index[-1] != far else "")
-    if not said:
+        front = f"{span}에 {what} {state} 날은 {len(hit)}일입니다. 자료가 있는 {len(x)}일을 살펴봤습니다. " if re.search(DAYS, q) else f"{what} {state} 날이 있습니다. {span}에 자료가 있는 {len(x)}일 가운데 {len(hit)}일입니다. "
+        text = front + end + (f" 가장 최근은 {hit.index[-1]:%Y-%m-%d}입니다." if hit.index[-1] != far else "")
+    if "평균 최" in what:
+        text += f" 전국 기상청 지점의 값을 평균한 것이라 지역마다 다릅니다. 「{'작년에 서울 30도 넘은 날 며칠이야?' if over else '올해 서울 영하로 떨어진 날 며칠이야?'}」처럼 지역을 넣어 물어보세요."
+    elif not said:
         text += f" {'한낮' if over else '새벽'}이나 한 지역의 기온은 이보다 더 {'높았을' if over else '낮았을'} 수 있습니다."
     return {"됨": True, "답": text, "읽은 뜻": f"{what[:-1]} {state} 날 찾기, {span}", "메모": ["출처: 기상청 종관기상관측(ASOS)"], "줄": [], "그래프": [],
             "예시": ["어제 날씨 어땠어?", "작년에 제일 추웠던 날은?"]}
+
+
+WAVE = {"폭염": ("최고", 33, "낮 기온이 33°C 이상 오른"), "열대야": ("최저", 25, "하루 최저기온이 25°C 이상이었던")}
+
+
+def waves(q, data, today):
+    """「작년에 폭염 며칠이었어?」 「열대야 며칠 있었어?」. 지점마다 5~10월의 날수를 세어 평균한다. 해를 말하지 않으면 여름이 지난 가장 최근 해다."""
+    from . import spots
+    m = re.search(r"폭염|열대야", q)
+    if not m or not re.search(rf"{DAYS}|일수|얼마나|많았|있었|적\s*있", q) or re.search(rf"{AHEAD}|전기|전력|수요|가격|발전|제일|가장|지역|동네|어디|내년|내후년|[일을]까", q.replace("얼마나", "")) or not len(data.spots):
+        return None
+    said, _ = spots.find(q, list(data.spots.index.get_level_values(1).unique()))
+    if len(said) > 1 or re.search(r"\d\s*월", q):
+        return None
+    last = today.year if today.month > 8 else today.year - 1
+    y = re.search(r"(20\d\d)\s*년|(재작년)|(작년|지난해)|(올해|금년|올\s*여름)", q)
+    year = last if not y else int(y[1]) if y[1] else today.year - (2 if y[2] else 1 if y[3] else 0)
+    col, n, state = WAVE[m[0]]
+
+    def count(year):
+        t = spots.during(data, date(year, 5, 1), date(year, 10, 31))
+        t = t[(t.index.get_level_values(0) >= f"{year}-05-01") & (t.index.get_level_values(0) <= f"{year}-10-31")]
+        t = t[t.index.isin(said[0][1], level=1)] if said else t
+        t = t[col].dropna()
+        return (t >= n).groupby(level=1).sum() if t.index.get_level_values(0).nunique() >= 170 else None
+    now = count(year)
+    if now is None:
+        return {"됨": False, "답": f"{year}년 여름의 기온 자료가 모자라 {m[0]}가 며칠이었는지 세지 못합니다.".replace("폭염가", "폭염이")}
+    before = count(year - 1) if year - 1 in data.spot_years else None
+    where = said[0][0] if said else "전국"
+    show = lambda v: f"{v:.0f}일" if len(now) == 1 else f"평균 {v:.1f}일"  # noqa: E731
+    text = f"{year}년 {where}에서 {state} 날은 {show(now.mean())}입니다. "
+    text += f"{year - 1}년에는 {show(before.mean())}이었습니다. " if before is not None else ""
+    top = now.sort_values(ascending=False)
+    if len(now) > 1:
+        text += f"기상청 지점 {len(now)}곳마다 세어 평균한 값이고, 가장 많았던 곳은 {spots.short(top.index[0])}({top.iloc[0]}일)입니다. "
+    text += f"{m[0]}의 기준에 맞춰 5월부터 10월까지 셌습니다. 매시 정각의 기온으로 세어 기상청이 발표하는 날수와는 조금 다를 수 있습니다."
+    bars = [(f"{y_}년", round(float(v.mean()), 1)) for y_, v in ((year - 1, before), (year, now)) if v is not None]
+    return {"됨": True, "답": text, "읽은 뜻": f"{year}년 {where} {m[0]} 날수", "메모": ["출처: 기상청 종관기상관측(ASOS)"], "줄": [],
+            "그래프": [{"꼴": "막대", "제목": f"{where} {m[0]} 날수", "단위": "일", "x": [b[0] for b in bars], "값": [{"이름": "날수", "y": [b[1] for b in bars]}]}],
+            "예시": ["작년에 서울 30도 넘은 날 며칠이야?", "작년에 제일 더웠던 날은?"]}
 
 
 def on_extreme(q, data, today):
@@ -166,9 +213,12 @@ def reply(question, data, today):
     q = words.spell(question)
     if got := habit.reply(q, data, today):
         return got
+    if got := waves(q, data, today):
+        return got
     if not re.search(AHEAD, re.sub(r"더울|추울", "", q)) and (got := on_extreme(q, data, today)):
         return got
-    if not re.search(EVER, q) or re.search(AHEAD, q) or re.search(r"전기\s*(?:요금|세|료)", q):
+    days = re.search(DEGREE, q) and re.search(DAYS, q)
+    if not (re.search(EVER, q) or days) or re.search(AHEAD, q) or re.search(r"전기\s*(?:요금|세|료)", q):
         return None
     if re.search(DEGREE, q):
         return degrees(q, data, today)
