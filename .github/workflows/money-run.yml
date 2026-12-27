@@ -65,6 +65,10 @@ jobs:
         if: steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
         run: python part5_money/market.py --out out/market.json
 
+      - name: 종목마다의 주가
+        if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
+        run: python part5_money/stocks.py --out out/stocks.json
+
       # 일부를 못 받아도 받은 것은 저장한다. 실행은 실패로 끝나고 다음 실행이 빠진 달을 채운다.
       - name: 실거래가
         if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'realty')
