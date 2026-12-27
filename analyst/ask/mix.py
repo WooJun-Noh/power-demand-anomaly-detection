@@ -321,6 +321,36 @@ def wet_power(data, snow):
     return out(text, "비나 눈이 온 평일과 오지 않은 평일의 전력수요", "한국전력거래소, 기상청", [], chart, ["추운 날 전기를 더 써?", "내일 비 와?"])
 
 
+def per_degree(data, colder, n=1):
+    """기온이 1도 바뀔 때 전기를 얼마나 더 쓰나. 겨울(12~2월)과 여름(6~8월)의 평일을 해마다 따로 모아, 그해 평균과의 차이끼리 잇는다. 해가 섞이면 수요가 늘어난 것이 기온 탓으로 보인다."""
+    s = data.demand.dropna()
+    s = s.groupby(s.index.normalize()).agg(["mean", "count"])
+    t = s[s["count"] == 24]["mean"].rename("수요").to_frame().join(data.weather["기온"].dropna(), how="inner")
+    t = t[workdays(t.index)]
+
+    def slope(months):
+        d = t[t.index.month.isin(months)]
+        year = d.index.year + (d.index.month == 12)
+        dev = d - d.groupby(year).transform("mean")
+        if len(d) < 60 or not (dev["기온"] ** 2).sum():
+            return None
+        b = float((dev["기온"] * dev["수요"]).sum() / (dev["기온"] ** 2).sum())
+        return b, b / d["수요"].mean() * 100, len(d), d
+    cold, hot = slope((12, 1, 2)), slope((6, 7, 8))
+    if not cold or not hot or cold[0] >= 0 or hot[0] <= 0:
+        return None
+    much = f"{n}°C"
+    winter = f"겨울에는 기온이 {much} 내려가면 평일에 전기를 평균 {-cold[1] * n:.1f}%({-cold[0] * n:,.0f}MW) 더 씁니다. "
+    summer = f"여름에는 기온이 {much} 올라가면 평일에 전기를 평균 {hot[1] * n:.1f}%({hot[0] * n:,.0f}MW) 더 씁니다. "
+    text = (winter + summer if colder else summer + winter) + (
+        f"{t.index[0]:%Y-%m-%d}~{t.index[-1]:%Y-%m-%d}에서 공휴일을 뺀 겨울(12~2월) 평일 {cold[2]}일과 여름(6~8월) 평일 {hot[2]}일의 하루 평균기온과 수요로 계산했습니다. "
+        "그 철의 평균적인 기울기라, 아주 춥거나 더운 날에는 다를 수 있습니다. 봄과 가을에는 냉난방을 덜 써서 이 값을 쓸 수 없습니다.")
+    d = cold[3] if colder else hot[3]
+    chart = {"꼴": "점", "제목": f"{'겨울' if colder else '여름'} 평일의 평균기온과 전력수요", "단위": "MW", "x단위": "°C", "x": [round(float(v), 1) for v in d["기온"]],
+             "값": [{"이름": "하루", "y": [round(float(v)) for v in d["수요"]]}], "이름표": [f"{x:%Y-%m-%d}" for x in d.index]}
+    return out(text, f"기온이 {much} 바뀔 때의 전력수요", "한국전력거래소, 기상청", [], [chart], ["추운 날 전기를 더 써?", "작년에 전기 제일 많이 쓴 날은?"])
+
+
 def clear_power(data, dull):
     """맑은 날 전기를 덜 쓰나. 앞뒤 4주 안에서 기온이 비슷했던(±2°C) 흐린 평일과 비교한다. 맑고 흐림은 낮의 길이 가운데 햇빛이 난 몫으로 가른다."""
     if not {"기온", "일조"} <= set(data.weather):

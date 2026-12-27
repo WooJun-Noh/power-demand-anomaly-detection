@@ -83,6 +83,31 @@ def one_day(q, data, today):
     return _out(text, f"{when} 평균 {thing}, {span}", chart, ["전기 제일 많이 쓰는 요일은?", "월요일이 일요일보다 전기 많이 써?"])
 
 
+def whole_day(q, data, today):
+    """「우리나라는 하루에 전기 얼마나 써?」. 순간의 크기(MW)가 아니라 하루에 쓴 양(MWh)으로 답한다."""
+    from .analyses import asked_hour, asked_part
+    if not re.search(r"하루", q) or not re.search(r"얼마|몇|어느\s*정도|총", q) or re.search(rf"{PRICE}|제일|가장|최[고대저소]|보다|비교|차이|별|마다|요일|주말|평일|휴일|시간대|늘|줄|도매", q) or asked_hour(q) is not None or asked_part(q):
+        return None
+    x, span = _year(data.demand.dropna(), q, today)
+    if x is None:
+        return None
+    d = x.groupby(x.index.normalize()).agg(["sum", "count"])
+    d = d[d["count"] == 24]["sum"]
+    if len(d) < 60:
+        return None
+    work = workdays(d.index)
+    man = lambda v: f"{v / 1e4:,.0f}만 MWh"  # noqa: E731
+    past = re.search(r"\d{4}년|작년|지난해", q)
+    use = "썼습니다" if past else "씁니다"
+    text = (f"{f'{d.index[0].year}년에 ' if past else ''}우리나라는 하루에 전기를 평균 {man(d.mean())} {use}. kWh로는 {d.mean() / 1e5:.1f}억 kWh이고, 평균 {d.mean() / 24:,.0f}MW를 24시간 내내 쓴 양입니다. "
+            f"공휴일을 뺀 평일에는 하루 {man(d[work].mean())}, 주말과 공휴일에는 {man(d[~work].mean())}를 {use}. "
+            f"가장 많이 쓴 날은 {d.idxmax():%Y-%m-%d}({man(d.max())}), 가장 적게 쓴 날은 {d.idxmin():%Y-%m-%d}({man(d.min())})입니다. "
+            f"{span}의 시간별 수요를 하루씩 더해 계산했습니다. 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다.")
+    by = d.groupby(d.index.month).mean()
+    chart = {"꼴": "막대", "제목": "달마다 하루에 쓴 전기", "단위": "만 MWh", "x": [f"{m}월" for m in by.index], "값": [{"이름": "하루 평균", "y": [round(v / 1e4, 1) for v in by]}]}
+    return _out(text, f"하루에 쓴 전기의 양, {span}", chart, ["오늘 전기 얼마나 쓰고 있어?", "작년에 전기 제일 많이 쓴 날은?"])
+
+
 def lunch(q, data, today):
     """평일 12시를 앞뒤 시간과 비교한다."""
     if not re.search(r"점심", q) or re.search(rf"{PRICE}|아침|저녁|새벽|밤|주말|[토일]요일|\d\s*시", q) or not re.search(r"줄|떨어|덜|적|늘|많|더|올라|차이", q):
@@ -108,4 +133,4 @@ def lunch(q, data, today):
 def reply(q, data, today):
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
-    return two_days(q, data, today) or one_day(q, data, today) or lunch(q, data, today)
+    return two_days(q, data, today) or one_day(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)

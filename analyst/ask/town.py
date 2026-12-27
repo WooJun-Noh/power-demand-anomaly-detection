@@ -343,9 +343,36 @@ def groups(town, rows, unit):
     return {(r["동"] if solo else " ".join(x for x in (r["시도"] if t["시도"].nunique() > 1 else "", r["시군구"], r["동"]) if x)): ("동", frozenset([i])) for i, r in one.iterrows()}
 
 
-def rank(town, level, rows, q, what):
+EXCEPT = re.compile(r"^(.*?)(?:을|를|은|는)?\s*(?:말고|빼고|빼면|제외하고|제외하면|제외한|제외|뺀)(?:는|도)?(?=\s|,)")
+
+
+def _and(names):
+    """「서울과 부산」."""
+    return " ".join([n + ("과" if (ord(n[-1]) - 0xAC00) % 28 else "와") for n in names[:-1]] + names[-1:])
+
+
+def without(town, q):
+    """「서울이랑 부산 말고」로 뺀 곳들의 줄, 그 이름, 그 말을 지운 질문. 그런 말이 없으면 (빈 집합, "", q)."""
+    m = EXCEPT.match(q)
+    if not m:
+        return frozenset(), "", q
+    said = m[1].split()
+    n = len(said)
+    while n and not isinstance(got := town.find(" ".join(said[n - 1:]))[0], str) and len(got) == len(said) - n + 1:  # 「말고」 바로 앞에 나란히 있는 곳 이름만
+        n -= 1
+    got = town.find(" ".join(said[n:]))[0] if n < len(said) else []
+    if not got:
+        return frozenset(), "", q
+    out = [max(c, key=lambda x: town.total(x[1], ["인구"])) for c in got]
+    return frozenset().union(*(c[1] for c in out)), _and([town.label(*c) for c in out]), " ".join(said[:n] + [q[m.end():].strip(" ,")])
+
+
+def rank(town, level, rows, q, what, cut=frozenset(), gone=""):
+    """줄 세우기. cut은 뺄 줄들, gone은 그 이름."""
     kind, name, cols, note = what
     where = town.label(level, rows)
+    if cut & rows:
+        rows, where = rows - cut, f"{gone.replace(where + ' ', '')}{'을' if (ord(gone[-1]) - 0xAC00) % 28 else '를'} 뺀 {where}"
     said = re.search(r"시도|(?:어느|무슨|어떤)\s*도(?=[가는이\s?]|$)", q) and "시도" or re.search(r"시군구|도시|(?:어느|무슨|어떤|[은는한])\s*(?:구|시|군)(?=[가는은이의를에\s?.!]|$)|구별|시별", q) and "시군구"
     if said == "시군구" and re.search(r"도시|(?:어느|무슨|어떤|[은는한])\s*시(?=[가는은이의를\s?.!]|$)|시별", q) and len(groups(town, rows, "도시")) > 1:
         said = "도시"
@@ -496,6 +523,7 @@ def _reply(question, town):
         return _no("동네 자료를 아직 받지 못했습니다.") if whats else None
     if why:
         return _no(f"「{' '.join(why[0].split())}」 때문에 이 질문에는 답하지 못합니다. {why[1]}")
+    cut, gone, q = without(town, q)
     places, rest = town.find(q)
     if isinstance(places, str):
         return _no(f"{eun(rest)} 2026년 7월에 {places}로 바뀌었습니다. 새 이름으로 물어보세요.")
@@ -538,7 +566,7 @@ def _reply(question, town):
     elif about and said and (not whats or whats[0][1] == "가게" and "상권" in q):
         a, extra = summary(town, *where), []
     elif ranked and whats and where[0] != "동":
-        a, extra = rank(town, *where, q, whats[0]), whats[1:]
+        a, extra = rank(town, *where, q, whats[0], cut, gone), whats[1:]
     else:
         if whats and whats[0][1] == "인구" and (over := passed(town, *where, q)):
             front += over

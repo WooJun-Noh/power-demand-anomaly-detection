@@ -45,7 +45,7 @@ def answer(question, data, today, cl=None, fetcher=None):
 
     fetcher(plan, data) → (새 Data 또는 None, 메모 목록): 계획한 기간에 빠진 자료를 받아 오는 단계(없으면 건너뜀).
     """
-    m = now_reply(question) or talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money, today)
+    m = now_reply(question) or talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
     if m:
         lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST_", "", "## 답", "",
                  m["답"] if m["됨"] else f"지금 있는 자료로는 답할 수 없습니다. {m['답']}", ""]
