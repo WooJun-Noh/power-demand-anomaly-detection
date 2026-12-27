@@ -73,9 +73,24 @@ def judge(status, seen, ends, day, got, now):
     return out
 
 
+def now_values(folder, now):
+    """공개 now 브랜치의 지금 값이 새것인가. (이름, 문제인지, 까닭)"""
+    def read(path):
+        try:
+            return json.loads((Path(folder) / path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    seoul, ev = read("seoul.json"), read("ev/state.json")
+    times = [("서울 혼잡도", 2, max((p[4] for p in seoul["곳"]), default=None) if seoul else None), ("충전기", 2, ev and ev["때"]), ("충전기 전체 목록", 12, ev and ev["전체"])]
+    age = lambda t: (now - (d if (d := datetime.fromisoformat(t)).tzinfo else d.replace(tzinfo=KST))).total_seconds() / 3600 if t else float("inf")  # noqa: E731
+    bad = [n for n, limit, t in times if age(t) > limit]
+    return "지금 값", bool(bad), "늦음 " + ", ".join(bad) if bad else "서울 혼잡도와 충전기 모두 새것"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--live", default="live")
+    p.add_argument("--now", default="now", help="공개 now 브랜치에 낸 폴더")
     a = p.parse_args(argv)
     repo, store, token = os.environ["GITHUB_REPOSITORY"], os.environ["STORE"], os.environ["STORE_TOKEN"]
     now = datetime.now(KST)
@@ -84,7 +99,7 @@ def main(argv=None):
     seen = {w: last_success(repo, w) for w in ["collect.yml", *DAILY]}
     seen["money.yml"] = money_success(repo)
     ends = expiry(gh("api", "-i", f"repos/{store}", token=token))
-    for name, bad, why in judge(status, seen, ends, day, bundled(day, store, token), now):
+    for name, bad, why in [*judge(status, seen, ends, day, bundled(day, store, token), now), now_values(a.now, now)]:
         print(f"점검 {name}: {'문제' if bad else '정상'} · {why}")
 
 

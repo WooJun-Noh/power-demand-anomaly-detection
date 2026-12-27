@@ -18,6 +18,7 @@ from typing import Callable
 PORTAL = "https://apis.data.go.kr/"
 KOGL1 = "공공누리 제1유형(출처표시, 상업적 이용 · 변경 가능)"
 FREE = "이용허락범위 제한 없음"
+SEOUL_TERMS = "별도 이용조건(출처표시, 데이터 설명의 유의사항)"  # 2026-12-27에 페이지를 다시 읽고 고침. 그 전 회차에는 공공누리 제1유형이라고 적혀 있다
 
 
 class NotApproved(RuntimeError):
@@ -257,7 +258,7 @@ class Source:
 
 D = "https://www.data.go.kr/data/%s/openapi.do"
 SOURCES = [
-    Source("seoul_city", "서울 주요 장소 실시간 인구 · 소비 · 이동", "서울특별시(통신 · 카드사 자료 가공)", KOGL1,
+    Source("seoul_city", "서울 주요 장소 실시간 인구 · 소비 · 이동", "서울특별시(통신 · 카드사 자료 가공)", SEOUL_TERMS,
            "https://data.seoul.go.kr/dataList/OA-21285/A/1/datasetView.do", 28, seoul, "SEOUL_KEY", True),
     # 바뀐 지 10분 안의 충전기만 준다(period 최대 10). 실행 간격이 12분쯤이라 약간은 빠진다.
     # 10분 창이 계속 움직여 쪽 사이에 행이 바뀐다(16,635줄 중 16,442줄이 온 적 있음)
