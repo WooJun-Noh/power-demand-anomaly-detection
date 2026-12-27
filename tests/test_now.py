@@ -8,7 +8,7 @@ from unittest import mock
 
 from guard import health
 from snapshots import now as n
-from snapshots import store
+from snapshots import spare, store
 from snapshots.sources import SOURCES
 
 T = datetime(2026, 12, 27, 15, 50, tzinfo=n.KST)
@@ -110,15 +110,86 @@ class Public(unittest.TestCase):
                 (Path(tmp) / f).write_text("{}")
             with mock.patch.object(n, "seoul", return_value=[]), mock.patch.object(n, "chargers", return_value=None):
                 n.main(["--root", tmp, "--out", tmp])
-            self.assertEqual({p.name for p in Path(tmp).iterdir()}, {"ev", ".git", "README.md"})
+            self.assertEqual({p.name for p in Path(tmp).iterdir()}, {"ev", ".git", "README.md", spare.MEMO})
 
     def test_health_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(health.now_values(tmp, T)[1])
             n.write(Path(tmp) / "seoul.json", {"곳": [n.place(crowd("x"))]})
             n.write(Path(tmp) / "ev" / "state.json", {"전체": "2026-12-27T12:00:00+09:00", "때": "2026-12-27T15:40:00+09:00"})
+            for f in spare.FILES.values():
+                n.write(Path(tmp) / f, {"때": "2026-12-27T15:30:00+09:00"})
             self.assertFalse(health.now_values(tmp, T)[1])
             self.assertIn("서울 혼잡도", health.now_values(tmp, T + timedelta(hours=3))[2])
+
+    def test_seoul_and_chargers_go_out_even_if_the_rest_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            n.write(Path(tmp) / "parking.json", {"때": "옛것"})
+            with mock.patch.object(n, "seoul", return_value=[]), mock.patch.object(n, "chargers", return_value=None), mock.patch.object(spare, "build", side_effect=KeyError("자료")):
+                n.main(["--root", tmp, "--out", tmp])
+            self.assertEqual({p.name for p in Path(tmp).iterdir()}, {"README.md"})
+
+
+NAMES = {"28185": ["연수구", {}, []], "41110": ["수원시", {}, ["팔달구"]], "41610": ["광주시", {}, []], "12270": ["남구", {}, []], "26290": ["남구", {}, []], "36110": ["세종시", {}, []]}
+
+
+class Spare(unittest.TestCase):
+    """값을 보내지 않으면서 0이나 옛 값을 채워 둔 곳을 「만차」나 「자리 많음」으로 내지 않는다."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.out = Path(tmp.name) / "live", Path(tmp.name) / "now"
+        self.out.mkdir()
+
+    def put(self, name, at, *rows):
+        store.write(self.root, next(s for s in SOURCES if s.name == name), at, list(rows))
+
+    def build(self, now=T):
+        spare.build(self.root, self.out, now, NAMES, n.recent, n.write, n.load, n.dong, n.near, n.spot)
+        return {k: n.load(self.out / f) for k, f in spare.FILES.items()}
+
+    @staticmethod
+    def lot(k, free, total=100, addr="경기 수원시 팔달구 인계동 1"):
+        return {"prk_center_id": k, "prk_plce_nm": k, "prk_plce_adres": addr, "pkfc_ParkingLots_total": str(total), "pkfc_Available_ParkingLots_total": str(free), "prk_plce_entrc_la": "37.26", "prk_plce_entrc_lo": "127.03"}
+
+    def test_only_lots_that_move(self):
+        for i in range(6):
+            self.put("parking", T - timedelta(minutes=30 * (6 - i)), self.lot("산 곳", 50 - i), self.lot("늘 0", 0), self.lot("늘 빔", 100), self.lot("끊겼다 붙었다", 90 * (i % 2)), self.lot("넘침", 101 + i), self.lot("모르는 곳", 50 - i, addr="어디 1"))
+        got = self.build()["parking"]
+        self.assertEqual(got["곳"], [["41110", "팔달구", "인계동", "산 곳", "경기 수원시 팔달구 인계동 1", 100, 45]])
+        self.assertEqual(got["때"][:16], "2026-12-27T15:20")
+
+    def test_memo_carries_over_midnight_and_ends_after_a_quiet_day(self):
+        for i in range(6):
+            self.put("parking", T - timedelta(minutes=30 * (6 - i)), self.lot("산 곳", 50 - i))
+        self.build()
+        for f in (self.root / "live" / "parking").rglob("*.gz"):  # 하루가 지나 옮겨 간 회차
+            f.unlink()
+        self.put("parking", T + timedelta(hours=10), self.lot("산 곳", 45))
+        self.assertEqual(len(self.build(T + timedelta(hours=10, minutes=5))["parking"]["곳"]), 1)
+        self.put("parking", T + timedelta(hours=30), self.lot("산 곳", 45))
+        self.assertEqual(self.build(T + timedelta(hours=30, minutes=5))["parking"]["곳"], [])
+
+    def test_nothing_received_leaves_nothing(self):
+        n.write(self.out / "parking.json", {"때": "옛것"})
+        self.assertEqual(self.build(), {"parking": None, "library_seat": None, "office_queue": None})
+
+    def test_rooms(self):
+        def room(k, busy, free, told="20261227153000", total=100, **kw):
+            return {"stdgCd": "2818500000", "lclgvNm": "인천광역시 연수구", "pblibId": "P", "pblibNm": "연수청학도서관", "rdrmId": k, "rdrmNm": k, "tseatCnt": str(total), "useSeatCnt": str(busy), "rmndSeatCnt": str(free), "totDt": told, **kw}
+        self.put("library_seat", T - timedelta(minutes=50), room("비었다 참", 3, 97), room("늘 0명", 0, 100))
+        self.put("library_seat", T - timedelta(minutes=20), room("일반", 30, 70), room("장애인석", 30, 70), room("늘 0명", 0, 100), room("옛 값", 40, 60, "20261108000000"), room("비었다 참", 0, 100), room("빈칸", "", ""), room("배치도", 0, 0, total=0))
+        self.assertEqual(self.build()["library_seat"]["곳"], [["28185", "연수청학도서관", "비었다 참", 100, 100], ["28185", "연수청학도서관", "일반", 100, 70]])
+
+    def test_desks(self):
+        def desk(code, name, task, wait, told="20261227154500"):
+            return {"stdgCd": code, "csoSn": name, "csoNm": name, "taskNo": task, "taskNm": task, "wtngCnt": str(wait), "totDt": told}
+        self.put("office_queue", T - timedelta(minutes=5), desk("2915500000", "남구청", "여권 접수", 3), desk("2915500000", "남구청", "여권 접수", 3), desk("2629000000", "부산광역시 남구", "여권접수", 2), desk("4161000000", "광주시청", "가압관계 신고", 1),
+                 desk("5000000000", "제주특별자치도청", "여권신청", 4), desk("4111000000", "수원특례시청", "여권찾기", 5, "20261225120000"), desk("4115000000", "의정부시청", "여권신청", 5, "20261124054300"))
+        got = self.build()["office_queue"]
+        self.assertEqual(got["곳"], [["12270", "광주 남구청"], ["26290", "부산 남구청"], ["41110", "경기 수원시청"], ["41610", "경기 광주시청"], ["50", "제주특별자치도청"]])
+        self.assertEqual(got["창구"], [["광주 남구청", "여권 접수", 3], ["부산 남구청", "여권접수", 2], ["경기 광주시청", "가족관계 신고", 1], ["제주특별자치도청", "여권신청", 4]])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,120 @@
+"""analyst/ask/spare.py — 지어낸 값으로 주차장 · 도서관 · 민원실의 답을 시험."""
+import json
+import unittest
+from datetime import datetime
+
+from analyst.ask import live
+
+T = datetime(2026, 12, 28, 10, 20)  # 월요일
+AT = "2026-12-28T10:05:00+09:00"
+FILES = {
+    "seoul.json": {"곳": []},
+    "ev/places.json": {"28185": ["연수구", {"송도동": 40, "연수동": 9}, []], "47110": ["포항시", {"송도동": 2}, ["남구", "북구"]], "28237": ["부평구", {"부평동": 5}, []], "41110": ["수원시", {"인계동": 7}, ["팔달구", "영통구"]],
+                       "41130": ["성남시", {"판교동": 5}, ["분당구"]], "28155": ["영종구", {"운서동": 5}, []], "11140": ["중구", {"명동": 1}, []], "26110": ["중구", {"광복동": 1}, []], "11440": ["마포구", {"서교동": 9}, []],
+                       "41610": ["광주시", {"경안동": 3}, []], "12270": ["남구", {"봉선동": 3}, []], "12300": ["북구", {"용봉동": 3}, []], "50110": ["제주시", {}, []]},
+    "parking.json": {"때": AT, "곳": [["28185", "", "연수동", "원인재역 주차장", "인천광역시 연수구 경원대로 285", 42, 14], ["41110", "팔달구", "인계동", "수원시청 별관", "경기 수원시 팔달구 효원로 241", 358, 234], ["41110", "영통구", "이의동", "광교 공영", "경기 수원시 영통구 1", 300, 0],
+                                   ["28155", "", "", "인천국제공항 T1 장기 P1 주차장", "인천광역시 영종구 공항로 272", 2769, 154], ["28155", "", "", "인천국제공항 T2 장기 주차장", "인천광역시 영종구 제2터미널대로 446", 4404, 30], ["11140", "", "명동", "가", "서울 중구 1", 50, 0], ["26110", "", "광복동", "나", "부산 중구 1", 50, 5]]},
+    "library.json": {"때": AT, "곳": [["28185", "연수청학도서관", "일반 열람실", 146, 125], ["41130", "판교도서관", "일반열람실", 140, 28], ["41130", "판교도서관", "노트북실", 60, 40], ["41130", "중앙도서관", "열람실", 100, 0], ["41610", "중앙도서관", "열람실", 80, 9]]},
+    "office.json": {"때": AT, "곳": [["41130", "경기 성남시청"], ["12270", "광주 남구청"], ["41610", "경기 광주시청"], ["50", "제주특별자치도청"]],
+                    "창구": [["경기 성남시청", "여권신청", 12], ["경기 성남시청", "민원접수", 3], ["광주 남구청", "여권 접수", 0], ["제주특별자치도청", "여권신청", 4]]},
+}
+
+
+def ask(q, files=FILES, now=T):
+    f, asked = live.Files(), []
+    while True:
+        try:
+            return live.reply(q, f, now), asked
+        except live.Missing as need:
+            asked.append(need.args[0])
+            f.put(need.args[0], json.dumps(files[need.args[0]]) if need.args[0] in files else "")
+
+
+def say(q, **kw):
+    r, _ = ask(q, **kw)
+    return r and r["답"]
+
+
+class Parking(unittest.TestCase):
+    def test_says_first_that_the_town_has_none(self):
+        text = say("송도에 지금 빈 주차장 있어?")
+        self.assertTrue(text.startswith("인천 연수구 송도동에는 빈자리를 실시간으로 알려 주는 주차장이 없습니다."), text)
+        self.assertIn("「원인재역 주차장」에는 지금 42자리 가운데 14자리가 비어 있습니다(오전 10시 5분 기준)", text)
+        self.assertIn("없습니다. 인천에서는", say("부평구 주차장 자리 있어?"))
+
+    def test_city_ward_and_name(self):
+        r, asked = ask("수원에 빈 주차장 있어?")
+        self.assertTrue(r["답"].startswith("경기 수원시에는 지금 빈자리가 있는 주차장이 1곳 있습니다(오전 10시 5분 기준). 「수원시청 별관」에 234자리가 비어 있습니다."), r["답"])
+        self.assertIn("한국교통안전공단", r["메모"][0])
+        self.assertEqual(asked, ["ev/places.json", "parking.json"])
+        self.assertIn("「광교 공영」에는 지금 빈자리가 없습니다", say("영통구 주차장 자리 있어?"))
+        self.assertIn("154자리", say("인천공항 1터미널 주차장 자리 있어?"))
+        self.assertNotIn("154자리", say("인천공항 2터미널 주차장 자리 있어?"))
+
+    def test_asks_back(self):
+        self.assertIn("이름이 같은 곳이 여럿", say("중구 주차장 빈자리"))
+        self.assertIn("동네 이름을 넣어", say("근처 주차장 자리 있어?"))
+        self.assertIn("「꿈나래」", say("꿈나래 주차장 자리 있어?"))
+
+    def test_not_in_the_data(self):
+        self.assertIn("요금 자료는 없습니다", say("수원 주차 요금 얼마야?"))
+        self.assertIn("지금 값만", say("내일 수원 주차장 자리 있을까?"))
+        self.assertIn("받지 못했습니다", say("수원 주차장 자리 있어?", now=datetime(2026, 12, 28, 15)))
+
+
+class Library(unittest.TestCase):
+    def test_town_and_one(self):
+        self.assertTrue(say("성남 도서관에 자리 있어?").startswith("경기 성남시 도서관 2곳의 열람실에는 지금 68자리가 남아 있습니다"))
+        self.assertTrue(say("판교도서관 자리 있어?").startswith("판교도서관(경기 성남시) 열람실에는 지금 68자리가 남아 있습니다"))
+        self.assertIn("송도동만 따로 나눈 자료가 없어", say("송도 도서관 자리 있어?"))
+        self.assertIn("알려 주는 도서관이 없습니다. 인천에서는 「연수청학도서관」", say("부평구 도서관 자리 있어?"))
+
+    def test_same_name(self):
+        self.assertIn("이름이 같은 도서관이 여럿", say("중앙도서관 자리 있어?"))
+        self.assertIn("지금 남은 자리가 없습니다", say("성남 중앙도서관 자리 있어?"))
+        self.assertIn("「국립중앙」", say("국립중앙도서관 자리 있어?"))
+        self.assertIn("어느 동네 도서관인지", say("도서관에 자리 있어?"))
+
+    def test_night(self):
+        files = FILES | {"library.json": FILES["library.json"] | {"때": "2026-12-28T23:00:00+09:00"}}
+        self.assertTrue(say("성남 도서관에 자리 있어?", files=files, now=datetime(2026, 12, 28, 23, 10)).startswith("도서관이 문을 닫았을 수 있는"))
+
+
+class Office(unittest.TestCase):
+    def test_waiting(self):
+        self.assertTrue(say("성남시청 지금 몇 명 기다려?").startswith("경기 성남시청 민원실에는 지금 15명이 기다리고 있습니다(오전 10시 5분 기준). 여권신청에 12명, 민원접수에 3명입니다."))
+        self.assertIn("광주 남구청 여권 창구에는 지금 기다리는 사람이 없습니다", say("광주 남구청 여권 대기 몇 명?"))
+        self.assertIn("제주특별자치도청 민원실에는 지금 4명", say("제주도청 민원실 대기"))
+        self.assertIn("가장 많은 곳은 경기 성남시청(15명)", say("구청 민원실 지금 얼마나 기다려?"))
+        self.assertIn("지금 값이 들어오지 않고", say("경기도 광주시청 민원실 대기"))
+
+    def test_closed_or_unknown(self):
+        for now in (datetime(2026, 12, 27, 10), datetime(2026, 12, 28, 19), datetime(2027, 1, 1, 10)):
+            files = FILES | {"office.json": FILES["office.json"] | {"때": now.isoformat() + "+09:00"}}
+            self.assertIn("문을 닫은 시간", say("성남시청 지금 몇 명 기다려?", files=files, now=now))
+        self.assertIn("자료에 없습니다", say("연수구청 민원실 사람 많아?"))
+        self.assertIn("주민센터", say("주민센터 줄 길어?"))
+
+
+class Others(unittest.TestCase):
+    def test_other_questions_pass(self):
+        for q in ("도서관 많은 동네는?", "주차장 넓은 아파트", "강남구 인구", "시청역 근처 집값", "구청 근처 카페 몇 개야?", "오늘 전기 얼마나 쓰고 있어?"):
+            self.assertEqual(ask(q), (None, []), q)
+
+    def test_old_gwangju_is_not_the_one_in_gyeonggi(self):
+        self.assertEqual(live.find("광주 북구", FILES["ev/places.json"])[1], [("12300", "")])
+        self.assertEqual(live.find("경기도 광주", FILES["ev/places.json"])[1], [("41610", "")])
+        self.assertEqual(len(live.find("광주", FILES["ev/places.json"])[1]), 3)
+
+    def test_board(self):
+        f = live.Files()
+        for k, v in FILES.items():
+            f.put(k, json.dumps(v))
+        f.put("ev/state.json", "")
+        b = live.board(f, T)
+        self.assertEqual((b["주차장"]["빈"], b["도서관"]["빈"], b["민원실"]["곳"][0]), (437, 202, ["경기 성남시청", 15]))
+        self.assertNotIn("민원실", live.board(f, datetime(2026, 12, 28, 12, 59).replace(day=27)))
+
+
+if __name__ == "__main__":
+    unittest.main()
