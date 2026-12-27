@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import alert, store
-from .ask import data as ask_data, spots, town
+from .ask import data as ask_data, past, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
 from part4_forecast import outlook, spots_ahead, spots_sky, update_today, week_top
@@ -146,7 +146,8 @@ def weather(root):
     if w.empty:
         return None
     w = w[w.index > w.index[-1] - pd.Timedelta(days=14)]
-    past = pd.read_csv(HISTORY, index_col=0, parse_dates=True)["기온"]
+    old = past.load(root)["기온"].groupby(level=0).mean()  # 질문 화면의 「작년 같은 날」과 같은 값을 쓴다
+    old = old if len(old) else pd.read_csv(HISTORY, index_col=0, parse_dates=True)["기온"]
     t = outlook.latest(root)
     near, wide = spots_ahead.latest(root)
     sky = spots_sky.latest(root)
@@ -156,7 +157,7 @@ def weather(root):
             "지역": [[f"{d:%Y-%m-%d}", {c: [_num(near.at[d, c], 1), _num(wide.at[d, c], 1)] for c in spots.CITIES}] for d in near.index[:3]],
             "예상": [[f"{d:%Y-%m-%d}", _num(r["기온"], 1), _num(r["폭"], 1)] for d, r in t.iterrows()],
             "날": [[f"{t:%Y-%m-%d}", _num(r["기온"], 1), _num(r["일조"], 1)] for t, r in w.iterrows()],
-            "작년": _num(past.get(w.index[-1] - pd.DateOffset(years=1)), 1)}
+            "작년": _num(old.get(w.index[-1] - pd.DateOffset(years=1)), 1)}
 
 
 def build(root, now):

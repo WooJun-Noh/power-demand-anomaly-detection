@@ -29,6 +29,7 @@ class Data:
     spots_width: pd.DataFrame = field(default_factory=pd.DataFrame)  # 같은 모양의 폭(열에 아홉이 들어온 차이)
     sky: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 오늘부터 엿새 뒤까지 최저 · 최고기온과 비 확률(part4_forecast/spots_sky.py의 COLUMNS)
     spots: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 그 지점의 하루 날씨(store.SPOT)
+    spot_years: list = field(default_factory=list)  # 화면이 물을 때 받을 수 있는 지난 해들(ask/spots_<해>.json). 비어 있으면 spots가 가진 것의 전부
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
     town: object = None  # 동네마다 인구 · 가게 · 일자리(ask/places.json)
     live: object = None  # 지금 붐비는 정도 · 충전기 상태(now 브랜치, live.Files). 물을 때 받는다
@@ -78,11 +79,12 @@ def load_smp_history():
 
 def load_collected(root):
     """data 브랜치에 쌓인 것만(연간 파일 빼고)."""
-    from .. import today  # 수집 실행에서만 쓴다. 질문 화면은 이 함수를 부르지 않아 today.py를 받지 않는다
+    from .. import today  # 수집 실행에서만 쓴다. 질문 화면은 이 함수를 부르지 않아 today.py와 past.py를 받지 않는다
+    from . import past
     from part4_forecast import outlook, spots_ahead, spots_sky, week_top
-    demand, spots = store.load_demand(root), store.load_spots(root)
-    return Data(demand, store.load_weather(root, spots), store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), load_money(root), load_town(root))
+    demand, (spots, weather) = store.load_demand(root), past.join(root, store.load_spots(root))
+    return Data(demand, weather, store.load_smp(root), store.load_gen(root), load_model(root),
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root))
 
 
 def named(spots):
@@ -112,8 +114,8 @@ FREQ = {"demand": "h", "weather": "D", "smp": "h", "gen": "h", "model": "h", "pr
 SPOT_DAYS = 45  # 지점 97곳의 하루가 2KB쯤이라 최근 것만 화면에 보낸다
 
 
-def pack_spots(s):
-    s = s[s.index.get_level_values(0).isin(s.index.get_level_values(0).unique().sort_values()[-SPOT_DAYS:])]
+def pack_spots(s, days=SPOT_DAYS):
+    s = s if days is None else s[s.index.get_level_values(0).isin(s.index.get_level_values(0).unique().sort_values()[-days:])]
     wide = {c: s[c].unstack() for c in s}
     first = wide[s.columns[0]]
     return {"날": [f"{t:%Y-%m-%d}" for t in first.index], "지점": list(first.columns),
@@ -136,6 +138,8 @@ def pack(data):
         t = t.reindex(pd.date_range(t.index.min(), t.index.max(), freq=freq))
         out[name] = {"시작": t.index[0].isoformat(),
                      "칸": {c: [None if pd.isna(v) else round(float(v), 2) for v in t[c]] for c in t}}
+    if "spots" in out:
+        out["지난 지점"] = sorted({int(y) for y in data.spots.index.get_level_values(0).year})
     return out
 
 
@@ -149,6 +153,7 @@ def unpack(d):
     for name in ("spots", "sky"):
         if name in d:
             got[name] = unpack_spots(d[name])
+    got["spot_years"] = d.get("지난 지점", [])
     got.setdefault("demand", pd.Series(dtype=float))
     got.setdefault("weather", pd.DataFrame(columns=["일조", "기온"], dtype=float))
     return Data(**got)
@@ -167,6 +172,6 @@ def load(collected=None):
     else:
         return Data(hist, w, p)
     if not new.weather.empty:
-        w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
+        w = new.weather.combine_first(w)  # 지난 해의 일조시간은 연간 파일에만 있다
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.money, new.town)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.spot_years, new.money, new.town)
