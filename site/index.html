@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <style>
+  @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
   :root { --wide: 960px; }
   main > .panel:first-child { margin-top: 0; }
   .panel h2:not(:first-child) { font-size: 1.1rem; }
@@ -24,6 +25,9 @@
   .how > summary, #peak summary { padding: 10px 0; }
   .how p:first-of-type { margin-top: 10px; }
   .status { margin-top: 14px; min-height: 1.65em; }
+  .status.busy::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -.08em; }
+  @media (prefers-reduced-motion: no-preference) { .status.busy::before { animation: turn .9s linear infinite; } }
+  @keyframes turn { to { transform: rotate(1turn); } }
   .status.err { color: var(--hot); }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 12px; margin-bottom: 16px; }
   .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
@@ -99,7 +103,7 @@
     <p class="note">방법 W는 각 시각의 값을 그 시각을 가운데 둔 한 주(168시간) 평균으로 나눈 다음 A와 똑같이 판정합니다. 휴가철처럼 한 주 내내 사용량이 줄어드는 때는 덜 걸립니다. 대신 공휴일이 낀 주에는 그 주의 다른 날이 「높음」으로 걸릴 수 있습니다. 피크 진단은 어느 방법을 고르든 사용량을 그대로 씁니다.</p>
     <p class="note">두 가지 형식을 읽을 수 있습니다. ① 시각과 값이 한 열씩 있는 세로형 ② 날짜 열 옆으로 「1시」~「24시」 열이 이어지는 형식(한국전력거래소 시간별 전력수요량 파일). 15분 값처럼 한 시간보다 촘촘한 자료도 됩니다. 평소와 달랐던 때와 사용량은 한 시간씩 더해서 보고, 피크는 15분 값 그대로 봅니다. 값은 kWh로 읽고, 열 이름이 kW면 평균 전력으로 읽습니다. 자료가 적어도 4주치는 있어야 판정할 수 있습니다.</p>
     </details>
-    <div id="status" class="status" role="status" aria-live="polite">계산을 준비하고 있습니다. 처음 한 번은 10~30초쯤 걸립니다.</div>
+    <div id="status" class="status busy" role="status" aria-live="polite">계산을 준비하고 있습니다. 처음 한 번은 10~30초쯤 걸립니다.</div>
   </section>
 
   <section id="result" class="panel" aria-labelledby="h-out" hidden>
@@ -173,12 +177,13 @@
   </section>
 </main>
 
+<script src="motion.js"></script>
 <script src="table.js"></script>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
-const say = (t, err = false) => { statusEl.textContent = t; statusEl.classList.toggle("err", err); };
+const say = (t, err = false) => { statusEl.textContent = t; statusEl.classList.toggle("err", err); statusEl.classList.toggle("busy", /하고 있습니다/.test(t)); };
 let py = null, last = null;
 
 const PY_RUN = `
@@ -352,7 +357,8 @@ function render(r) {
   renderPeak(r);
   renderFee(r);
   Tables.fit();
-  $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+  Motion.enter([...$("cards").children, ...$("peak-cards").children, $("peak"), $("bill")]);
+  $("result").scrollIntoView({ behavior: Motion.scroll(), block: "start" });
 }
 
 function renderBill(rows) {
@@ -443,10 +449,11 @@ function drawChart(r) {
   }
   const dots = r.marks.filter(([i]) => v[i] !== null).map(([i, c, dirn]) => {
     const col = c === "공휴일(정상)" ? "var(--hol)" : dirn === "높음" ? "var(--hot)" : "var(--cold)";
-    return `<circle cx="${X(i).toFixed(1)}" cy="${Y(v[i]).toFixed(1)}" r="2.6" fill="${col}"/>`;
+    return `<circle cx="${X(i).toFixed(1)}" cy="${Y(v[i]).toFixed(1)}" r="2.6" fill="${col}" class="pop"/>`;
   }).join("");
   $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="기간 전체의 시간별 사용량과 평소와 달랐던 때">` +
-    ticks.join("") + `<path d="${path}" fill="none" stroke="var(--sub)" stroke-width="0.8" opacity="0.75"/>` + dots + `</svg>`;
+    ticks.join("") + `<path class="flow" d="${path}" fill="none" stroke="var(--sub)" stroke-width="0.8" opacity="0.75"/>` + dots + `</svg>`;
+  Motion.play($("chart"));
 }
 
 function download(name, text) {
