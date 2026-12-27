@@ -10,7 +10,7 @@ import pandas as pd
 
 from .left import NOT_MONEY, lead, money_left
 from .money import CREDIT as MONEY_CREDIT
-from .money import POWER, _bar, _ga, _no, _table, budget, eok, pct
+from .money import HERE, POWER, _bar, _ga, _no, _table, budget, eok, pct
 from .town import CREDIT, JOB, KINDS, NOT, SHOP, WHO, eun, unread, when
 
 SALE, LEASE, M2 = "84㎡(만원)", "전세 84㎡(만원)", "㎡당(만원)"
@@ -387,6 +387,11 @@ def tied(town, a, b, rows, where, front):
     return out(town, front + text, f"{where} 동마다 {title_of(a)}, {title_of(b)}", lines, [chart], [a, b])
 
 
+def ro(name):
+    """「인천으로」 「서울로」 「경기로」."""
+    return name + ("로" if (ord(name[-1]) - 0xAC00) % 28 in (0, 8) else "으로")
+
+
 def wa(names):
     """「부평구와 강화군」, 「강화군과 부평구」."""
     return "".join(n + ("과 " if (ord(n[-1]) - 0xAC00) % 28 else "와 ") for n in names[:-1]) + names[-1]
@@ -435,9 +440,14 @@ def reply(question, town):
         inside = rows & frozenset(town.t.index[town.t["시도"].isin(sidos)])
         if not inside:
             return _no(f"집값을 인구나 가게와 함께 볼 수 있는 곳은 아직 {', '.join(sidos)}뿐입니다. 거래 자료를 다 모으는 대로 다른 지역도 더합니다. 예: 「{ASKS[0]}」")
-        if inside != rows:
-            where, rows = " · ".join(sidos), inside
-            front += f"집값을 함께 볼 수 있는 곳이 아직 {where}뿐이라 {where}으로 답합니다. ".replace("서울으로", "서울로").replace("경기으로", "경기로")
+        if inside != rows or len(sidos) > 1 and len(set(town.t.loc[sorted(inside), "시도"])) > 1 and not places:
+            # 시도마다 집값의 높이와 흐름이 달라, 섞어 놓으면 시도의 차이가 동네의 차이로 보인다. 한 곳으로 답하고 다른 곳은 알려 준다
+            here = next((x for x in (HERE, *sidos) if inside & town.at[x][0][1]), sidos[0])
+            where, rows = here, inside & town.at[here][0][1]
+            more = [x for x in sidos if x != here]
+            front += (f"지역 이름이 없어 {ro(here)} 답합니다. " if not places else f"말씀하신 곳 가운데 {ro(here)} 답합니다. ") if more else f"집값을 함께 볼 수 있는 곳이 아직 {here}뿐이라 {ro(here)} 답합니다. "
+            if more:
+                front += f"{', '.join(more)}{'은' if (ord(more[-1][-1]) - 0xAC00) % 28 else '는'} 이름을 넣어 물어보시면 답합니다. "
     if re.search(r"도시|(?:어느|무슨|어떤|[은는한른린])\s*구(?=[는가의\s?]|$)|구별", said):
         front += "시나 구가 아니라 동을 골라 답합니다. "
     spots = [m.start() for m in re.finditer(PLACE, said)]
