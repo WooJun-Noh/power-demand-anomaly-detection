@@ -76,6 +76,12 @@ def _holidays(q, today, days):
     return q
 
 
+def typo(q):
+    """받침 ㅆ을 ㅅ으로 적은 것(썻어 · 올랏어 · 추웟나)과 「됬」을 바로잡는다. 「못」 「옷」 「햇빛」은 건드리지 않는다."""
+    fixed = str.maketrans("썻왓랏럿렷웟됏엇앗졋쳣햇갓낫겟잇", "썼왔랐렀렸웠됐었았졌쳤했갔났겠있")
+    return re.sub(r"(?<=[가-힣])[왓랏럿렷웟됏엇앗졋쳣햇갓낫겟](?=[어나니지던을는다습])|(?<![가-힣])[썻왓햇갓잇](?=[어나니지던을는다습])|(?<=[가-힣])썻", lambda m: m[0].translate(fixed), q.replace("됬", "됐"))
+
+
 def spell(q):
     """입말 · 줄임말만 표준말로."""
     for pat, to in SPELL:

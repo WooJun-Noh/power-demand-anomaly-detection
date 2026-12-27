@@ -34,6 +34,11 @@ NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것
 
 # (이런 말을, 이렇게 바꾸어 묻고, 이렇게 밝힌다). 밝히는 말은 「…답합니다.」로 끝나야 화면이 알림으로 가른다(easy.NOTICE)
 SWAP = [
+    (r"평균\s*(?:나이|연령)(?:이|가|은|는)?\s*(?:가장|제일)?\s*(?:많은|높은)", "60세 이상 비율이 가장 높은", "평균 나이는 자료에 없어 60세 이상이 얼마나 되는지로 답합니다. "),
+    (r"평균\s*(?:나이|연령)(?:이|가|은|는)?\s*(?:가장|제일)?\s*(?:적은|낮은|젊은|어린)", "20~30대 비율이 가장 높은", "평균 나이는 자료에 없어 20~30대가 얼마나 되는지로 답합니다. "),
+    (r"평균\s*(?:나이|연령)\S*(?:\s*(?:몇\s*[살세]\S*|얼마\S*|어떻게\s*\S+))?", "인구 몇 명이야?", "평균 나이는 자료에 없어 나이대별 인구로 답합니다. "),
+    (r"(?:전세(?:금|가|값)?\s*(?:랑|이랑|하고|와|과)\s*(?:매매(?:가|값)?|집값)|(?:매매(?:가|값)?|집값)\s*(?:랑|이랑|하고|와|과)\s*전세(?:금|가|값)?)\s*(?:의\s*)?(?:가격\s*)?(?:차이|차|갭)(?:가|이)?\s*(?:(?:가장|제일)\s*)?(?:안\s*나는|적은|작은)|갭이?\s*(?:(?:가장|제일)\s*)?(?:적은|작은)", "전세가율이 가장 높은", "차이가 몇 원인지가 아니라, 전세금이 집값의 몇 퍼센트인지(전세가율)로 답합니다. "),
+    (r"(?:전세(?:금|가|값)?\s*(?:랑|이랑|하고|와|과)\s*(?:매매(?:가|값)?|집값)|(?:매매(?:가|값)?|집값)\s*(?:랑|이랑|하고|와|과)\s*전세(?:금|가|값)?)\s*(?:의\s*)?(?:가격\s*)?(?:차이|차|갭)(?:가|이)?\s*(?:(?:가장|제일)\s*)?(?:많이\s*나는|큰)|갭이?\s*(?:(?:가장|제일)\s*)?큰", "전세가율이 가장 낮은", "차이가 몇 원인지가 아니라, 전세금이 집값의 몇 퍼센트인지(전세가율)로 답합니다. "),
     (r"신혼\s*부부\S*(?:\s*(?:들이|가|이))?\s*(?:살기|살|지내기)\s*(?:좋은|괜찮은|적당한)|신혼\s*부부\S*\s*(?:많은|많이\s*사는)|신혼\s*(?:집|부부)\S*", "30대가 많은", "신혼부부가 얼마나 사는지는 자료에 없어 30대 비율로 답합니다. "),
     (r"유동\s*인구|생활\s*인구", "인구", "지나다니는 사람 수는 자료에 없어 그곳에 사는 사람 수로 답합니다. "),
     (r"(?:이|가)?\s*(?:더\s*)?(?:많이\s*)?(?:유입|전입)\S*\s*(?=곳|데|동네|지역|구|편|쪽)|(?:이|가)?\s*(?:더\s*)?(?:많이\s*)?(?:유입|전입)(?:되|하|돼|됐|이)\S*", "가 더 많은 ", "사람이 얼마나 들어오고 나갔는지는 자료에 없어 지금 사는 사람 수로 답합니다. "),
@@ -84,7 +89,14 @@ def idea(q, money):
     return None
 
 
+WET = r"(?<![가-힣])(비|눈)(?:가|이)?\s*(?:많이\s*)?(?:오는|온|올|오면|왔을|내리는|내린|내리면)|장마(?:철|\s*때)?"
+
+
 def power(q, data, today):
+    wet = re.search(WET, q)
+    if wet and re.search(r"전기|전력|수요", q) and re.search(r"더|덜|많|적|늘|줄|영향|관계|상관|차이", q) and not re.search(r"SMP|smp|가격|요금|발전|태양광|내일|모레|어제|오늘|지난|작년|올해|\d", q):
+        a = mix.wet_power(data, wet[1] == "눈")
+        return a | {"답": "장마철만 따로 보지 않고, 비가 온 평일을 모두 봐서 답합니다. " + a["답"]} if a and not wet[1] else a
     if not re.search(r"전력|전기|수요|SMP|smp|도매\s*가격|발전", q):
         return None
     price = r"SMP|smp|도매\s*가격|전력\s*(?:시장\s*)?가격|전기\s*(?:도매)?\s*가격|시장\s*가격"
@@ -208,6 +220,17 @@ def weather(q, data, again):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
+def rainy_season(q, today, again):
+    """「작년 장마 때 비 얼마나 왔어?」. 장마가 언제 시작하고 끝났는지는 자료에 없어, 기상청 평년값(1991~2020년)의 가장 이른 시작(제주 6월 19일)부터 가장 늦은 끝(중부 7월 26일)까지로 읽는다."""
+    if "장마" not in q or not re.search(r"비|강수|강우|왔|내렸|기온|더웠|날씨", q) or re.search(r"내년|올까|예상|예측|전망|전기|전력|수요|가격|시작|끝|언제부터|언제까지", q):
+        return None
+    year = "" if re.search(r"20\d\d|작년|지난해|재작년|올해|금년", q) else f"{today.year - (today < today.replace(month=7, day=26))}년 "
+    new = re.sub(r"(?:(?:지난|이번|올)\s*)?장마(?:\s*(?:철|기간|때))*(?:에는|에|엔|는|은|동안)?", f"{year}6월 19일~7월 26일에 ", q)
+    r = again(" ".join(new.split()))
+    front = "장마가 시작하고 끝난 날의 기록은 없어, 보통 장마가 드는 6월 19일~7월 26일로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
 def swap(q, again):
     """가까운 자료로 바꾸어 다시 묻는다. 바꿔도 답이 안 나오면 None."""
     new, front = q, ""
@@ -236,7 +259,7 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
     bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = " ".join(bare.split()) or q
-    r = (idea(q, data.money or {}) or facts.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or weather(bare, data, again) or swap(bare, again))
+    r = (idea(q, data.money or {}) or facts.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or weather(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != q else None

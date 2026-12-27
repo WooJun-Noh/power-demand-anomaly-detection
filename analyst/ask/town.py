@@ -346,12 +346,14 @@ def groups(town, rows, unit):
 def rank(town, level, rows, q, what):
     kind, name, cols, note = what
     where = town.label(level, rows)
-    said = re.search(r"시도|(?:어느|무슨|어떤)\s*도(?=[가는이\s?]|$)", q) and "시도" or re.search(r"시군구|도시|(?:어느|무슨|어떤|[은는한])\s*(?:구|시|군)(?=[가는은이의를\s?.!]|$)|구별|시별", q) and "시군구"
+    said = re.search(r"시도|(?:어느|무슨|어떤)\s*도(?=[가는이\s?]|$)", q) and "시도" or re.search(r"시군구|도시|(?:어느|무슨|어떤|[은는한])\s*(?:구|시|군)(?=[가는은이의를에\s?.!]|$)|구별|시별", q) and "시군구"
     if said == "시군구" and re.search(r"도시|(?:어느|무슨|어떤|[은는한])\s*시(?=[가는은이의를\s?.!]|$)|시별", q) and len(groups(town, rows, "도시")) > 1:
         said = "도시"
     unit = said if said and not (said == "시도" and level != "나라") and level in ("나라", "시도") else "동"
     if re.search(r"지역", q) and level == "나라":
         unit = "시군구"
+    # 「군」이나 「구」만 물었으면 시는 빼고 줄 세운다. 「인구가 가장 많은 군」에 남양주시를 답하면 틀린 답이다
+    only = unit == "시군구" and (m := re.search(r"(?:어느|무슨|어떤|[은는])\s*([구군])(?=[가는은이의를에\s?.!]|$)", q)) and not re.search(r"시군구|구나\s*군|군이나\s*구", q) and m[1]
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
     ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구)|늙은", q)
     vals = {}
@@ -368,6 +370,9 @@ def rank(town, level, rows, q, what):
                 v = v / town.total(rs, ["인구"]) * 100
             if v is not None:
                 vals[k] = v
+    picked = {k: x for k, x in vals.items() if only and k.endswith(only)}
+    only = only if len(picked) > 1 else ""
+    vals = picked or vals if only else vals
     if len(vals) < 2:
         return _no(f"{where}에서는 비교할 곳이 모자랍니다.")
     down = bool(re.search(SHRANK, q)) if grew else bool(re.search(FEW, q)) and not re.search(r"많", q)
@@ -375,7 +380,7 @@ def rank(town, level, rows, q, what):
     u = "%" if ratio else COUNTED[kind]
     show = (lambda x: f"{abs(x):,.0f}명 {'늘어남' if x > 0 else '줄어듦'}") if grew else (lambda x: f"{x:.1f}%") if ratio else (lambda x: f"{x:,.0f}{u}")
     dongs = all(re.search(r"동$", k) for k in vals)
-    thing = {"동": "동" if dongs else "동네", "시군구": "구" if level == "시도" and all(k.endswith(("구", "군")) for k in vals) else "시군구", "시도": "시도", "도시": "도시"}[unit]
+    thing = only or {"동": "동" if dongs else "동네", "시군구": "구" if level == "시도" and all(k.endswith(("구", "군")) for k in vals) else "시군구", "시도": "시도", "도시": "도시"}[unit]
     subject = ("1년 사이 인구가 가장 많이 " + ("준" if down else "늘어난") if grew else
                f"{name} 비율이 가장 {'낮은' if down else '높은'}" if ratio else
                f"{'사람이' if name == '인구' else '일하는 사람이' if kind == '일자리' else _ga(name)} 가장 {'적은' if down else '많은'}" if kind != "인구" or name != "인구" else
@@ -384,7 +389,7 @@ def rank(town, level, rows, q, what):
     if len(v) > 2:
         text += " 그다음은 " + ", ".join(f"{k}({show(x)})" for k, x in v[1:4]) + "입니다."
     text += f" {thing.replace('시군구', '시와 군, 구').replace('동네', '읍, 면, 동')} {len(v):,}곳을 비교했습니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})."
-    if len(groups(town, rows, unit)) > len(v):
+    if len(groups(town, rows, unit)) > len(v) and not only:
         text += " 1년 사이 나뉘거나 합쳐진 동과 1,000명이 안 되던 동은 뺐습니다." if grew else " 최근에 나뉘어 아직 따로 집계되지 않은 동은 뺐습니다."
     if kind == "인구" and unit == "동" and not (grew or ratio or down):
         text += " 동마다 넓이가 달라, 사람이 많다고 꼭 붐비는 동네는 아닙니다."
@@ -507,6 +512,8 @@ def _reply(question, town):
     elif ranked and whats and where[0] != "동":
         a, extra = rank(town, *where, q, whats[0]), whats[1:]
     else:
+        if whats and whats[0][1] == "인구" and (over := passed(town, *where, q)):
+            front += over
         parts = [one(town, *where, w, q) for w in whats[:3]]
         if parts[0] is None:
             return _no(NO_SHOP + " 구나 시 이름으로 물어보면 답할 수 있습니다.")
@@ -519,6 +526,18 @@ def _reply(question, town):
     if a["됨"]:
         a["답"] = front + tell + a["답"]
     return a
+
+
+def passed(town, level, rows, q):
+    """「수원 인구 100만 넘어?」의 첫 문장. 사람 수를 숫자와 견주지 않았으면 빈 문자열."""
+    m = re.search(r"(\d[\d,.]*)\s*(만|천)?\s*(?:명)?(?:이|을|은|도|보다)?\s*(넘|이상|많|안\s*(?:되|돼|넘)|못\s*(?:되|넘)|이하|미만|적)", q)
+    if not m:
+        return ""
+    n = float(m[1].replace(",", "")) * {"만": 10000, "천": 1000}.get(m[2], 1)
+    if n < 100:  # 「60 이상」은 나이다
+        return ""
+    more = town.total(rows, ["인구"]) > n
+    return f"{town.label(level, rows)} 인구는 {m[1]}{m[2] or ''} 명{'이 넘습니다' if more else '을 넘지 않습니다'}. "
 
 
 def one(town, level, rows, what, q):

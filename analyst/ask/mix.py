@@ -281,6 +281,46 @@ def solar_price(data):
                "x": [round(float(x), 1) for x in dev["x"]], "값": [{"이름": "하루", "y": [round(float(x), 1) for x in dev["값"]]}], "이름표": [f"{x:%Y-%m-%d}" for x in dev.index]}], ["어제 태양광 비중은?", "내일 도매가격 예측은?"])
 
 
+def wet_power(data, snow):
+    """비(눈)가 오는 날 전기를 더 쓰나. 앞뒤 4주 안에서 기온이 비슷했던(±2°C) 맑거나 흐린 평일과 비교한다. 그냥 평균끼리 비교하면 계절이 섞인다."""
+    if not {"기온", "비온곳", "곳"} <= set(data.weather):
+        return None
+    s = data.demand.dropna()
+    day = s.groupby(s.index.normalize()).agg(["mean", "size"])
+    t = pd.concat([day.loc[day["size"] == 24, "mean"].rename("수요"), data.weather[["기온", "비온곳", "곳"]]], axis=1, join="inner").dropna()
+    t = t[workdays(t.index)]
+    wide = t["비온곳"] / t["곳"]
+    wet, dry = t[wide >= .5], t[wide <= .1]
+
+    def gaps(d):
+        out_ = {}
+        for x, v in d.iterrows():
+            near = dry[(abs((dry.index - x).days) <= 28) & (abs(dry["기온"] - v["기온"]) <= 2)]["수요"]
+            if len(near) >= 3:
+                out_[x] = (v["수요"], near.mean())
+        return pd.DataFrame(out_, index=["그날", "견준 날"]).T
+
+    g = gaps(wet)
+    if len(g) < 20:
+        return None
+    pct = (g["그날"] / g["견준 날"] - 1) * 100
+    m, more = pct.mean(), (pct > 0).mean() * 100
+    word = "거의 같습니다" if abs(m) < .5 else f"평균 {abs(m):.1f}% {'더' if m > 0 else '덜'} 씁니다"
+    text = (f"비나 눈이 널리 온 평일에는 기온이 비슷한 다른 평일{'과 전기 사용량이 ' if abs(m) < .5 else '보다 전기를 '}{word}. "
+            f"{g.index[0]:%Y-%m-%d}~{g.index[-1]:%Y-%m-%d}에 전국 지점의 절반이 넘는 곳에 비나 눈이 온 평일 {len(g)}일을 봤고, 그 가운데 {more:.0f}%가 비교한 날보다 많이 썼습니다. "
+            "비교한 날은 앞뒤 4주 안에서 평균기온 차이가 2°C를 넘지 않고 비가 거의 오지 않은 평일입니다. ")
+    if snow:
+        c = gaps(wet[wet["기온"] <= 2])
+        front = "눈만 따로 잰 자료가 없어 비와 눈을 합쳐 답합니다. "
+        text = front + text + (f"평균기온이 2°C 이하라 눈이었을 만한 날은 {len(c)}일뿐이라 눈 온 날만의 차이는 말하기 어렵습니다. " if len(c) < 15 else
+                               f"평균기온이 2°C 이하라 눈이었을 만한 {len(c)}일만 보면 차이는 {((c['그날'] / c['견준 날'] - 1) * 100).mean():+.1f}%입니다. ")
+    text += "흐린 날에는 지붕에 단 태양광이 전기를 덜 만들어 그만큼 전력망에서 더 받아 쓰는 까닭도 있을 수 있지만, 이 자료로 확인한 것은 아닙니다."
+    by = pct.groupby(pct.index.quarter).agg(["mean", "size"])
+    by = by[by["size"] >= 5]
+    chart = [_bar("비나 눈이 온 평일에 더 쓴 전기", "%", [(f"{3 * q - 2}~{3 * q}월", round(float(v), 1)) for q, v in by["mean"].items()])] if len(by) > 1 else []
+    return out(text, "비나 눈이 온 평일과 오지 않은 평일의 전력수요", "한국전력거래소, 기상청", [], chart, ["추운 날 전기를 더 써?", "내일 비 와?"])
+
+
 def two_markets(market):
     """코스피와 코스닥이 어떻게 다른가."""
     x, y = (market["지수"][k] for k in ("코스피", "코스닥"))
