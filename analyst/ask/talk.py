@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import ahead, spots, words
+from . import ahead, sky, spots, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -30,12 +30,13 @@ PAIR = r"비교|보다|비해|대비|차이"
 WEATHER = r"날씨|기온|온도|추[위워운웠울]|춥|더[위워운웠울]|덥|일조|햇[빛볕]"
 OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광"
 AHEAD = r"내일|낼|모레|글피|다음|이번\s*주말|앞으로|예보|[추더]울까|올까|(?:추워|더워)질"
-NO_FORECAST = "비나 눈 예보는 없습니다. 앞으로의 날씨는 하루 평균기온만 엿새 뒤까지 답할 수 있습니다. 예: 「내일 서울 추워?」"
+NO_FORECAST = "앞으로의 날씨는 기온과 비 올 확률을 엿새 뒤까지 답할 수 있습니다. 예: 「내일 서울 추워?」, 「내일 비 와?」"
+ENDS = r"최[저고]\s*(?:기온|온도)?|영하|영상|일교차"
 
 
 def outlook(question, data, today):
     """오늘부터 엿새 뒤까지의 평균기온. 곳을 말했으면 그곳, 아니면 전국. 앞날을 묻지 않았거나 예상이 없으면 None."""
-    if not re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도", question) or re.search(OTHER, question):
+    if not re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도|영하|일교차", question) or re.search(OTHER, question):
         return None
     t = data.outlook[data.outlook.index >= pd.Timestamp(today)] if len(data.outlook) else data.outlook
     q = words.spell(question)
@@ -50,20 +51,21 @@ def outlook(question, data, today):
     a, b, rest = got or (today, today, q)
     if got and re.search(r"오늘", rest) and not re.search(PAIR, rest):
         a = today
-    if not got and not (re.search(r"오늘|지금|현재", q) and not re.search(PAIR + "|최저|최고", q) and len(t) and t.index[0].date() == today):
+    if not got and not (re.search(r"오늘|지금|현재", q) and not re.search(PAIR + ("" if len(data.sky) else "|최저|최고"), q) and len(t) and t.index[0].date() == today):
         return {"됨": False, "답": NO_FORECAST} if re.search(AHEAD, q) else None
     said, rest = spots.find(rest, spots.names(data))
     from .planner import cannot
     here = data.spots_ahead[data.spots_ahead.index >= pd.Timestamp(today)] if len(data.spots_ahead) else data.spots_ahead
     where = len(here) and re.search(spots.WHERE, spots.find(question, spots.names(data))[1]) and re.search(rf"{words.MOST}|{spots.HOT}|{spots.COLD}", rest)
     rest = re.sub(rf"{spots.WHERE}|어느\s*게", " ", rest) if where else rest  # words.spell이 「어디가」를 「어느 게」로 고쳐 둔다
-    why = cannot(re.sub(r"예보|따뜻\S*|따듯\S*|몇\s*도\S*|지금|현재|추울까\S*|더울까\S*|추워\S*|더워\S*", " ", rest))
+    why = cannot(re.sub(r"예보|따뜻\S*|따듯\S*|몇\s*도\S*|지금|현재|영[하상](?:으?로|권)?\S*(?:\s*(?:떨어|내려)\S*)?|일교차\S*|추울까\S*|더울까\S*|추워\S*|더워\S*", " ", rest))
     if why and said and (small := spots.too_small(rest)):
         return {"됨": False, "답": spots.no_small(small, f"내일 {said[0][0]} 추워?")}
     if why:
         return None if not got else {"됨": False, "답": NO_FORECAST if re.search(rf"{RAIN}|{spots.ALONE}", rest) else why}
     if len(here) and (where and (not said or len(said[0][1]) > 1) or len(said) > 1):
-        return spots.compare_ahead(question, here[str(a):str(b)], said, today)
+        end = next((k for k in ("최저", "최고") if k in question), "") if len(data.sky) else ""
+        return spots.compare_ahead(question, (data.sky[end].unstack() if end else here)[str(a):str(b)], said, today, end)
     place = spots.label(*said[0]) if said and len(here) else "전국"
     if place != "전국":
         t = pd.DataFrame({"기온": here[said[0][1]].mean(axis=1), "폭": data.spots_width.loc[here.index, said[0][1]].mean(axis=1)})
@@ -71,20 +73,28 @@ def outlook(question, data, today):
     if d.empty:
         return {"됨": False, "답": f"그날의 예상 기온은 아직 없습니다. 지금은 {t.index[0]:%Y-%m-%d}부터 {t.index[-1]:%Y-%m-%d}까지 있습니다." if len(t) else "오늘 날씨 예보를 아직 받지 못했습니다. 예보는 하루에 한 번, 자정이 지나 새로 받습니다."}
     lead = f"{said[0][0]} 예보를 아직 받지 못해 전국 평균으로 답합니다. " if said and place == "전국" else ""
-    lead += "최저 · 최고기온 예상은 없어 하루 평균기온으로 답합니다. " if re.search(r"최[저고]\s*(?:기온|온도)", question) else ""
+    e = data.sky[data.sky.index.get_level_values(0).isin(d.index)] if len(data.sky) else data.sky
+    e = e[e.index.isin(said[0][1], level=1)] if said and len(e) else e
+    asked = re.search(ENDS, question)
+    if asked and len(e):
+        return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b)
+    lead += "최저 · 최고기온 예상을 아직 받지 못해 하루 평균기온으로 답합니다. " if asked else ""
     lead += "지역별로는 작년 자료가 없어 하루 전과 비교해 답합니다. " if place != "전국" and re.search(r"작년|지난해|평년|예년|평소", q) else ""
     real = (data.weather["기온"] if place == "전국" else data.spots[data.spots.index.isin(said[0][1], level=1)]["기온"].groupby(level=0).mean()).dropna()
     known = pd.concat([real[real.index < t.index[0]].tail(1), t["기온"]])
     if len(d) == 1:
         day, v, wide = d.index[0], d["기온"].iloc[0], d["폭"].iloc[0]
         text = f"{day:%Y-%m-%d} {place} 평균기온은 {v:.1f}°C쯤으로 예상합니다."
+        text += " " + sky.ends(e) if len(e) else ""
         if known.index[0] < day:
             base = known[known.index < day].index[-1] if a > today and not re.search(than, q) else known.index[0]
             gap = v - known[base]
             text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
         past = real.get(pd.Timestamp(_last_year(day)))
         text += f" 작년 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
-        text += f" 지난해 자료로 시험했을 때 열에 아홉은 {wide:.1f}°C 넘게 빗나가지 않았습니다."
+        if len(e) and place != "전국":
+            text += f" {sky.ga(sky.what(e))} 올 확률은 {sky.odds(e['비'].mean())}입니다."
+        text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     else:
         low, high = d["기온"].idxmin(), d["기온"].idxmax()
         ends = [f"가장 추울 날은 {low:%Y-%m-%d}({d['기온'].min():.1f}°C)", f"가장 따뜻할 날은 {high:%Y-%m-%d}({d['기온'].max():.1f}°C)"]
@@ -96,6 +106,30 @@ def outlook(question, data, today):
     chart = {"꼴": "선", "제목": f"{place} 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "y": [round(float(x), 1) for x in t["기온"]]}]}
     return _ok(lead + text, f"기온 예상 {a}" + (f"~{b}" if b != a else ""), ["어제 날씨 어땠어?", "내일 전기 얼마나 쓸까?"], 그래프=[chart] if len(t) > 2 else [],
                메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
+
+
+def edges(question, asked, d, place, lead, a, b):
+    """앞날의 최저 · 최고기온. d는 날짜마다 한 줄(sky의 칸)."""
+    test = lambda r: f" 지난 예보로 시험했을 때 열에 아홉은 최저기온이 {r['최저폭']:.1f}°C, 최고기온이 {r['최고폭']:.1f}°C 넘게 빗나가지 않았습니다."  # noqa: E731
+    low, high = d["최저"].idxmin(), d["최고"].idxmax()
+    if len(d) == 1:
+        r, day = d.iloc[0], f"{d.index[0]:%Y-%m-%d}"
+        if asked == "일교차":
+            text = f"{day} {place} 일교차는 {r['최고'] - r['최저']:.1f}°C쯤으로 예상합니다. {sky.ends(d)}"
+        elif asked in ("영하", "영상"):
+            text = (f"{day} {place}{'의 기온은' if place == '전국' else spots.un(place)[len(place):]} {'하루 내내 영하에 머물' if r['최고'] < 0 else '영하로 내려갈' if r['최저'] < 0 else '영하로 내려가지 않을'} 것으로 예상합니다. {sky.ends(d)}")
+        else:
+            one, two = ("최고", "최저") if "최고" in asked else ("최저", "최고")
+            text = f"{day} {place} {one}기온은 {r[one]:.1f}°C쯤으로 예상합니다. {two}기온은 {r[two]:.1f}°C쯤입니다."
+        text += test(r) if place != "전국" else ""
+    else:
+        ends = [f"최저기온이 가장 낮을 날은 {low:%Y-%m-%d}({d['최저'].min():.1f}°C)", f"최고기온이 가장 높을 날은 {high:%Y-%m-%d}({d['최고'].max():.1f}°C)"]
+        ends = ends[::-1] if "최고" in asked else ends
+        text = f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d} {place}에서 {ends[0]}, {ends[1]}로 예상합니다. 먼 날일수록 잘 맞지 않습니다."
+    chart = {"꼴": "선", "제목": f"{place} 최저 · 최고기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in d.index],
+             "값": [{"이름": k, "y": [round(float(v), 1) for v in d[k]]} for k in ("최고", "최저")]}
+    return _ok(lead + (text + (" 전국 지점 97곳의 값을 평균한 것입니다." if place == "전국" else "")), f"최저 · 최고기온 예상 {a}" + (f"~{b}" if b != a else ""),
+               ["내일 비 와?", "내일 서울 추워?"], 그래프=[chart] if len(d) > 2 else [], 메모=[sky.CREDIT])
 
 
 def _last_year(day):
@@ -274,4 +308,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return outlook(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return sky.rain(q, data, today) or outlook(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
