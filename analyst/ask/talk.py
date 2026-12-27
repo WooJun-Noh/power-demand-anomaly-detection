@@ -103,7 +103,7 @@ def outlook(question, data, today):
                 f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다.")
         if b > d.index[-1].date():
             text += " 그 뒤는 아직 예상이 없습니다."
-    chart = {"꼴": "선", "제목": f"{place} 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "y": [round(float(x), 1) for x in t["기온"]]}]}
+    chart = {"꼴": "선", "제목": f"{place} 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "점선": True, "y": [round(float(x), 1) for x in t["기온"]]}]}
     return _ok(lead + text, f"기온 예상 {a}" + (f"~{b}" if b != a else ""), ["어제 날씨 어땠어?", "내일 전기 얼마나 쓸까?"], 그래프=[chart] if len(t) > 2 else [],
                메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
 
@@ -240,10 +240,15 @@ def weather(question, data, today):
     few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""
     ends = [f"가장 추웠던 날은 {cold:%Y-%m-%d}({d['기온'].min():.1f}°C)입니다.", f"가장 {spots.warm(d['기온'].max())} 날은 {hot:%Y-%m-%d}({d['기온'].max():.1f}°C)입니다."]
     mean = f"{a}~{b} 전국 평균기온은 {d['기온'].mean():.1f}°C였습니다."
+    if len(d) < .8 * ((b - a).days + 1):  # 보름치 자료로 「2026년 평균」이나 「올해 가장 추웠던 날」이라고 하면 틀린 말이 된다
+        got = f"자료가 있는 {len(d)}일"
+        ends = [f"{got} 가운데 {x}" if re.search(words.MOST, question) else x for x in ends]
+        mean = f"{got}의 전국 평균기온은 {d['기온'].mean():.1f}°C였습니다."
+        few = f" {d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d} 가운데 {len(d)}일의 자료만 있어, 빠진 날까지 보면 달라질 수 있습니다."
     if re.search(words.MOST, question):
         if re.search(r"더[워운웠울]|덥|높|최고", question):
             ends.reverse()
-        text = f"{ends[0]} {mean}"
+        text = f"{ends[0]} {mean.replace('자료가 있는', '그')}"
     else:
         text = f"{mean} {ends[0]} {ends[1]}"
     if re.search(r"최저|최고", question):

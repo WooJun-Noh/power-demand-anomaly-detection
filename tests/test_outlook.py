@@ -51,6 +51,14 @@ class OutlookTest(unittest.TestCase):
         self.assertFalse(say("내일 추워?", TODAY + timedelta(days=30))["됨"])  # 묵은 예보로 답하지 않는다
         self.assertIn("12월 24일", web.human(say("12월 24일 날씨")["답"], date(2026, 12, 26)))
 
+    def test_half_empty_year_is_not_called_the_year(self):
+        d = full()
+        d.weather = pd.concat([d.weather, pd.DataFrame({"일조": 1.0, "기온": [5.0, 2.0, 3.0]}, index=pd.date_range("2026-12-23", periods=3))])
+        r = web.reply("올해 가장 추웠던 날은?", d, TODAY)
+        self.assertTrue(r["한줄"].startswith("자료가 있는 3일 가운데 가장 추웠던 날은"), r["답"])
+        self.assertNotIn(f"{TODAY.year}년 전국", r["답"])
+        self.assertIn("3일의 자료만 있어", web.reply("올해 날씨 어땠어?", d, TODAY)["답"])
+
     def test_places(self):
         """곳을 말한 앞날의 기온. 자료를 화면이 받는 파일을 거친 값으로 바꿔 묻는다."""
         d = full()

@@ -182,6 +182,9 @@ def reply(question, data, today):
     n = at.index.get_level_values(0).nunique()
     when = f"{a}~{b}" if n > 1 or a != b else f"{a}"
     few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {n}일로 계산했습니다." if n < (b - a).days + 1 else ""
+    if n > 1 and n < .8 * ((b - a).days + 1):  # 한 달 반 자료로 「올해 평균」이라 하지 않게, 자료가 있는 날로 말한다
+        have = at.index.get_level_values(0)
+        when = f"{have.min():%Y-%m-%d}~{have.max():%Y-%m-%d}"
     more = {"예시": [x for x in PLACE_ASKS if x != question]} | CREDIT
     if not said or where and len(said) == 1 and len(said[0][1]) > 1:
         d = at[at.index.isin(said[0][1], level=1)] if said else at

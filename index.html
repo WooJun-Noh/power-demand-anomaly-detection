@@ -47,7 +47,7 @@
   .day > summary { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 2px 14px; align-items: center; padding: 16px 2px; list-style: none; color: var(--ink); font-size: 1rem; }
   .day > summary::-webkit-details-marker { display: none; }
   .day small { font-size: var(--note); line-height: 1.55; color: var(--sub); }
-  .day small.wide { grid-column: 1 / -1; }
+  .day .full, .day small.wide { grid-column: 1 / -1; }
   .day small.wide::after { content: " 자세히"; color: var(--accent); white-space: nowrap; }
   .day[open] small.wide::after { content: " 접기"; }
   .day strong { display: block; font-size: 1.5rem; line-height: 1.3; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -115,6 +115,7 @@
 const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json";
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/\((?=[일월화수목금토]\))/g, "\u2060(");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
 const num = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 // 보는 사람이 어디에 있든 한국 날짜로 말한다
@@ -160,7 +161,7 @@ function asks(topic) {
   if (topic === "지금") renew();
   else if (got) cards(topic);
   all.forEach(d => d.addEventListener("toggle", () => {
-    if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine); }
+    if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine, Ask.ASKS[topic]); }
   }));
 }
 /* 직접 적은 질문. 새 답을 맨 위에 둔다 */
@@ -230,7 +231,7 @@ function spark(l) {
 function card({ title, big, line, say, notes = [], lines, unit, digits, mini, body = "" }) {
   const s = document.createElement("details");
   s.className = "day";
-  s.innerHTML = `<summary><span><small>${esc(title)}</small><strong>${esc(big)}</strong></span>${mini ? spark(mini) : "<span></span>"}<small class="wide">${esc(line)}</small></summary>
+  s.innerHTML = `<summary><span${mini ? "" : ' class="full"'}><small>${esc(title)}</small><strong>${tie(esc(big))}</strong></span>${mini ? spark(mini) : ""}<small class="wide">${tie(esc(line))}</small></summary>
     <div class="body">${say ? `<p class="say">${esc(say)}</p>` : ""}${notes.filter(Boolean).map(n => `<p class="note">${esc(n)}</p>`).join("")}${body}<div></div></div>`;
   if (lines) chart(s.lastElementChild.lastElementChild, lines, unit, digits);
   $("cards").append(s);
@@ -256,13 +257,14 @@ function demandCard(d) {
   if (done.length >= 3) {
     const gap = (mean(done.map(r => r[2])) / mean(done.map(r => r[1])) - 1) * 100;
     line = `${done.length === 24 ? "하루" : "지금까지"} ` + (Math.abs(gap) < 1 ? "예측과 비슷하게 썼습니다." : `예측보다 ${num(Math.abs(gap), 1)}% ${gap > 0 ? "더" : "덜"} 썼습니다.`);
+    // 더 쓴 시간과 덜 쓴 시간이 상쇄되면 평균 차이는 0에 가까워도 시간마다는 빗나갔을 수 있다
     notes.push(done.length === 24 || Math.abs(gap) < 1
-      ? `${done.length === 24 ? "하루" : "지금까지"} 평균을 내면 실제와 예측의 차이는 ${num(Math.abs(gap), 1)}%입니다.`
+      ? `${done.length === 24 ? "하루 동안" : "지금까지"} 자정에 낸 예측은 시간마다 평균 ${num(mean(done.map(r => Math.abs(r[2] - r[1]) / r[2])) * 100, 1)}% 빗나갔습니다.`
       : `지금까지는 예측보다 평균 ${num(Math.abs(gap), 1)}% ${gap > 0 ? "더" : "덜"} 쓰고 있습니다.`);
   }
   const fix = dayGap(f.날짜) === 0 && d["고친 예측"] || [], best = fix.length && fix.reduce((m, r) => r[1] > m[1] ? r : m), s = f.채점[f.채점.length - 1];
   const round = v => num(Math.round(v / 100) * 100);
-  if (fix.length) notes.push(`그래서 ${fix[0][0]}시부터는 예측을 고쳤습니다. 자정에는 ${top}시에 ${round(model[top])}MW로 가장 많을 것으로 봤습니다.`);
+  if (fix.length) notes.push(`지금까지의 실제 값을 보고 ${fix[0][0]}시부터는 예측을 고쳤습니다. 자정에는 ${top}시에 ${round(model[top])}MW로 가장 많을 것으로 봤습니다.`);
   const k = d["고친 예측 채점"];
   if (k) notes.push(`${dayName(k.날짜)} 낮에 고쳐 낸 예측은 시간마다 평균 ${num(k["고침 오차율(%)"], 1)}% 빗나갔습니다.`);
   else if (s) notes.push(`${dayName(s.날짜)} 예측은 시간마다 평균 ${num(s.오차율, 1)}% 빗나갔습니다.`);
