@@ -17,6 +17,7 @@ from .analyses import _slice, pair, run, workdays
 from .easy import finish
 from .ever import reply as ever_reply
 from .left import lead
+from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
 from .narrator import template
@@ -163,11 +164,11 @@ def _once(text):
 ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}
 
 
-def reply(question, data, today):
+def reply(question, data, today, now=None):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = ALIAS.get(question.rstrip("?!. "), question)
-    r = ever_reply(question, data, today) or talk_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
+    r = live_reply(question, data.live, now or now_kst()) or ever_reply(question, data, today) or talk_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)
@@ -214,8 +215,22 @@ def start(text, nation="", market="", places=""):
     DATA = data_mod.load(json.loads(text) if text else None)
     DATA.money = {k: json.loads(v) for k, v in (("nation", nation), ("market", market)) if v}
     DATA.town = Town(json.loads(places)) if places else None
+    DATA.live = Files()
     return DATA.coverage_text()
 
 
 def ask(question):
-    return json.dumps(reply(question, DATA, now_kst().date()), ensure_ascii=False)
+    """답. 지금 값(live.py)이 더 필요하면 답 대신 {"받을 것": 경로}를 내고, 화면이 give로 넣은 뒤 again으로 다시 묻는다."""
+    DATA.live.renew()
+    return again(question)
+
+
+def give(path, text):
+    DATA.live.put(path, text)
+
+
+def again(question):
+    try:
+        return json.dumps(reply(question, DATA, now_kst().date()), ensure_ascii=False)
+    except Missing as need:
+        return json.dumps({"받을 것": need.args[0]}, ensure_ascii=False)

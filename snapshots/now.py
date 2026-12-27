@@ -32,7 +32,7 @@ SILENT = timedelta(days=60)  # 「사용 가능」인 채로 이보다 오래 �
 # 이용 제한 표시가 없는데 글로는 외부인이 못 쓴다고 적은 곳
 SHUT = re.compile(r"외부인|거주[자민]|입주[자민]|관계자|이용자\s*외|방문객\s*외|(?:주민|직원|임직원|버스|택시|택배사)\s*전용|비공[개용]|운수업|차고지|이용\s*불가$")
 DONG = re.compile(r"(?:^|[\s(,])([가-힣]{1,6}\d*(?:동|읍|면)|[가-힣]{1,5}\d*[동로]\d+가)(?=[\s,)\d]|$)")
-OPEN = {".git", "README.md", "seoul.json", "ev", "ready.json"}  # now 브랜치에 둘 수 있는 것
+OPEN = {".git", "README.md", "seoul.json", "ev"}  # now 브랜치에 둘 수 있는 것. 미리 셈한 답(ready.json)은 이 다음에 analyst.ask.ready가 새로 넣는다
 FULL = next(s for s in SOURCES if s.name == "ev_charger")
 
 
