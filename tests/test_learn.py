@@ -96,6 +96,21 @@ class Learn(unittest.TestCase):
             self.assertEqual(learn.turn(folder, plain + 1, 50, "2026-12-28", "그대로"), learn_ways.LAST)
             self.assertEqual(learn.summary(tmp, "2026-12-28")["기온"]["되짚은 날"], 21)
 
+    def test_demand_starts_with_past_months(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "learn" / "수요"
+            learn.save_state(folder, learn.start(learn_ways.LAST))
+            mine = folder / "2026-12-26.csv"
+            mine.write_text("시각,두 모델 평균\n2026-12-26 00:00:00,1\n", encoding="utf-8")
+            learn_ways.begin_demand(folder)
+            self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW)
+            self.assertIn(",1\n", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
+            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-26")
+            for f in folder.glob("20*.csv"):
+                f.unlink()
+            learn_ways.begin_demand(folder)
+            self.assertFalse(list(folder.glob("20*.csv")))  # 한 번만 넣음
+
     def test_temperature_far_days_get_half(self):
         plain = pd.DataFrame({"서울": 0.0}, index=DAYS[:7])
         got = learn_ways.temp(plain, learn_ways.LAST, pd.Series({"서울": 2.0}))
