@@ -1,5 +1,5 @@
 "use strict";
-/* 저장소의 파이썬을 그대로 받아 브라우저 안에서 셈한다. 화면이 멈추지 않게 따로 돈다. 적은 질문은 어디로도 보내지 않는다 */
+/* 저장소의 파이썬을 그대로 받아 브라우저 안에서 셈한다. 화면이 멈추지 않게 따로 돈다. 적은 질문은 여기서 밖으로 보내지 않는다(보내는 것은 사람이 「이 질문 보내기」를 누른 때뿐, answer.js의 offer) */
 const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/";
 const LIVE = DATA.replace(/data\/$/, "now/");  // 지금 붐비는 정도와 충전기 상태. 물을 때마다 새로 받는다
 // 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다

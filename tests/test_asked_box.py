@@ -1,0 +1,93 @@
+"""답하지 못한 질문 받기(asked/): 누른 때만 보내고, 질문과 날짜만 남기고, 90일이 지나면 지우는지."""
+import json
+import pathlib
+import re
+import shutil
+import sqlite3
+import subprocess
+import unittest
+
+from asked import listing
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+RUN = """
+import w, * as all from %s;
+const ran = [];
+const env = { DB: { prepare: sql => ({ bind: (...v) => ({ run: async () => { ran.push([sql, v]); return { meta: { changes: 1 } }; } }) }) } };
+const site = "https://woojun-noh.github.io";
+const post = (body, origin = site, length = String(new TextEncoder().encode(body).length)) => w.fetch(new Request("https://x.dev/", { method: "POST", body, headers: { ...(origin && { origin }), ...(length && { "content-length": length }), "cf-connecting-ip": "203.0.113.7", "user-agent": "phone" } }), env).then(r => r.status);
+const out = { ok: await post("  부산에  지진 났어?\\n") };
+out.saved = ran.length;
+out.bad = [await post("가", "https://evil.example"), await post("가", null), await post("가", site, null), await post("가", site, "2001"), await post("  "), await post("가".repeat(201))];
+out.after = ran.length;
+await w.scheduled({}, env);
+out.ran = [...ran];
+out.names = Object.keys(all);
+ran.length = 0;
+for (const q of ["010-1234-5678 전화", "a.b@c.com 메일", "900101-1234567", "2025년 12월 25일 강남 전기 1000MW 넘었어?"]) await post(q);
+out.clean = ran.map(r => r[1][1]);
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node 없음")
+class Box(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # .js는 node가 옛 모듈로 읽을 수 있어 글자째 넘긴다
+        code = "data:text/javascript;base64," + __import__("base64").b64encode((ROOT / "asked/worker.js").read_bytes()).decode()
+        got = subprocess.run(["node", "--input-type=module", "-e", RUN % json.dumps(code)], capture_output=True, text=True, encoding="utf-8")
+        assert not got.returncode, got.stderr
+        cls.got = json.loads(got.stdout)
+
+    def test_no_other_names(self):
+        self.assertEqual(self.got["names"], ["default"])  # 값을 따로 내보내면 Workers가 시작하지 못함
+
+    def test_only_from_the_site(self):
+        self.assertEqual((self.got["ok"], self.got["saved"]), (200, 1))
+        self.assertEqual(self.got["bad"], [403, 403, 413, 413, 400, 400])
+        self.assertEqual(self.got["after"], 1)  # 막은 것은 하나도 저장하지 않음
+
+    def test_question_and_day_only(self):
+        sql, values = self.got["ran"][0]
+        self.assertRegex(values[0], r"^\d{4}-\d\d-\d\d$")
+        self.assertEqual(values[1:], ["부산에 지진 났어?", 300])
+
+    def test_sql(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript((ROOT / "asked/schema.sql").read_text(encoding="utf-8"))
+        put, drop = self.got["ran"]
+        for i in range(4):
+            db.execute(put[0], ["2026-12-27", f"질문 {i}", 3])
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM asked").fetchone()[0], 3)  # 하루에 받는 수를 넘으면 안 받음
+        cut = drop[1][0]
+        db.executemany("INSERT INTO asked VALUES (?, ?)", [["2020-01-01", "옛것"], [cut, "딱 90일"]])
+        db.execute(drop[0], [cut])
+        self.assertEqual({r[0] for r in db.execute("SELECT q FROM asked")} & {"옛것", "딱 90일"}, {"딱 90일"})
+
+    def test_numbers_that_point_to_a_person(self):
+        self.assertEqual(self.got["clean"], ["(번호) 전화", "(메일) 메일", "(번호)", "2025년 12월 25일 강남 전기 1000MW 넘었어?"])
+
+
+class Page(unittest.TestCase):
+    def test_sends_only_on_click(self):
+        js = (ROOT / "site/answer.js").read_text(encoding="utf-8")
+        offer = js[js.index("async function offer"):js.index("/* box에 답을 그린다.")]
+        self.assertEqual(js.count('method: "POST"'), 1)
+        self.assertLess(offer.index('addEventListener("click"'), offer.index('method: "POST"'))
+
+    def test_says_the_same_days(self):
+        keep = re.search(r"KEEP = (\d+)", (ROOT / "asked/worker.js").read_text(encoding="utf-8"))[1]
+        for f in ("site/answer.js", "site/ask.html"):
+            self.assertIn(f"{keep}일이 지나면 지웁니다", (ROOT / f).read_text(encoding="utf-8"))
+
+
+class Listing(unittest.TestCase):
+    def test_same_question_in_one_line(self):
+        got = [{"results": [{"day": "2026-12-27", "q": "지진 났어?"}, {"day": "2026-12-29", "q": "지진났어"}, {"day": "2026-12-30", "q": "환율은?"}]}]
+        self.assertEqual(listing.rows(got), [["지진났어", 2, "2026-12-27", "2026-12-29"], ["환율은?", 1, "2026-12-30", "2026-12-30"]])
+        self.assertEqual(listing.rows([{"results": []}]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

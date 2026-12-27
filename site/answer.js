@@ -4,6 +4,7 @@
 const Ask = (() => {
 const READY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/ask/ready.json";
 const LIVE = READY.replace("data/ask/ready.json", "now/ready.json");  // 「지금」 질문의 답. 수집 실행이 12분쯤마다 새로 낸다
+const SEND = READY.replace("ready.json", "send.json");  // 답하지 못한 질문을 받는 곳의 주소(.github/workflows/asked.yml이 연 뒤에 적는다)
 const WORKER = new URL("worker.js", document.currentScript.src);
 // 눌러 볼 질문. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_ask_page.py가 확인)
 const ASKS = {
@@ -82,6 +83,31 @@ async function reply(q) {
   return [r, made];
 }
 
+/* 답하지 못했을 때, 그 질문을 보낼 수 있게 한다. 누르기 전에는 아무것도 보내지 않는다. 받는 곳이 열려 있지 않으면 나오지 않는다 */
+const sent = new Set();
+let place = null;
+async function offer(box, q) {
+  place = place || fetch(SEND, { cache: "no-cache" }).then(r => r.ok ? r.json() : {}).then(d => d["주소"] || "").catch(() => "");
+  const to = await place;
+  if (!to || q.length > 200) return;
+  const e = document.createElement("div");
+  e.className = "send";
+  const done = "질문을 받았습니다. 고맙습니다.";
+  if (sent.has(same(q))) e.innerHTML = `<p>${done}</p>`;
+  else e.innerHTML = `<p>이 질문을 보내 주시면 다음에는 답할 수 있게 고치는 데 쓰겠습니다. 질문 글과 날짜만 저장하고 90일이 지나면 지웁니다. 이름이나 전화번호가 들어 있다면 보내지 마세요.</p><button type="button">이 질문 보내기</button><p role="status"></p>`;
+  const after = box.querySelector(".lead, .next");  // 이어서 물을 것보다 앞에
+  after ? after.before(e) : box.append(e);
+  if (fx) fx.enter([e]);
+  const b = e.querySelector("button");
+  if (b) b.addEventListener("click", async () => {
+    b.disabled = true;
+    const ok = await fetch(to, { method: "POST", body: q, credentials: "omit", referrerPolicy: "no-referrer" }).then(r => r.ok).catch(() => false);
+    if (ok) { sent.add(same(q)); e.innerHTML = `<p role="status">${done}</p>`; return; }
+    b.disabled = false;
+    e.querySelector("[role=status]").textContent = "지금은 보내지 못했습니다. 잠시 뒤에 다시 눌러 주세요.";
+  });
+}
+
 /* box에 답을 그린다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다. beside: 바로 옆에 이미 보이는 질문들이라 다시 권하지 않을 것 */
 async function show(box, q, again, beside = []) {
   box.classList.add("a");
@@ -92,7 +118,7 @@ async function show(box, q, again, beside = []) {
   const next = more.length ? `<div class="next">${more.map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
   // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
   const no = !r["됨"] && (/^([^.]*답하지 못합니다\.)\s*([^]*)$/.exec(r["답"]) || [0, "이 질문에는 답하지 못합니다.", r["답"]]);
-  if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
+  if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
     box.innerHTML = (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"]))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
@@ -108,6 +134,7 @@ async function show(box, q, again, beside = []) {
     }
   }
   if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
+  if (r !== DEAD && (no || r["알림"])) offer(box, q);
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
 }
 

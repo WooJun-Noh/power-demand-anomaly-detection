@@ -1,0 +1,11 @@
+{
+  "name": "asked",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["10 15 * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "asked", "database_id": "local" }]
+}
