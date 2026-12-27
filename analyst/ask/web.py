@@ -16,6 +16,7 @@ from . import words
 from .analyses import _slice, pair, run, workdays
 from .easy import finish
 from .ever import reply as ever_reply
+from .fuel import attach, reply as fuel_reply
 from .left import lead
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
@@ -135,6 +136,7 @@ def human(text, today, near=False):
         return f"{y}{int(m[2])}월 {int(m[3])}일" + (f" {int(m[4])}시" if m[4] else "")
     text = re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
     text = re.sub(r"(?<![가-힣])(어제|오늘|내일)에(?=\s)", r"\1", text)
+    text = re.sub(r"(20\d\d년 \d+월 \d+일부터) (?=\d+월 \d+일까지)", r"\1 올해 ", text)
     text = text.replace(" -0.0°C", " 0.0°C")
     text = re.sub(r"(?<![가-힣])내일에는(?=\s)", "내일은", text)
     text = re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
@@ -180,7 +182,10 @@ def reply(question, data, today, now=None):
 
 
 def _reply(question, data, today, now):
-    r = live_reply(question, data.live, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
+    r = live_reply(question, data.live, now)
+    if not r:
+        attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
+    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)

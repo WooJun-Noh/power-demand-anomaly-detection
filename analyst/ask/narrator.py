@@ -300,7 +300,7 @@ def direct(question, st, f):
         said = re.sub(r"원전", "원자력", re.sub(r"(?<!유연)석탄", "유연탄 국내탄", re.sub(r"LNG", "가스", question)))
         rows = [r for r in f["발전원"] if r["이름"] in said]
         if rows:
-            s = f"{span} 발전량에서 " + ", ".join(f"{r['이름']}은 {r['비중']:.1f}%({r['평균']:,}MW)".replace("가스은", "가스는").replace("유류은", "유류는") for r in rows)
+            s = f"{span} 발전량에서 " + ", ".join(f"{r['이름']}은 {r['비중']:.1f}%({r['평균']:,}MW)".replace("가스은", "가스는").replace("유류은", "유류는").replace("양수은", "양수는") for r in rows)
             s += f"입니다. 전체는 평균 {f['합계 평균']:,}MW입니다."
             if "태양광" in said and "태양광 최대" in f:
                 s += f" 태양광은 {_when(st, f['태양광 최대 시각'])}에 {f['태양광 최대']:,}MW로 가장 많았습니다."
