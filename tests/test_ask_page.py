@@ -34,6 +34,8 @@ def full():
     d.price_model = pd.Series(100.0 + pd.RangeIndex(24), pd.date_range("2026-12-27", periods=24, freq="h"))
     d.model = pd.Series(60000.0 + idx[-24:].hour, idx[-24:])
     d.outlook = pd.DataFrame({"기온": [2.0, -1.0, 0, 1, 3, 4, 5], "폭": [1.3, 1.3, 1.6, 1.9, 2.2, 2.6, 3.0]}, index=pd.date_range("2026-12-26", periods=7))
+    d.spots_ahead = pd.DataFrame({"서울": [0.0, -3, -2, -1, 0, 1, 2], "대관령": [-5.0, -9, -8, -7, -6, -5, -4], "부산": 6.0}, index=d.outlook.index)
+    d.spots_width = pd.DataFrame(1.5, index=d.outlook.index, columns=d.spots_ahead.columns)
     at = pd.MultiIndex.from_product([pd.date_range("2026-12-20", "2026-12-25"), ["서울", "대관령"]])
     d.spots = pd.DataFrame({"일조": 5.0, "기온": [1.0, -4] * 6, "최저": -8.0, "최고": 9.0, "강수": 0.0, "눈": None}, index=at, dtype=float)
     return d

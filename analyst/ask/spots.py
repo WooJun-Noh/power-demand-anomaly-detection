@@ -27,16 +27,31 @@ ALONE = r"(?<![가-힣])(?:비|눈)[가이은는]?(?=\s)"  # 「전주랑 군산
 COLD, HOT = r"추[워운웠울]|춥|최저|낮", r"더[워운웠울]|덥|따뜻|따듯|최고|높"
 
 
+CITIES = ["서울", "인천", "대전", "대구", "광주", "울산", "부산", "제주"]  # 「지역별」을 물으면 보여 줄 곳
+
+
+def too_small(rest):
+    """관측 지점보다 좁은 곳(구 · 동 · 읍 · 면 · 리)의 이름. 없으면 빈 말."""
+    return next((x for x in rest.split() if re.fullmatch(r"[가-힣]{1,4}[구동읍면리]", x)), "")
+
+
+def no_small(small, ask):
+    return f"「{small}」 날씨는 따로 없습니다. 기상청 관측 지점이 있는 시와 군까지만 답할 수 있습니다. 예: 「{ask}」"
+
+
 def short(name):
     return name[:-1] if len(name) > 2 and name[-1] in "시군" else name
 
 
 def names(data):
+    if len(data.spots_ahead):
+        return list(data.spots_ahead.columns)
     return list(data.spots.index.get_level_values(1).unique()) if len(data.spots) else ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "제주"]
 
 
 def find(question, names):
     """질문이 말한 곳 [(부르는 이름, 지점들), …]과 그 이름들을 뺀 질문."""
+    question = re.sub(r"(?:지역|도시|시도|지방)\s*별(?:로|의)?", " " + " ".join(n for n in CITIES if n in names) + " ", question)
     known = {short(n): [n] for n in reversed(names)}
     known |= {k: [n for n in v.split() if n in names] for k, v in DO.items()} | {k: [n for n in DO[v].split() if n in names] for k, v in LONG.items()}
     pat = rf"(?<![가-힣])({'|'.join(sorted(known, key=len, reverse=True))})(?:특별자치시|특별시|광역시|시|군|도)?(?:\s*(?:지역|쪽))?{AFTER}"
@@ -45,6 +60,32 @@ def find(question, names):
         if known[m[1]] and m[1] not in [k for k, _ in out]:
             out.append((m[1], known[m[1]]))
     return out, re.sub(pat + r"(?:이랑|랑|과|와|하고|에서는|에서|에는|에|은|는|이|가|의|도|보다)?(?=\s|$|[?.!,]|날씨|기온)", " ", question)
+
+
+def label(name, stations):
+    return name + (f"({len(stations)}개 지점 평균)" if len(stations) > 1 else "")
+
+
+def compare_ahead(question, t, said, today):
+    """앞날에 어디가 더 추울지. t는 물은 날들의 지점별 기온 예상(data.spots_ahead)."""
+    from .talk import _ok
+    if t.empty:
+        return {"됨": False, "답": "그날의 지역별 예상 기온은 없습니다. 엿새 뒤까지만 답할 수 있습니다. 예: 「내일 제일 추운 곳은 어디야?」"}
+    when = f"{t.index[0]:%Y-%m-%d}" + (f"~{t.index[-1]:%Y-%m-%d}" if len(t) > 1 else "")
+    cold = re.search(COLD, question) or not re.search(HOT, question)
+    word = "추울" if cold else "더울" if t.mean(axis=1).mean() >= 20 else "따뜻할"
+    if len(said) > 1:
+        v = pd.Series({k: t[s].mean(axis=1).mean() for k, s in said}).sort_values(ascending=bool(cold))
+        head = (f"{when}에는 {', '.join(v.index)}의 기온이 비슷할 것으로 예상합니다." if abs(v.iloc[0] - v.iloc[-1]) < .5 else
+                f"{when}에는 {v.index[0]}{'이' if (ord(v.index[0][-1]) - 0xAC00) % 28 else '가'} {'가장' if len(v) > 2 else '더'} {word} 것으로 예상합니다.")
+        text = f"{head} 예상 평균기온은 " + ", ".join(f"{k} {x:.1f}°C" for k, x in v.items()) + "입니다."
+    else:
+        v = t[said[0][1] if said else list(t.columns)].mean().sort_values(ascending=bool(cold))
+        text = (f"{when}{f' {said[0][0]}에서' if said else '에'} 가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)로 예상합니다. 그다음은 "
+                + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {len(v)}곳의 하루 평균기온 예상을 비교했습니다.")
+    top = v.iloc[:10]
+    return _ok(text, f"지역 기온 예상 {when}", ["내일 추워?", PLACE_ASKS[1]], 그래프=[{"꼴": "막대", "제목": "평균기온 예상", "단위": "°C", "x": [short(k) for k in top.index],
+               "값": [{"이름": "예상", "y": [round(float(x), 1) for x in top]}]}], 메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
 
 
 def value(d, col):
@@ -121,8 +162,8 @@ def reply(question, data, today):
     hours = pd.Series(0.0, index=days.unique())
     q = words.plain(re.sub(rf"{RAIN}|{WHERE}|따뜻\S*|따듯\S*|몇\s*도\S*|쌓\S*|{ALONE}|(?<=\s)[왔온]\S*", " ", rest), today, hours, hours)
     if cannot(q):
-        small = next((x for x in rest.split() if re.fullmatch(r"[가-힣]{1,4}[구동읍면리]", x)), "")
-        return {"됨": False, "답": f"「{small}」 날씨는 따로 없습니다. 기상청 관측 지점이 있는 시와 군까지만 답할 수 있습니다. 예: 「어제 {said[0][0]} 날씨」"} if said and small else None
+        small = too_small(rest)
+        return {"됨": False, "답": no_small(small, f"어제 {said[0][0]} 날씨")} if said and small else None
     try:
         ps = _periods(q, today, last)
     except ValueError:
@@ -152,7 +193,7 @@ def reply(question, data, today):
         if abs(x - y) < .05:
             text = f"{when} 두 곳의 {'비와 눈의 양' if wet else col + '기온'}은 같았습니다." .replace("기온기온", "평균기온")
         else:
-            text = f"{when}에는 {k}{'이' if (ord(k[-1]) - 0xAC00) % 28 else '가'} {'비나 눈이 더 많이 왔' if wet else '더 추웠' if cold else '더 따뜻했'}습니다."
+            text = f"{when}에는 {k}{'이' if (ord(k[-1]) - 0xAC00) % 28 else '가'} {'비나 눈이 ' if wet else ''}{'가장' if len(v) > 2 else '더'} {'많이 왔' if wet else '추웠' if cold else '따뜻했'}습니다."
         name = {"강수": "비와 눈의 양", "기온": "평균기온", "최저": "최저기온", "최고": "최고기온"}[col]
         text += f" {name}은 " + ", ".join(f"{k} {x:.1f}{unit}" for x, k in v) + "입니다."
         chart = None

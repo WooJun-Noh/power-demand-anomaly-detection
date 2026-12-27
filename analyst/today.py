@@ -16,9 +16,10 @@ from pathlib import Path
 import pandas as pd
 
 from . import alert, store
+from .ask import spots
 from .dashboard import _num, forecast
 from .sources.base import now_kst
-from part4_forecast import outlook, update_today, week_top
+from part4_forecast import outlook, spots_ahead, update_today, week_top
 
 HISTORY = Path(__file__).with_name("history") / "weather_2025.csv"
 NOON = (11, 13)  # 마지막 값이 이 시각일 때 처음 고친 예측을 채점용으로 남긴다
@@ -133,7 +134,9 @@ def weather(root):
     w = w[w.index > w.index[-1] - pd.Timedelta(days=14)]
     past = pd.read_csv(HISTORY, index_col=0, parse_dates=True)["기온"]
     t = outlook.latest(root)
-    return {"예상": [[f"{d:%Y-%m-%d}", _num(r["기온"], 1), _num(r["폭"], 1)] for d, r in t.iterrows()],
+    near, wide = spots_ahead.latest(root)
+    return {"지역": [[f"{d:%Y-%m-%d}", {c: [_num(near.at[d, c], 1), _num(wide.at[d, c], 1)] for c in spots.CITIES}] for d in near.index[:3]],
+            "예상": [[f"{d:%Y-%m-%d}", _num(r["기온"], 1), _num(r["폭"], 1)] for d, r in t.iterrows()],
             "날": [[f"{t:%Y-%m-%d}", _num(r["기온"], 1), _num(r["일조"], 1)] for t, r in w.iterrows()],
             "작년": _num(past.get(w.index[-1] - pd.DateOffset(years=1)), 1)}
 
