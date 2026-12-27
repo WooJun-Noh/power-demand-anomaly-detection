@@ -96,6 +96,22 @@ class MatchTest(unittest.TestCase):
         self.assertTrue(match.reply("젊은 사람 많고 카페 많은 동네", town.Town(raw))["됨"])
 
 
+class TwoCities(unittest.TestCase):
+    def test_cities_are_not_mixed(self):
+        """서울은 인구가 줄고 집값이 오르고 인천은 반대일 때, 섞어서 「인구가 준 동네가 더 올랐다」고 하지 않는다."""
+        raw = made()
+        for i in range(30):
+            row = [1, f"다{i + 1}동", *raw["동"][i][2:]]
+            row[2 + raw["칸"].index("앞인구")] += 500
+            raw["동"].append(row)
+            raw["집값"]["동"].append([31 + i, 100, 1500, 120000, 60000, 9.0, 5.0, 50.0])
+        raw["집값"]["시도"]["서울"] = {"이어짐(%)": 93.0, "마지막 거래": "2026-12-24"}
+        t = town.Town(raw)
+        r = match.reply("인구가 줄어든 동네는 집값도 내렸어?", t)["답"]
+        self.assertTrue(r.startswith("지역 이름이 없어 인천으로 답합니다. 서울은 이름을 넣어 물어보시면 답합니다. 인천에서"), r)
+        self.assertIn("서울에서 20~30대 비율이 서울 전체", match.reply("서울에서 젊은 사람 많고 전세 싼 동네", t)["답"])
+
+
 def deal(kind, code, day, dong, jibun, apt, won, contract="신규"):
     row = {"ymd": day, "dong": dong, "jibun": jibun, "apt": apt, "area": "84.9", "floor": "3", "built": "2000"}
     return row | ({"price": str(won), "cancel": "", "how": "중개거래"} if kind == "sale" else {"deposit": str(won), "monthly": "0", "contract": contract})
