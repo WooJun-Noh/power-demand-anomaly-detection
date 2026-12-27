@@ -385,7 +385,7 @@ function draw(again) {
   svg.addEventListener("pointerleave", hide);
   const nNA = rows.filter(r => r[4] === "판정 불가").length;
   $("chartNote").textContent = nNA === rows.length
-    ? "비교할 같은 요일 자료가 아직 3주치 모이지 않아 기준선이 없습니다. 판정은 2027년 1월 6일 무렵부터 나옵니다."
+    ? "비교할 같은 요일 자료가 아직 3주치 모이지 않아 기준선이 없습니다."
     : `판정하지 못한 시간이 ${nNA}시간 있습니다. 값이 없거나 같은 요일 자료가 3주치가 안 되는 때입니다. 그래프가 끊긴 곳은 자료를 받지 못한 시간입니다.`;
 }
 

@@ -340,6 +340,11 @@ class RulePlanner:
                 a2, b2 = _year_back(a2), _year_back(b2)
             if a2 <= b and a <= b2:
                 marked = [(min(a, a2), max(b, b2), False)]
+        said = {today.year - 1 if y in ("작년", "지난해") else int(y[:4]) for y in re.findall(r"20\d\d년|작년|지난해", q)}
+        if len(said) == 1 and marked and all(m[2] for m in marked) and not re.search(r"(?:작년|지난해|20\d\d년)\s*(?:보다|대비|이랑|과|와|하고)", q):
+            y = said.pop()  # 해를 맨 뒤에 말했다. 「7월보다 8월에 더 많이 썼나 작년에」
+            while marked[0][0].year > y:
+                marked = [(_year_back(a), _year_back(b), False) for a, b, _ in marked]
         found = [(a, b) for a, b, _ in marked]
         if not found and not re.search(DOMAIN, q):
             return no | {"못_하는_이유": "무엇을 볼지, 언제를 볼지 읽지 못했습니다. 예: 「작년 7월 수요 요약」"}

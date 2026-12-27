@@ -1,4 +1,4 @@
-"""질문에 쓸 자료 — 연간 파일(2021~2025)과 data 브랜치에 쌓인 자료를 한 시간축으로 잇는다."""
+"""질문에 쓸 자료 — 연간 파일(2021~2026)과 data 브랜치에 쌓인 자료를 한 시간축으로 잇는다."""
 
 import json
 from dataclasses import dataclass, field
