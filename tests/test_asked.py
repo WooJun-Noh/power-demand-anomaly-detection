@@ -303,6 +303,13 @@ class AskedTest(unittest.TestCase):
         self.assertIn("주말이나 공휴일은", r["답"])
         self.assertNotIn("7월 27일", self.answer("더운 날 전기 많이 써?")["답"])
 
+    def test_sentence_that_ends_with_brackets(self):
+        r = self.answer("전기 도매가격 비싼 시간은 언제야")
+        self.assertTrue(r["한줄"].endswith("원/kWh)."), r["한줄"])
+        self.assertNotIn("원/kWh). ", r["한줄"])  # 다음 문장이 큰 글씨에 붙지 않는다
+        names = [v["이름"] for v in self.answer("작년 크리스마스랑 비교하면?")["그래프"][0]["값"]]
+        self.assertIn("2025년 12월 25일", names)
+
     def test_part_of_day(self):
         self.assertIn("퇴근 시간에는 하루 평균", self.answer("퇴근 시간에 전기 많이 써?")["한줄"])
         self.assertIn("밤(20~23시)만 본 값입니다", self.answer("어젯밤에 전기 얼마나 썼어?")["답"])
