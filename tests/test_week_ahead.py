@@ -3,6 +3,7 @@
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -67,6 +68,9 @@ class AnswerTest(unittest.TestCase):
     def test_answers(self):
         r = web.reply("모레 저녁 7시 수요", self.data, TODAY)
         self.assertTrue(r["답"].startswith("19시 예측값은 61,900MW입니다."), r["답"])
+        last = week_frame().index[0].normalize() - pd.Timedelta(days=7)
+        d = replace(self.data, demand=pd.Series(80000.0, index=pd.date_range(last, periods=48, freq="h")))
+        self.assertIn("일주일 전 같은 요일의 최대(80,000MW)보다", web.reply("내일 전기 많이 쓸까 적게 쓸까", d, TODAY)["답"])
         r = web.reply("다음 주에 전기 제일 많이 쓸 날은?", self.data, TODAY)
         self.assertIn("12월 29일(화) 23시에 전기를 가장 많이 쓸 것으로 예측합니다. 약 71,300MW", r["답"])
         self.assertIn("~2027년 1월 1일", r["읽은 뜻"])  # 예측이 없는 날은 뺀다

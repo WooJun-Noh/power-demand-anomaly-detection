@@ -86,7 +86,7 @@ def air(q, town, sheet, today):
         return _no(f"지금이나 앞으로의 미세먼지는 답하지 못합니다. {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
     if re.search(r"(?:어느|몇|무슨|심한|많은|좋은)\s*(?:달|월|계절)|\d\s*월|봄|여름|가을|겨울|[달월]별", q):
         return _no(f"미세먼지는 한 해 단위로만 답할 수 있고, 달이나 계절로는 나눠 보지 못합니다. {ys[0]}년부터 {last}년까지 있습니다.") | {"예시": AIR_ASKS}
-    said = [y for y in re.findall(r"(20\d\d)\s*년", q)] + ([str(today.year - 1)] if re.search(r"작년|지난해", q) else []) + ([str(today.year)] if re.search(r"올해", q) else [])
+    said = [y for y in re.findall(r"(20\d\d)\s*년", q)] + ([str(today.year - 2)] if "재작년" in q else []) + ([str(today.year - 1)] if re.search(r"(?<!재)작년|지난해", q) else []) + ([str(today.year)] if re.search(r"올해", q) else [])
     if any(y not in ys for y in said):
         bad = next(y for y in said if y not in ys)
         return _no(f"{bad}년 미세먼지 자료는 없습니다. 확정된 값이 {ys[0]}년부터 {last}년까지 있습니다.") | {"예시": AIR_ASKS}
@@ -127,7 +127,13 @@ def air(q, town, sheet, today):
     if not v:
         return _no(f"{name}에는 여섯 해를 모두 잰 측정소가 없습니다.") | {"예시": AIR_ASKS}
     v, n = v["해"], v["측정소"]
-    if said:
+    two = sorted(set(said))
+    if len(two) > 1:
+        a, b = two[0], two[-1]
+        gap = v[b][0] - v[a][0]
+        text = (f"{name}에서 초미세먼지가 「나쁨」인 날은 {b}년에 {v[b][0]}일로, {a}년({v[a][0]}일)" + ("과 같습니다. " if not gap else f"보다 {abs(gap)}일 {'많' if gap > 0 else '적'}습니다. ")
+                + f"미세먼지가 「나쁨」인 날은 {b}년에 {v[b][1]}일, {a}년에 {v[a][1]}일입니다. 며칠 차이는 그해 날씨만으로도 생깁니다. ")
+    elif said:
         text = f"{y}년 {name}에서 초미세먼지가 「나쁨」인 날은 {v[y][0]}일이고, 미세먼지가 「나쁨」인 날은 {v[y][1]}일입니다. "
     else:
         a, b = sum(v[t][0] for t in ys[:3]) / 3, sum(v[t][0] for t in ys[-3:]) / 3
@@ -376,6 +382,9 @@ def cars(q, town, sheet, files):
         front = "전기차 등록 대수는 구와 시까지만 있어 그곳 전체로 답합니다. " if any(a[1] == "동" for a in at) else ""
         rows = [(show(k[0]) if len(k) == 1 else w, sum(n.get(x, 0) for x in k)) for w, _, k in at]
         return out(front + "전기차는 " + ", ".join(f"{k}에 {v:,.0f}대" for k, v in rows) + " 등록되어 있습니다. " + f"전국은 {n.sum():,.0f}대입니다. " + note, "전기차 등록 대수", CAR_CREDIT, [], [], ["전기차 등록 대수에 비해 충전기가 부족한 시군구는?"])
+    unit = re.search(r"(?:어느|어떤|무슨|[은는한])\s*([구군])(?=[은는이가을의\s?.!]|$)", q)
+    if unit and re.search(TOP, q) and (few := pick[pick.index.str.endswith(unit[1])]).size > 2:  # 「제일 많은 구」에 시를 답하지 않는다
+        pick, lead = few, lead or f"전국의 {unit[1]} 가운데 "
     v = pick.sort_values(ascending=False)
     text = (f"{lead or '전국에서 '}전기차가 가장 많은 곳은 {name(v.index[0])}이고, {v.iloc[0]:,.0f}대입니다. " if re.search(WHERE, q) else f"{where[0][0] if side else '전국'}에 등록된 전기차는 {v.sum():,.0f}대입니다. 가장 많은 곳은 {name(v.index[0])}({v.iloc[0]:,.0f}대)입니다. ")
     text += f"그다음은 {', '.join(f'{name(k)}({x:,.0f}대)' for k, x in v.iloc[1:4].items())}입니다. " + note

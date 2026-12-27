@@ -189,7 +189,7 @@ def crowd(q, files, now):
     want = said_hour(rest, now)
     if (re.search(LATER, rest) and not (want and want <= end)) or want and want > end:
         return _no(f"서울시가 몇 시간 뒤까지만 예상해서, {clock(end, now)}까지만 답할 수 있습니다.")
-    left = unread(re.sub(rf"{BUSY}|{CALM}", " ", rest), r"서울|시내|관광특구|관광지|공원|한강|역|시장|곳|데|장소|동네|지역|사람|명|놀러|가기|갈|가도|갈까|가면|나들이|데이트|조금|이따가?|있다가|나중에?|방금|실시간|뒤|후|오늘|동|어디\w*|누가|둘|상태|상황|정도|순|top|TOP|추천\w*|많이|괜찮\w*")
+    left = unread(re.sub(rf"{BUSY}|{CALM}", " ", rest), r"서울|시내|관광특구|관광지|공원|한강|역|시장|곳|데|장소|동네|지역|사람|명|놀러|가기|갈|가도|갈까|가면|나들이|데이트|조금|이따가?|있다가|나중에?|방금|실시간|뒤|후|오늘|동|어디\w*|누가|둘|상태|상황|정도|순|top|TOP|추천\w*|많이|괜찮\w*|몰[려리린렸]\w*|택시\w*|기사\w*|손님\w*|배달\w*|대리(?:운전)?\w*|장사\w*|버스킹\w*|푸드\s*트럭\w*")
     if not said:
         if left and not re.search(r"서울", q):
             return _no(f"「{left[0]}」{eun(left[0])[len(left[0]):]} 서울시가 사람 수를 재는 곳이 아니거나, 알아듣지 못했습니다. 서울의 역, 시장, 공원, 관광지 {len(rows)}곳만 답할 수 있습니다. 예: 「{LIVE_ASKS[0]}」")

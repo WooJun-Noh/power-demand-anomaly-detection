@@ -68,6 +68,7 @@ class Crowd(unittest.TestCase):
 
     def test_rank_and_compare(self):
         self.assertIn("가장 붐비는 곳은 명동 관광특구", say("지금 서울에서 제일 붐비는 곳은?"))
+        self.assertIn("가장 붐비는 곳은 명동 관광특구", say("택시 하는데 지금 사람 제일 많이 몰린 데 어디야"))
         self.assertIn("가장 한산한 곳은 여의도한강공원", say("한강공원 중에 한산한 곳은?"))
         self.assertIn("홍대 관광특구가 더 붐빕니다", say("홍대랑 강남역 중에 어디가 더 붐벼?"))
 

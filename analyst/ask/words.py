@@ -109,9 +109,13 @@ def _than_last_year(q, last, today):
         near = re.search(r"어제|오늘|그제|그저께|주", SCAN.search(rest)[0])  # 며칠은 요일을 맞추고(364일), 날짜나 달은 한 해 전의 그 날짜
         then = (a - timedelta(days=364), b - timedelta(days=364)) if near else (_back(a, 1), _back(b, 1))
         return f"{_span(a, b)} 비교 {_span(*then)} {SCAN.sub(' ', rest)}"
+    whole = re.search(r"올해|금년", rest)
     rest = re.sub(r"(?:올해|금년|요즘|요새|최근|지금)(?:에는|에|은|는|이|가)?", " ", rest)
     if SCAN.search(rest):
         return q
+    if whole and last.year == today.year and last.timetuple().tm_yday > 28 and not re.search("|".join(HOLIDAY), rest):  # 「올해 작년보다」는 올해 1월 1일부터 지금까지를 지난해의 같은 날까지와 견준다
+        first = date(today.year, 1, 1)
+        return f"{_span(first, last)} 비교 {_span(_back(first, 1), _back(last, 1))} {rest}"
     if re.search("|".join(HOLIDAY), rest):  # 「크리스마스에 작년보다」 → 「작년 크리스마스보다」. _holidays가 올해와 견준다
         return re.sub(rf"({'|'.join(HOLIDAY)})(?:에는|에|은|는)?", lambda m: f"작년 {m[1]}보다 ", rest, count=1)
     a = last - timedelta(days=27)

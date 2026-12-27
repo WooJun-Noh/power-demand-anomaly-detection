@@ -75,6 +75,9 @@ class AnswerTest(unittest.TestCase):
                    ("미세먼지가 가장 심한 시도는?", "가장 많았던 곳은"), ("송도 미세먼지 심해?", "인천 연수구 값으로 답합니다"))
         self.check(False, ("오늘 미세먼지 어때?", "지금이나 앞으로의"), ("2012년 미세먼지", "2012년 미세먼지 자료는 없습니다"), ("미세먼지 제일 심한 달은?", "달이나 계절로는"), ("지난주 수요랑 미세먼지 관계", "「미세먼지」"))
 
+    def test_air_two_years(self):
+        self.check(True, ("작년이랑 재작년 서울 미세먼지 비교", "보다 1일 적습니다"), ("재작년 부평구 미세먼지", "2024년 인천 부평구에서"))
+
     def test_crime_does_not_judge_safety(self):
         self.check(True, ("부평구 범죄 얼마나 일어나?", "2025년 인천 부평구에서 일어난 범죄는"), ("연수구랑 부평구 중에 어디가 더 안전해?", "안전하거나 위험한 곳을 가려 드리지는 못하고"), ("송도 치안 어때?", "구와 시까지만 있어 인천 연수구 전체로"))
         self.assertIn("어느 동네가 위험한지는 알 수 없습니다", self.ask("부평구 절도 몇 건?")["답"])
@@ -99,6 +102,9 @@ class AnswerTest(unittest.TestCase):
 
     def test_cars(self):
         self.check(True, ("부평구에 전기차 몇 대 등록돼 있어?", "인천 부평구에 1,0"), ("전기차가 가장 많은 지역은?", "전기차가 가장 많은 곳은"))
+        a = self.ask("전기차 제일 많은 구 어디야")
+        self.assertIn("전국의 구 가운데", a["답"])
+        self.assertTrue(all(row.split("|")[1].strip().endswith("구") for row in a["줄"][2:] if row.startswith("| ")), a["줄"])
 
     def test_won(self):
         self.check(True, ("2025년 환율은 어땠어?", "2025년 원/달러 환율은"), ("코스피 급락했을 때 환율은 어땠어?", "가장 많이 떨어진"))
