@@ -6,6 +6,9 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: {n: [1, 2, 3]}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -28,10 +31,11 @@ jobs:
               json.dump(list(p.map(one, s.PLACES)), open("out/seoul.json", "w"), ensure_ascii=False)
           print("seoul", time.time() - t); t = time.time()
           ev = {x.name: x for x in s.SOURCES}
-          for n in ("ev_charger", "ev_status"):
+          for n in ("ev_status", "ev_charger"):
               rows, _ = ev[n].fetch(os.environ["DATA_GO_KR_KEY"])
               gzip.open(f"out/{n}.json.gz", "wt").write(json.dumps(rows, ensure_ascii=False))
               print(n, len(rows), time.time() - t); t = time.time()
           P
       - uses: actions/upload-artifact@v4
-        with: {name: probe, path: out, retention-days: 1}
+        if: always()
+        with: {name: "probe${{ matrix.n }}", path: out, retention-days: 1}
