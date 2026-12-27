@@ -92,14 +92,14 @@ def power(q, data, today):
     price = r"SMP|smp|도매\s*가격|전력\s*(?:시장\s*)?가격|전기\s*(?:도매)?\s*가격|시장\s*가격"
     if re.search(r"주가(?!지수)|주식|전력주", q) and not re.search(r"코스피|코스닥|증시", q):
         return _no("발전회사마다의 주가는 자료에 없어 전력수요와 함께 비교하지 못합니다. 전력수요와 도매가격이 함께 움직이는지는 답할 수 있습니다.") | {"예시": ["전력수요가 늘면 도매가격도 올라?", "코스피 요즘 어때?"]}
-    if re.search(r"태양광|햇빛|일조", q) and re.search(price, q) and re.search(r"낮아|낮은|싸|내려|떨어|경향|관계|영향|상관", q):
+    if re.search(r"태양광|햇빛|햇볕|일조|쨍쨍|화창|맑은\s*날|해가?\s*(?:많이|잘|오래)\s*(?:나|뜨|비)", q) and re.search(price, q) and re.search(r"낮아|낮은|싸|내려|떨어|경향|관계|영향|상관", q):
         return mix.solar_price(data)
-    if re.search(r"수요|사용량", q) and re.search(price, q) and re.search(r"무조건|항상|꼭|올라|오르|오를|관계|상관|영향|비례|따라", q) and not re.search(r"내일|예측|어제|지난|작년|\d", q):
+    if re.search(r"수요|사용량", q) and re.search(price, q) and re.search(r"무조건|항상|꼭|올라|오르|오를|관계|상관|영향|비례|따라|(?:많은|높은|늘어난)\s*날|(?:많으|높으|늘)면", q) and not re.search(r"내일|예측|어제|지난|작년|\d", q):
         return mix.demand_price(data)
     if re.search(price, q) and re.search(r"(?:제일|가장|크게)[^?]*(?:오른|올랐|상승|뛴|내린|내렸|하락|떨어)", q) and re.search(r"시기|언제|때|달", q) and not re.search(r"시간대|몇\s*시|20\d\d", q):
         return mix.price_jump(data, bool(re.search(r"내린|내렸|하락|떨어", q)))
     season = re.search(r"(?:이번|올|올해)\s*(겨울|여름)", q)
-    if season and re.search(r"수요|사용|전기|전력", q) and re.search(r"언제|시기|때", q) and re.search(r"높|많|최대|피크|최고", q) and re.search(r"예상|예측|전망|[을일]까|높을|많을|될", q):
+    if season and re.search(r"수요|사용|전기|전력", q) and re.search(r"언제|시기|때", q) and re.search(r"높|많|최대|피크|최고", q) and re.search(r"예상|예측|전망|[을일]까|높을|많을|될|쓸|언제쯤", q):
         return mix.peak_season(data, today, season[1] == "여름")
     return None
 
@@ -156,6 +156,7 @@ def crowded(q, data):
         return None
     if data.town is None or "서울" in q:
         return None
+    q = re.sub(r"(?<![가-힣])([가-힣]{2,4})역(?=\s|$|[에은이가의을,?])", lambda m: m[1] if any(c[0] == "동" for c in data.town.at.get(m[1] + "동", [])) else m[0], q)
     got = data.town.find(q)[0]
     if isinstance(got, str) or not got:
         return None
@@ -185,6 +186,32 @@ def hot(q, data, today):
     return mix.heat(data, data.town, today)
 
 
+BIG_CITY = ("서울", "인천", "부산", "대구", "광주", "대전", "울산")  # 관측 지점이 시내에 있는 큰 도시
+
+
+def weather(q, data, again):
+    """「내일 부평 비 와?」. 구나 동에는 관측 지점이 없으므로 그 도시의 값으로 답하고 밝힌다."""
+    if data.town is None or not re.search(r"비\s*(?:와|오|올|내|많|소식)|우산|눈\s*(?:와|오|올|내)|추[워운울]|춥|더[워운울]|덥|기온|날씨|몇\s*도", q) or re.search(rf"전기|전력|수요|SMP|집값|아파트|전세|비싸|{SHOP}|{BUSY}|{CALM}", q) or re.search(PLACE, q):
+        return None
+    if any(c in q for c in BIG_CITY):
+        return None
+    bare = re.sub(r"우산\S*", " ", q)  # 광주에 우산동이 있다
+    got = data.town.find(bare)[0]
+    if isinstance(got, str) or len(got) != 1:
+        return None
+    level, rows = max(got[0], key=lambda c: data.town.total(c[1], ["인구"]))
+    cities = {data.town.t.loc[min(c[1]), "시도"] for c in got[0]}
+    name = max((k for k in data.town.at if k in bare), key=len, default="")
+    if level not in ("시군구", "동") or len(cities) > 1 and re.search(r"[구군동읍면]$", name):  # 「중구」는 어디인지 알 수 없다
+        return None
+    city = data.town.t.loc[min(rows), "시도"]
+    if city not in BIG_CITY or not name or len(data.spots) and any(name.startswith(k[:2]) for k in data.spots.index.get_level_values(1).unique()):
+        return None
+    r = again(q.replace(name, city, 1))
+    front = f"{name}에는 기상청 관측 지점이 없어 {city} 값으로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
 def swap(q, again):
     """가까운 자료로 바꾸어 다시 묻는다. 바꿔도 답이 안 나오면 None."""
     new, front = q, ""
@@ -211,8 +238,9 @@ def reply(question, data, today, now, again):
     """again은 바꾼 질문을 나머지 규칙에 다시 묻는 함수. 그 답은 이미 나눠져(easy.finish) 있다."""
     q = question.strip()
     bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
+    bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = " ".join(bare.split()) or q
-    r = (idea(q, data.money or {}) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or swap(bare, again))
+    r = (idea(q, data.money or {}) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or weather(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != q else None

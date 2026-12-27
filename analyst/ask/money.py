@@ -273,7 +273,7 @@ def home(q, nation):
 
 
 SPAN = r"(\d+|한|두|석|세|넉|네)\s*(년|해|달|개월)(?!\s*(?:뒤|후))"
-PLACE_RANK = r"동네|(?:어느|무슨|어떤|[은는한싼린른진높낮던뛴된준])\s*(?:아파트\s*)?지역|(?:어느|무슨|어떤)\s*(?:구|동|곳|데)(?![가-힣]*역)|동별|구별|(?:[은는한싼린른진높낮든난]|비싸게)\s*(?:구|동|곳|데)(?=[은는이가을를\s?.!]|$)"
+PLACE_RANK = r"동네|(?:어느|무슨|어떤|[은는한싼린른진높낮던뛴된준])\s*(?:아파트\s*)?지역|(?:어느|무슨|어떤)\s*(?:구|동|곳|데)(?![가-힣]*역)|동별|구별|(?:[은는한싼린른진높낮든난뛴준]|비싸게)\s*(?:구|동|곳|데)(?=[은는이가을를\s?.!]|$)"
 DEAR, CHEAP = r"비싸|비싼|비쌌|비쌀", r"(?<!비)(?:싼|싸|쌌|쌀)|저렴"
 DOWN, UP = r"떨어|내린|내렸|하락|덜\s*오른|덜\s*올랐", r"오른|올랐|오르|상승|뛴|뛰었"
 
@@ -344,7 +344,7 @@ def rented(r, q, kind, p, where, inside):
         text = f"{where}에서 작은 아파트의 월세 중간값이 한 달 {int(top[1]):,}만 원 이하인 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. " + (("싼 곳부터 " if len(hit) > 1 else "") + ", ".join(map(name, hit[:5])) + "입니다. " if hit else f"가장 싼 곳은 {name(ds[0])}입니다. ")
         ds = hit or ds
     else:
-        text = f"{where}에서 작은 아파트의 월세가 가장 {'비싼' if re.search(f'{DEAR}|높', q) else '싼'} 동은 {name(ds[0])}입니다. 그다음은 {', '.join(map(name, ds[1:5]))}입니다. 새 계약이 10건 이상인 {len(ds)}개 동을 비교했습니다. "
+        text = f"{where}에서 작은 아파트의 월세가 가장 {'비싼' if re.search(f'{DEAR}|높', q) else '싼'} 동은 {name(ds[0])}입니다. 그다음은 {', '.join(map(name, ds[1:5]))}입니다. 새 계약이 10건 이상인 {len(ds)}개 동을 비교했습니다. " + ("" if re.search(f"{DEAR}|높", q) else "아주 싼 곳에는 청년주택이나 공공임대가 섞여 있을 수 있습니다. ")
     return _out(text + SMALL, f"{where} 작은 아파트 월세", _table(["동", "월세 중간값"], [(f"{d['구']} {d['동']}", f"{d[RENT]:,}만 원") for d in ds]),
                 [_bar("작은 아파트 월세 중간값", "만 원", [(d["동"].split()[-1], d[RENT]) for d in ds[:12]])], "집")
 
@@ -483,7 +483,7 @@ def _home(q, nation, left):
     if then:
         a = then
     elif re.search(FEWER, q) and len(many) < 2 and kind != "동":
-        gu = kind != "구" and re.search(r"지역|구별|(?:어느|무슨|어떤|[은는한린른진준든난])\s*구(?=[은는이가을를\s?.!]|$)", q)
+        gu = kind != "구" and re.search(r"지역|구별|(?:어느|무슨|어떤|[은는한린른진준든난뛴])\s*구(?=[은는이가을를\s?.!]|$)", q)
         a = fewer(r, q, r["구"] if gu else inside, where, "구" if gu else "동")
     elif re.search(r"월세|자취|원룸", q) and not re.search(r"전세", q) and any(d.get(RENT) for d in r["동"]):
         a = rented(r, q, kind, p, where, inside)
@@ -501,7 +501,7 @@ def _home(q, nation, left):
     elif re.search(r"계속|이어", q):
         a = keeps(r)
     elif kind != "동" and len(many) < 2 and (re.search(PLACE_RANK, q) or re.search(r"전세가율.*(?:높|낮)|(?:제일|가장)\s*(?:비싼|싼)", q)):
-        gu = kind != "구" and re.search(r"지역|(?:어느|무슨|어떤|[은는한싼린른진])\s*구(?![가-힣]*역)(?=[은는이가을를\s?.!]|$)|구별", q)
+        gu = kind != "구" and re.search(r"지역|(?:어느|무슨|어떤|[은는한싼린른진뛴])\s*구(?![가-힣]*역)(?=[은는이가을를\s?.!]|$)|구별", q)
         a = rank(r, q, r["구"] if gu else inside, where, "구" if gu else "동")
     else:
         if len(many) > 1:
