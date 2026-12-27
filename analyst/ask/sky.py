@@ -109,9 +109,10 @@ def rain(question, data, today):
     kind = next(iter(kinds)) if len(kinds) == 1 else "비나 눈"
     kind = "눈" if kind == "비나 눈" and only_snow and "비" not in kinds else "비나 눈" if kind == "눈" and not only_snow and near[col].max() < 40 else kind
     late = "" if b <= end else " 그 뒤는 아직 예상이 없습니다."
+    asks = [x for x in ASKS if x != question]
     read, more = f"비 예상 {when}", {"메모": [CREDIT], "풀이": ["비가 올 확률은 하루 0.1mm 이상 내릴 가능성입니다. 지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다."]}
     if n == 1 and (where or len(said) > 1 or not said):
-        return _ok(nation(d.droplevel(0), said, when + part, col, kind, asked, where) + late, read, ASKS[1:], **more)
+        return _ok(nation(d.droplevel(0), said, when + part, col, kind, asked, where) + late, read, asks[:2], **more)
     name, stations = said[0] if said else ("전국", None)
     here = d[d.index.isin(stations, level=1)] if stations else d
     by = here.groupby(level=0).mean()
@@ -131,7 +132,7 @@ def rain(question, data, today):
     text += " 기온이 높아 온다면 눈이 아니라 비일 것으로 봅니다." if only_snow and kind == "비" else ""
     text += " " + ends(r.to_frame().T)
     chart = {"꼴": "막대", "제목": f"{name} 시간대별 비나 눈이 올 확률", "단위": "%", "x": PARTS, "값": [{"이름": "확률", "y": [int(round(r[k])) for k in PARTS]}]}
-    return _ok(text, read, ASKS[1:], 그래프=[chart] if p >= 20 else [], **more)
+    return _ok(text, read, asks[:2], 그래프=[chart] if p >= 20 else [], **more)
 
 
 def amount(r):

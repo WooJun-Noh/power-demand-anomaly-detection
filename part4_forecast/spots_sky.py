@@ -7,7 +7,7 @@
 질문 화면도 latest()가 내는 값을 쓰므로 eccodes는 예보를 받을 때만 불러온다.
 
     python part4_forecast/spots_sky.py --store store [--date 2026-12-28]
-    python part4_forecast/spots_sky.py --grab 2025 2026 --out 폴더       # 지난 예보 받기(한 해 5분쯤, 약 4GB를 받아 100MB로 줄임)
+    python part4_forecast/spots_sky.py --grab 2025 2026 --out 폴더       # 지난 예보 받기(한 해 15분쯤)
     python part4_forecast/spots_sky.py --tune 폴더 --real store/history  # 고칠 값을 다시 구하고 점수를 낸다. 실측은 asos_history.py가 받아 둔 것
 """
 
@@ -233,12 +233,12 @@ def read_grab(folder):
 
 
 def grab(years, folder):
-    """해마다 하루 뒤 예보는 날마다, 이틀~이레 뒤 예보는 이틀에 한 번 시작한 것으로."""
+    """해마다 하루 뒤 예보는 날마다, 이틀~이레 뒤 예보도 그해 1월 1일에 시작한 것부터 날마다(2024년은 이틀에 한 번만 받아 맞췄다)."""
     Path(folder).mkdir(parents=True, exist_ok=True)
     for y in years:
         last = min(pd.Timestamp(f"{y}-12-31"), pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize() - pd.Timedelta(days=2))
         for name, runs, leads in (("near", pd.date_range(f"{y - 1}-12-31", last - pd.Timedelta(days=1)), [1]),
-                                  ("far", pd.date_range(f"{y}-01-01", last - pd.Timedelta(days=7), freq="2D"), list(DAYS)[1:])):
+                                  ("far", pd.date_range(f"{y}-01-01", last - pd.Timedelta(days=7)), list(DAYS)[1:])):
             x = download([(d, a) for d in runs for a in leads], 40)
             np.savez_compressed(Path(folder) / f"{name}_{y}.npz", x=x.reshape(len(runs), len(leads), *x.shape[1:]), runs=runs.strftime("%Y-%m-%d").to_numpy().astype(str), leads=leads)
             print(f"{y}년 {name}: {len(runs)}일", flush=True)
