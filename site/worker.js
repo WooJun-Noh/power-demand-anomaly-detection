@@ -4,7 +4,7 @@ const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-
 // 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
   "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
-  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/llm.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/spots.py", "analyst/ask/talk.py",
+  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/llm.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/spots.py", "analyst/ask/talk.py", "analyst/ask/town.py",
   "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
   "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/weather_2025.csv",
@@ -20,6 +20,7 @@ async function boot() {
   const files = Promise.all(FILES.map(f => get("../" + f)));
   const pack = get(DATA + "ask/pack.json", "text").catch(() => "");  // 못 받으면 2021~2025년 자료로만 답하고 그렇게 알린다
   const money = Promise.all(["nation", "market"].map(k => get(`${DATA}dashboard/${k}.json`, "text").catch(() => "")));  // 못 받으면 집값 · 주식은 자료가 없다고 답한다
+  const places = get(DATA + "ask/places.json", "text").catch(() => "");  // 못 받으면 동네 자료가 없다고 답한다
   files.catch(() => {});  // 파이썬을 받는 동안 먼저 실패해도 아래 await에서 한 번만 알린다
   importScripts("https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js");
   const py = await loadPyodide();
@@ -35,7 +36,7 @@ async function boot() {
   });
   py.runPython(`import os, sys\nos.environ.pop("LANG", None)\nsys.path.insert(0, "/app")\nfrom analyst.ask import web`);
   const text = await pack, [nation, market] = await money;
-  const start = py.runPython("web.start"), cover = start(text, nation, market);
+  const start = py.runPython("web.start"), cover = start(text, nation, market, await places);
   start.destroy();
   postMessage({ ready: { "만든 시각": text ? JSON.parse(text)["만든 시각"] : "", "기간": cover.split("\n") } });
   return py.runPython("web.ask");

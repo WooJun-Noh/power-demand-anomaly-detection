@@ -8,6 +8,7 @@ const WORKER = new URL("worker.js", document.currentScript.src);
 const ASKS = {
   "전기": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?", "어제 원자력 비중은?", "SMP가 뭐야?", "작년 여름과 겨울 비교", "앞으로 일주일 예측은?", "작년에 전기 제일 많이 쓴 날은?", "해마다 수요가 늘고 있어?", "작년과 올해 1월 도매가격 비교", "해마다 도매가격 추이"],
   "집값": ["인천 집값 요즘 어때?", "인천에서 집값이 제일 많이 오른 동은?", "집을 샀으면 전세보다 나았어?", "많이 오른 동 집값이 계속 올라?"],
+  "동네": ["송도에 사람 얼마나 살아?", "인천에서 카페가 제일 많은 동은?", "인구가 가장 많이 늘어난 도시는?", "강남구에 일하는 사람이 몇 명이야?", "부평구랑 연수구 인구 비교", "젊은 사람이 가장 많은 동네는?", "송도는 어떤 동네야?"],
   "주가": ["코스피 요즘 어때?", "코스닥 요즘 어때?", "코스피 사고팔면 돈 벌 수 있어?"],
   "날씨": ["내일 추워?", "내일 서울 추워?", "어제 날씨 어땠어?", "어제 제일 추운 곳은 어디야?", "추운 날 전기를 더 써?", "작년에 제일 추웠던 날은?", "작년에 제일 더웠던 날은?"]
 };
@@ -65,7 +66,7 @@ async function show(box, q, again) {
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다.</p>` : "")
-      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
+      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
     for (const g of r["그래프"]) {
       const s = document.createElement("section");
       box.querySelector(".charts").append(s);

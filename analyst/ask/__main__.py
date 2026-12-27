@@ -18,6 +18,7 @@ from .analyses import run
 from .fetch import fill
 from .left import lead
 from .money import reply as money_reply
+from .town import reply as town_reply
 from .narrator import ClaudeNarrator, TemplateNarrator
 from .planner import ClaudePlanner, StubPlanner, check, no_data
 from .talk import reply as talk_reply
@@ -28,7 +29,7 @@ def answer(question, data, today, cl=None, fetcher=None):
 
     fetcher(plan, data) → (새 Data 또는 None, 메모 목록): 계획한 기간에 빠진 자료를 받아 오는 단계(없으면 건너뜀).
     """
-    m = talk_reply(question, data, today) or money_reply(question, data.money)
+    m = talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
     if m:
         lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST_", "", "## 답", "",
                  m["답"] if m["됨"] else f"지금 있는 자료로는 답할 수 없습니다. {m['답']}", ""]

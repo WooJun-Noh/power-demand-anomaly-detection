@@ -20,6 +20,7 @@ from .money import reply as money_reply
 from .narrator import template
 from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
+from .town import Town, reply as town_reply
 
 
 def _vals(s, nd=0):
@@ -155,7 +156,7 @@ def reply(question, data, today):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = ALIAS.get(question.rstrip("?!. "), question)
-    r = talk_reply(question, data, today) or money_reply(question, data.money)
+    r = talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)
@@ -196,11 +197,12 @@ def _power(question, data, today):
 DATA = None
 
 
-def start(text, nation="", market=""):
-    """화면이 받은 pack.json · nation.json · market.json 글자를 읽어 둔다. 못 받은 것은 빈 글자. 자료 범위 글을 돌려준다."""
+def start(text, nation="", market="", places=""):
+    """화면이 받은 pack.json · nation.json · market.json · places.json 글자를 읽어 둔다. 못 받은 것은 빈 글자. 자료 범위 글을 돌려준다."""
     global DATA
     DATA = data_mod.load(json.loads(text) if text else None)
     DATA.money = {k: json.loads(v) for k, v in (("nation", nation), ("market", market)) if v}
+    DATA.town = Town(json.loads(places)) if places else None
     return DATA.coverage_text()
 
 
