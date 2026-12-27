@@ -5,6 +5,7 @@ import json
 import re
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -166,10 +167,19 @@ class SaveTest(unittest.TestCase):
 
             plan = {"가": ("1", lambda f: {"값": 9}, "", 1), "나": ("2", lambda f: {"값": 9}, "", 1)}
             versions = lambda pk: [("먼지_20251231" if pk == build.AIR else f"판_{pk}", "u")]  # noqa: E731
-            with mock.patch.object(build, "PLAN", plan), mock.patch.object(build.portal, "versions", versions), mock.patch.object(build.portal, "download", get):
+            with mock.patch.object(build, "PLAN", plan), mock.patch.object(build.portal, "versions", versions), mock.patch.object(build.portal, "download", get), mock.patch.object(build.portal, "reachable", lambda: True):
                 self.assertEqual(build.main(["--old", str(old), "--out", str(out)]), 1)
             got = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual((got["가"]["값"], got["나"]["값"], seen), (9, 1, [False, True]))
+
+
+    def test_unreachable_machine_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(build.portal, "reachable", lambda: False):
+            out, old = Path(d) / "out.json", Path(d) / "old.json"
+            for day, code in ((date.today(), 0), (date.today() - timedelta(days=20), 1)):
+                old.write_text(json.dumps({"닿은 날": day.isoformat()}), encoding="utf-8")
+                self.assertEqual(build.main(["--old", str(old), "--out", str(out)]), code)
+            self.assertFalse(out.exists())
 
 
 class StockBuildTest(unittest.TestCase):
