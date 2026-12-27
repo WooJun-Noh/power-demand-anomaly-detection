@@ -1,6 +1,6 @@
 # 동네마다 인구 · 가게 · 일자리 표를 만들어 비공개 저장소(STORE)의 tables 브랜치에 쌓는다(places/).
 # 날마다 돌며 새로 나온 달과 아직 없는 지난 달을 조금씩 채운다. 다 차면 새 달이 나올 때만 받는다.
-# 그 가운데 인구 · 가게 수 · 일자리 수만 골라 이 저장소 data 브랜치 ask/places.json에 낸다(places/open.py, 질문 화면이 읽음).
+# 그 가운데 인구 · 가게 수 · 일자리 수만 골라, 같은 동으로 묶은 아파트값과 함께 이 저장소 data 브랜치 ask/places.json에 낸다(places/open.py, 질문 화면이 읽음).
 # 이 실행의 기록은 누구나 보므로 줄 수만 찍는다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
 
 name: places
@@ -71,12 +71,29 @@ jobs:
           git commit -qm "places: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
           git push -q origin tables
 
+      # 집값은 이 저장소 릴리스에 공개된 원자료에서 가져온다. money 실행이 파일을 바꿔 끼우는 사이면 잠깐 없을 수 있어 다시 받는다
+      - name: 아파트 실거래가 가져오기
+        id: homes
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tar homes
+          for i in 1 2 3; do
+            if gh release download realty-data --pattern '*.tar' --dir tar --clobber; then break; fi
+            if [ "$i" = 3 ]; then exit 1; fi
+            sleep 60
+          done
+          for f in tar/*.tar; do
+            d="homes/$(basename "$f" .tar)"; mkdir -p "$d"; tar xf "$f" -C "$d"
+          done
+
       # 누구나 보는 파일이다. 무엇을 내보내는지는 places/open.py에만 적는다
       - name: 질문 화면에 내보낼 동네 표
-        if: always()
+        if: always() && steps.homes.outcome == 'success'  # 집값 없이 내면 이미 나간 집값이 지워진다. 다음 예약이 다시 한다
         run: |
           if [ ! -d tables/population ]; then echo "표 없음"; exit 0; fi
-          python -m places.open --root tables --out places.json
+          python -m places.open --root tables --homes homes --out places.json
           if [ ! -f places.json ]; then exit 0; fi
           git fetch -q --depth 1 origin data
           git worktree add -q store FETCH_HEAD

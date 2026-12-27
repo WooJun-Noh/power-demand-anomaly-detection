@@ -70,7 +70,7 @@ class PageTest(unittest.TestCase):
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
         for q in (q for qs in ready.QUESTIONS.values() for q in qs):
-            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q, q)  # 이 둘은 시험 자료에 없다
+            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도", q), q)  # 이것들은 시험 자료에 없다. 뒤의 둘은 test_match에서 본다
 
     def test_answer_is_cut_into_pieces(self):
         """조각을 이으면 답 전체다. 결론은 한 문장이고, 못 넣은 말은 결론이 아니라 알림에 있다."""
