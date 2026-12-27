@@ -1,16 +1,20 @@
-"""주차장 빈자리 · 도서관 열람실 남은 자리 · 민원실 대기 인원의 지금 값을 골라 now 브랜치에 낸다. now.py가 부른다 [우준 결정 2026-12-27].
+"""주차장 빈자리 · 도서관 열람실 남은 자리 · 민원실 대기 인원 · 인천공항 출국장 대기 시간 · 공영자전거 남은 대수의 지금 값을 골라 now 브랜치에 낸다. now.py가 부른다 [우준 결정 2026-12-27].
 
-세 자료 모두 전국이 한꺼번에 오지만, 값을 보내지 않으면서 0이나 옛 값을 채워 둔 곳이 많다. 그대로 내면 「만차」 「자리 많음」이 거짓이 된다.
+자료마다 전국이 한꺼번에 오지만, 값을 보내지 않으면서 0이나 옛 값을 채워 둔 곳이 많다. 그대로 내면 「만차」 「자리 많음」이 거짓이 된다.
 - 주차장: 받은 때마다 비교해 값이 실제로 바뀌는 곳만 낸다(4,967곳 중 900곳쯤, 2026-12-27).
 - 열람실: 그날 그 시각의 값이고, 쓰는 사람이 있었던 적이 이레 안에 있는 곳만 낸다.
 - 민원실: 한 시간 안의 값만 낸다.
+- 출국장: 닫은 곳에도 6분쯤의 값이 적혀 온다. 운영 시간을 함께 내어 답하는 쪽이 연 곳만 쓴다.
+- 자전거: 값이 이레 안에 바뀐 대여소만 낸다. 0대로 멈춘 곳이 대전에만 197곳이다. 도시 하나가 통째로 멈추면 그 도시를 뺀다.
 바뀌는 곳인지는 spare_memo.json.gz에 이어 적는다. 쌓아 둔 회차는 하루가 지나면 옮겨 가서, 자정 뒤에는 그것만으로 알 수 없다.
 """
 
+import csv
 import json
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
+from pathlib import Path
 
 MOVES = 3  # 주차장 값이 이만큼은 바뀌어야 살아 있는 것으로 본다
 QUIET = timedelta(hours=24)  # 이보다 오래 그대로면 멈춘 것으로 본다
@@ -163,14 +167,80 @@ def office(rows, names, now):
     return {"곳": sorted([z, n] for n, z in halls.items()), "창구": [[n, t, w] for (n, t), w in desks.items()]}
 
 
+# ── 인천공항 출국장 ────────────────────────────────────────────────
+
+LANE = {"E": "동편", "W": "서편"}
+
+
+def gates(rows, now):
+    """[[터미널, 출국장, 줄, 기다리는 분, 운영 시간], …]. 「60+」는 60으로 적는다. 사람 수는 2터미널이 줄마다 같은 수를 보내 뜻이 분명하지 않아 내지 않는다."""
+    out, bare = [], now.replace(tzinfo=None)
+    for r in rows:
+        at, wait = re.fullmatch(r"DG(\d)_([A-Z])", str(r.get("gateId"))), number(str(r.get("waitTime")).rstrip("+"))
+        try:
+            t = datetime.strptime(str(r.get("occurtime")), "%Y%m%d%H%M%S")
+        except ValueError:
+            continue
+        if at and wait is not None and 0 <= wait <= 600 and bare - t <= timedelta(hours=1):
+            hours = tidy(r.get("operatingTime"))
+            out.append([int(r["terminal"][1]), int(at[1]), LANE.get(at[2], at[2]), wait, hours if re.fullmatch(r"\d\d:\d\d~\d\d:\d\d", hours) else ""])
+    return sorted(out)
+
+
+# ── 공영자전거 ───────────────────────────────────────────────────
+
+TOWNS = Path(__file__).parent / "bike_towns.csv"
+DEPOT = re.compile(r"운영\s*센터|누비자중앙센터|^도담동_어울링센터$|펌웨어")  # 빌릴 수 없는 자전거를 모아 둔 곳
+STILL = {True: timedelta(hours=3), False: timedelta(hours=24)}  # 큰 도시(300곳 이상)는 밤에도 반 시간마다 어딘가 바뀐다
+
+
+def stop(r):
+    return f"{r.get('lcgvmnInstCd')}/{r.get('rntstnId')}"
+
+
+def ridden(memo, rounds):
+    """대여소마다 [지난 값, 바뀐 때]. 한 번도 안 바뀌었으면 바뀐 때는 빈 글자."""
+    for at, rows in rounds:
+        for r in rows:
+            k, n = stop(r), number(r.get("bcyclTpkctNocs"))
+            if n is not None and (k not in memo or memo[k][0] != n):
+                memo[k] = [n, at.isoformat(timespec="minutes") if k in memo else ""]
+    return memo
+
+
+def bikes(rows, memo, names, at, near, spot):
+    """[[시군구 코드, 구, 동, 대여소, 남은 자전거], …]"""
+    with open(TOWNS, encoding="utf-8") as f:
+        towns = {r["대여소"]: (r["시군구"], r["구"], r["동"]) for r in csv.DictReader(f)}
+    where = lambda r: spot({"lat": r.get("lat"), "lng": r.get("lot")})  # noqa: E731
+    size, last = defaultdict(int), defaultdict(str)
+    for r in rows:
+        city = r.get("lcgvmnInstCd")
+        size[city] += 1
+        last[city] = max(last[city], memo.get(stop(r), [0, ""])[1])
+    out, blank = [], []
+    for r in rows:
+        city, n, moved, name = r.get("lcgvmnInstCd"), number(r.get("bcyclTpkctNocs")), memo.get(stop(r), [0, ""])[1], tidy(r.get("rntstnNm"))
+        if n is None or n < 0 or not moved or at - datetime.fromisoformat(moved) > USED or at - datetime.fromisoformat(last[city]) > STILL[size[city] >= 300] or DEPOT.search(name):
+            continue
+        name = re.sub(r"^\d+\s*\.\s*", "", re.sub(r"^\S+[동읍면원]_", "", name)).replace("_", " ")
+        out.append([*towns.get(stop(r), ("", "", "")), name, n])
+        if not out[-1][0] and where(r):
+            blank.append((out[-1], where(r)))
+    known = [(*where(r), towns[stop(r)]) for r in rows if stop(r) in towns and where(r)] if blank else []
+    for (row, _), t in zip(blank, near([p for _, p in blank], known)):
+        row[:3] = t or row[:3]
+    return sorted(r for r in out if r[0] in names)
+
+
 # ── 내기 ────────────────────────────────────────────────────────
 
-FILES = {"parking": "parking.json", "library_seat": "library.json", "office_queue": "office.json"}
+FILES = {"parking": "parking.json", "library_seat": "library.json", "office_queue": "office.json", "departure_queue": "airport.json", "bike": "bike.json"}
 MEMO = "spare_memo.json.gz"
 
 
 def build(root, out, now, names, recent, write, load, dong, near, spot):
-    """세 파일을 새로 쓴다. 두 시간 안에 받은 것이 없으면 파일을 지워 지난 값을 남기지 않는다. 낸 줄 수를 돌려준다."""
+    """파일들을 새로 쓴다. 두 시간 안에 받은 것이 없으면 파일을 지워 지난 값을 남기지 않는다. 낸 줄 수를 돌려준다."""
     memo, done = load(out / MEMO) or {}, {}
     for name, file in FILES.items():
         m = memo.setdefault(name, {"때": "", "값": {}})
@@ -183,6 +253,8 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
         elif name == "library_seat":
             used(m["값"], fresh)
             m["값"] = {k: t for k, t in m["값"].items() if now - datetime.fromisoformat(t) <= USED}
+        elif name == "bike":
+            ridden(m["값"], fresh)
         if fresh:
             m["때"] = fresh[-1][0].isoformat(timespec="seconds")
         if not names or not rounds or now - rounds[-1][0] > timedelta(hours=2):
@@ -190,7 +262,8 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
             done[name] = 0
             continue
         at, rows = rounds[-1]
-        got = parking(rows, m["값"], names, now, dong, near, spot) if name == "parking" else library(rows, m["값"], names, now) if name == "library_seat" else office(rows, names, now)
+        got = {"parking": lambda: parking(rows, m["값"], names, now, dong, near, spot), "library_seat": lambda: library(rows, m["값"], names, now), "office_queue": lambda: office(rows, names, now),
+               "departure_queue": lambda: gates(rows, now), "bike": lambda: bikes(rows, m["값"], names, at, near, spot)}[name]()
         write(out / file, {"때": at.isoformat(timespec="seconds"), **(got if isinstance(got, dict) else {"곳": got})})
         done[name] = len(got["창구"] if isinstance(got, dict) else got)
     write(out / MEMO, memo)

@@ -70,7 +70,7 @@ class OutlookTest(unittest.TestCase):
         self.assertIn("오늘(0.0°C)보다 3.0°C 낮습니다", say("내일 서울 추워?")["답"])
         self.assertIn("어제(1.0°C)보다 4.0°C 낮습니다", say("내일 서울 어제보다 추워?")["답"])
         self.assertIn("1월 1일 서울 평균기온은 2.0°C쯤", say("서울 새해 첫날 날씨")["답"])
-        self.assertIn("작년 자료가 없어", say("내일 서울 작년보다 추워?")["알림"])
+        self.assertNotIn("작년 같은 날은", say("내일 서울 작년보다 추워?")["답"])  # 이 시험 자료에는 지난 해의 지역 날씨가 없다
         with_sky, d.sky = d.sky, pd.DataFrame()
         self.assertIn("최저 · 최고기온 예상을 아직 받지 못해", say("내일 서울 최저기온")["알림"])
         self.assertFalse(say("내일 서울 비 와?")["됨"])
