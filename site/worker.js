@@ -43,7 +43,12 @@ async function boot() {
   return Object.fromEntries(["ask", "give", "again"].map(k => [k, py.runPython("web." + k)]));
 }
 
+// Pyodide가 wasm을 받다가 끊기면 loadPyodide가 실패로 끝나지 않고 계속 기다린다. 그대로 두면 화면도 「준비하고 있습니다」에서 멈춘다
+const stuck = e => { console.error(e.reason); postMessage({ dead: true }); };
+addEventListener("unhandledrejection", stuck);
+
 const ask = boot();
+ask.then(() => removeEventListener("unhandledrejection", stuck), () => {});
 ask.catch(e => { console.error(e); postMessage({ dead: true }); });  // 파이썬 오류는 수십 줄이라 화면에는 까닭만 적는다
 onmessage = async e => {
   const f = await ask.catch(() => null);
