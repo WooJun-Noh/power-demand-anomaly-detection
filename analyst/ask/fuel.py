@@ -6,6 +6,7 @@
 
 import json
 import re
+from datetime import date
 
 import pandas as pd
 
@@ -80,6 +81,8 @@ def _two(question, plan, data, today):
     steps, notes = check(plan, data)
     if len(steps) == 1 and re.search(AGO, question) and steps[0]["시작"].year == steps[0]["끝"].year == today.year:  # 「지난달 원전 비중 작년 같은 달이랑 비교」
         steps = [*steps, steps[0] | {k: _year_back(steps[0][k]) for k in ("시작", "끝")}]
+    elif len(steps) == 1 and re.search(f"{AGO}|보다|대비|비해", question) and steps[0]["시작"].year < today.year and (steps[0]["끝"] - steps[0]["시작"]).days >= 364:  # 「신재생 작년보다 늘었나요」의 이쪽은 올해다
+        steps = [*steps, steps[0] | {"시작": date(today.year, 1, 1), "끝": data.gen.index[-1].date()}]
     if len(steps) != 2 or any(st["종류"] != "발전원" for st in steps):
         return None
     old, new = sorted(((st["시작"], st["끝"]) for st in steps))
@@ -90,7 +93,7 @@ def _two(question, plan, data, today):
         return {"됨": False, "답": f"{a}~{b}의 발전원 자료가 빠져 있어 두 기간을 견주지 못합니다."}
     if "양수" in question and not _said(question):  # 물을 끌어올릴 때 쓰는 전기가 더 많아 평균이 0보다 작다. 몇 % 늘었는지로 말할 수 없다
         return None
-    season = 60 < (new[0] - old[0]).days % 365.25 < 305  # 봄과 겨울처럼 철이 다르면 늘었다 · 줄었다고 하지 않는다
+    season = 60 < (new[0] - old[0]).days % 365.25 < 305 and (new[1] - new[0]).days < 200  # 봄과 겨울처럼 철이 다르면 늘었다 · 줄었다고 하지 않는다
     g1, g2 = g.loc[s1.index], g.loc[s2.index]
     end = g.index[-1].date()
     name = [f"{a.year}년" if (a.month, a.day) == (1, 1) and b == min(end, b.replace(month=12, day=31)) else f"{a}~{b}" if a != b else str(a) for a, b in (old, new)]
@@ -163,7 +166,7 @@ def _most(question, data, today, m):
     said = _said(question)
     if len(said) != 1:
         return None
-    g, span = _span(data.gen.dropna(how="all"), words.spell(question), today)
+    g, span = _span(data.gen.dropna(how="all"), words.plain(question, today, data.demand.dropna(), data.smp["SMP"].dropna()), today)  # 「재작년」을 해로 고쳐 읽는다
     if g is None or g.empty:
         return None
     (k, names), day = said[0], m["d"] == "날"
@@ -188,7 +191,7 @@ def reply(question, data, today):
         return None
     if m := re.search(MOST, question):
         return _most(question, data, today, m)
-    if re.search(YEARLY, question) or re.search(TREND, question) and not SCAN.search(words.spell(question)):
+    if re.search(YEARLY, words.plain(question, today, data.demand.dropna(), data.smp["SMP"].dropna())) or re.search(TREND, question) and not SCAN.search(words.spell(question)):
         return _yearly(question, data)
     plan = RulePlanner().plan(question, data, today)
     return _two(question, plan, data, today) if plan["답할_수_있음"] else None
