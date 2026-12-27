@@ -1,0 +1,197 @@
+"""주차장 빈자리 · 도서관 열람실 남은 자리 · 민원실 대기 인원의 지금 값을 골라 now 브랜치에 낸다. now.py가 부른다 [우준 결정 2026-12-27].
+
+세 자료 모두 전국이 한꺼번에 오지만, 값을 보내지 않으면서 0이나 옛 값을 채워 둔 곳이 많다. 그대로 내면 「만차」 「자리 많음」이 거짓이 된다.
+- 주차장: 받은 때마다 비교해 값이 실제로 바뀌는 곳만 낸다(4,967곳 중 900곳쯤, 2026-12-27).
+- 열람실: 그날 그 시각의 값이고, 쓰는 사람이 있었던 적이 이레 안에 있는 곳만 낸다.
+- 민원실: 한 시간 안의 값만 낸다.
+바뀌는 곳인지는 spare_memo.json.gz에 이어 적는다. 쌓아 둔 회차는 하루가 지나면 옮겨 가서, 자정 뒤에는 그것만으로 알 수 없다.
+"""
+
+import json
+import re
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+MOVES = 3  # 주차장 값이 이만큼은 바뀌어야 살아 있는 것으로 본다
+QUIET = timedelta(hours=24)  # 이보다 오래 그대로면 멈춘 것으로 본다
+USED = timedelta(days=7)
+SIDO = {"서울": "11", "광주": "12", "전남": "12", "전라남": "12", "부산": "26", "대구": "27", "인천": "28", "대전": "30", "울산": "31", "세종": "36", "경기": "41", "충북": "43", "충청북": "43", "충남": "44", "충청남": "44",
+        "경북": "47", "경상북": "47", "경남": "48", "경상남": "48", "제주": "50", "강원": "51", "전북": "52", "전라북": "52"}
+SHORT = {"11": "서울", "26": "부산", "27": "대구", "28": "인천", "29": "광주", "30": "대전", "31": "울산", "36": "세종", "41": "경기", "43": "충북", "44": "충남", "46": "전남", "47": "경북", "48": "경남", "50": "제주", "51": "강원", "52": "전북"}
+
+
+def tidy(text):
+    return " ".join(str(text or "").replace("|", "/").split())
+
+
+def number(x):
+    try:
+        return int(float(x))
+    except (TypeError, ValueError):
+        return None
+
+
+def region(text, names):
+    """「경기도 수원시 팔달구 …」 → (시군구 코드, 구, 나머지 낱말). 시도가 빠졌으면 이름이 하나뿐일 때만 정한다. 모르면 None."""
+    w = tidy(text).split()
+    side = next((SIDO[k] for k in sorted(SIDO, key=len, reverse=True) if w and re.fullmatch(rf"{k}(?:특별자치도|특별자치시|광주통합특별시|통합특별시|특별시|광역시|도|시)?", w[0])), None)
+    w = w[1:] if side else w
+    if side == "36":
+        return next((z for z in names if z[:2] == "36"), None), "", w
+    hit = [z for z, v in names.items() if w and v[0] == w[0] and (not side or z[:2] == side)]
+    if len(hit) == 1:
+        gu = w[1] if len(w) > 1 and w[1] in names[hit[0]][2] else ""
+        return hit[0], gu, w[1 + bool(gu):]
+    hit = [z for z, v in names.items() if w and w[0] in v[2] and (not side or z[:2] == side)]  # 「동탄구 석우동」
+    return (hit[0], w[0], w[1:]) if len(hit) == 1 else None
+
+
+# ── 주차장 ──────────────────────────────────────────────────────
+
+def watch(memo, rounds):
+    """회차마다 값이 바뀌었는지 이어 적는다. memo: {번호: [지난 값, 바뀐 때, 바뀐 횟수, 크게 튄 횟수]}. 하루 넘게 그대로면 처음부터 다시 센다."""
+    for at, rows in rounds:
+        for r in rows:
+            k, free, total = str(r.get("prk_center_id")), number(r.get("pkfc_Available_ParkingLots_total")), number(r.get("pkfc_ParkingLots_total"))
+            if free is None or not total:
+                continue
+            old = memo.get(k)
+            if not old or old[2] and at - datetime.fromisoformat(old[1]) > QUIET:
+                memo[k] = [free, at.isoformat(timespec="minutes"), 0, 0]
+            elif old[0] != free:
+                memo[k] = [free, at.isoformat(timespec="minutes"), old[2] + 1, old[3] + (abs(free - old[0]) > max(.4 * total, 10))]
+    return memo
+
+
+def alive(m, now):
+    """값이 살아 있나. 두 값 사이를 오가기만 하는 곳(센서가 끊겼다 붙었다 하는 곳)은 뺀다."""
+    return bool(m) and m[2] >= MOVES and m[3] * 5 < m[2] and now - datetime.fromisoformat(m[1]) <= QUIET
+
+
+def parking(rows, memo, names, now, dong, near, spot):
+    """[[시군구 코드, 구, 동, 이름, 주소, 전체, 빈자리], …]"""
+    as_ev = lambda r: {"addr": r.get("prk_plce_adres"), "lat": r.get("prk_plce_entrc_la"), "lng": r.get("prk_plce_entrc_lo")}  # noqa: E731
+    known, out, blank = [], [], []
+    for r in rows:
+        e = as_ev(r)
+        if spot(e) and dong(e):
+            known.append((*spot(e), dong(e)))
+    for r in rows:
+        free, total = number(r.get("pkfc_Available_ParkingLots_total")), number(r.get("pkfc_ParkingLots_total"))
+        if free is None or not total or free > total or not alive(memo.get(str(r.get("prk_center_id"))), now):
+            continue
+        addr = tidy(r.get("prk_plce_adres"))
+        at = region(addr, names) or region(f"{r.get('prk_plce_adres_sido') or ''} {r.get('prk_plce_adres_sigungu') or ''}", names)
+        if not at:
+            continue
+        e = as_ev(r)
+        out.append([at[0], at[1], dong(e), tidy(r.get("prk_plce_nm")), addr, total, max(free, 0)])
+        if not out[-1][2] and spot(e):
+            blank.append((out[-1], spot(e)))
+    for (row, _), d in zip(blank, near([p for _, p in blank], known)):
+        row[2] = d
+    return sorted({json.dumps(r, ensure_ascii=False): r for r in out}.values(), key=lambda r: (r[0], r[3]))
+
+
+# ── 도서관 열람실 ─────────────────────────────────────────────────
+
+def told(r):
+    try:
+        return datetime.strptime(str(r.get("totDt")), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
+def room(r):
+    return f"{r.get('stdgCd')}/{r.get('pblibId')}/{r.get('rdrmId')}"
+
+
+def used(memo, rounds):
+    """쓰는 사람이 있었던 마지막 때. 하루 내내 0명인 곳은 값을 보내지 않는 곳일 수 있다."""
+    for at, rows in rounds:
+        for r in rows:
+            if number(r.get("useSeatCnt")) and told(r) and abs(at.replace(tzinfo=None) - told(r)) < timedelta(hours=1):
+                memo[room(r)] = at.isoformat(timespec="minutes")
+    return memo
+
+
+def library(rows, memo, names, now):
+    """[[시군구 코드, 도서관, 열람실, 전체, 남은 자리], …]"""
+    out, seen, bare = [], set(), now.replace(tzinfo=None)
+    for r in rows:
+        total, busy, free, t = number(r.get("tseatCnt")), number(r.get("useSeatCnt")), number(r.get("rmndSeatCnt")), told(r)
+        at = region(r.get("lclgvNm"), names)
+        last = memo.get(room(r))
+        if not total or busy is None or free is None or not 0 <= free <= total or not at or not t or bare - t > timedelta(minutes=90) or not last or now - datetime.fromisoformat(last) > USED:
+            continue
+        name = tidy(r.get("pblibNm"))
+        same = (r.get("stdgCd"), r.get("pblibId"), total, busy, free)
+        if busy and same in seen:  # 한 방의 값을 「일반석」 「장애인석」에 똑같이 적어 보내는 곳이 있다. 더하면 두 번 센다
+            continue
+        seen.add(same)
+        out.append([at[0], name, tidy(r.get("rdrmNm")) or "열람실", total, free])
+    return sorted(out)
+
+
+# ── 민원실 ──────────────────────────────────────────────────────
+
+def hall(r):
+    """부르는 이름. 「남구청」은 여러 곳이라 시도를 붙이고, 「경기도 안양시」는 「경기 안양시청」으로 고친다."""
+    name, side = tidy(r.get("csoNm")), SHORT.get(str(r.get("stdgCd"))[:2], "")
+    if re.search(r"(?:특별자치도|특별시|광역시)청$", name):
+        return name
+    name = re.sub(r"^\S+(?:특별시|광역시|도) ", "", name)
+    name = re.sub(r"특례시청$", "시청", name)
+    return f"{side} {name}" + ("청" if re.fullmatch(r"\S+[시군구]", name) else "")
+
+
+def office(rows, names, now):
+    """{곳: [[시군구나 시도 코드, 이름], …], 창구: [[이름, 업무, 기다리는 사람], …]}. 곳은 이레 안에 값을 보낸 민원실, 창구는 한 시간 안의 값."""
+    halls, desks, bare = {}, defaultdict(int), now.replace(tzinfo=None)
+    for r in rows:
+        t, wait, name = told(r), number(r.get("wtngCnt")), hall(r)
+        if not t or bare - t > timedelta(days=7):
+            continue
+        code, bits = str(r.get("stdgCd")), name.split()
+        side = "12" if code[:2] in ("29", "46") else code[:2]
+        at = region(f"{bits[0]} {re.sub('청$', '', bits[1])}", names) if len(bits) > 1 else None
+        halls[name] = at[0] if at else side
+        if bare - t <= timedelta(hours=1) and wait is not None and 0 <= wait < 300:
+            task = re.sub(r"\s*\(\d[^)]*창구\)|^\d+\.\s*", "", tidy(r.get("taskNm"))).replace("가압관계", "가족관계").replace("•", ", ") or "그 밖의 업무"
+            key = (name, task)  # 같은 업무를 보는 창구 여럿이 한 줄에서 기다리면 같은 수가 되풀이된다
+            desks[key] = max(desks[key], wait)
+    return {"곳": sorted([z, n] for n, z in halls.items()), "창구": [[n, t, w] for (n, t), w in desks.items()]}
+
+
+# ── 내기 ────────────────────────────────────────────────────────
+
+FILES = {"parking": "parking.json", "library_seat": "library.json", "office_queue": "office.json"}
+MEMO = "spare_memo.json.gz"
+
+
+def build(root, out, now, names, recent, write, load, dong, near, spot):
+    """세 파일을 새로 쓴다. 두 시간 안에 받은 것이 없으면 파일을 지워 지난 값을 남기지 않는다. 낸 줄 수를 돌려준다."""
+    memo, done = load(out / MEMO) or {}, {}
+    for name, file in FILES.items():
+        m = memo.setdefault(name, {"때": "", "값": {}})
+        since = datetime.fromisoformat(m["때"]) if m["때"] else now - timedelta(days=2)
+        rounds = recent(root, name, min(since, now - timedelta(hours=2)))
+        fresh = [x for x in rounds if x[0] > since]
+        if name == "parking":
+            watch(m["값"], fresh)
+            m["값"] = {k: v for k, v in m["값"].items() if v[2] == 0 or now - datetime.fromisoformat(v[1]) <= QUIET * 2}
+        elif name == "library_seat":
+            used(m["값"], fresh)
+            m["값"] = {k: t for k, t in m["값"].items() if now - datetime.fromisoformat(t) <= USED}
+        if fresh:
+            m["때"] = fresh[-1][0].isoformat(timespec="seconds")
+        if not names or not rounds or now - rounds[-1][0] > timedelta(hours=2):
+            (out / file).unlink(missing_ok=True)
+            done[name] = 0
+            continue
+        at, rows = rounds[-1]
+        got = parking(rows, m["값"], names, now, dong, near, spot) if name == "parking" else library(rows, m["값"], names, now) if name == "library_seat" else office(rows, names, now)
+        write(out / file, {"때": at.isoformat(timespec="seconds"), **(got if isinstance(got, dict) else {"곳": got})})
+        done[name] = len(got["창구"] if isinstance(got, dict) else got)
+    write(out / MEMO, memo)
+    return done

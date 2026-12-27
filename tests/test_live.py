@@ -75,7 +75,8 @@ class Crowd(unittest.TestCase):
         """그래프와 첫 화면 표가 같은 수를 쓴다. 앞날은 점선이다."""
         files = live.Files()
         files.put("seoul.json", json.dumps(FILES["seoul.json"]))
-        files.put("ev/state.json", ""), files.put("ev/places.json", "")
+        for k in ("ev/state.json", "ev/places.json", "parking.json", "library.json", "office.json"):
+            files.put(k, "")
         top = live.board(files, T)["서울"]["붐비는 곳"]
         self.assertEqual(ask("지금 서울에서 제일 붐비는 곳은?")[0]["그래프"][0]["값"][0]["y"], [r[2] for r in top])
         line = ask("지금 홍대 붐벼?")[0]["그래프"][0]["값"][0]
@@ -148,7 +149,7 @@ class Page(unittest.TestCase):
                 (Path(tmp) / k).parent.mkdir(parents=True, exist_ok=True)
                 (Path(tmp) / k).write_text(json.dumps(v), encoding="utf-8")
             out = ready.build_now(tmp, T)
-        self.assertEqual(list(out["답"]), ready.QUESTIONS["지금"])
+        self.assertEqual(list(out["답"]), [q for q in ready.QUESTIONS["지금"] if not re.search("주차장|도서관", q)])  # 이 둘의 값은 여기 없다(test_spare.py)
         b = out["지금"]
         self.assertEqual(b["서울"]["단계"], [["붐빔", 2], ["약간 붐빔", 1], ["보통", 1], ["여유", 2]])
         self.assertEqual(b["충전기"]["합"], [7, 5, 1])

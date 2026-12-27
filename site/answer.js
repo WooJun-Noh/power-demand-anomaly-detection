@@ -8,7 +8,7 @@ const WORKER = new URL("worker.js", document.currentScript.src);
 // 눌러 볼 질문. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_ask_page.py가 확인)
 const ASKS = {
   "전기": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?", "어제 원자력 비중은?", "SMP가 뭐야?", "작년 여름과 겨울 비교", "앞으로 일주일 예측은?", "작년에 전기 제일 많이 쓴 날은?", "해마다 수요가 늘고 있어?", "작년과 올해 1월 도매가격 비교", "해마다 도매가격 추이"],
-  "지금": ["지금 홍대 붐벼?", "지금 서울에서 제일 붐비는 곳은?", "송도에 빈 충전기 있어?", "강남역은 언제 한산해?", "부평구에 빈 급속 충전기 있어?", "한강공원 중에 한산한 곳은?"],
+  "지금": ["지금 홍대 붐벼?", "지금 서울에서 제일 붐비는 곳은?", "송도에 빈 충전기 있어?", "수원에 빈 주차장 있어?", "성남 도서관에 자리 있어?", "인천공항 주차장 자리 있어?", "강남역은 언제 한산해?", "한강공원 중에 한산한 곳은?"],
   "집값": ["인천 집값 요즘 어때?", "인천에서 집값이 제일 많이 오른 동은?", "집을 샀으면 전세보다 나았어?", "많이 오른 동 집값이 계속 올라?"],
   "동네": ["송도에 사람 얼마나 살아?", "인천에서 카페가 제일 많은 동은?", "젊은 사람이 많고 전세가 3억 아래인 동네는?", "인구가 줄어든 동네는 집값도 내렸어?", "인구가 가장 많이 늘어난 도시는?", "강남구에 일하는 사람이 몇 명이야?", "부평구랑 연수구 인구 비교", "젊은 사람이 가장 많은 동네는?", "송도는 어떤 동네야?"],
   "주가": ["코스피 요즘 어때?", "코스닥 요즘 어때?", "코스피 사고팔면 돈 벌 수 있어?"],
@@ -60,7 +60,7 @@ const waiting = () => `<div class="wait">${stage < 2 ? `<ol class="steps" aria-h
 // 결론에서 가장 중요한 숫자 하나에 밑칠을 한다. 몇 %인지가 있으면 그것, 없으면 단위가 붙은 첫 숫자.
 // 「121곳 가운데」 「전체(24.8%)보다」 「3억 원 이하」처럼 답이 아니라 조건인 숫자는 건너뛴다
 const TERM = String.raw`(?![\d,.%]|[\d,천만억원 ]*\)?\s?(?:가운데|중에|보다|이하|이상|미만|초과|아래|안팎|넘))`;
-const PERCENT = new RegExp(String.raw`[+-]?\d[\d,.]*%` + TERM), COUNT = new RegExp(String.raw`[+-]?\d[\d,.]*(?:MW|원\/kWh|°C|만 ?명|명|곳|건|대(?=\s?있)|억|만 ?원|원)` + TERM);
+const PERCENT = new RegExp(String.raw`[+-]?\d[\d,.]*%` + TERM), COUNT = new RegExp(String.raw`[+-]?\d[\d,.]*(?:MW|원\/kWh|°C|만 ?명|명|자리|곳(?!의)|건|대(?=\s?있)|억|만 ?원|원)` + TERM);
 function marked(s) {
   const m = PERCENT.exec(s) || COUNT.exec(s);
   return m ? `${esc(s.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(s.slice(m.index + m[0].length))}` : esc(s);
@@ -99,7 +99,7 @@ async function show(box, q, again, beside = []) {
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다.</p>` : "")
-      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
+      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단|한국교통안전공단/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
     for (const g of r["그래프"]) {
       const s = document.createElement("section");
       box.querySelector(".charts").append(s);

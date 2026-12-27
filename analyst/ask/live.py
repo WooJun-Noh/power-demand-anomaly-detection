@@ -1,4 +1,5 @@
 """「지금 홍대 붐벼?」 「송도 빈 충전기 있어?」처럼 지금을 묻는 질문에 답한다. 값은 now 브랜치(snapshots/now.py)의 것이다.
+주차장 · 도서관 · 민원실은 spare.py가 답한다.
 
 파일이 크고 자주 바뀌어 물을 때 받는다. 아직 안 받은 파일이 필요하면 Missing을 내고, 부른 쪽이 받아 넣은 뒤 다시 묻는다.
 휴대폰의 위치는 쓰지 않는다. 그래서 「근처」만으로는 답하지 않고 동네 이름을 부탁한다.
@@ -295,6 +296,10 @@ def find(q, names):
             stem = re.sub(r"\d*(?:동\d*가?|[읍면]|\d가)$", "", d)
             for k in {d, *({stem} if len(stem) > 1 and stem not in COMMON and not KNOWN.fullmatch(stem) else ()), *({stem + "동"} if stem and "동" in d else ())}:
                 dong.setdefault(k, []).append((zs, d, n))
+    # 옛 광주광역시는 2026년 7월부터 「전남광주」의 다섯 구라, 「광주」만으로는 경기 광주시와 가릴 수 없다. 「광주 북구」는 북구로 좁혀진다
+    old = [(z, "") for z in names if z[:2] == "12" and names[z][0].endswith("구")]
+    for n in ("광주", "광주광역시"):
+        gu[n] = (gu.get(n, []) if n == "광주" else []) + old
     side, at, spots, rest, lost = None, None, None, [], ""
     for word in re.findall(r"[^\s,·/?!.]+", q):
         mark = next((k for k in LANDMARK if word.startswith(k) and re.fullmatch(FIT, word[len(k):])), None)
@@ -475,13 +480,15 @@ def board(files, now):
             for i, x in enumerate("230"):
                 v[i] += s.count(x)
         out["충전기"] = {"때": st["때"][:16].replace("T", " "), "합": [sum(v[i] for v in by.values()) for i in range(3)], "시도": sorted(([k, v[0], sum(v)] for k, v in by.items()), key=lambda r: -r[1])}
-    return out
+    from . import spare  # 서로 부르는 사이라 여기서 부른다
+    return out | spare.board(files, now)
 
 
 def reply(question, files, now):
     """files가 None이면 이 자료를 아예 쓸 수 없는 곳(수집 실행 등)이다."""
     q = question.strip()
-    r = charge(q, files, now) or crowd(q, files, now)
+    from . import spare
+    r = charge(q, files, now) or spare.reply(q, files, now) or crowd(q, files, now)
     if r is None:
         return None
     return r | {"예시": [a for a in r.get("예시") or LIVE_ASKS if a != question][:4]} if r["됨"] else r
