@@ -50,6 +50,7 @@ def known(recent: pd.Series, new_gfs: Path) -> tuple:
     """학습에 쓸 지난 자료 전부: 연간 파일에 쌓인 것을 이은 (수요, 하루 뒤 예보)."""
     years = [p for p in train.history("gfs") if int(p.stem[-4:]) >= FIRST_YEAR]
     gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in years + [new_gfs]])
+    gfs = gfs[~gfs.index.duplicated(keep="last")].sort_index()  # 연말에는 연간 파일과 그동안 받은 것이 겹친다
     past = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")])
     return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D")
 

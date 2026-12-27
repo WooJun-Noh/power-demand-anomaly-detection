@@ -181,6 +181,12 @@ def _gen_rows(root, cols):
     return pd.DataFrame.from_dict(rows, orient="index", columns=cols).sort_index()
 
 
+def load_history(paths):
+    """연간 수요 파일들을 이은 시리즈. 없으면 None."""
+    from .analyses import anomaly
+    return pd.concat([anomaly.load_year_csv(p) for p in sorted(paths)]).sort_index() if paths else None
+
+
 def with_history(collected, history):
     """연간 파일(과거)과 쌓인 자료를 한 시간축으로 잇는다. 겹치면 쌓인 자료를 쓴다."""
     if history is None or history.empty:

@@ -1,6 +1,6 @@
 """대시보드용 요약 — 최근 30일 시간별 수요 · 기준선 · 판정과 날마다의 요약을 JSON 한 장으로 낸다.
 
-    python -m analyst.dashboard --collected data --history analyst/history/kpx_2025.csv --out data/dashboard
+    python -m analyst.dashboard --collected data --history analyst/history/kpx_202[5-9].csv --out data/dashboard
 
 화면(site/dashboard.html)은 이 파일만 읽는다. 판정은 보고서와 같다.
 - 오늘(마지막 자료 날)로부터 28일이 지나지 않은 날: 그날까지의 자료만 본 「잠정」(앞 4주).
@@ -129,12 +129,12 @@ def forecast(root, demand, official, n=14):
 def main(argv=None):
     p = argparse.ArgumentParser(description="대시보드 요약 JSON")
     p.add_argument("--collected", type=Path, required=True)
-    p.add_argument("--history", type=Path)
+    p.add_argument("--history", type=Path, nargs="*")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--collect-status", choices=["success", "failure", "cancelled", "skipped"],
                    help="이번 실행의 수집 단계 결과(워크플로가 넘김). 실패면 화면에 알림")
     a = p.parse_args(argv)
-    hist = anomaly.load_year_csv(a.history) if a.history else None
+    hist = store.load_history(a.history)
     weather = store.load_weather(a.collected)
     reports = [f.stem for f in (a.collected / "reports").glob("*.md")]
     demand = store.load_demand(a.collected)
