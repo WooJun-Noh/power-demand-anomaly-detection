@@ -42,7 +42,7 @@ class AskedTest(unittest.TestCase):
     def test_much_or_little_is_compared(self):
         self.assertIn("일주일 전 같은 요일보다 전기를 평균", self.answer("작년 설날에 전기 덜 썼어?")["한줄"])
         self.assertIn("2025년 12월 25일보다", self.answer("작년 크리스마스랑 비교하면?")["한줄"])
-        self.assertIn("「비교」는 답에 넣지 못했습니다", self.answer("작년 설날이랑 비교하면?")["알림"])
+        self.assertIn("2025년 1월 28일~1월 30일보다", self.answer("작년 설날이랑 비교하면?")["한줄"])  # 2026년 설날과 견준다
 
     def test_colder_than_last_year(self):
         self.assertIn("2.0°C 덜 추웠습니다", self.answer("이번 겨울 작년보다 추워?")["한줄"])
@@ -179,7 +179,7 @@ class AskedTest(unittest.TestCase):
 
     def test_winter_runs_into_the_next_year(self):
         """겨울은 12월부터 이듬해 2월까지다. 12월만 보고 「겨울」이라 답하지 않는다."""
-        self.assertIn("2024년 12월~2025년 2월보다", self.answer("작년 여름과 겨울 비교")["한줄"])
+        self.assertIn("2025년 12월~2026년 2월보다", self.answer("작년 여름과 겨울 비교")["한줄"])
         both = [(date(2024, 12, 1), date(2025, 2, 28)), (date(2025, 12, 1), date(2026, 2, 28))]
         s = pd.Series(1.0, index=pd.date_range("2024-01-01", "2026-12-26"))
         self.assertEqual(planner.winters(both, s, TODAY), both)
