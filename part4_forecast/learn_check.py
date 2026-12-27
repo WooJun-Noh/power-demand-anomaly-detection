@@ -49,10 +49,14 @@ def guesses() -> pd.DataFrame:
     base = both("모두")
     day = base.index.normalize()
     real = table["수요"].reindex(base.index)
-    missed = (real.groupby(day).sum() / base.groupby(day).sum() - 1).to_frame("하루")
-    fix = pd.Series({d: learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index})
+
+    def fixed(p):
+        missed = (real.groupby(day).sum() / p.groupby(day).sum() - 1).to_frame("하루")
+        fix = pd.Series({d: learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index})
+        return p * (1 + fix.reindex(day).to_numpy())
     return pd.DataFrame({"실제": real, "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
-                         learn_ways.LAST: base * (1 + fix.reindex(day).to_numpy()), OLD: both("반년")})
+                         learn_ways.LAST: fixed(base), OLD: both("반년"),
+                         learn_ways.NET_LAST: fixed(g["모두", "신경망"])})
 
 
 def by_luck(s: pd.DataFrame, now: str, seed: int) -> pd.DataFrame:

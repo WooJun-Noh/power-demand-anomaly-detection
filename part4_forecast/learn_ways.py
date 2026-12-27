@@ -3,7 +3,7 @@
 live.py · price_live.py · spots_ahead.py는 지금 쓰는 방법으로 예측을 낸다. 그 뒤에 이 파일을 돌리면, 같은 자료로 나머지 방법의
 예측도 만들어 data 브랜치 learn/<분야>/<날짜>.csv에 함께 남긴다. 모두 그날보다 앞선 자료만 쓴다.
 
-    python part4_forecast/learn_ways.py --store store --what 수요 [--date 2026-12-28]    # 방법 다섯을 학습, 약 2분
+    python part4_forecast/learn_ways.py --store store --what 수요 [--date 2026-12-28]    # 방법 여섯을 학습, 약 2분
     python part4_forecast/learn_ways.py --store store --what 가격 [--date 2026-12-29]
 """
 
@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 FROZEN = pd.Timestamp("2026-12-28")  # 「새로 배우지 않기」가 배우는 마지막 날의 다음 날
 LAST = "최근 오차만큼 고치기"
+NET = "신경망만"
+NET_LAST = "신경망만 쓰고 최근 오차만큼 고치기"
 STALE = "새로 배우지 않기"
 
 
@@ -57,8 +59,9 @@ def level(errors: pd.DataFrame) -> float:
 
 # ---------- 수요 ----------
 
-DEMAND = ["두 모델 평균", "신경망만", "최근 1년 반만 배우기", LAST, STALE]
-DEMAND_FIRST = LAST  # 처음에 쓰는 방법. 2024-01 ~ 2025-10에 「두 모델 평균」보다 오차가 1.6% 작았다(95% 범위 5 ~ 34MW)
+DEMAND = ["두 모델 평균", NET, "최근 1년 반만 배우기", LAST, STALE, NET_LAST]
+FIXED = {LAST: "두 모델 평균", NET_LAST: NET}  # 고치는 방법 → 무엇의 지난 오차로 고치나
+DEMAND_FIRST = NET_LAST  # 처음에 쓰는 방법. 2024-01 ~ 2025-10에 전의 시작 방법(LAST)보다 오차가 2.9% 작았고, 고를 때 안 본 2026-01 ~ 08에도 4.1% 작았다
 
 
 def _demand_part(job) -> pd.Series:
@@ -70,8 +73,13 @@ def _demand_part(job) -> pd.Series:
         return (holiday_hints if kind == "나무" else neural).fit_predict(past, today)
 
 
-def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: pd.DataFrame) -> pd.DataFrame:
-    """past로 배워 today의 24시간을 방법마다 예측한다. errors는 recent_error()의 결과."""
+def demand_errors(folder: Path, day, actual: pd.Series) -> dict:
+    """고치는 방법마다 쓸 지난 오차."""
+    return {way: recent_error(folder, base, day, actual) for way, base in FIXED.items()}
+
+
+def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) -> pd.DataFrame:
+    """past로 배워 today의 24시간을 방법마다 예측한다. errors는 demand_errors()의 결과."""
     day = today.index[0]
     rows = {"모두": past, "최근": past[past.index >= day - pd.DateOffset(months=18)], "처음": past[past.index < FROZEN]}
     need = {("모두", "신경망")}
@@ -84,8 +92,9 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: pd.DataF
     with ProcessPoolExecutor(min(len(need), os.cpu_count())) as pool:
         got = dict(zip(need, pool.map(_demand_part, [(k, rows[r], today) for r, k in need])))
     both = lambda r: (got[r, "나무"] + got[r, "신경망"]) / 2  # noqa: E731
-    make = {"두 모델 평균": lambda: both("모두"), "신경망만": lambda: got["모두", "신경망"], "최근 1년 반만 배우기": lambda: both("최근"),
-            STALE: lambda: both("처음"), LAST: lambda: both("모두") * (1 + level(errors))}
+    make = {"두 모델 평균": lambda: both("모두"), NET: lambda: got["모두", "신경망"], "최근 1년 반만 배우기": lambda: both("최근"),
+            STALE: lambda: both("처음"), LAST: lambda: both("모두") * (1 + level(errors[LAST])),
+            NET_LAST: lambda: got["모두", "신경망"] * (1 + level(errors[NET_LAST]))}
     return pd.DataFrame({w: make[w]() for w in ways})
 
 
@@ -101,6 +110,8 @@ def begin_demand(folder: Path) -> None:
         path = folder / f"{day:%Y-%m-%d}.csv"
         if not path.exists():
             t.to_csv(path, index_label="시각", encoding="utf-8")
+    if not state["기록"]:  # 아직 스스로 바꾼 적이 없으면 시작 방법을 새로 고른 것으로 한다(12월 28일까지는 LAST)
+        state["지금"] = DEMAND_FIRST
     learn.save_state(folder, state | {"되짚음": f"{past.index[-1]:%Y-%m-%d}"})
 
 
@@ -169,7 +180,7 @@ def shadow(root: Path, what: str, day: pd.Timestamp) -> pd.DataFrame:
         recent = collected.load_demand(root)
         x, gfs = live.known(recent, root / "forecast" / "gfs.csv")
         past, today = live.rows(x, gfs, day)
-        out = demand(past, today, DEMAND, recent_error(folder, DEMAND[0], day, x))
+        out = demand(past, today, DEMAND, demand_errors(folder, day, x))
         n = len(past)
     else:
         import price_live
