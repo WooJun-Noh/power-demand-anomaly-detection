@@ -42,7 +42,7 @@ def main(year, folder):
     have = out["ta"].notna().groupby(out["ta"].index.month).any()
     jobs = [(s, a, min(a + pd.offsets.MonthEnd(0), end)) for a in pd.date_range(hours[0], end, freq="MS") for s in out["ta"] if not have.at[a.month, s]]
     key, lost = service_key(), 0
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(6) as ex:
         for i, t in enumerate(ex.map(lambda j: month(key, *j), jobs), 1):
             lost += t is None
             if t is not None and len(t):
