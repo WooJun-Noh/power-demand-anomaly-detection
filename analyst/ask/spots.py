@@ -79,6 +79,7 @@ def compare_ahead(question, t, said, today):
         head = (f"{when}에는 {', '.join(v.index)}의 기온이 비슷할 것으로 예상합니다." if abs(v.iloc[0] - v.iloc[-1]) < .5 else
                 f"{when}에는 {v.index[0]}{'이' if (ord(v.index[0][-1]) - 0xAC00) % 28 else '가'} {'가장' if len(v) > 2 else '더'} {word} 것으로 예상합니다.")
         text = f"{head} 예상 평균기온은 " + ", ".join(f"{k} {x:.1f}°C" for k, x in v.items()) + "입니다."
+        text += f" 차이는 {abs(round(v.iloc[0], 1) - round(v.iloc[-1], 1)):.1f}°C입니다." if len(v) == 2 else ""
     else:
         v = t[said[0][1] if said else list(t.columns)].mean().sort_values(ascending=bool(cold))
         text = (f"{when}{f' {said[0][0]}에서' if said else '에'} 가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)로 예상합니다. 그다음은 "
@@ -160,7 +161,7 @@ def reply(question, data, today):
     days = data.spots.index.get_level_values(0)
     first, last = days.min().date(), days.max().date()
     hours = pd.Series(0.0, index=days.unique())
-    q = words.plain(re.sub(rf"{RAIN}|{WHERE}|따뜻\S*|따듯\S*|몇\s*도\S*|쌓\S*|{ALONE}|(?<=\s)[왔온]\S*", " ", rest), today, hours, hours)
+    q = words.plain(re.sub(rf"{RAIN}|{WHERE}|따뜻\S*|따듯\S*|몇\s*도\S*|차이\S*|났\S*|쌓\S*|{ALONE}|(?<=\s)[왔온]\S*", " ", rest), today, hours, hours)
     if cannot(q):
         small = too_small(rest)
         return {"됨": False, "답": no_small(small, f"어제 {said[0][0]} 날씨")} if said and small else None
@@ -196,6 +197,7 @@ def reply(question, data, today):
             text = f"{when}에는 {k}{'이' if (ord(k[-1]) - 0xAC00) % 28 else '가'} {'비나 눈이 ' if wet else ''}{'가장' if len(v) > 2 else '더'} {'많이 왔' if wet else '추웠' if cold else '따뜻했'}습니다."
         name = {"강수": "비와 눈의 양", "기온": "평균기온", "최저": "최저기온", "최고": "최고기온"}[col]
         text += f" {name}은 " + ", ".join(f"{k} {x:.1f}{unit}" for x, k in v) + "입니다."
+        text += f" 차이는 {abs(round(x, 1) - round(y, 1)):.1f}{unit}입니다." if len(v) == 2 and abs(x - y) >= .05 else ""
         chart = None
     else:
         k, d = got[0]

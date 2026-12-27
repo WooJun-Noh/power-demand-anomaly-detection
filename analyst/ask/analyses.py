@@ -428,13 +428,13 @@ def asked_hour(question):
 
 
 # 때를 가리키는 말 → 시각. 「낮은」 「낮았」 「아침」의 활용이 아닌 것만 읽는다
-PARTS = {"새벽": (0, 5), "아침": (6, 8), "오전": (6, 11), "점심": (11, 13), "낮": (9, 17), "오후": (12, 17), "저녁": (18, 21), "밤": (20, 23)}
-PART = re.compile(r"(새벽|아침|오전|점심|(?:한|대)?낮|오후|저녁|밤)(?=에|엔|의|과|와|이랑|랑|은|이|하고|보다|때|시간|까지|\s|\?|$)(?!은\s*(?:날|때|시간)|\s*\d)")
+PARTS = {"출근 시간": (7, 9), "퇴근 시간": (17, 19), "새벽": (0, 5), "아침": (6, 8), "오전": (6, 11), "점심": (11, 13), "낮": (9, 17), "오후": (12, 17), "저녁": (18, 21), "밤": (20, 23)}
+PART = re.compile(r"((?<!출)(?:출근|퇴근)(?=\s|길|때)|새벽|아침|오전|점심|(?:한|대)?낮|오후|저녁|밤)(?=에|엔|의|과|와|이랑|랑|은|이|하고|보다|때|시간|까지|\s|\?|$)(?!은\s*(?:날|때|시간)|\s*\d)")
 
 
 def asked_part(question):
     """「새벽」처럼 하루의 한때만 물었으면 (이름, 첫 시각, 끝 시각). 없거나 여럿이면 None."""
-    found = {m[1][-1] if m[1].endswith("낮") else m[1] for m in PART.finditer(question)}
+    found = {m[1][-1] if m[1].endswith("낮") else m[1] + " 시간" * m[1].endswith("근") for m in PART.finditer(question)}
     if len(found) != 1 or HOUR.search(question):
         return None
     name = found.pop()
@@ -485,6 +485,13 @@ def run(question, steps, data):
             if f and use:
                 f["하루의 한때"] = f"{use[0]}({use[1]}~{use[2]}시)"
                 lines = [f"{f['하루의 한때']}만 본 값입니다.", ""] + lines
+                if st["종류"] == "요약" and st["시작"] != st["끝"]:  # 「저녁에 전기 많이 써?」는 하루의 다른 때와 견주어야 답이 된다
+                    s = _slice(data.demand, st["시작"], st["끝"]).dropna()
+                    s = s[s.groupby(s.index.normalize()).transform("count") >= 20]
+                    now = s[(s.index.hour >= use[1]) & (s.index.hour <= use[2])]
+                    if len(now):
+                        f["하루 평균보다(%)"] = round((now.mean() / s.mean() - 1) * 100, 1)
+                        lines.append(f"- 하루 전체 평균보다 {f['하루 평균보다(%)']:+.1f}%")
             group = asked_group(question) if st["종류"] in ("요약", "가격") and not st["비교_시작"] else ""
             if f and group:
                 price_ = st["종류"] == "가격"

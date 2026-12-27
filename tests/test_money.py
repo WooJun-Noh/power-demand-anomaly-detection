@@ -122,6 +122,12 @@ class RealtyTest(unittest.TestCase):
         self.assertAlmostEqual(realty.change(pd.concat([d, new]), 60, end), (np.exp(-0.3) - 1) * 100, delta=1.5)
         self.assertIsNone(realty.change(d, 12, end + 9))
 
+    def test_yearly_median_of_84(self):
+        d = pd.DataFrame({"month": pd.PeriodIndex(["2020-03"] * 20 + ["2021-05"] * 19, freq="M"), "m2": 84.0, "won": 30000})
+        d.loc[:9, "won"] = 40000
+        big = d.assign(m2=120.0, won=90000)
+        self.assertEqual({"2020": 35000}, realty.yearly(pd.concat([d, big])))  # 거래가 모자란 해와 다른 면적은 뺀다
+
     def test_buy_tax_steps(self):
         np.testing.assert_allclose(realty.buy_tax([50000, 75000, 120000]) * 100, [1.1, 2.2, 3.3])
 

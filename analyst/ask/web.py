@@ -15,6 +15,7 @@ from . import data as data_mod
 from . import words
 from .analyses import _slice, pair, run, workdays
 from .easy import finish
+from .ever import reply as ever_reply
 from .left import lead
 from .money import reply as money_reply
 from .narrator import template
@@ -129,12 +130,21 @@ def human(text, today, near=False):
     text = re.sub(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d)시)?", day, text)
     text = re.sub(r"(?<![가-힣])(어제|오늘|내일)에(?=\s)", r"\1", text)
     text = text.replace(" -0.0°C", " 0.0°C")
+    text = re.sub(r"(?<![가-힣])내일에는(?=\s)", "내일은", text)
     text = re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
-    return _once(text)
+    return _this_year(_once(text))
+
+
+def _this_year(text):
+    """지난해의 같은 날짜와 나란히 나온 올해 날짜에 「올해」를 붙인다. 「2025년 12월 1일~12월 27일에는 12월 1일~12월 27일보다」는 읽을 수 없다."""
+    past = set(re.findall(r"20\d\d년 (\d+월 \d+일)", text))
+    return re.sub(r"(?<!년 )(?<!~)(?<!올해 )(?<![\d(])(\d+월 \d+일)(?! ?\d+(?:~\d+)?시)", lambda m: ("올해 " if m[1] in past else "") + m[0], text)
 
 
 def _once(text):
     """바로 앞에서 말한 해는 시각에 되풀이하지 않는다. 「2025년 3월 … 2025년 3월 4일 10시」 → 「2025년 3월 … 3월 4일 10시」."""
+    if re.search(r"(20\d\d)년 \d+월 \d+일~(?!\1)20\d\d년", text):  # 여러 해에 걸친 답에서는 어느 해인지 헷갈린다
+        return text
     said = ""
 
     def one(m):
@@ -156,7 +166,7 @@ def reply(question, data, today):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = ALIAS.get(question.rstrip("?!. "), question)
-    r = talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
+    r = talk_reply(question, data, today) or ever_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)

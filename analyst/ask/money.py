@@ -9,9 +9,9 @@ import re
 HOME = r"집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
 DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))"  # 얼마나 많이 팔렸나
 PRICED = r"얼마(?!나)|가격|시세|평균|몇\s*억"
-STOCK = r"코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
+STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
-AHEAD = r"오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
+AHEAD = r"넘을|오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
 GENERAL = r"요즘|요새|최근|지금|현재|오늘|어제|올해|작년|한국|국내|우리나라|나라|전체|코스피|코스닥|내|나|돈|그냥|왜"
 SIDO = {"인천": "인천", "서울": "서울", "경기": "경기", "부산": "부산", "대구": "대구", "대전": "대전", "세종": "세종", "울산": "울산",
         "광주": "광주", "경남": "경남|경상남", "경북": "경북|경상북", "충남": "충남|충청남", "충북": "충북|충청북", "강원": "강원",
@@ -240,7 +240,7 @@ def names(nation):
 
 def home(q, nation):
     """집값 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
-    from .left import lead, money_left  # left가 planner를, data가 이 파일을 불러와 위에서 부르면 서로 물린다
+    from .left import THEN, lead, money_left  # left가 planner를, data가 이 파일을 불러와 위에서 부르면 서로 물린다
     trade = bool(re.search(BOUGHT, q))
     left = [w for w in money_left(q, names(nation), trade=trade) if not (w.startswith("거래") and counted(q))]
     a = _home(q, nation, left)
@@ -249,6 +249,12 @@ def home(q, nation):
     if a["됨"] and not any(re.search(p, q) for p in SIDO.values()) and not any(place(q, r)[0] for r in nation.values()):
         cut = len(NOT_AHEAD) if a["답"].startswith(NOT_AHEAD) else 0
         a["답"] = a["답"][:cut] + HERE_NOTE + a["답"][cut:]
+    if a["됨"] and re.match(r".*?\d{4}년에 팔린", a["답"]):  # 그해 값으로 답했으니 못 넣은 것이 아니다
+        left = [w for w in left if not re.fullmatch(THEN, w)]
+    elif a["됨"] and then_year(q, 0) is not None:
+        then = [w for w in left if re.fullmatch(THEN, w)]
+        left = [w for w in left if w not in then]
+        a["답"] = lead(then, "그때 얼마였는지는 아직 계산해 두지 않아 지금 값과 그동안의 변화로 답합니다.") + a["답"]
     if left and a["됨"]:
         a["답"] = lead(left, "아파트 실거래 자료로 알 수 있는 것만 답합니다.") + a["답"]
     else:  # 못 찾은 동네 이름은 거절하는 까닭에 이미 들어 있다
@@ -305,6 +311,9 @@ def within(r, ds, where, money, q):
     return _out(text, f"{where}에서 {'전세 ' if lease else ''}{what}인 동", _dong_table(hit), [_bar(f"84㎡ 안팎 {'전세금 ' if lease else ''}중간값", "만 원", [(d["동"].split()[-1], d[key]) for d in hit[:12]])], "집")
 
 
+LEASE = "전세 84㎡(만원)"
+
+
 def rank(r, q, rows, where, kind):
     """구나 동을 값 · 전세가율 · 오른 정도로 줄 세운다. kind는 「구」나 「동」."""
     note = ""
@@ -316,10 +325,16 @@ def rank(r, q, rows, where, kind):
         key, what, down = "전세가율(%)", "전세가율", bool(re.search(r"낮|적|작", q))
         ends = ("높은", "낮은")
         show = lambda v: f"{v:.0f}%"  # noqa: E731
+    elif re.search(r"전세", q) and re.search(f"{DEAR}|{CHEAP}|높|낮", q) and not re.search(rf"{UP}|{DOWN}", q) and sum(bool(d.get(LEASE)) for d in rows) > 1:
+        key, what, down, show = LEASE, "84㎡ 안팎 아파트 전세금", not re.search(f"{DEAR}|높", q), eok
+        ends = ("비싼", "싼")
     elif re.search(f"{DEAR}|{CHEAP}", q) or re.search(r"높|낮", q) and not re.search(rf"{UP}|{DOWN}|상승|하락|률|율", q):
         key, what, down = "㎡당(만원)", "아파트 1㎡ 값", not re.search(f"{DEAR}|높", q)
         ends = ("비싼", "싼")
         show = lambda v: f"{v:,}만 원"  # noqa: E731
+        if re.search(r"전세", q):
+            from .left import lead
+            note = lead(["전세"], "전세금은 아직 계산해 두지 않아 매매가로 답합니다.")
     else:
         key, said = asked_span(q, rows[0] if rows else {})
         lease = kind == "구" and re.search(r"전세", q)
@@ -329,7 +344,7 @@ def rank(r, q, rows, where, kind):
         key, down = "전세 1년(%)" if lease else key or "1년(%)", bool(re.search(DOWN, q)) and not re.search(UP.replace("오른", r"(?<!덜 )오른"), q)
         when = {"3달": "석 달"}.get(key.replace("전세 ", "")[:-3], key.replace("전세 ", "")[:-3])
         what, ends, show = f"{when} 사이 {'전세가' if lease else '아파트값이'}", ("많이 오른", "많이 내린"), pct
-    ds = sorted((d for d in rows if d[key] is not None), key=lambda d: d[key], reverse=not down)
+    ds = sorted((d for d in rows if d.get(key) is not None), key=lambda d: d[key], reverse=not down)
     if len(ds) < 2:
         return _no(f"{where}에서 {kind}끼리 비교하기에는 거래가 모자랍니다.")
     name = (lambda d: d["구"]) if kind == "구" else (lambda d: f"{d['구']} {d['동']}")
@@ -346,9 +361,11 @@ def rank(r, q, rows, where, kind):
         text += " 한 해 거래가 20건이 안 되는 동은 뺐습니다."
     elif kind == "동":
         text += " 거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다."
-    title = {"전세가율(%)": "전세가율", "㎡당(만원)": "1㎡ 값", "거래": "1년 거래", "1년 거래": "1년 거래"}.get(key, f"{what} {'변화'}")
+    if key == LEASE:
+        text += " 최근 1년 동안 새로 맺은 전세 계약의 중간값입니다."
+    title = {LEASE: "전세금 중간값", "전세가율(%)": "전세가율", "㎡당(만원)": "1㎡ 값", "거래": "1년 거래", "1년 거래": "1년 거래"}.get(key, f"{what} {'변화'}")
     return _out(text, f"{where} {kind}별 {title.replace('아파트값이', '아파트값').replace('전세가 ', '전세 ')}", _gu_table(r) if kind == "구" else _dong_table(ds),
-                [_bar(f"{ends[0]} {kind}부터, {title.replace('아파트값이', '아파트값').replace('전세가 ', '전세 ')}", "건" if deals else "만 원" if key == "㎡당(만원)" else "%", [((d["구"] if kind == "구" else d["동"].split()[-1]), d[key]) for d in ds[:12]])], "집")
+                [_bar(f"{ends[0]} {kind}부터, {title.replace('아파트값이', '아파트값').replace('전세가 ', '전세 ')}", "건" if deals else "만 원" if key in ("㎡당(만원)", LEASE) else "%", [((d["구"] if kind == "구" else d["동"].split()[-1]), d[key]) for d in ds[:12]])], "집")
 
 
 def _home(q, nation, left):
@@ -362,7 +379,11 @@ def _home(q, nation, left):
     many = places(q, r)
     inside = [d for d in r["동"] if kind != "구" or d["구"] == p["구"]]
     where = p["구"] if kind == "구" else r["지역"]
-    if budget(q) and kind != "동":
+    year = then_year(q, int(r["마지막 거래"][:4])) if len(many) < 2 and not re.search(PLACE_RANK, q) else None
+    then = past(p or r, where, year, int(r["마지막 거래"][:4]) - year) if year and kind != "동" else None
+    if then:
+        a = then
+    elif budget(q) and kind != "동":
         a = within(r, inside, where, budget(q), q)
     elif re.search(BOUGHT, q):
         a = bought(r, int(years[1]) if years else None)
@@ -388,6 +409,33 @@ def _home(q, nation, left):
     if ahead and a["됨"]:
         a["답"] = ahead + a["답"]
     return a
+
+
+def then_year(q, now):
+    """「5년 전에는 얼마였어」 「2015년 가격」이 가리키는 해. 지난 값을 묻지 않았으면 None. now는 올해."""
+    if not re.search(PRICED, q) or re.search(rf"{DEALS}|{UP}|{DOWN}|{BOUGHT}|전세|월세", q):
+        return None
+    m = re.search(rf"(20\d\d)\s*년(?!{THAN})|(\d+)\s*년\s*전(?!{THAN})|(재작년)(?!{THAN})|(작년|지난해)(?!{THAN})", q)
+    return m and (int(m[1]) if m[1] else now - (int(m[2]) if m[2] else 2 if m[3] else 1))
+
+
+THAN = r"\s*(?:보다|대비|에\s*비|이랑|하고|과|와)"
+YEARS = "해마다 84㎡(만원)"
+
+
+def past(p, name, year, ago):
+    """그해에 팔린 84㎡ 안팎의 중간값과 지금. 그해 값이 없으면 None."""
+    v, now = (p.get(YEARS) or {}).get(str(year)), p.get("84㎡(만원)")
+    if not v or not now:
+        return None
+    gap = (now / v - 1) * 100
+    text = (f"{year}년에 팔린 {name}의 84㎡ 안팎 아파트는 중간값이 {eok(v)}이었습니다. 최근 1년 동안 팔린 것은 {eok(now)}으로, "
+            + ("거의 같습니다. " if abs(gap) < .5 else f"그때보다 {abs(gap):.1f}% {'높' if gap > 0 else '낮'}습니다. ")
+            + "그사이 새로 지은 아파트도 섞여 있어, 같은 집의 값이 그만큼 변했다는 뜻은 아닙니다.")
+    if p.get(f"{ago}년(%)") is not None:
+        text += f" 같은 단지, 같은 면적끼리만 비교하면 {ago}년 전보다 {moved(p[f'{ago}년(%)'])}."
+    return _out(text, f"{name} {year}년 아파트값", _table(["해", "84㎡ 안팎 중간값"], [(f"{y}년", eok(x)) for y, x in p[YEARS].items()]),
+                [_bar("해마다 84㎡ 안팎 중간값", "만 원", [(f"{y}년", x) for y, x in p[YEARS].items()])], "집")
 
 
 def _deals(p, kind, r):
@@ -475,11 +523,44 @@ def _all(r, lease=False, priced=False):
                 [_line("집값 흐름(마지막 달 = 100)", "", {r["지역"]: r["지수"]}), _bar("구별 1년 변화", "%", [(g["구"], g["1년(%)"]) for g in gs])], "집")
 
 
+LEVEL = r"(\d[\d,]*)\s*(만|천)?\s*(?:포인트|선|대)?(?:을|를|은|이|까지|보다|에|으로|로)?\s*(넘|돌파|찍|도달|위|이상|아래|밑|이하|깨|무너|떨어)"
+
+
+def crossed(name, x, q):
+    """「코스피 5000 넘은 적 있어?」. 그런 질문이 아니면 None."""
+    m = re.search(LEVEL, re.sub(r"(?<=\s)만(?=\s*(?:포인트|선)?(?:을|를)?\s*(?:넘|돌파|찍))", "1만", re.sub(r"코스피\s*200(?!\d)", "코스피", q)))
+    if not m or re.search(rf"{AHEAD}|[을를]까", q):
+        return None
+    n = int(m[1].replace(",", "")) * {"만": 10000, "천": 1000, None: 1}[m[2]]
+    if n < 300:
+        return None
+    low = bool(re.search(r"아래|밑|이하|깨|무너|떨어", m[3]))
+    over = (lambda v: v < n) if low else (lambda v: v > n)
+    un, s, word = "코스닥이" if name == "코스닥" else f"{name}{'이' if name[-1] == '0' else '가'}", x["달마다"], "낮았던" if low else "높았던"
+    day, far = x.get("통틀어 최저" if low else "통틀어 최고") or (min if low else max)(s.items(), key=lambda kv: kv[1])
+    day, what = day if len(day) > 7 else ym(day), f"{n:,}{'보다 낮았던' if low else '을 넘은'}"
+    end = f"종가로 가장 {word} 날은 {day}, {far:,.2f}입니다."
+    if not over(far):
+        text = f"{un} {what} 적은 없습니다. {end} 자료가 있는 {next(iter(s))[:4]}년부터 살펴본 결과입니다."
+    else:
+        text = f"{un} {what} 적이 있습니다. {end} "
+        ks = list(s)
+        hit = next((b for a, b in zip(ks, ks[1:]) if over(s[b]) and not over(s[a])), None)
+        if hit and "언제" in q:
+            text = f"{un} {n:,}{' 아래로 처음 내려간' if low else '을 처음 넘은'} 때는 달마다 마지막 날의 종가로 보면 {ym(hit)}({s[hit]:,.2f})입니다. {end} "
+        elif hit:
+            text += f"달마다 마지막 날의 종가로 보면 {ym(hit)}({s[hit]:,.2f})에 처음 {'그 아래로 내려갔' if low else '넘었'}습니다. "
+        text += f"자료는 {next(iter(s))[:4]}년부터 있습니다."
+    text += f" 가장 최근 종가는 {x['날']}의 {x['종가']:,.2f}입니다."
+    return _out(text, f"{un} {what} 때 찾기", [], [_line(f"{name} 달 끝 값", "", {name: s})], "주식")
+
+
 def stock(q, m):
     """주가지수 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     from .left import lead, money_left
     a = _stock(q, m)
     left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])
+            and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
     return a
@@ -533,6 +614,8 @@ def _stock(q, m):
     ahead = NOT_AHEAD if re.search(AHEAD, q) else ""
     name = "코스닥" if "코스닥" in q and "코스피" not in q else "코스피"
     x = m["지수"][name]
+    if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
+        return a
     if re.search(r"언제|날|며칠|최고|최저|고점|저점|바닥|꼭대기|천장", q) and re.search(f"{HIGH}|{LOW}", q):
         return peak(name, x, not re.search(HIGH, q))
     if re.search(r"언제|날|며칠|때|달|역대", q) and re.search(BIG, q) and not ahead and not ("코스피" in q and "코스닥" in q):
