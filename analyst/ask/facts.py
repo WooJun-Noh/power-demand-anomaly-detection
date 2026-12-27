@@ -1,0 +1,562 @@
+"""미세먼지 · 범죄 · 인구밀도 · 인천 응급실 · 전기차 등록 대수 · 환율 · 회사마다의 주가를 묻는 질문에 답한다.
+
+숫자는 facts/build.py가 낸 ask/facts.json과 part5_money/stocks.py가 낸 dashboard/stocks.json에서만 가져온다. 물을 때 받는다(live.Missing).
+맞는 질문이 아니면 None을 돌려준다. 앞으로의 주가와, 어느 동네가 위험한지는 말하지 않는다.
+"""
+
+import re
+from math import cos, hypot, radians
+
+import pandas as pd
+
+from .live import CENTER
+from .money import _bar, _no, _table
+from .planner import PART
+from .town import CREDIT, eun, when
+
+SHEET, STOCKS = "ask/facts.json", "dashboard/stocks.json"
+WAIT = "자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
+SIDO = {"전라남도": "전남광주", "광주광역시": "전남광주", "전남": "전남광주", "광주": "전남광주", "충청북도": "충북", "충청남도": "충남", "전라북도": "전북", "경상북도": "경북", "경상남도": "경남"}
+# 2026년 7월에 인천의 구가 바뀌었다. 옛 중구와 동구는 제물포구와 영종구로 섞여 나뉘어 하나로 묶는다
+INCHEON = dict.fromkeys(("중구", "동구", "제물포구", "영종구"), "제물포구·영종구") | dict.fromkeys(("서구", "서해구", "검단구"), "서해구·검단구")
+WHERE = r"지역|동네|곳|시군구|어디|(?:어느|어떤|무슨)\s*(?:구|시|군|동)|[구시군]별|[은는른한인큰높]\s*[구시군](?=[은는이가을의\s?]|$)"
+TOP = r"(?:제일|가장|젤)|순위|상위|1위|많은|높은|심한|적은|낮은|좋은|깨끗"
+LESS = r"적은|낮은|덜|안전|깨끗|좋은|맑은|적어|낮아"
+
+
+def place(name):
+    """「경기도 수원시 장안구」 「인천 서구」 「전남 목포시」를 「경기 수원시」 「인천 서해구·검단구」 「전남광주 목포시」로. 구가 있는 시는 시까지만 쓴다. 시군구가 아니면 빈 글."""
+    w = name.split()
+    if not w or w[0].startswith("세종"):
+        return "세종 세종시" if w else ""
+    side = SIDO.get(w[0]) or SIDO.get(w[0][:2], w[0][:2])  # 「전남광주통합특별시」도 여기서 전남광주가 된다
+    if len(w) < 2:
+        return ""
+    if (side, w[1]) == ("부산", "진구"):  # 경찰청 표의 이름
+        return "부산 부산진구"
+    return f"{side} {INCHEON.get(w[1], w[1]) if side == '인천' else w[1]}"
+
+
+def out(text, read, credit, lines=(), charts=(), asks=()):
+    return {"됨": True, "답": text.strip(), "읽은 뜻": read, "메모": [f"출처: {credit}"], "줄": list(lines), "그래프": list(charts), "예시": list(asks)}
+
+
+def year(plate):
+    """포털의 파일 이름 끝에 붙은 날짜의 (해, 달)."""
+    m = re.search(r"_(20\d\d)(\d\d)\d\d$", plate)
+    return int(m[1]), int(m[2])
+
+
+def show(key):
+    return key.replace("세종 세종시", "세종시")
+
+
+def keys(town):
+    """동네 표의 줄마다 이 파일의 곳 이름."""
+    return (town.t["시도"] + " " + town.t["시군구"].fillna("")).map(lambda n: place(n) or place(n.strip() + " 세종시"))
+
+
+def asked(town, q):
+    """질문이 말한 곳들 [(부르는 이름, 갈래, 줄들)]. 없으면 빈 목록, 이름만으로 어디인지 모르면 None."""
+    got = town.find(q)[0]
+    if isinstance(got, str):  # 「인천 서구」처럼 없어진 구. 이 자료에서는 새 구와 묶여 있어 답할 수 있다
+        m = re.search(r"인천\S*\s*(중구|동구|서구)", q)
+        rows = town.t.index[keys(town) == f"인천 {INCHEON[m[1]]}"] if m else []
+        return [(f"인천 {INCHEON[m[1]]}", "시군구", frozenset(rows))] if len(rows) else None
+    if any(len(c) > 1 and {x[0] for x in c} == {"시군구"} for c in got):  # 「중구」. 동 이름이 겹치면 사람이 많은 쪽으로 본다
+        return None
+    pick = [max(c, key=lambda x: town.total(x[1], ["인구"])) for c in got]
+    return [(town.label(*p[:2]), p[0], p[1]) for p in pick]
+
+
+# ── 미세먼지 ──
+
+AIR = r"미세\s*먼지|초미세|대기\s*질|공기\s*(?:질|가|는|좋|나[쁘빠쁜]|깨끗|맑|제일|가장)|황사"
+AIR_CREDIT = "국립환경과학원 대기오염도 확정자료(공공데이터포털)"
+AIR_ASKS = ["인천에서 미세먼지가 심한 날이 예전보다 늘었어?", "미세먼지가 가장 심한 시도는?", "부평구 미세먼지 어때?"]
+
+
+def air(q, town, sheet, today):
+    d = sheet.get("미세먼지")
+    if not d:
+        return _no(WAIT)
+    ys, at = d["해"], d["곳"]
+    last = ys[-1]
+    if re.search(r"지금|오늘|내일|모레|이번\s*주|실시간|어제|마스크", q):
+        return _no(f"지금이나 앞으로의 미세먼지는 답하지 못합니다. {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
+    if re.search(r"(?:어느|몇|무슨|심한|많은|좋은)\s*(?:달|월|계절)|\d\s*월|봄|여름|가을|겨울|[달월]별", q):
+        return _no(f"미세먼지는 한 해 단위로만 답할 수 있고, 달이나 계절로는 나눠 보지 못합니다. {ys[0]}년부터 {last}년까지 있습니다.") | {"예시": AIR_ASKS}
+    said = [y for y in re.findall(r"(20\d\d)\s*년", q)] + ([str(today.year - 1)] if re.search(r"작년|지난해", q) else []) + ([str(today.year)] if re.search(r"올해", q) else [])
+    if any(y not in ys for y in said):
+        bad = next(y for y in said if y not in ys)
+        return _no(f"{bad}년 미세먼지 자료는 없습니다. 확정된 값이 {ys[0]}년부터 {last}년까지 있습니다.") | {"예시": AIR_ASKS}
+    y = said[0] if said else last
+    coarse = not re.search(r"초미세", q)
+    note = "초미세먼지가 하루 평균 35㎍/㎥를 넘은 날을 「나쁨」으로 셌습니다. "
+    where = asked(town, q) if town else []
+    if where is None:
+        return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": AIR_ASKS}
+    if (re.search(TOP, q) and re.search(WHERE + r"|시도|도시", q)) and (not where or where[0][1] in ("시도", "나라")):
+        side = where[0][0] if where and where[0][1] == "시도" else ""
+        city = not side and not re.search(r"시군구|(?:어느|어떤|무슨)\s*(?:구|시|군|동네)|동네", q)
+        rows = [(k, v["해"][y]) for k, v in at.items() if (" " not in k) == city and (not side or k.startswith(side + " "))]
+        if len(rows) < 3:
+            return _no(f"{side}에는 비교할 만큼 측정소가 없습니다.") | {"예시": AIR_ASKS}
+        good = bool(re.search(LESS, q)) and not re.search(r"심한|나쁜|많은", q)
+        rows.sort(key=lambda r: (r[1][0], r[1][2]), reverse=not good)
+        name = (lambda k: k.split()[-1]) if side else show
+        text = (f"{y}년에 {side + '에서 ' if side else ''}초미세먼지가 「나쁨」인 날이 가장 {'적었던' if good else '많았던'} 곳은 {eun(name(rows[0][0]))[:-1]}{'이고' if eun(name(rows[0][0]))[-1] == '은' else '고'}, {rows[0][1][0]}일입니다. "
+                f"그다음은 {', '.join(f'{name(k)}({v[0]}일)' for k, v in rows[1:4])}입니다. {len(rows)}곳을 비교했고, 가장 {'많았던' if good else '적었던'} 곳은 {name(rows[-1][0])}({rows[-1][1][0]}일)입니다. {note}"
+                "여러 해에 걸쳐 계속 잰 측정소만 썼습니다.")
+        return out(text, f"{y}년 초미세먼지 「나쁨」 일수", AIR_CREDIT, _table(["곳", "초미세먼지 나쁨", "미세먼지 나쁨", "초미세먼지 평균"], [(name(k), f"{v[0]}일", f"{v[1]}일", f"{v[2]}㎍/㎥") for k, v in rows[:40]]),
+                   [_bar(f"{y}년 초미세먼지 「나쁨」 일수", "일", [(k.split()[-1], v[0]) for k, v in rows[:12]])], ["인천에서 미세먼지가 심한 날이 예전보다 늘었어?"])
+    front, name, key = "", None, None
+    if where:
+        name, level, rows = where[0]
+        key = town.t.loc[min(rows), "시도"] if level == "시도" else keys(town)[min(rows)]
+        if level not in ("시도", "나라") and key not in at:
+            front, key = f"{eun(name)} 여섯 해를 모두 잰 측정소가 없어 {key.split()[0]} 전체로 답합니다. ", key.split()[0]
+            name = key
+        elif level not in ("시도", "나라") and show(key) != name:
+            front, name = f"측정소가 구마다 몇 곳뿐이라 {key} 값으로 답합니다. ", key
+        if level == "나라":
+            key = None
+    if key is None:
+        front, key, name = ("" if re.search("서울", q) else "지역 이름이 없어 서울 값으로 답합니다. "), "서울", "서울"
+    v = at.get(key)
+    if not v:
+        return _no(f"{name}에는 여섯 해를 모두 잰 측정소가 없습니다.") | {"예시": AIR_ASKS}
+    v, n = v["해"], v["측정소"]
+    if said:
+        text = f"{y}년 {name}에서 초미세먼지가 「나쁨」인 날은 {v[y][0]}일이고, 미세먼지가 「나쁨」인 날은 {v[y][1]}일입니다. "
+    else:
+        a, b = sum(v[t][0] for t in ys[:3]) / 3, sum(v[t][0] for t in ys[-3:]) / 3
+        gap = b - a
+        text = (f"{name}에서 초미세먼지가 심한 날은 {'늘지 않았습니다' if abs(gap) < 3 else '늘었습니다' if gap > 0 else '줄었습니다'}. 「나쁨」인 날이 {ys[0]}~{ys[2]}년에는 한 해 평균 {a:.0f}일, {ys[-3]}~{last}년에는 {b:.0f}일입니다. "
+                + ("해마다 들쭉날쭉해서 며칠 차이로는 늘거나 줄었다고 하기 어렵습니다. " if abs(gap) < 3 else "")
+                + f"가장 많았던 해는 {max(ys, key=lambda t: v[t][0])}년({max(v[t][0] for t in ys)}일)이고, {last}년은 {v[last][0]}일입니다. ")
+        if coarse:
+            text += f"알갱이가 더 큰 미세먼지(하루 평균 80㎍/㎥ 초과)가 「나쁨」인 날은 {last}년에 {v[last][1]}일입니다. "
+    text += note + f"{name}에서 여섯 해 동안 계속 잰 측정소 {n}곳의 평균입니다. " + ("" if said else f"{int(last) + 1}년 값은 아직 확정되지 않아 없습니다.")
+    return out(front + text.strip(), f"{name} 해마다 미세먼지 「나쁨」 일수", AIR_CREDIT, _table(["해", "초미세먼지 나쁨", "미세먼지 나쁨", "초미세먼지 평균"], [(f"{t}년", f"{v[t][0]}일", f"{v[t][1]}일", f"{v[t][2]}㎍/㎥") for t in ys]),
+               [_bar(f"{name} 초미세먼지 「나쁨」 일수", "일", [(f"{t}년", v[t][0]) for t in ys])], ["미세먼지가 가장 심한 시도는?"])
+
+
+# ── 범죄 · 인구밀도 ──
+
+CRIME = r"(?:더|제일|가장)\s*(?:안전|위험)|(?:안전|위험)한\s*(?:동네|곳|지역|[구시군](?=[은는이\s?]))|범죄|치안|절도|도둑|강력\s*사건|폭력\s*(?:사건|범죄)"
+DENSE = r"(?:인구\s*)?밀도|면적|넓이|빽빽|(?:제일|가장)\s*(?:넓은|좁은)"
+SHOP = r"카페|커피|가게|상가|점포|식당|음식점|편의점|병원|의원|약국|학원|치킨|미용실|빵집|업종|경쟁|직장|일자리|회사|충전|공원|나무"  # 「카페 밀도」는 넓이 자료로 답하지 않는다
+CRIME_CREDIT, AREA_CREDIT = "경찰청 범죄 발생 지역별 통계", "국토교통부 지적기본통계집계"
+CRIME_ASKS = ["범죄가 인구에 비해 가장 많은 시군구는?", "인구밀도가 가장 높은 시군구는?", "부평구 범죄 얼마나 일어나?"]
+MIN = 30_000  # 이보다 적게 사는 곳은 몇 건으로도 비율이 크게 바뀐다
+
+
+def ground(town, sheet):
+    """시군구마다 인구, 넓이(㎢), 범죄 수."""
+    d = town.t.groupby(keys(town))["인구"].sum().to_frame()
+    d["넓이"] = pd.Series(sheet["면적"]["곳"])
+    c = pd.DataFrame.from_dict(sheet["범죄"]["곳"], orient="index", columns=sheet["범죄"]["칸"])
+    d = d.join(c).dropna()
+    d["밀도"] = d["인구"] / d["넓이"]
+    return d
+
+
+def crime(q, town, sheet):
+    if not sheet.get("범죄") or not sheet.get("면적"):
+        return _no(WAIT)
+    d, y = ground(town, sheet), year(sheet["범죄"]["판"])[0]
+    kind, col = next(((n, c) for pat, n, c in ((r"절도|도둑|훔", "절도", "절도범죄"), (r"폭력|폭행", "폭력 범죄", "폭력범죄"), (r"강력|살인|강도|성폭력|성범죄", "강력 범죄", "강력범죄"), (r"사기|횡령", "지능 범죄(사기, 횡령 등)", "지능범죄"), (r"교통", "교통 범죄", "교통범죄")) if re.search(pat, q)), ("범죄", "모두"))
+    d["율"] = d[col] / d["인구"] * 1000
+    safe = "안전하거나 위험한 곳을 가려 드리지는 못하고, 범죄 통계로만 답합니다. " if re.search(r"안전|위험|치안", q) else ""
+    note = (f"범죄 수는 {y}년, 인구는 {when(town.month['인구'])} 말 자료입니다. 범죄가 일어난 곳으로 세므로, 일하거나 놀러 오는 사람이 많은 중심가는 사는 사람에 비해 높게 나옵니다. "
+            "그래서 이 숫자만으로 어느 동네가 위험한지는 알 수 없습니다.")
+    credit = f"{CRIME_CREDIT}, {CREDIT['인구']}"
+    whole = d[col].sum() / d["인구"].sum() * 1000
+    where = asked(town, q)
+    if where is None:
+        return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": CRIME_ASKS}
+    if re.search(DENSE, q) and re.search(r"관계|상관|영향|따라|높을수록|많을수록|관련", q):
+        big = d[d["인구"] >= MIN]
+        r = big["율"].rank().corr(big["밀도"].rank())
+        half = big["밀도"] > big["밀도"].median()
+        real = abs(r) * (len(big) - 1) ** .5 > 2
+        head = ("인구밀도가 높은 곳과 낮은 곳의 범죄 발생률은 뚜렷하게 다르지 않습니다. " if not real else f"인구밀도가 높은 시군구일수록 인구에 비해 {kind.split('(')[0]}가 {'많은' if r > 0 else '적은'} 편이지만, 관계는 {'약합니다' if abs(r) < .4 else '중간 정도입니다' if abs(r) < .7 else '뚜렷합니다'}. ")
+        text = (head + f"시군구 {len(big)}곳에서 두 순위의 상관계수는 {r:.2f}입니다. 밀도로 반씩 나누면 주민 1,000명당 {kind.split('(')[0]}는 높은 쪽이 {big.loc[half, '율'].median():.1f}건, 낮은 쪽이 {big.loc[~half, '율'].median():.1f}건입니다(중간값). "
+                f"가장 높은 {', '.join(show(k) for k in big['율'].nlargest(3).index)}처럼 드나드는 사람이 많은 중심가에서 특히 높습니다. 함께 움직인다고 해서 밀도가 범죄의 까닭이라는 뜻은 아닙니다. " + note)
+        top = big.sort_values("율", ascending=False)
+        return out(text, "인구밀도와 범죄 발생률의 관계", credit + ", " + AREA_CREDIT, _table(["곳", "1,000명당 범죄", "1㎢에 사는 사람"], [(show(k), f"{v['율']:.1f}건", f"{v['밀도']:,.0f}명") for k, v in top.head(30).iterrows()]),
+                   [{"꼴": "점", "제목": "인구밀도와 주민 1,000명당 범죄", "단위": "건", "x단위": "명/㎢", "x": [round(x) for x in big["밀도"]], "값": [{"이름": "시군구", "y": [round(x, 1) for x in big["율"]]}], "이름표": [show(k) for k in big.index]}], CRIME_ASKS[:2])
+    side = next((w for w in where if w[1] == "시도"), None)
+    if not where or side and re.search(TOP, q) and re.search(WHERE, q):
+        v, broad = d[d["인구"] >= MIN], not where and re.search(r"시도|광역|도시", q)
+        if broad:
+            v = d.groupby(d.index.str.split().str[0])[["인구", col]].sum()
+            v["율"] = v[col] / v["인구"] * 1000
+        if side:
+            v = d[d.index.str.startswith(town.t.loc[min(side[2]), "시도"] + " ")]
+        if len(v) < 3:
+            return _no("비교할 곳이 모자랍니다. 더 넓은 지역으로 물어보세요.") | {"예시": CRIME_ASKS}
+        few = bool(re.search(LESS, q)) and not re.search(r"많은|높은|위험", q)
+        v = v.sort_values("율", ascending=few)
+        name = (lambda k: k.split()[-1]) if side else show
+        text = (f"{side[0] + '에서 ' if side else ''}인구에 비해 {kind.split('(')[0]}가 가장 {'적은' if few else '많은'} 곳은 {name(v.index[0])}입니다. 주민 1,000명에 한 해 {v['율'].iloc[0]:.1f}건꼴입니다. "
+                f"그다음은 {', '.join(f'{name(k)}({x:.1f}건)' for k, x in v['율'].iloc[1:4].items())}입니다. 전국 평균은 {whole:.1f}건입니다. " + ("" if side else f"시도 {len(v)}곳을 비교했습니다. " if broad else f"주민이 {MIN:,}명이 넘는 시군구 {len(v)}곳을 비교했습니다. ") + note)
+        return out(safe + text, f"{y}년 주민 1,000명당 {kind}", credit, _table(["곳", "1,000명당", f"{y}년 건수"], [(name(k), f"{x['율']:.1f}건", f"{x[col]:,.0f}건") for k, x in v.head(30).iterrows()]),
+                   [_bar(f"주민 1,000명당 {kind.split('(')[0]}, {'적은' if few else '많은'} 곳부터", "건", [(k.split()[-1], round(x, 1)) for k, x in v["율"].head(10).items()])], CRIME_ASKS[1:])
+    rows, front = [], ""
+    for name, level, rs in where[:4]:
+        at = set(keys(town)[sorted(rs)])
+        if level == "동":
+            front = f"범죄 자료는 구와 시까지만 있어 {show(next(iter(at)))} 전체로 답합니다. "
+        x = d[d.index.isin(at)]
+        if len(x):
+            rows.append((show(next(iter(at))) if len(at) == 1 else name, x[col].sum(), x[col].sum() / x["인구"].sum() * 1000, x))
+    if not rows:
+        return _no(WAIT)
+    if len(rows) > 1:
+        rows.sort(key=lambda r: -r[2])
+        text = f"인구에 비해 {kind.split('(')[0]}가 더 많은 곳은 {rows[0][0]}입니다. 주민 1,000명당 한 해에 " + ", ".join(f"{eun(k)} {r:.1f}건({n:,.0f}건)" for k, n, r, _ in rows) + f"입니다. 전국 평균은 {whole:.1f}건입니다. "
+    else:
+        k, n, r, x = rows[0]
+        text = f"{y}년 {k}에서 일어난 {eun(kind.split('(')[0])} {n:,.0f}건입니다. 주민 1,000명당 {r:.1f}건으로, 전국 평균({whole:.1f}건)보다 {'많습니다' if r > whole * 1.02 else '적습니다' if r < whole * .98 else '많지도 적지도 않습니다'}. "
+        if col == "모두":
+            text += f"그 가운데 절도는 {x['절도범죄'].sum():,.0f}건, 폭력은 {x['폭력범죄'].sum():,.0f}건, 살인과 강도, 성범죄 같은 강력 범죄는 {x['강력범죄'].sum():,.0f}건입니다. "
+    return out(safe + front + text + note, f"{y}년 {', '.join(r[0] for r in rows)} {kind}", credit, _table(["곳", f"{y}년 건수", "1,000명당"], [(k, f"{n:,.0f}건", f"{r:.1f}건") for k, n, r, _ in rows]), [], CRIME_ASKS[:2])
+
+
+def density(q, town, sheet):
+    if not sheet.get("면적"):
+        return _no(WAIT)
+    d = town.t.groupby(keys(town))["인구"].sum().to_frame()
+    d["넓이"] = pd.Series(sheet["면적"]["곳"])
+    d = d.dropna()
+    d["밀도"] = d["인구"] / d["넓이"]
+    wide = not re.search(r"밀도|빽빽", q)
+    col, unit = ("넓이", "㎢") if wide else ("밀도", "명")
+    credit, note = f"{AREA_CREDIT}, {CREDIT['인구']}", f"넓이는 {year(sheet['면적']['판'])[0]}년 말, 인구는 {when(town.month['인구'])} 말 자료입니다."
+    where = asked(town, q)
+    if where is None:
+        return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": CRIME_ASKS[1:2]}
+    if any(w[1] == "동" for w in where):
+        return _no("넓이는 구와 시까지만 있습니다. 구나 시 이름으로 물어보세요.") | {"예시": ["연수구 인구밀도는?", "인구밀도가 가장 높은 시군구는?"]}
+    side = next((w for w in where if w[1] == "시도"), None)
+    if not where or side and re.search(TOP + r"|넓은|좁은", q) and re.search(WHERE, q):
+        v = d[d.index.str.startswith(town.t.loc[min(side[2]), "시도"] + " ")] if side else d
+        few = bool(re.search(r"낮은|적은|좁은|작은", q))
+        v = v.sort_values(col, ascending=few)
+        name = (lambda k: k.split()[-1]) if side else show
+        kind = ("좁은" if few else "넓은") if wide else f"인구밀도가 {'낮은' if few else '높은'}"
+        say = lambda x: f"{x:,.1f}㎢" if wide else f"1㎢에 {x:,.0f}명"  # noqa: E731
+        text = (f"{side[0] + '에서 ' if side else ''}가장 {kind} 곳은 {name(v.index[0])}이고, {say(v[col].iloc[0])}입니다. ".replace("가장 인구밀도가", "인구밀도가 가장")
+                + f"그다음은 {', '.join(f'{name(k)}({x:,.0f}{unit})' for k, x in v[col].iloc[1:4].items())}입니다. 시와 군, 구 {len(v)}곳을 비교했습니다. " + note)
+        return out(text, f"{'넓이' if wide else '인구밀도'} 순위", credit, _table(["곳", "1㎢에 사는 사람", "넓이", "인구"], [(name(k), f"{x['밀도']:,.0f}명", f"{x['넓이']:,.1f}㎢", f"{x['인구']:,.0f}명") for k, x in v.head(30).iterrows()]),
+                   [_bar("넓이" if wide else "1㎢에 사는 사람", unit, [(k.split()[-1], round(x)) for k, x in v[col].head(10).items()])], ["범죄율과 인구밀도 사이에 관계가 있어?"])
+    rows = []
+    for name, _, rs in where[:4]:
+        at = set(keys(town)[sorted(rs)])
+        x = d[d.index.isin(at)]
+        rows.append((show(next(iter(at))) if len(at) == 1 else name, x["인구"].sum(), x["넓이"].sum()))
+    if wide:
+        text = " ".join(f"{k}의 넓이는 {a:,.1f}㎢이고, 1㎢에 {p / a:,.0f}명꼴로 삽니다." for k, p, a in rows) + " " + note
+    else:
+        text = ", ".join(f"{eun(k)} 1㎢에 {p / a:,.0f}명꼴로 {'살고' if i < len(rows) else '삽니다'}(넓이 {a:,.1f}㎢, 인구 {p:,.0f}명)" for i, (k, p, a) in enumerate(rows, 1)) + f". 전국은 1㎢에 {d['인구'].sum() / d['넓이'].sum():,.0f}명입니다. " + note
+    return out(text, f"{', '.join(r[0] for r in rows)} {'넓이' if wide else '인구밀도'}", credit, _table(["곳", "1㎢에 사는 사람", "넓이"], [(k, f"{p / a:,.0f}명", f"{a:,.1f}㎢") for k, p, a in rows]), [], ["인구밀도가 가장 높은 시군구는?"])
+
+
+# ── 응급실 ──
+
+EMERGENCY = r"응급실|응급\s*(?:의료|센터|병원)"
+FAR = 10  # km
+ER_ASKS = ["인천에서 응급실이 먼 동네는 어디야?", "부평구에 응급실 어디 있어?"]
+
+
+def km(a, b):
+    return hypot((a[0] - b[0]) * 111.32 * cos(radians((a[1] + b[1]) / 2)), (a[1] - b[1]) * 110.95)
+
+
+def emergency(q, town, sheet):
+    e, c = sheet.get("응급실"), sheet.get("동")
+    if not e or not c:
+        return _no(WAIT)
+    where = asked(town, q)
+    if where is None or not where or any(town.t.loc[min(w[2]), "시도"] != "인천" for w in where):
+        return _no("응급실 자료는 인천에만 있습니다. 인천의 구나 동 이름으로 물어보세요.") | {"예시": ER_ASKS}
+    name, level, rs = where[0]
+    y, m = year(e["판"])
+    bare = lambda s: re.sub(r"[^가-힣\d]", "", s)  # noqa: E731 — 가운뎃점이 자료마다 다르다
+    spot = {tuple(map(bare, k.split("|")[1:])): v for k, v in c["곳"].items() if k.startswith("인천")}
+    rows = []
+    for _, r in town.t.loc[sorted(rs)].iterrows():
+        at = spot.get((bare(r["시군구"]), bare(r["동"]))) if r["동"] else None
+        if at:
+            near = min(e["곳"], key=lambda h: km(at, h[3:]))
+            rows.append((r["시군구"], r["동"], km(at, near[3:]), near[0], int(r["인구"])))
+    if not rows:
+        return _no("그 동네의 위치를 찾지 못했습니다. 구 이름으로 물어보세요.") | {"예시": ER_ASKS}
+    how = "동마다 가게들이 모인 한가운데에서 가장 가까운 응급실까지 지도 위의 곧은 거리로 쟀습니다. 도로나 버스로 가는 길은 이보다 멀고, 섬은 배편에 달려 있습니다. 부천이나 김포처럼 인천 밖에 있는 응급실은 넣지 못했습니다. "
+    note = f"응급실은 인천시의 {y}년 {m}월 응급의료기관 목록에 있는 {len(e['곳'])}곳입니다. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다."
+    credit = "인천광역시 응급의료기관 현황, 건강보험심사평가원 병원 목록, 소상공인시장진흥공단 상가(상권)정보"
+    rows.sort(key=lambda r: -r[2])
+    if level == "동" or not re.search(r"먼|멀|어려운|어렵|부족|없는|취약|이동|거리|가까운|얼마나\s*걸", q):
+        gu = {r[0] for r in rows}
+        inside = [h for h in e["곳"] if h[2] in gu]
+        if level == "동":
+            r = rows[0]
+            text = f"{name}에서 가장 가까운 응급실은 {r[3]}이고, 곧은 거리로 {r[2]:.1f}km입니다. " + how
+        elif level == "시도":
+            text = f"인천의 응급실은 {len(inside)}곳입니다. 가장 큰 권역응급의료센터는 {', '.join(h[0] for h in inside if h[1].startswith('권역'))}입니다. "
+        else:
+            text = f"{name}에 있는 응급실은 {len(inside)}곳입니다. {', '.join(f'{h[0]}({h[1]})' for h in inside)}입니다. " if inside else f"{name} 안에는 응급실이 없습니다. 가장 가까운 곳은 {rows[0][3]}입니다. "
+        return out(text + note, f"{name} 응급실", credit, _table(["병원", "등급", "구"], [(h[0], h[1], h[2]) for h in inside]), [], ER_ASKS[:1])
+    isle = [r for r in rows if r[0] == "옹진군"]
+    v = [r for r in rows if r[0] != "옹진군"] or rows
+    far = [r for r in v if r[2] >= FAR]
+    text = (f"{name}에서 {'섬인 옹진군을 빼면 ' if isle and v is not rows else ''}응급실이 가장 먼 동네는 {v[0][0]} {v[0][1]}입니다. 가장 가까운 {v[0][3]}까지 곧은 거리로 {v[0][2]:.1f}km입니다. "
+            f"그다음은 {', '.join(f'{g} {d}({k:.1f}km)' for g, d, k, *_ in v[1:4])}입니다. "
+            + (f"응급실에서 {FAR}km가 넘게 떨어진 동네는 {len(far)}곳이고, {sum(r[4] for r in far):,}명이 삽니다. " if far else f"모든 동네가 {FAR}km 안에 있습니다. "))
+    if isle and v is not rows:
+        text += "옹진군은 백령도에만 응급실이 있어, 다른 섬에서는 배나 헬기로 옮겨야 합니다. "
+    return out(text + how + note, f"{name}에서 응급실이 먼 동네", credit, _table(["동네", "가장 가까운 응급실", "거리", "주민"], [(f"{g} {d}", h, f"{k:.1f}km", f"{p:,}명") for g, d, k, h, p in rows[:30]]),
+               [_bar("가장 가까운 응급실까지의 거리", "km", [(d, round(k, 1)) for _, d, k, *_ in v[:10]])], ER_ASKS[1:])
+
+
+# ── 전기차 ──
+
+CAR = r"전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|많|수\b)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
+CAR_CREDIT = "한국교통안전공단 시군구별 전기차 등록대수"
+
+
+def cars(q, town, sheet, files):
+    e = sheet.get("전기차")
+    if not e:
+        return _no(WAIT)
+    y, m = year(e["판"])
+    note = f"전기차는 {y}년 {m}월에 등록된 자가용만 셌습니다. 빌려주는 차는 회사가 등록한 곳에 몰려 있어 뺐습니다. "
+    n = pd.Series(e["곳"], dtype=float)
+    where = asked(town, q) or []
+    side = town.t.loc[min(where[0][2]), "시도"] if where and where[0][1] == "시도" else ""
+    pick = n[n.index.str.startswith(side + " ")] if side else n
+    name = (lambda k: k.split()[-1]) if side else show
+    lead = f"{where[0][0]}에서 " if side else ""
+    if re.search(r"충전", q):
+        st, names = files.get("ev/state.json"), files.get("ev/places.json")
+        if not st or not names:
+            return _no("충전기 " + WAIT)
+        full = {"11": "서울", "26": "부산", "27": "대구", "28": "인천", "30": "대전", "31": "울산", "36": "세종", "41": "경기", "43": "충북", "44": "충남", "47": "경북", "48": "경남", "50": "제주", "51": "강원", "52": "전북"}
+        count = {}
+        for z, s in st["상태"].items():
+            if z in names and s:
+                k = place(f"{full.get(z[:2], '전남광주')} {names[z][0]}")
+                count[k] = count.get(k, 0) + len(s)
+        d = pd.DataFrame({"차": pick, "충전기": pd.Series(count, dtype=float)}).dropna()
+        d["대"] = d["차"] / d["충전기"]
+        people = town.t.groupby(keys(town))["인구"].sum()
+        odd = d.index[d["차"] / people.reindex(d.index) > 2 * n.sum() / people.sum()]  # 부산 중구는 열세 명에 한 대꼴로 등록되어 있다
+        if where and not side:
+            at = [k for w in where for k in dict.fromkeys(keys(town)[sorted(w[2])]) if k in d.index]
+            if not at:
+                return _no("그곳의 충전기 수를 알 수 없습니다. 시도 이름이나 전국으로 물어보세요.")
+            text = " ".join(f"{show(k)}에는 전기차가 {d.at[k, '차']:,.0f}대, 충전기가 {d.at[k, '충전기']:,.0f}대 있어 충전기 한 대에 전기차 {d.at[k, '대']:.1f}대꼴입니다." for k in at[:4]) + f" 전국 평균은 {n.sum() / sum(count.values()):.1f}대입니다. "
+            return out(text + note + "아파트 안과 직원 전용 충전기는 뺐습니다.", "충전기 한 대에 전기차 수", f"{CAR_CREDIT}, {CENTER}")
+        if len(d) < 3:
+            return _no("비교할 곳이 모자랍니다. 시도 이름이나 전국으로 물어보세요.")
+        mean = d["차"].sum() / d["충전기"].sum()
+        d = d.drop(odd).sort_values("대", ascending=False)
+        if len(d) < 3:
+            return _no("비교할 곳이 모자랍니다. 시도 이름이나 전국으로 물어보세요.")
+        text = (f"{lead}전기차 등록 대수에 비해 충전기가 가장 적은 곳은 {name(d.index[0])}입니다. 충전기 한 대에 전기차 {d['대'].iloc[0]:.1f}대꼴입니다({d['차'].iloc[0]:,.0f}대, 충전기 {d['충전기'].iloc[0]:,.0f}대). "
+                f"그다음은 {', '.join(f'{name(k)}({x:.1f}대)' for k, x in d['대'].iloc[1:4].items())}입니다. {where[0][0] if side else '전국'} 평균은 {mean:.1f}대입니다. 시와 군, 구 {len(d)}곳을 비교했습니다. "
+                + (f"인구에 비해 등록된 전기차가 전국 평균의 두 배가 넘는 {len(odd)}곳({', '.join(name(k) for k in odd[:3])}{' 등' if len(odd) > 3 else ''})은 뺐습니다. 다른 곳에서 타는 차가 그곳에 등록되었을 수 있습니다. " if len(odd) else "") + note
+                + "그 뒤로 전기차가 늘어 지금은 충전기 한 대에 달린 차가 더 많을 수 있습니다. 누구나 쓸 수 있는 충전기만 셌고 아파트 안과 직원 전용은 뺐습니다. 그래서 아파트가 많은 곳은 실제보다 모자라 보일 수 있습니다.")
+        return out(text, "충전기 한 대에 전기차 수", f"{CAR_CREDIT}, {CENTER}", _table(["곳", "한 대에 전기차", "전기차", "충전기"], [(name(k), f"{x['대']:.1f}대", f"{x['차']:,.0f}대", f"{x['충전기']:,.0f}대") for k, x in d.head(30).iterrows()]),
+                   [_bar("충전기 한 대에 전기차 수, 많은 곳부터", "대", [(k.split()[-1], round(x, 1)) for k, x in d["대"].head(10).items()])], ["인구에 비해 충전기가 부족한 지역은?"])
+    if where and not side:
+        at = [(w[0], w[1], list(dict.fromkeys(keys(town)[sorted(w[2])]))) for w in where[:4]]
+        front = "전기차 등록 대수는 구와 시까지만 있어 그곳 전체로 답합니다. " if any(a[1] == "동" for a in at) else ""
+        rows = [(show(k[0]) if len(k) == 1 else w, sum(n.get(x, 0) for x in k)) for w, _, k in at]
+        return out(front + "전기차는 " + ", ".join(f"{k}에 {v:,.0f}대" for k, v in rows) + " 등록되어 있습니다. " + f"전국은 {n.sum():,.0f}대입니다. " + note, "전기차 등록 대수", CAR_CREDIT, [], [], ["전기차 등록 대수에 비해 충전기가 부족한 시군구는?"])
+    v = pick.sort_values(ascending=False)
+    text = (f"{lead or '전국에서 '}전기차가 가장 많은 곳은 {name(v.index[0])}이고, {v.iloc[0]:,.0f}대입니다. " if re.search(WHERE, q) else f"{where[0][0] if side else '전국'}에 등록된 전기차는 {v.sum():,.0f}대입니다. 가장 많은 곳은 {name(v.index[0])}({v.iloc[0]:,.0f}대)입니다. ")
+    text += f"그다음은 {', '.join(f'{name(k)}({x:,.0f}대)' for k, x in v.iloc[1:4].items())}입니다. " + note
+    return out(text, "전기차 등록 대수", CAR_CREDIT, _table(["곳", "전기차"], [(name(k), f"{x:,.0f}대") for k, x in v.head(30).items()]), [_bar("전기차 등록 대수", "대", [(k.split()[-1], int(x)) for k, x in v.head(10).items()])], ["전기차 등록 대수에 비해 충전기가 부족한 시군구는?"])
+
+
+# ── 환율 ──
+
+WON = r"환율|원\s*[/·]?\s*달러|달러\s*(?:값|가격|얼마|시세)"
+WON_CREDIT = "한국무역보험공사 시장평균환율(공공데이터포털)"
+
+
+def won(q, sheet, market, today):
+    if not sheet.get("환율"):
+        return _no(WAIT)
+    s = pd.Series(sheet["환율"]["달"])
+    s.index = pd.PeriodIndex(s.index, freq="M")
+    last = s.index[-1]
+    end = f"환율은 {last.year}년 {last.month}월까지만 있습니다. "
+    line = {"꼴": "선", "제목": "달마다 마지막 날의 원/달러 환율", "단위": "원", "x": [f"{m}-01" for m in s.index], "값": [{"이름": "원/달러", "y": [float(x) for x in s]}]}
+    if re.search(r"코스피|코스닥|증시|주가|주식", q):
+        name = "코스닥" if "코스닥" in q else "코스피"
+        k = (market or {}).get("지수", {}).get(name, {}).get("달마다")
+        if not k:
+            return _no(WAIT)
+        k = pd.Series(k)
+        k.index = pd.PeriodIndex(k.index, freq="M")
+        if pd.Timestamp(today).to_period("M") == k.index[-1]:
+            k = k[:-1]  # 덜 끝난 달
+        d = pd.DataFrame({"주": (k / k.shift() - 1) * 100, "돈": (s / s.shift() - 1) * 100}).loc[k.index[1]:]
+        both = d.dropna()
+        r = both["주"].corr(both["돈"])
+        bad = both.nsmallest(5, "주")
+        up = int((bad["돈"] > 0).sum())
+        text = (f"{eun(name)} 크게 떨어진 달에 원/달러 환율은 {'대체로 올랐습니다' if up >= 4 else '오른 때가 조금 더 많았습니다' if up == 3 else '늘 오르지는 않았습니다'}. {both.index[0].year}년부터 {last.year}년까지 {name}가 가장 많이 떨어진 다섯 달 가운데 {up}번은 환율이 올랐습니다(원화 값이 내렸습니다). ".replace("코스닥가", "코스닥이").replace("코스피는 크게", "코스피가 크게").replace("코스닥은 크게", "코스닥이 크게")
+                + "가장 크게 떨어진 때는 " + ", ".join(f"{t.year}년 {t.month}월({name} {x['주']:.1f}%, 환율 {x['돈']:+.1f}%)" for t, x in bad.head(3).iterrows()) + "입니다. "
+                + f"두 값이 달마다 바뀐 폭의 상관계수는 {r:.2f}이고, {'반대로 움직이는 편입니다' if r < -.3 else '뚜렷한 관계가 없습니다' if abs(r) <= .3 else '함께 움직이는 편입니다'}. ")
+        late = d.loc[last + 1:, "주"]
+        if len(late) and late.min() < bad["주"].max():
+            text += f"{end}{name}가 {abs(late.min()):.1f}% 떨어진 {late.idxmin().year}년 {late.idxmin().month}월의 환율은 넣지 못했습니다. ".replace("코스닥가", "코스닥이")
+        else:
+            text += end
+        text += "달마다 마지막 날의 값으로 계산했습니다."
+        return out(text, f"{name}가 급락한 달의 원/달러 환율".replace("코스닥가", "코스닥이"), f"{WON_CREDIT}, 금융위원회 지수시세정보(한국거래소)", _table(["달", name, "환율"], [(f"{t.year}년 {t.month}월", f"{x['주']:+.1f}%", f"{x['돈']:+.1f}%") for t, x in both.nsmallest(10, "주").iterrows()]), [line], [f"{name} 요즘 어때?"])
+    if re.search(r"엔화|엔\s*환율|유로|위안", q):
+        return _no("환율은 원/달러만 있습니다.") | {"예시": ["2025년 환율은 어땠어?"]}
+    y = re.search(r"(20\d\d)\s*년", q)
+    y = int(y[1]) if y else today.year - 1 if re.search(r"작년|지난해", q) else None
+    if y is None and re.search(r"지금|오늘|요즘|현재|올해|내일|최근", q) or y and (y > last.year or y < s.index[0].year):
+        return _no(f"{end}{'그 뒤의 환율은' if not y or y > last.year else '그해의 환율은'} 자료에 없어 답하지 못합니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
+    v = s[s.index.year == y] if y else s
+    what = f"{y}년" if y else f"{s.index[0].year}년부터 {last.year}년까지"
+    move = v.iloc[-1] - (s[v.index[0] - 1] if v.index[0] - 1 in s.index else v.iloc[0])
+    text = (f"{what} 원/달러 환율은 {abs(move):,.0f}원 {'올랐습니다' if move > 0 else '내렸습니다'}. {'그해' if y else f'{last.year}년'} 마지막 날은 1달러에 {v.iloc[-1]:,.1f}원입니다. 달마다 마지막 날로 보면 가장 높았던 때는 {v.idxmax().year}년 {v.idxmax().month}월({v.max():,.1f}원), "
+            f"가장 낮았던 때는 {v.idxmin().year}년 {v.idxmin().month}월({v.min():,.1f}원)입니다. {end}")
+    return out(text.strip(), f"{what} 원/달러 환율", WON_CREDIT, [], [line | {"x": [f"{m}-01" for m in v.index], "값": [{"이름": "원/달러", "y": [float(x) for x in v]}]}], ["코스피가 급락했을 때 환율은 어땠어?"])
+
+
+# ── 회사마다의 주가 ──
+
+BIG = r"삼성전자|삼전|(?:SK\s*)?하이닉스|현대차|네이버|카카오|LG\S*|포스코|셀트리온|한국전력|한전"
+STOCK = r"주가(?!\s*지수)|주식|종목|수익률|시가\s*총액|시총|상장"
+NICK = {"삼전": "삼성전자", "하이닉스": "SK하이닉스", "네이버": "NAVER", "한전": "한국전력", "카뱅": "카카오뱅크", "포스코": "POSCO홀딩스", "현대자동차": "현대차", "기아차": "기아", "엘지전자": "LG전자", "엘지에너지솔루션": "LG에너지솔루션", "에스케이하이닉스": "SK하이닉스", "한국전력공사": "한국전력"}
+STOCK_ASKS = ["삼성전자랑 SK하이닉스 중에 1년 수익률이 더 높은 건?", "한국전력 주가 어때?", "코스피 요즘 어때?"]
+NO_TIP = "배당은 넣지 않은 값이고, 앞으로 오를지는 이 자료로 알 수 없습니다."
+
+
+def named(q, stocks):
+    """질문이 말한 종목들. 낱말에서 조사를 뗀 것이 이름과 똑같을 때만."""
+    q = re.sub(r"(?i)\bSK\s+(?=하이닉스)", "SK", q)
+    got, up = [], {k.upper(): k for k in stocks}
+    for w in re.findall(r"[^\s,?!/·]+", q):
+        for n in range(len(w), 1, -1):
+            k = up.get(NICK.get(w[:n], w[:n]).upper())
+            if k and re.fullmatch(rf"(?:주가|주식|{PART})*[.]?", w[n:]):
+                got.append(k)
+                break
+    return list(dict.fromkeys(got))
+
+
+def josa(name, a, b):
+    """받침이 있으면 a. 영어 이름은 마지막 글자를 읽는 소리로 가른다."""
+    c = name[-1]
+    return name + (a if "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28 or c.upper() in "LMN" or c == "R" and len(name) < 4 else b)
+
+
+def stock(q, d, power=None):
+    if re.search(r"배당|\bPER\b|\bPBR\b|실적|영업\s*이익|매출|[적흑]자(?!동)|순이익", q):
+        return _no("회사마다의 배당과 실적 자료는 아직 없습니다. 주가가 얼마나 오르내렸는지는 답할 수 있습니다.") | {"예시": STOCK_ASKS}
+    names, all_ = named(q, d["종목"]), d["종목"]
+    n, word = next(((i, w) for pat, i, w in ((r"3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "1달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "3달")) if re.search(pat, q)), (5, "1년"))
+    front = f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. " if re.search(r"올해|작년|지난해|(?:2|4|5|6|10|두|다섯|열)\s*(?:년|달|개월)|20\d\d\s*년|어제|오늘|이번\s*(?:주|달)", q) else ""
+    past = re.search(r"오를까|내릴까|사도|살까|사야|팔까|팔아야|전망|추천|유망|될까|좋을까", q)
+    front = ("앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else "") + front
+    date, credit = f"{d['날']} 종가", d["출처"]
+    blank = "주식 수가 크게 바뀌었거나 그때 상장하지 않아 비교하지 못합니다"
+    if not names:
+        if re.search(rf"(?:제일|가장|젤|많이)\s*(?:많이\s*)?(?:오른|뛴|떨어진|내린|높은|큰|비싼)|(?:수익률|시가\s*총액|시총)\S*\s*(?:상위|순위|높은|큰|1위)", q):
+            top = list(all_.items())[:100]
+            size = bool(re.search(r"시가\s*총액|시총|큰", q))
+            down = bool(re.search(r"떨어진|내린|낮은", q))
+            v = top if size else sorted((x for x in top if x[1][n] is not None), key=lambda x: x[1][n], reverse=not down)
+            say = (lambda x: f"{x[1][2] / 1e4:,.0f}조 원") if size else (lambda x: f"{x[1][n]:+.1f}%")
+            text = (f"{'시가총액이 가장 큰 회사는' if size else f'시가총액 100위 안에서 {word} 사이 가장 많이 ' + ('떨어진' if down else '오른') + ' 종목은'} {v[0][0]}입니다({say(v[0])}). 그다음은 {', '.join(f'{k}({say((k, x))})' for k, x in v[1:5])}입니다({date} 기준). "
+                    + ("" if size else "지난 기록을 줄 세운 것이고, 사라는 뜻이 아닙니다. " + NO_TIP))
+            return out(front + text, "시가총액 순위" if size else f"시가총액 100위 안의 {word} 변화", credit, _table(["종목", "종가", "1달", "1년", "3년"], [(k, f"{x[1]:,}원", *(f"{x[i]:+.1f}%" if x[i] is not None else "-" for i in (3, 5, 6))) for k, x in v[:20]]),
+                       [_bar("시가총액" if size else f"{word} 사이 변화", "조 원" if size else "%", [(k, round(x[2] / 1e4) if size else x[n]) for k, x in v[:10]])], STOCK_ASKS[:2])
+        if re.search(BIG, q) or re.search(r"회사|기업|종목", q) and re.search(r"주가|수익률", q):
+            return _no("그 회사의 주가를 찾지 못했습니다. 상장된 이름을 그대로 적어 주세요.") | {"예시": STOCK_ASKS}
+        return None
+    table = _table(["종목", "종가", "1달", "3달", "1년", "3년"], [(k, f"{all_[k][1]:,}원", *(f"{x:+.1f}%" if x is not None else "-" for x in all_[k][3:7])) for k in names])
+    if len(names) > 1:
+        v = sorted((k for k in names if all_[k][n] is not None), key=lambda k: -all_[k][n])
+        lost = [k for k in names if all_[k][n] is None]
+        if not v:
+            return _no(f"{', '.join(names)}: {word} 사이에 {blank}.")
+        head = f"{word} 수익률이 더 높은 종목은 {v[0]}입니다. " if len(v) > 1 else ""
+        text = head + f"{date}를 {word} 전과 비교하면 " + ", ".join(f"{josa(k, '은', '는')} {all_[k][n]:+.1f}%" for k in v) + "입니다. " + (f"{josa(', '.join(lost), '은', '는')} {blank}. " if lost else "")
+        return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
+    k = names[0]
+    x = all_[k]
+    parts = [f"{w} 사이 {v:+.1f}%" for w, v in zip(("1달", "3달", "1년", "3년"), x[3:7]) if v is not None]
+    if x[n] is not None:
+        text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + (f"다른 기간으로는 {', '.join(p for p in parts if not p.startswith(word + ' '))}입니다. " if len(parts) > 1 else "")
+    else:
+        text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + (f"{', '.join(parts)}입니다. " if parts else "")
+    text += f"시가총액은 {x[2] / 1e4:,.1f}조 원입니다. " if x[2] >= 1e4 else f"시가총액은 {x[2]:,}억 원입니다. "
+    return out(front + text + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
+
+
+def power_stock(data, d):
+    """전력수요가 늘 때 한국전력의 주가. 증시 전체가 오르내린 몫은 뺀다."""
+    k = pd.Series(((data.money or {}).get("market") or {}).get("지수", {}).get("코스피", {}).get("달마다") or {}, dtype=float)
+    got = {n: pd.Series(v, dtype=float) for n, v in d.get("발전", {}).items() if len(v) > 24}
+    if len(k) < 24 or "한국전력" not in got:
+        return _no(WAIT)
+    for s in (k, *got.values()):
+        s.index = pd.PeriodIndex(s.index, freq="M")
+    kospi = (k / k.shift() - 1) * 100
+    x = data.demand.dropna()
+    m = x.groupby(x.index.to_period("M")).agg(["mean", "count"])
+    m = m.loc[m["count"] > .95 * m.index.days_in_month * 24, "mean"]
+    grow = pd.Series({t: (m[t] / m[t - 12] - 1) * 100 for t in m.index if t - 12 in m.index})
+    rows, d2 = [], None
+    for n, s in got.items():
+        j = pd.DataFrame({"수요": grow, "주가": s - kospi}).dropna()
+        if len(j) >= 24:
+            rows.append((n, j["수요"].corr(j["주가"]), len(j)))
+            d2 = j if n == "한국전력" else d2
+    if d2 is None:
+        return _no(WAIT)
+    r, n = rows[0][1], rows[0][2]
+    real = abs(r) * (n - 1) ** .5 > 2
+    half = d2["수요"] > d2["수요"].median()
+    text = ("전력수요가 늘어난 달이라고 한국전력 주가가 더 오르지는 않았습니다. " if not real or r < 0 else "전력수요가 늘어난 달에 한국전력 주가도 더 오르는 편이었습니다. ") + (
+        f"{d2.index[0].year}년 {d2.index[0].month}월부터 {n}달을 보면, 한 해 전보다 수요가 많이 는 달의 한국전력은 코스피보다 {d2.loc[half, '주가'].mean():+.1f}%p, 적게 늘거나 준 달은 {d2.loc[~half, '주가'].mean():+.1f}%p 움직였습니다(한 달 평균). 두 값의 상관계수는 {r:.2f}이고, "
+        f"{'우연히 나올 수 있는 크기입니다' if not real else '우연으로 보기는 어려운 크기입니다'}. "
+        + "".join(f"{josa(k, '은', '는')} {v:.2f}입니다. " for k, v, _ in rows[1:])
+        + "발전 공기업 여섯 곳은 상장하지 않은 한국전력의 자회사라 한국전력으로 봤습니다. 한국전력의 이익은 수요보다 전기요금과 연료비에 크게 달려 있다고 알려져 있습니다. 이 설명은 여기 자료로 확인한 것은 아닙니다. 투자 판단의 근거로 쓰기에는 모자란 분석입니다.")
+    return out(text, "전력수요가 는 폭과 한국전력 주가", f"한국전력거래소, {d['출처']}", _table(["회사", "상관계수", "달 수"], [(k, f"{v:.2f}", f"{c}달") for k, v, c in rows]),
+               [{"꼴": "점", "제목": "전력수요가 는 폭과 한국전력 주가(코스피와의 차이)", "단위": "%p", "x단위": "%", "x": [round(v, 1) for v in d2["수요"]], "값": [{"이름": "한 달", "y": [round(v, 1) for v in d2["주가"]]}], "이름표": [f"{t.year}년 {t.month}월" for t in d2.index]}], ["한국전력 주가 어때?", "전력수요가 늘면 도매가격도 올라?"])
+
+
+def reply(q, data, today):
+    if data.live is None:
+        return None
+    town, power = data.town, re.search(r"전력\s*수요|전력|전기\s*(?:수요|사용)|SMP|smp|도매", re.sub(r"한국전력(?:공사)?", "", q))
+    home = re.search(r"집값|아파트|전세|월세|부동산|매매", q)
+    if re.search(r"(?:발전|전력|에너지)\s*(?:회사|기업|주|사)|전력주|한국전력|한전", q) and re.search(r"주가|주식|수익", q) and power and re.search(r"수요|사용", q):
+        d = data.live.get(STOCKS)
+        return power_stock(data, d) if d else _no(WAIT)
+    if re.search(WON, q) and not power and not home:
+        s = data.live.get(SHEET)
+        return won(q, s, (data.money or {}).get("market"), today) if s else _no(WAIT)
+    if (re.search(BIG, q) and not re.search(r"매장|지점|근처|맵|지도|몇\s*곳|전기|요금|채용|취업|면접|연봉|본사|서비스|제품|고객", q) or re.search(STOCK, q)) and not re.search(r"코스피|코스닥|증시|주가\s*지수", q) and not power and not home:
+        d = data.live.get(STOCKS)
+        return stock(q, d) if d else _no(WAIT) if re.search(BIG, q) else None
+    if town is None or home or power or re.search(r"수요", q) or re.search(r"투자|재테크", q):
+        return None
+    for pat, f in ((AIR, lambda s: air(q, town, s, today)), (CRIME, lambda s: crime(q, town, s)), (DENSE, lambda s: density(q, town, s)), (EMERGENCY, lambda s: emergency(q, town, s)), (CAR, lambda s: cars(q, town, s, data.live))):
+        if re.search(pat, q) and not (pat == DENSE and re.search(SHOP, q)) and not (pat == CRIME and re.search(r"전기", q)):
+            s = data.live.get(SHEET)
+            return f(s) if s else _no(WAIT)
+    return None

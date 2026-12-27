@@ -12,6 +12,7 @@ from analyst.ask import live, topic, town, web
 from part5_money import realty
 from tests.test_ask_money import money
 from tests.test_ask_page import TODAY, full
+from tests.test_facts import STOCKS, sheet
 from tests.test_live import FILES
 from tests.test_live import T as NOW
 from tests.test_town import DONGS
@@ -30,6 +31,8 @@ class TopicTest(unittest.TestCase):
             cls.data.live.put(k, json.dumps(v))
         for k in ("parking.json", "library.json", "office.json", "airport.json", "bike.json"):
             cls.data.live.put(k, "")
+        cls.data.live.put("ask/facts.json", json.dumps(sheet(cls.data.town)))
+        cls.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))
         cls.real, web.now_kst = web.now_kst, lambda: NOW
 
     @classmethod
@@ -80,11 +83,9 @@ class TopicTest(unittest.TestCase):
         self.assertNotIn("관측 지점이 없어", self.ask("내일 서울 비 와?")["답"])
 
     def test_missing_data_is_named(self):
-        self.check(False, ("인천에서 응급실 가기 어려운 지역", "응급실이 어디 있고"), ("출산율이 어떻게 변했어?", "출산율과 혼인"), ("우리 구 복지 예산 적절해?", "예산 자료는 없습니다"), ("대학별 취업률 비교해 줘", "취업률"),
-                   ("범죄율이랑 인구밀도 관계", "범죄 자료와 면적 자료가 없어"), ("삼성전자랑 하이닉스 중에 뭐가 더 올랐어?", "「삼성전자」 같은 종목"), ("배당 많이 주는 회사", "배당은 자료에 없어"),
-                   ("전력수요 늘면 발전회사 주가도 올라?", "발전회사마다의 주가"), ("지금 송도에 사람 많이 몰려?", "실시간 인구는 서울시가"), ("지금 부평역 사람 많아?", "실시간 인구는 서울시가"))
-        for q, no in (("삼성전자 공장 전력 사용", "종목"), ("코스피랑 전력수요 관계 있어?", "발전회사")):
-            self.assertNotIn(no, self.ask(q)["답"], q)
+        self.check(False, ("출산율이 어떻게 변했어?", "출산율과 혼인"), ("우리 구 복지 예산 적절해?", "예산 자료는 없습니다"), ("대학별 취업률 비교해 줘", "취업률"),
+                   ("배당 많이 주는 회사", "배당과 실적 자료는 아직 없습니다"),
+                   ("지금 송도에 사람 많이 몰려?", "실시간 인구는 서울시가"), ("지금 부평역 사람 많아?", "실시간 인구는 서울시가"))
 
     def test_offered_questions_are_answered(self):
         """「대신 이것은 답할 수 있습니다」라고 내민 질문은 정말 답이 나와야 한다."""
@@ -99,7 +100,6 @@ class TopicTest(unittest.TestCase):
         people = sum(d[4] for d in DONGS if d[2] == "부평구")
         self.assertTrue(r["됨"], r["답"])
         self.assertIn(f"인천 부평구입니다. 충전기 한 대에 주민 {people:,}명꼴", r["답"])
-        self.assertIn("전기차가 몇 대 등록됐는지는 자료에 없어", self.ask("전기차 등록 대수 대비 충전기 부족한 시군구")["답"])
 
     def test_power_and_price(self):
         self.check(True, ("이번 겨울 전력수요 제일 높을 때가 언제쯤일까?", "겨울"))

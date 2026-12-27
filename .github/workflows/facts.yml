@@ -1,0 +1,53 @@
+# 미세먼지 · 범죄 · 면적 · 인천 응급실 · 전기차 등록 대수 · 환율을 작은 표로 줄여 data 브랜치 ask/facts.json에 낸다(facts/build.py, 질문 화면이 읽음).
+# 모두 포털에서 신청 없이 받는 파일이고 한 해나 한 분기에 한 번 바뀐다. 새 판이 나왔는지만 매주 보고, 바뀐 것만 다시 받는다.
+# 포털에 안 닿는 실행 기계가 있어 두 날에 걸쳐 본다. 못 받은 자료는 지난번 것이 그대로 남는다.
+
+name: facts
+
+on:
+  schedule:
+    - cron: "40 19 * * 2,5"  # 수 · 토 04:40 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: facts
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas
+
+      - name: 받아서 줄이기
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:ask/facts.json > old.json 2>/dev/null || rm -f old.json
+          python -m facts.build --old old.json --out facts.json
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('facts.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../facts.json ask/facts.json && git add ask/facts.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "facts: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
