@@ -113,6 +113,11 @@ class Departure(unittest.TestCase):
         self.assertIn("운영 시간은 17:00부터 19:00까지", say("인천공항 2터미널 2번 출국장 얼마나 기다려?"))
         self.assertIn("4번 출국장이 없습니다", say("인천공항 2터미널 4번 출국장 얼마나 기다려?"))
 
+    def test_missing_gate_is_said(self):
+        files = FILES | {"airport.json": {"때": AT, "곳": FILES["airport.json"]["곳"] + [[1, 5, "동편", None, "05:00~22:00"]]}}
+        self.assertIn("1터미널 5번 출국장은 열려 있지만 지금 값이 들어오지 않아 뺐습니다", say("인천공항 출국장 얼마나 기다려?", files=files))
+        self.assertIn("5번 출국장은 열려 있지만", say("인천공항 1터미널 5번 출국장 얼마나 기다려?", files=files))
+
     def test_not_in_the_data(self):
         self.assertIn("인천공항만", say("김포공항 보안검색 줄 길어?"))
         self.assertIn("지금 값만", say("인천공항 몇 시에 가야 안 붐벼?"))
