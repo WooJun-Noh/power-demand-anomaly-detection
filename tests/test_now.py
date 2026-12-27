@@ -196,6 +196,8 @@ class Spare(unittest.TestCase):
             return {"terminal": term, "gateId": k, "waitTime": wait, "waitLength": "9", "occurtime": told, "operatingTime": hours}
         self.put("departure_queue", T - timedelta(minutes=5), gate("T1", "DG3_E", "60+"), gate("T1", "DG1_W", "6", " "), gate("T2", "DG1_A", "15"), gate("T2", "DG1_B", "15", told="20261227120000"), gate("T2", "DG1_C", ""))
         self.assertEqual(self.build()["departure_queue"]["곳"], [[1, 1, "서편", 6, ""], [1, 3, "동편", 60, "05:00~22:00"], [2, 1, "A", 15, "05:00~22:00"]])
+        self.put("departure_queue", T, gate("T2", "DG1_A", "9", told="20261227155900"))  # 한 회차에 1터미널이 통째로 빠졌다
+        self.assertEqual(self.build()["departure_queue"]["곳"], [[1, 1, "서편", None, ""], [1, 3, "동편", None, "05:00~22:00"], [2, 1, "A", 9, "05:00~22:00"]])
 
     def test_only_bikes_that_move(self):
         def rack(k, n, name="108. 서교동 사거리", lat="37.5527"):

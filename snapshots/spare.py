@@ -172,19 +172,20 @@ def office(rows, names, now):
 LANE = {"E": "동편", "W": "서편"}
 
 
-def gates(rows, now):
-    """[[터미널, 출국장, 줄, 기다리는 분, 운영 시간], …]. 「60+」는 60으로 적는다. 사람 수는 2터미널이 줄마다 같은 수를 보내 뜻이 분명하지 않아 내지 않는다."""
-    out, bare = [], now.replace(tzinfo=None)
-    for r in rows:
+def gates(rounds, now):
+    """[[터미널, 출국장, 줄, 기다리는 분, 운영 시간], …]. 출국장 몇 곳이 한두 회차씩 빠져서 온다. 앞 회차에 있던 곳이 빠졌으면 기다리는 분을 비워 두어, 없는 곳처럼 보이지 않게 한다. 「60+」는 60으로 적는다. 사람 수는 2터미널이 줄마다 같은 수를 보내 뜻이 분명하지 않아 내지 않는다."""
+    out, bare = {}, now.replace(tzinfo=None)
+    for i, r in ((i, r) for i, (_, rows) in enumerate(reversed(rounds)) for r in rows):
         at, wait = re.fullmatch(r"DG(\d)_([A-Z])", str(r.get("gateId"))), number(str(r.get("waitTime")).rstrip("+"))
         try:
             t = datetime.strptime(str(r.get("occurtime")), "%Y%m%d%H%M%S")
         except ValueError:
             continue
-        if at and wait is not None and 0 <= wait <= 600 and bare - t <= timedelta(hours=1):
+        if at and wait is not None and 0 <= wait <= 600 and bare - t <= timedelta(hours=1 + i):  # 앞 회차는 두 시간 안의 것만 온다
             hours = tidy(r.get("operatingTime"))
-            out.append([int(r["terminal"][1]), int(at[1]), LANE.get(at[2], at[2]), wait, hours if re.fullmatch(r"\d\d:\d\d~\d\d:\d\d", hours) else ""])
-    return sorted(out)
+            key = (int(r["terminal"][1]), int(at[1]), LANE.get(at[2], at[2]))
+            out.setdefault(key, [*key, None if i else wait, hours if re.fullmatch(r"\d\d:\d\d~\d\d:\d\d", hours) else ""])
+    return [out[k] for k in sorted(out)]
 
 
 # ── 공영자전거 ───────────────────────────────────────────────────
@@ -263,7 +264,7 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
             continue
         at, rows = rounds[-1]
         got = {"parking": lambda: parking(rows, m["값"], names, now, dong, near, spot), "library_seat": lambda: library(rows, m["값"], names, now), "office_queue": lambda: office(rows, names, now),
-               "departure_queue": lambda: gates(rows, now), "bike": lambda: bikes(rows, m["값"], names, at, near, spot)}[name]()
+               "departure_queue": lambda: gates(rounds, now), "bike": lambda: bikes(rows, m["값"], names, at, near, spot)}[name]()
         write(out / file, {"때": at.isoformat(timespec="seconds"), **(got if isinstance(got, dict) else {"곳": got})})
         done[name] = len(got["창구"] if isinstance(got, dict) else got)
     write(out / MEMO, memo)

@@ -361,7 +361,7 @@ def lanes(rows, now):
     """{터미널: {연 출국장: [(줄, 분), …]}}"""
     out = {}
     for term, gate, lane, wait, hours in rows:
-        if opened(hours, now):
+        if wait is not None and opened(hours, now):
             out.setdefault(term, {}).setdefault(gate, []).append((lane, wait))
     return out
 
@@ -394,6 +394,9 @@ def departure(q, files, now):
             return _no(f"인천공항 {f'{term}터미널' if term else ''}에는 {want}번 출국장이 없습니다. 1터미널은 1번부터 6번까지, 2터미널은 1번과 2번이 있습니다.".replace("  ", " ").replace("공항 에", "공항에"))
         return _no(f"인천공항 {f'{term}터미널 ' if term else ''}출국장의 지금 값이 들어오지 않고 있습니다. 잠시 뒤에 다시 물어봐 주세요.")
     v = lanes(rows, now)
+    mute = sorted({(r[0], r[1]) for r in rows if r[3] is None and opened(r[4], now)} - {(a, g) for a in v for g in v[a]})
+    if not v and mute:
+        return _no(f"인천공항 {mute[0][0]}터미널 {mute[0][1]}번 출국장은 열려 있지만 지금 값이 들어오지 않고 있습니다. 잠시 뒤에 다시 물어봐 주세요.")
     if not v:
         hours = sorted({r[4] for r in rows if r[4]})
         name = f"인천공항 {f'{rows[0][0]}터미널 ' if len({r[0] for r in rows}) == 1 else ''}{f'{want}번 ' if want else ''}출국장"
@@ -425,6 +428,9 @@ def departure(q, files, now):
     else:
         text = f"인천공항 출국장은 지금 1터미널에서 {minutes([w for x, _, ws in every if x == 1 for w in ws])}, 2터미널에서 {minutes([w for x, _, ws in every if x == 2 for w in ws])}을 기다립니다{stamp}.".replace("이상을", "이상")
     text += " " + " ".join(parts)
+    mute = [x for x in mute if x[0] in v]
+    if mute:
+        text += f" {', '.join(f'{a}터미널 {g}번' for a, g in mute)} 출국장은 열려 있지만 지금 값이 들어오지 않아 뺐습니다."
     gone = {1, 2} - set(v) if not term else set()
     if gone and not want:
         text += f" {gone.pop()}터미널 값은 지금 들어오지 않고 있습니다."
@@ -505,7 +511,7 @@ def bike(q, files, now):
         text += f"{a.full(r[0], r[1])} {r[2]}의 「{r[3]}」 대여소에는 " + (f"지금 자전거가 {r[4]:,}대 남아 있습니다{stamp}." if r[4] else f"지금 남은 자전거가 없습니다{stamp}.")
     elif n:
         text += (f"{where} 대여소 가운데 지금 자전거가 남은 곳은 {n:,}곳이고" if pick else f"{where}에는 지금 자전거가 남은 대여소가 {n:,}곳 있고") + f", 남은 자전거는 모두 {bikes:,}대입니다{stamp}."
-        text += " " + ", ".join(f"「{name(r)}」에 {r[4]:,}대" for r in v[:3] if r[4]) + ("가 있습니다." if n < 3 else "가 있어 가장 많습니다.")
+        text += " " + ", ".join(f"「{name(r)}」에 {r[4]:,}대" for r in v[:3] if r[4]) + ("가 있습니다." if n <= 3 else "가 있어 가장 많습니다.")
         if len(v) > n:
             text += f" {len(v) - n:,}곳에는 남은 자전거가 없습니다."
     else:
