@@ -470,6 +470,45 @@ class AskedTest(unittest.TestCase):
             self.assertIn(mm, r["한줄"], q)
             self.assertIn("6월 19일~7월 26일로 답합니다", r["알림"], q)
 
+    def test_two_weekdays_mean_every_week(self):
+        """「월요일이 일요일보다」를 지난주의 두 날짜로 답하지 않는다. 일요일만 10% 낮은 자료면 11.1%가 나와야 한다."""
+        s = pd.Series(60000.0, index=pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h"))
+        s[s.index.dayofweek == 6] = 54000.0
+        s[s.index.hour == 12] *= .9
+        d = replace(self.data, demand=s, smp=pd.DataFrame({"SMP": 100.0 + 5 * (s.index.dayofweek == 4), "예측수요": s}, index=s.index))
+        for q in ("월요일이 일요일보다 전기 많이 써?", "일요일보다 월요일에 전기 더 많이 쓰나", "월요일이랑 일요일 전기 비교"):
+            self.assertTrue(web.reply(q, d, TODAY)["한줄"].startswith("월요일에는 일요일보다 전기를 평균 11.1%"), q)
+        self.assertIn("금요일 도매가격(SMP)은 토요일보다 평균 5.0원/kWh 비쌉니다", web.reply("금요일이 토요일보다 도매가격 비싸?", d, TODAY)["한줄"])
+        self.assertNotIn("하루 평균은", web.reply("지난주 월요일이랑 일요일 전기 비교", d, TODAY)["답"])  # 날짜를 말한 것이다
+        r = web.reply("점심시간에 전기 줄어들어?", d, TODAY)
+        self.assertIn("앞뒤 시간보다 전기를 평균 10.0% 덜 씁니다", r["한줄"])
+        self.assertEqual(24, len(r["그래프"][0]["x"]))
+
+    def test_part_of_a_past_day_is_over(self):
+        for q in ("작년 7월 1일 새벽에 전기 얼마나 썼어", "작년 7월 1일 점심시간에 전기 얼마나 썼어"):
+            r = self.answer(q)
+            self.assertIn("전기는 평균", r["한줄"], q)
+            self.assertNotIn("가장 최근 값", r["답"], q)
+
+    def test_when_was_the_record(self):
+        self.assertIn("가장 많이 쓴 때는", self.answer("최대수요 기록 언제 깨졌어")["한줄"])
+
+    def test_gap_of_a_day(self):
+        days = pd.date_range("2025-01-01", "2026-12-25")
+        w = pd.DataFrame({"기온": 10.0, "일조": 5.0, "최저": 5.0, "최고": 15.0}, index=days)
+        w.loc["2025-04-16", ["최저", "최고"]] = [2.0, 22.0]
+        w.loc["2026-04-25", ["최저", "최고"]] = [1.0, 22.0]
+        d = replace(self.data, weather=w)
+        self.assertIn("가장 컸던 날은 2025년 4월 16일(20.0°C)", web.reply("작년에 일교차 제일 컸던 날은", d, TODAY)["한줄"])
+        self.assertIn("가장 컸던 날은 2026년 4월 25일(21.0°C)", web.reply("일교차 제일 큰 날", d, TODAY)["한줄"])
+        self.assertIn("서울 일교차는 17.0°C였습니다", self.answer("어제 서울 일교차 얼마나 났어")["한줄"])
+        r = self.answer("이번 주 일교차 커?", date(2026, 12, 26))
+        self.assertIn("일교차가 가장 클 날은", r["한줄"])
+        self.assertTrue(all(v["점선"] for g in r["그래프"] for v in g["값"]))
+
+    def test_going_on_a_trip(self):
+        self.assertIn("부산", self.answer("부산 놀러가는데 이번주 날씨 어때")["답"])
+
 
 if __name__ == "__main__":
     unittest.main()

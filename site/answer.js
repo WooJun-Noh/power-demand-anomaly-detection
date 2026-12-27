@@ -35,21 +35,24 @@ const now = () => {
   return live.then(d => fresh(d) ? d : null);
 };
 
-let worker = null, dead = false, seq = 0, made = "", stage = 0, step = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
-const jobs = new Map(), watchers = [];
-const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 보세요.", "예시": [] };
+const FIRST = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
+let worker = null, tries = 0, seq = 0, made = "", stage = 0, step = FIRST;
+const jobs = new Map(), watchers = [];  // jobs: 번호 → { q: 질문, done: 답을 받을 함수 }
+const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인터넷 연결을 확인하고 다시 물어봐 주세요.", "예시": [] };
 
-/* 계산 도구를 받기 시작한다. 질문 칸을 누르면 미리 불러, 적는 동안 기다림을 줄인다 */
+/* 계산 도구를 받기 시작한다. 질문 칸을 누르면 미리 불러, 적는 동안 기다림을 줄인다. 기다리던 질문이 있으면 함께 넘긴다 */
 function warm() {
   if (worker) return;
-  worker = new Worker(WORKER);
-  worker.onerror = () => fail();
-  worker.onmessage = ({ data: m }) => {
+  const w = worker = new Worker(WORKER);
+  w.onerror = () => w === worker && fail();
+  w.onmessage = ({ data: m }) => {
+    if (w !== worker) return;
     if (m.step) { step = m.step; stage = 1; waits(); }
-    if (m.ready) { made = m.ready["만든 시각"]; step = "계산하고 있습니다."; stage = 2; waits(); watchers.forEach(f => f(m.ready)); }
+    if (m.ready) { tries = 0; made = m.ready["만든 시각"]; step = "계산하고 있습니다."; stage = 2; waits(); watchers.forEach(f => f(m.ready)); }
     if (m.dead) fail();
-    if (m.id) { jobs.get(m.id)(m.r); jobs.delete(m.id); }
+    if (m.id) { jobs.get(m.id).done(m.r); jobs.delete(m.id); }
   };
+  jobs.forEach((j, id) => w.postMessage({ id, q: j.q }));
 }
 /* 기다리는 화면. 처음 한 번은 계산 도구와 자료를 받느라 오래 걸리므로 어디까지 왔는지 보인다 */
 const STEPS = ["도구 받기", "자료 읽기", "계산하기"];
@@ -66,7 +69,20 @@ function marked(s) {
   const m = PERCENT.exec(s) || COUNT.exec(s);
   return m ? `${esc(s.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(s.slice(m.index + m[0].length))}` : esc(s);
 }
-function fail() { dead = true; jobs.forEach(f => f(DEAD)); jobs.clear(); }
+/* 도구를 받다가 끊기면 두 번까지 저절로 다시 받는다. 그래도 안 되면 알리고, 다음 질문 때 처음부터 다시 받는다 */
+function fail() {
+  worker.terminate();
+  worker = null; stage = 0;
+  if (++tries < 3) {
+    step = "연결이 끊겨 다시 받고 있습니다.";
+    waits();
+    setTimeout(warm, 1500 * tries);
+    return;
+  }
+  tries = 0; step = FIRST;
+  jobs.forEach(j => j.done(DEAD));
+  jobs.clear();
+}
 
 /* 질문 → [답, 자료를 모은 시각] */
 async function reply(q) {
@@ -76,13 +92,16 @@ async function reply(q) {
   }
   const d = await ready, hit = d && d["날"] === today() && d.at.get(same(q));
   if (hit) return [hit, d["만든 시각"]];
-  if (dead) return [DEAD, ""];
-  warm();
   const id = ++seq;
-  const r = await new Promise(done => { jobs.set(id, done); worker.postMessage({ id, q }); });
+  const r = await new Promise(done => {
+    jobs.set(id, { q, done });
+    if (worker) worker.postMessage({ id, q }); else warm();
+  });
   return [r, made];
 }
 
+// 지역을 말하지 않아 인천으로 읽었거나 같은 이름 가운데 하나를 골랐다는 알림. 물은 것에는 답했으므로 질문을 보내 달라고 하지 않는다
+const PICKED = /[^.]*(?:이름이 없어|같은 이름이|이름을 넣어)[^.]*\.\s*/g;
 /* 답하지 못했을 때, 그 질문을 보낼 수 있게 한다. 누르기 전에는 아무것도 보내지 않는다. 받는 곳이 열려 있지 않으면 나오지 않는다 */
 const sent = new Set();
 let place = null;
@@ -134,7 +153,7 @@ async function show(box, q, again, beside = []) {
     }
   }
   if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
-  if (r !== DEAD && (no || r["알림"])) offer(box, q);
+  if (r !== DEAD && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, q);
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
 }
 

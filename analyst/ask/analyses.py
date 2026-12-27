@@ -67,7 +67,7 @@ def summary(data, a, b, **_):
     if s.empty:
         return None, [f"{a}~{b}에는 수요 자료가 없습니다."]
     f = _stats(s) | {"마지막 시각": f"{s.index[-1]:%Y-%m-%d %H}시", "마지막 값": round(s.iloc[-1])}
-    if a == b and s.index[-1].hour < 23:  # 아직 다 지나지 않은 날은 지금까지가 많은 편인지 한 주 전 같은 시각들과 견준다
+    if a == b and s.index[-1].hour < data.demand.index.hour.max():  # 하루의 한때만 남긴 자료(only_part)면 그때까지가 다 찬 것이다. 아직 다 지나지 않은 날은 지금까지가 많은 편인지 한 주 전 같은 시각들과 견준다
         before = data.demand.reindex(s.index - pd.Timedelta(days=7)).to_numpy()
         both = ~np.isnan(before)
         if s.index[-1] == data.demand.last_valid_index():  # 하루가 덜 지난 것이지 자료가 빈 것이 아니다
@@ -79,7 +79,7 @@ def summary(data, a, b, **_):
         shift = 7 if days <= 7 else 364 if days <= 100 else 0
         before = data.demand.reindex(s.index - pd.Timedelta(days=shift)).to_numpy() if shift else np.array([np.nan])
         both = ~np.isnan(before)
-        if both.sum() >= 8 * days:  # 하루에 여덟 시간꼴은 겹쳐야 견준다
+        if both.sum() >= min(8, data.demand.index.hour.nunique()) * days:  # 하루에 여덟 시간꼴은 겹쳐야 견준다. 「저녁」처럼 네 시간뿐인 때는 그 시간이 다 있어야 한다
             f["견줌"] = {"때": "일주일 전 같은 요일" if shift == 7 else "1년 전 같은 때", "차이(%)": round((s[both].sum() / before[both].sum() - 1) * 100, 1)}
     wk, we, red = _week_and_end(s)
     if len(wk):
