@@ -110,6 +110,8 @@ jobs:
           git -C now remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git -C now fetch -q --depth 1 origin now; then git -C now checkout -q --detach FETCH_HEAD; fi
           python3 -m snapshots.now --root live --out now
+          # 「지금」 질문의 답을 미리 셈한다. 못 해도 값은 내고, 화면이 직접 셈한다
+          (pip install -q pandas holidays && python3 -m analyst.ask.ready --now now) || echo "::warning::지금 답을 미리 셈하지 못함"
           cd now
           git checkout -q --orphan next
           git add -A

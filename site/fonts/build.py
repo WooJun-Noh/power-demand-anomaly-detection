@@ -21,7 +21,7 @@ ROOT = HERE.parents[1]
 
 def used():
     """화면과 답 문장을 만드는 코드에 나오는 글자."""
-    files = [ROOT / "index.html", *(ROOT / "site").glob("*.html"), *(ROOT / "site").glob("*.js"), *(ROOT / "analyst").rglob("*.py")]
+    files = [ROOT / "index.html", *(ROOT / "site").glob("*.html"), *(ROOT / "site").glob("*.js"), *(ROOT / "analyst").rglob("*.py"), ROOT / "snapshots" / "sources.py"]  # 마지막은 서울 121곳의 이름
     return {ord(c) for f in files for c in f.read_text(encoding="utf-8")}
 
 

@@ -69,7 +69,7 @@ class PageTest(unittest.TestCase):
         out = ready.build(d, datetime(2026, 12, 26, 21, 0))
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
-        for q in (q for qs in ready.QUESTIONS.values() for q in qs):
+        for q in (q for topic, qs in ready.QUESTIONS.items() if topic != "지금" for q in qs):  # 「지금」은 test_live에서 본다
             self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도", q), q)  # 이것들은 시험 자료에 없다. 뒤의 둘은 test_match에서 본다
 
     def test_answer_is_cut_into_pieces(self):

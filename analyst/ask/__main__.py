@@ -9,6 +9,7 @@ DATA_GO_KR_KEY가 있으면 계획한 기간에 저장소에 없는 날(SMP · �
 
 import argparse
 import re
+import urllib.request
 from pathlib import Path
 
 from ..sources.base import now_kst, service_key
@@ -21,7 +22,22 @@ from .money import reply as money_reply
 from .town import reply as town_reply
 from .narrator import ClaudeNarrator, TemplateNarrator
 from .planner import ClaudePlanner, StubPlanner, check, no_data
+from .live import BASE, Files, Missing, reply as live_reply
 from .talk import reply as talk_reply
+
+
+def now_reply(question):
+    """지금 붐비는지, 빈 충전기가 있는지. 필요한 파일만 공개 now 브랜치에서 받는다."""
+    files = Files()
+    while True:
+        try:
+            return live_reply(question, files, now_kst())
+        except Missing as need:
+            try:
+                with urllib.request.urlopen(BASE + need.args[0], timeout=30) as r:
+                    files.put(need.args[0], r.read().decode())
+            except OSError:
+                files.put(need.args[0], "")
 
 
 def answer(question, data, today, cl=None, fetcher=None):
@@ -29,7 +45,7 @@ def answer(question, data, today, cl=None, fetcher=None):
 
     fetcher(plan, data) → (새 Data 또는 None, 메모 목록): 계획한 기간에 빠진 자료를 받아 오는 단계(없으면 건너뜀).
     """
-    m = talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
+    m = now_reply(question) or talk_reply(question, data, today) or town_reply(question, data.town) or money_reply(question, data.money)
     if m:
         lines = [f"# 질문: {question}", "", f"_{now_kst():%Y-%m-%d %H:%M} KST_", "", "## 답", "",
                  m["답"] if m["됨"] else f"지금 있는 자료로는 답할 수 없습니다. {m['답']}", ""]

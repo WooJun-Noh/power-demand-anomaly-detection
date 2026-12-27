@@ -1,10 +1,11 @@
 "use strict";
 /* 저장소의 파이썬을 그대로 받아 브라우저 안에서 셈한다. 화면이 멈추지 않게 따로 돈다. 적은 질문은 어디로도 보내지 않는다 */
 const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/";
+const LIVE = DATA.replace(/data\/$/, "now/");  // 지금 붐비는 정도와 충전기 상태. 물을 때마다 새로 받는다
 // 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
   "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
-  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/spots.py", "analyst/ask/talk.py", "analyst/ask/town.py",
+  "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/spots.py", "analyst/ask/talk.py", "analyst/ask/town.py",
   "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
   "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/weather_2025.csv",
@@ -39,7 +40,7 @@ async function boot() {
   const start = py.runPython("web.start"), cover = start(text, nation, market, await places);
   start.destroy();
   postMessage({ ready: { "만든 시각": text ? JSON.parse(text)["만든 시각"] : "", "기간": cover.split("\n") } });
-  return py.runPython("web.ask");
+  return Object.fromEntries(["ask", "give", "again"].map(k => [k, py.runPython("web." + k)]));
 }
 
 const ask = boot();
@@ -48,7 +49,16 @@ onmessage = async e => {
   const f = await ask.catch(() => null);
   if (!f) return;
   let r;
-  try { r = JSON.parse(f(e.data.q)); }
+  try {
+    r = JSON.parse(f.ask(e.data.q));
+    // 받는 것은 정해진 이름의 파일뿐이다. 동네를 물으면 그 시군구의 충전소 목록 하나를 받고, 적은 질문은 보내지 않는다
+    for (let n = 0; r["받을 것"] && n < 12; n++) {
+      const path = r["받을 것"];
+      f.give(path, await get(LIVE + path, "text").catch(() => ""));
+      r = JSON.parse(f.again(e.data.q));
+    }
+    if (r["받을 것"]) throw new Error("지금 값을 다 받지 못함");
+  }
   catch (err) { r = { "됨": false, "답": "계산하다가 문제가 생겨 답하지 못했습니다. 조금 다르게 물어봐 주세요.", "예시": [] }; console.error(err); }
   postMessage({ id: e.data.id, r });
 };

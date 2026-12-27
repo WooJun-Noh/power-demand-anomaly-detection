@@ -1,6 +1,7 @@
 """자주 묻는 질문의 답을 수집 실행마다 미리 셈해 둔다. 첫 화면과 질문 화면이 계산 도구를 받지 않고 바로 보여 준다.
 
     python -m analyst.ask.ready --collected store --out store/ask/ready.json
+    python -m analyst.ask.ready --now now      # 「지금」 분야만. 지금 값과 함께 now/ready.json으로 낸다(snapshots.yml)
 
 답은 셈한 날(한국 날짜)에만 쓴다. 「오늘」 「어제」가 든 질문이 많아, 날이 바뀌면 화면이 이 파일을 버리고 직접 셈한다.
 """
@@ -10,13 +11,15 @@ import json
 from pathlib import Path
 
 from ..sources.base import now_kst
-from . import data as data_mod
+from . import data as data_mod, live
+from .easy import LIVE_ASKS, finish
 from .web import reply
 
 QUESTIONS = {  # 화면이 이 순서로 보여 준다. 첫 화면은 분야마다 앞의 넷만 먼저 보이고 나머지는 「더 보기」를 누르면 나온다. site/answer.js의 ASKS와 같아야 한다
     "전기": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?", "어제 원자력 비중은?",
            "SMP가 뭐야?", "작년 여름과 겨울 비교", "앞으로 일주일 예측은?", "작년에 전기 제일 많이 쓴 날은?", "해마다 수요가 늘고 있어?",
            "작년과 올해 1월 도매가격 비교", "해마다 도매가격 추이"],
+    "지금": LIVE_ASKS,
     "집값": ["인천 집값 요즘 어때?", "인천에서 집값이 제일 많이 오른 동은?", "집을 샀으면 전세보다 나았어?", "많이 오른 동 집값이 계속 올라?"],
     "동네": ["송도에 사람 얼마나 살아?", "인천에서 카페가 제일 많은 동은?", "젊은 사람이 많고 전세가 3억 아래인 동네는?", "인구가 줄어든 동네는 집값도 내렸어?", "인구가 가장 많이 늘어난 도시는?", "강남구에 일하는 사람이 몇 명이야?", "부평구랑 연수구 인구 비교", "젊은 사람이 가장 많은 동네는?", "송도는 어떤 동네야?"],
     "주가": ["코스피 요즘 어때?", "코스닥 요즘 어때?", "코스피 사고팔면 돈 벌 수 있어?"],
@@ -26,7 +29,7 @@ QUESTIONS = {  # 화면이 이 순서로 보여 준다. 첫 화면은 분야마�
 
 def build(data, now):
     out = {}
-    for q in (q for qs in QUESTIONS.values() for q in qs):
+    for q in (q for topic, qs in QUESTIONS.items() if topic != "지금" for q in qs):
         try:
             out[q] = reply(q, data, now.date())
         except Exception as err:  # noqa: BLE001 — 하나가 깨져도 나머지는 낸다. 빠진 질문은 화면이 직접 셈한다
@@ -34,12 +37,34 @@ def build(data, now):
     return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "날": f"{now:%Y-%m-%d}", "기간": data.coverage_text().split("\n"), "분야": QUESTIONS, "답": out}
 
 
+def build_now(folder, now):
+    """「지금」 질문들의 답과 첫 화면 「지금」 탭의 재료."""
+    files, out = live.Files(), {}
+
+    def take(f):  # 모자란 파일을 폴더에서 읽어 넣으며 다시 부른다
+        while True:
+            try:
+                return f()
+            except live.Missing as need:
+                path = Path(folder) / need.args[0]
+                files.put(need.args[0], path.read_text(encoding="utf-8") if path.exists() else "")
+    for q in LIVE_ASKS:
+        r = finish(take(lambda: live.reply(q, files, now)), q)
+        if r["됨"]:
+            out[q] = r
+    return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "답": out, "지금": take(lambda: live.board(files, now))}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="자주 묻는 질문의 답 미리 셈하기")
-    p.add_argument("--collected", type=Path, required=True)
-    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--collected", type=Path)
+    p.add_argument("--out", type=Path)
+    p.add_argument("--now", type=Path)
     a = p.parse_args(argv)
-    out = build(data_mod.load(a.collected), now_kst())
+    if a.now:
+        a.out, out = a.now / "ready.json", build_now(a.now, now_kst())
+    else:
+        out = build(data_mod.load(a.collected), now_kst())
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     print(f"미리 셈한 답: {len(out['답'])}개, {a.out} ({a.out.stat().st_size / 1024:.0f}KB)")

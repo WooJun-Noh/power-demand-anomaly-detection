@@ -18,12 +18,12 @@
   .top .sky p { font-size: var(--small); line-height: 1.5; min-height: 1.5em; }
   .sky svg { display: block; width: 100%; height: 72px; overflow: visible; }
   .sky .halo { transform-box: fill-box; transform-origin: center; opacity: 0; }
-  .tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  .tabs { position: relative; display: flex; gap: clamp(0px, 1vw - 4px, 4px); border-bottom: 1px solid var(--line); }
   main { padding-top: 14px; }
   /* 스크립트가 채우기 전에도 자리를 잡아 아래가 밀리지 않게 */
   .tabs:empty { min-height: 49px; }
   #asks:empty { min-height: 260px; }
-  .tabs button { position: relative; font: inherit; color: var(--sub); background: none; border: 0; padding: 10px clamp(8px, 3.4vw, 14px); min-height: 48px; white-space: nowrap; cursor: pointer; }
+  .tabs button { position: relative; font: inherit; color: var(--sub); background: none; border: 0; padding: 10px clamp(6px, 2.3vw, 14px); min-height: 48px; white-space: nowrap; cursor: pointer; }
   .tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
   .tabs i { position: absolute; left: 0; bottom: -1px; width: 1px; height: 3px; background: var(--accent); transform-origin: 0 0; }
   .q { border-bottom: 1px solid var(--line); }
@@ -85,7 +85,7 @@
   <nav aria-label="화면"><a href="./" aria-current="page">묻기</a><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav></div></header>
 <section class="top"><div>
   <h1>무엇이 궁금하세요?</h1>
-  <p>시리우스넛에 전기, 집값, 동네, 주가, 날씨를 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
+  <p>전기, 집값, 동네, 주가, 날씨와 지금 붐비는 곳을 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
   <form id="form" action="site/ask.html" method="get">
     <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
     <button type="submit">묻기</button>
@@ -106,7 +106,7 @@
   <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 동안 전기를 얼마나 썼는지, 평소와 달랐던 때는 언제인지, 예측은 맞았는지 볼 수 있습니다.</span></a>
   <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 전기 사용량 파일을 넣으면 평소와 달랐던 때와 더 싼 요금제를 찾아 줍니다.</span></a>
 
-  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소), 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장. 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
+  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소), 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보. 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
 </main>
 <script src="site/motion.js"></script>
 <script src="site/answer.js"></script>
@@ -127,6 +127,8 @@ function dayName(d) {
 }
 // 분야를 고르면 그 분야의 질문과 지금 모습이 나온다. 질문을 누르면 그 자리에서 답이 펼쳐진다
 let got = null;  // 받은 today.json
+let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
+const renew = () => Ask.now().then(d => { live = d && d.지금; if (got && tab().textContent === "지금") cards("지금"); });
 let side = 0;  // 탭을 오른쪽으로 넘기면 새것도 오른쪽에서 들어온다
 $("tabs").innerHTML = Object.keys(Ask.ASKS).map(t => `<button type="button" aria-pressed="false">${t}</button>`).join("") + "<i></i>";
 const tab = () => $("tabs").querySelector("[aria-pressed=true]");
@@ -155,7 +157,8 @@ function asks(topic) {
   four();
   Motion.enter(all.filter(d => !d.hidden), side);
   Ask.prune(all).then(four);
-  if (got) cards(topic);
+  if (topic === "지금") renew();
+  else if (got) cards(topic);
   all.forEach(d => d.addEventListener("toggle", () => {
     if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine); }
   }));
@@ -343,6 +346,20 @@ function stockCards(m) {
       r["1년 최고"] == null ? "" : `지난 1년 최고(${num(r["1년 최고"], 2)})보다는 ${num(Math.abs(r["최고에서(%)"]), 1)}% 낮습니다.`, "출처: 금융위원회 지수시세정보(한국거래소)"], mini: r.흐름 && { 값: r.흐름 } });
 }
 
+const clock = t => { const h = +t.slice(11, 13), m = +t.slice(14, 16); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`; };
+/* 지금 붐비는 곳과 빈 충전기. 값은 now 브랜치의 ready.json(analyst/ask/live.py의 board) */
+function liveCards({ 서울: s, 충전기: c }) {
+  if (s) {
+    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계);
+    card({ title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `약 ${num(top[0][2])}명이 있습니다. 그다음은 ${top[1][0]}, ${top[2][0]}입니다.`,
+      notes: ["출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)"], body: table(["장소", "단계", "사람"], top.map(r => [r[0], r[1], `${num(r[2])}명`])) });
+    card({ title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.`,
+      notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", "출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)"], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
+  }
+  if (c) card({ title: "전국의 빈 전기차 충전기", big: `${num(c.합[0])}대`, line: `${num(c.합[1])}대는 충전 중이고, ${num(c.합[2])}대는 고장이거나 상태를 알 수 없습니다.`,
+    notes: ["누구나 쓸 수 있는 충전기만 셌습니다. 아파트 안과 주민, 직원 전용은 뺐습니다.", "출처: 한국환경공단 전기자동차 충전소 정보"], body: table(["곳", "빈 충전기", "전체"], c.시도.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}대`])) });
+}
+
 function weatherCards(w) {
   const [d, t, sun] = w.날[w.날.length - 1], gap = w.작년 == null ? null : t - w.작년, cold = w.날.reduce((m, r) => r[1] < m[1] ? r : m);
   const from = kst(new Date()), ahead = (w.예상 || []).filter(r => r[0] >= from), next = ahead.find(r => r[0] > from);
@@ -374,6 +391,7 @@ const NOW = {
     weekCard(d.앞으로 || []);
     priceCards(d.가격);
   }],
+  "지금": d => d.지금 && (d.지금.서울 || d.지금.충전기) && ["지금은 이렇습니다", `${[["서울은", d.지금.서울], ["충전기는", d.지금.충전기]].filter(r => r[1]).map(r => `${r[0]} ${clock(r[1].때)}`).join(", ")}의 값입니다. 다른 곳은 「잠실 붐벼?」, 「수원에 빈 충전기 있어?」처럼 물어보세요.`, () => liveCards(d.지금)],
   "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `인천, ${day(d.집값["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
   "동네": d => d.동네 && ["요즘 동네는 이렇습니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => townCards(d.동네)],
   "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
@@ -382,13 +400,13 @@ const NOW = {
 const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)}에 받은 자료`;
 
 function cards(topic) {
-  const d = got, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[topic](d);
+  const d = { ...got, 지금: live }, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[topic](d);
   $("cards").textContent = "";
   $("cards").className = "";
   $("now").textContent = now ? now[0] : `${topic} 자료`;
   $("status").textContent = now ? now[1] : "이 분야의 자료를 아직 받지 못했습니다.";
-  if (old > 120) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
-  for (const p of d.문제) warn(p.제목, p.설명);
+  if (old > 120 && topic !== "지금") warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
+  if (topic !== "지금") for (const p of d.문제) warn(p.제목, p.설명);
   if (now) now[2]();
   Motion.enter($("cards").children, side);
   sky(topic, d);
@@ -402,6 +420,10 @@ const SKY = {
     const fix = new Map((d["고친 예측"] || []).map(r => [r[0], r[1]])), real = f.시간.filter(r => r[2] != null), last = real[real.length - 1];
     return { 점: f.시간.map(r => [r[0], r[2] ?? (last && r[0] > last[0] && fix.get(r[0]) || r[1])]), 별: last ? last[0] : 0,
       글: last ? `${dayName(f.날짜)} 전력 ${last[0]}시 ${num(last[2])}MW${last[0] < 23 ? ", 점선은 예측" : ""}` : `${dayName(f.날짜)} 전국 전력 사용 예측` };
+  },
+  "지금": d => {
+    const s = d.지금 && d.지금.서울;
+    return s && s.흐름.length > 2 && { 점: s.흐름.map((r, i) => [i, r[1]]), 별: 0, 글: `서울에서 붐비는 곳 ${s.흐름[0][1]}곳, 점선은 예상` };
   },
   "집값": d => d.집값 && d.집값.흐름 && { 점: d.집값.흐름.map((v, i) => [i, v]), 글: `인천 아파트값, 최근 ${num(d.집값.흐름.length / 4)}년` },
   "동네": d => d.동네 && { 점: d.동네.도시.flatMap((r, i) => [[i, r[1]], [i + .96, r[1]]]), 별: .48, 나란히: true, 글: `사람이 많이 사는 도시. ${d.동네.도시[0][0]} ${num(Math.round(d.동네.도시[0][1] / 1e4))}만 명` },
@@ -483,7 +505,7 @@ $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금
 asks("전기");
 requestAnimationFrame(() => $("tabs").lastElementChild.classList.add("set"));
 document.fonts.ready.then(underline);  // 글꼴이 바뀌면 탭의 너비도 달라진다
-setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["집값", "날씨", "동네"]); }, 1600);
+setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금", "집값", "날씨", "동네"]); }, 1600);
 fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = d; cards(tab().textContent); })
   .catch(e => { $("cards").className = ""; $("cards").textContent = ""; $("status").textContent = `오늘 자료를 불러오지 못했습니다(${e.message}). 아래 다른 화면은 그대로 쓸 수 있습니다.`; });
 </script>

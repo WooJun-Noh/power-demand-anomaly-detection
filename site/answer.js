@@ -3,10 +3,12 @@
    자주 묻는 질문은 수집 실행이 미리 셈해 둔 답(ask/ready.json)을 바로 쓰고, 그 밖은 worker.js가 셈한다. */
 const Ask = (() => {
 const READY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/ask/ready.json";
+const LIVE = READY.replace("data/ask/ready.json", "now/ready.json");  // 「지금」 질문의 답. 수집 실행이 12분쯤마다 새로 낸다
 const WORKER = new URL("worker.js", document.currentScript.src);
 // 눌러 볼 질문. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_ask_page.py가 확인)
 const ASKS = {
   "전기": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?", "어제 원자력 비중은?", "SMP가 뭐야?", "작년 여름과 겨울 비교", "앞으로 일주일 예측은?", "작년에 전기 제일 많이 쓴 날은?", "해마다 수요가 늘고 있어?", "작년과 올해 1월 도매가격 비교", "해마다 도매가격 추이"],
+  "지금": ["지금 홍대 붐벼?", "지금 서울에서 제일 붐비는 곳은?", "송도에 빈 충전기 있어?", "강남역은 언제 한산해?", "부평구에 빈 급속 충전기 있어?", "한강공원 중에 한산한 곳은?"],
   "집값": ["인천 집값 요즘 어때?", "인천에서 집값이 제일 많이 오른 동은?", "집을 샀으면 전세보다 나았어?", "많이 오른 동 집값이 계속 올라?"],
   "동네": ["송도에 사람 얼마나 살아?", "인천에서 카페가 제일 많은 동은?", "젊은 사람이 많고 전세가 3억 아래인 동네는?", "인구가 줄어든 동네는 집값도 내렸어?", "인구가 가장 많이 늘어난 도시는?", "강남구에 일하는 사람이 몇 명이야?", "부평구랑 연수구 인구 비교", "젊은 사람이 가장 많은 동네는?", "송도는 어떤 동네야?"],
   "주가": ["코스피 요즘 어때?", "코스닥 요즘 어때?", "코스피 사고팔면 돈 벌 수 있어?"],
@@ -19,8 +21,16 @@ const same = q => q.replace(/[\s?!.~]/g, "");  // 띄어쓰기와 물음표만 �
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
 
 // 미리 셈한 답. 날이 바뀌었으면 「오늘」 「어제」가 틀리므로 쓰지 않는다
-const ready = fetch(READY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+const load = url => fetch(url, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
   .then(d => ({ ...d, at: new Map(Object.entries(d["답"]).map(([q, r]) => [same(q), r])) })).catch(() => null);
+const ready = load(READY);
+// 지금 값은 40분이 지났으면 쓰지 않고 새로 받아 셈한다. 화면을 오래 열어 뒀을 때도 다시 받는다
+const fresh = d => d && Date.now() - Date.parse(d["만든 시각"].replace(" ", "T") + ":00+09:00") < 24e5;
+let live = null, liveAt = 0;
+const now = () => {
+  if (!live || Date.now() - liveAt > 6e5) { liveAt = Date.now(); live = load(LIVE); }
+  return live.then(d => fresh(d) ? d : null);
+};
 
 let worker = null, dead = false, seq = 0, made = "", stage = 0, step = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
 const jobs = new Map(), watchers = [];
@@ -54,6 +64,10 @@ function fail() { dead = true; jobs.forEach(f => f(DEAD)); jobs.clear(); }
 
 /* 질문 → [답, 자료를 모은 시각] */
 async function reply(q) {
+  if (ASKS["지금"].some(x => same(x) === same(q))) {
+    const n = await now(), r = n && n.at.get(same(q));
+    if (r) return [r, n["만든 시각"]];
+  }
   const d = await ready, hit = d && d["날"] === today() && d.at.get(same(q));
   if (hit) return [hit, d["만든 시각"]];
   if (dead) return [DEAD, ""];
@@ -79,7 +93,7 @@ async function show(box, q, again) {
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다.</p>` : "")
-      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
+      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
     for (const g of r["그래프"]) {
       const s = document.createElement("section");
       box.querySelector(".charts").append(s);
@@ -200,5 +214,5 @@ const prune = items => ready.then(d => { if (d && d["날"] === today()) items.fo
   if (r && !r["됨"]) el.remove();
 }); });
 
-return { ASKS, ready, prune, show, warm, onReady: f => watchers.push(f) };
+return { ASKS, ready, now, prune, show, warm, onReady: f => watchers.push(f) };
 })();
