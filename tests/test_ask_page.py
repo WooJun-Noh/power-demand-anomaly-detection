@@ -134,6 +134,8 @@ class PageTest(unittest.TestCase):
         r = web.reply("내일 저녁 6시 도매가격은?", d, TODAY)
         self.assertTrue(r["답"].startswith("18시 예측값은 118.0원/kWh"), r["답"])
         self.assertEqual(r["그래프"][0]["값"][0]["이름"], "우리 모델")
+        self.assertTrue(r["그래프"][0]["값"][0]["점선"])  # 예측은 점선, 실제는 실선
+        self.assertNotIn("점선", web.reply("어제 SMP", d, TODAY)["그래프"][0]["값"][0])
         r = web.reply("2022년과 2025년 SMP 비교", d, TODAY)
         self.assertIn("2025년보다 평균 82.99원/kWh 비쌌습니다", r["답"])
         self.assertIn("2022년 193.75원/kWh", web.reply("해마다 도매가격 추이", d, TODAY)["답"])

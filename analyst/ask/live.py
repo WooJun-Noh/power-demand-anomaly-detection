@@ -91,6 +91,11 @@ PAST = r"어제|그제|지난|작년|아까|했었|붐볐|많았"
 LATER = r"평소|보통|주말|요일|내일|모레|다음\s*주|크리스마스|연말|새해|설날|추석"
 
 
+def mid(p):
+    """「9만 6,000~9만 8,000명」처럼 범위로 오는 사람 수의 가운데. 그래프와 첫 화면 표가 같은 수를 쓰게 여기서만 정한다."""
+    return (p[2] + p[3]) // 2
+
+
 def aliases(names):
     """부르는 이름 → 장소 이름들. 「홍대」는 홍대 관광특구와 홍대입구역 둘 다."""
     out = {}
@@ -193,7 +198,7 @@ def crowd(q, files, now):
         a, b = two[0], two[1]
         text = (f"지금은 {_ga(a[0])} 더 붐빕니다." if a[1] != b[1] else f"지금은 둘 다 {IS[a[1]]}." if len(two) == 2 else f"지금은 {_ga(a[0])} 가장 붐비는 편입니다.") + " "
         text += " ".join(f"{eun(p[0])} 「{p[1]}」 단계이고, {men(p[2], p[3])}쯤 있습니다." for p in two) + f" {clock(datetime.strptime(a[4], '%Y-%m-%d %H:%M'), now)} 기준입니다. {NOTE}"
-        return _ok(lead(left) + text, "지금 붐비는 정도 비교", SEOUL, _table(["장소", "단계", "사람"], [(p[0], p[1], men(p[2], p[3])) for p in two]), [_bar("지금 있는 사람(많게 볼 때)", "명", [(p[0], p[3]) for p in two])], LIVE_ASKS)
+        return _ok(lead(left) + text, "지금 붐비는 정도 비교", SEOUL, _table(["장소", "단계", "사람"], [(p[0], p[1], men(p[2], p[3])) for p in two]), [_bar("지금 있는 사람 어림", "명", [(p[0], mid(p)) for p in two])], LIVE_ASKS)
     p, others = rows[said[0][0]], [rows[n] for n in said[0][1:3]]
     t, ahead = datetime.strptime(p[4], "%Y-%m-%d %H:%M"), hours(p)
     front = lead(left) + late(t, now, 60)
@@ -212,7 +217,7 @@ def crowd(q, files, now):
             text += (f" 앞으로는 {clock(top[0], now)}에 {men(top[2], top[3])}으로 가장 많을 것으로 서울시가 예상합니다." if top[3] > p[3] else
                      f" 앞으로는 점점 줄어 {clock(low[0], now)}에는 {men(low[2], low[3])}쯤일 것으로 서울시가 예상합니다." if low[3] < p[2] else "")
     text += "".join(f" 가까운 {eun(o[0])} 「{o[1]}」 단계입니다." for o in others) + f" {NOTE}"
-    chart = [{"꼴": "선", "제목": f"{p[0]}에 있는 사람(앞으로는 예상)", "단위": "명", "x": ["지금"] + [f"{x[0].hour}시" for x in ahead], "값": [{"이름": "사람", "y": [p[3]] + [x[3] for x in ahead]}]}] if len(ahead) > 2 else []
+    chart = [{"꼴": "선", "제목": f"{p[0]}에 있는 사람 어림, 점선은 예상", "단위": "명", "x": ["지금"] + [f"{x[0].hour}시" for x in ahead], "값": [{"이름": "사람", "y": [mid(p)] + [mid(x) for x in ahead], "점선": True}]}] if len(ahead) > 2 else []
     lines = _table(["때", "단계", "사람"], [("지금", p[1], men(p[2], p[3]))] + [(clock(x[0], now), x[1], men(x[2], x[3])) for x in ahead])
     return _ok(front + text, f"{p[0]}의 지금", SEOUL, lines, chart, [a for a in LIVE_ASKS if p[0] not in a])
 
@@ -241,7 +246,7 @@ def crowd_rank(q, rows, now, want, front):
     text += f" 「{'여유' if calm else '붐빔'}」 단계인 곳은 모두 {n}곳입니다." if n else " 「붐빔」 단계인 곳은 없습니다." if not calm else ""
     text += f" 같은 단계에서는 사람이 {'적은' if calm else '많은'} 곳을 앞에 뒀습니다. {NOTE}"
     lines = _table(["장소", "단계", "사람"], [(p[0], p[1], men(p[2], p[3])) for p in v[:20]])
-    return _ok(front + late(t, now, 60) + text, f"{where} 줄 세우기", SEOUL, lines, [_bar("있는 사람(많게 볼 때)", "명", [(p[0].split("(")[0], p[3]) for p in v[:8]])], LIVE_ASKS)
+    return _ok(front + late(t, now, 60) + text, f"{where} 줄 세우기", SEOUL, lines, [_bar("있는 사람 어림", "명", [(p[0].split("(")[0], mid(p)) for p in v[:8]])], LIVE_ASKS)
 
 
 # ── 전기차 충전기 ─────────────────────────────────────────────────
@@ -460,7 +465,7 @@ def board(files, now):
         busy = lambda levels: sum(x in LEVEL[2:] for x in levels)  # noqa: E731
         top = sorted(rows, key=lambda p: (-LEVEL.index(p[1]), -p[3]))[:8]
         out["서울"] = {"때": max(p[4] for p in rows), "곳": len(rows), "단계": [[x, sum(p[1] == x for p in rows)] for x in reversed(LEVEL)],
-                     "붐비는 곳": [[p[0], p[1], (p[2] + p[3]) // 2] for p in top],
+                     "붐비는 곳": [[p[0], p[1], mid(p)] for p in top],
                      "흐름": [["", busy(p[1] for p in rows)]] + [[t, busy(v)] for t, v in sorted(ahead.items()) if len(v) > .9 * len(rows)]}
     st, names = files.get("ev/state.json"), files.get("ev/places.json")
     if st and names and now - datetime.fromisoformat(st["때"]).replace(tzinfo=None) < timedelta(hours=3):

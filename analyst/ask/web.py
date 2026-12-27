@@ -30,14 +30,17 @@ def _vals(s, nd=0):
     return [None if pd.isna(v) else round(float(v), nd) for v in s]
 
 
+FORECAST = {"예측", "우리 모델", "고친 예측", "자정 예측", "전력거래소"}
+
+
 def _line(title, unit, series, nd=0):
-    """series: {이름: 시각 색인 시리즈}. 45일이 넘으면 하루 평균으로 줄인다."""
+    """series: {이름: 시각 색인 시리즈}. 45일이 넘으면 하루 평균으로 줄인다. 실제가 아니라 예측인 선은 점선으로 그리게 표시한다."""
     t = pd.concat(series, axis=1)
     if len(t) > 45 * 24:
         t, title = t.resample("D").mean(), title + " · 하루 평균"
     daily = (t.index == t.index.normalize()).all()
     return {"꼴": "선", "제목": title, "단위": unit, "x": [f"{i:%Y-%m-%d}" if daily else f"{i:%Y-%m-%d %H}시" for i in t.index],
-            "값": [{"이름": k, "y": _vals(t[k], nd)} for k in t]}
+            "값": [{"이름": k, "y": _vals(t[k], nd)} | ({"점선": True} if k in FORECAST else {}) for k in t]}
 
 
 def chart(st, f, data):

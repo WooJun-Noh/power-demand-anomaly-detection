@@ -71,6 +71,17 @@ class Crowd(unittest.TestCase):
         self.assertIn("가장 한산한 곳은 여의도한강공원", say("한강공원 중에 한산한 곳은?"))
         self.assertIn("홍대 관광특구가 더 붐빕니다", say("홍대랑 강남역 중에 어디가 더 붐벼?"))
 
+    def test_same_number_everywhere(self):
+        """그래프와 첫 화면 표가 같은 수를 쓴다. 앞날은 점선이다."""
+        files = live.Files()
+        files.put("seoul.json", json.dumps(FILES["seoul.json"]))
+        files.put("ev/state.json", ""), files.put("ev/places.json", "")
+        top = live.board(files, T)["서울"]["붐비는 곳"]
+        self.assertEqual(ask("지금 서울에서 제일 붐비는 곳은?")[0]["그래프"][0]["값"][0]["y"], [r[2] for r in top])
+        line = ask("지금 홍대 붐벼?")[0]["그래프"][0]["값"][0]
+        self.assertEqual(line["y"][0], 81000)
+        self.assertTrue(line["점선"])
+
     def test_unknown_place_is_said(self):
         self.assertIn("재는 곳이 아니거나", say("지금 송도 붐벼?"))
 

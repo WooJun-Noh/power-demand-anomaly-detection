@@ -16,6 +16,8 @@ const ASKS = {
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fx = typeof Motion === "undefined" ? null : Motion;  // 옛 화면이 남아 motion.js 없이 열려도 답은 나오게
+// 「화요일(29일)에」 「(-3.8%)입니다」가 괄호 뒤에서 줄이 갈라지지 않게 붙인다
+const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060");
 const COLORS = ["series-1", "series-2", "base"];
 const same = q => q.replace(/[\s?!.~]/g, "");  // 띄어쓰기와 물음표만 다른 질문은 같은 것으로 본다
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
@@ -55,9 +57,12 @@ const waits = () => document.querySelectorAll(".a .wait").forEach(w => {
   w.querySelectorAll(".steps li").forEach((li, i) => { li.className = i < stage ? "done" : i === stage ? "now" : ""; });
 });
 const waiting = () => `<div class="wait">${stage < 2 ? `<ol class="steps" aria-hidden="true">${STEPS.map((s, i) => `<li>${s}${i < 2 ? "<i></i>" : ""}</li>`).join("")}</ol>` : ""}<p class="note">${step}</p><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>`;
-// 결론에서 가장 중요한 숫자 하나에 밑칠을 한다. 몇 %인지가 있으면 그것, 없으면 단위가 붙은 첫 숫자
+// 결론에서 가장 중요한 숫자 하나에 밑칠을 한다. 몇 %인지가 있으면 그것, 없으면 단위가 붙은 첫 숫자.
+// 「121곳 가운데」 「전체(24.8%)보다」 「3억 원 이하」처럼 답이 아니라 조건인 숫자는 건너뛴다
+const TERM = String.raw`(?![\d,.%]|[\d,천만억원 ]*\)?\s?(?:가운데|중에|보다|이하|이상|미만|초과|아래|안팎|넘))`;
+const PERCENT = new RegExp(String.raw`[+-]?\d[\d,.]*%` + TERM), COUNT = new RegExp(String.raw`[+-]?\d[\d,.]*(?:MW|원\/kWh|°C|만 ?명|명|곳|건|대(?=\s?있)|억|만 ?원|원)` + TERM);
 function marked(s) {
-  const m = /[+-]?\d[\d,.]*%/.exec(s) || /[+-]?\d[\d,.]*(MW|원\/kWh|°C|만 ?명|명|곳|건|억|만 ?원|원)/.exec(s);
+  const m = PERCENT.exec(s) || COUNT.exec(s);
   return m ? `${esc(s.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(s.slice(m.index + m[0].length))}` : esc(s);
 }
 function fail() { dead = true; jobs.forEach(f => f(DEAD)); jobs.clear(); }
@@ -77,19 +82,20 @@ async function reply(q) {
   return [r, made];
 }
 
-/* box에 답을 그린다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다 */
-async function show(box, q, again) {
+/* box에 답을 그린다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다. beside: 바로 옆에 이미 보이는 질문들이라 다시 권하지 않을 것 */
+async function show(box, q, again, beside = []) {
   box.classList.add("a");
   const slow = setTimeout(() => { box.innerHTML = waiting(); waits(); }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
   const [r, when] = await reply(q);
   clearTimeout(slow);
-  const next = (r["예시"] || []).length ? `<div class="next">${r["예시"].map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
+  const more = (r["예시"] || []).filter(x => !r["됨"] || !beside.includes(x));
+  const next = more.length ? `<div class="next">${more.map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
   // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
   const no = !r["됨"] && (/^([^.]*답하지 못합니다\.)\s*([^]*)$/.exec(r["답"]) || [0, "이 질문에는 답하지 못합니다.", r["답"]]);
   if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
-    box.innerHTML = (r["알림"] ? `<p class="notice">${esc(r["알림"])}</p>` : "") + `<p class="head">${marked(r["한줄"])}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : "")
+    box.innerHTML = (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"]))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다.</p>` : "")
@@ -132,7 +138,8 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
   const g = box.spec, S = g["값"], n = g.x.length, bar = g["꼴"] === "막대", dots = g["꼴"] === "점";
   const man = v => v ? `${+(v / 1e4).toFixed(2)}만` : "0";  // 세로축의 큰 수는 「7.5만」처럼
   const num = v => v == null ? "없음" : v.toLocaleString("ko-KR") + g["단위"];
-  const key = i => bar || dots ? "" : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${i === 2 ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
+  const dashed = i => i === 2 || S[i]["점선"];  // 예측은 점선, 실제는 실선
+  const key = i => bar || dots ? "" : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${dashed(i) ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
   let legend = S.length > 1 ? S.map((s, i) => `<span>${key(i)}${esc(s["이름"])}</span>`).join("") : "";
   if ((g["점"] || []).length) legend += `<span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--series-2)"/></svg>평소와 다르게 쓴 때</span>`;
   box.innerHTML = `<h3>${esc(g["제목"])}${g["단위"] ? `(${esc(g["단위"])})` : ""}</h3><div class="legend">${legend}</div><div class="chart"></div>`;
@@ -141,14 +148,16 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
   if (!vals.length) { box.remove(); return; }
   let body = "", H, X, pick;
   if (bar) {  // 이름이 길어도 겹치지 않게 가로 막대로 그리고 값을 끝에 적는다
-    const row = 30, L = Math.max(58, Math.max(...g.x.map(x => x.length)) * 13 + 12), R = 82, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
-    H = n * row + 6;
     const part = Math.max(...vals.map(v => (String(v).split(".")[1] || "").length));  // 5와 4.4가 섞이면 5.0으로 자릿수를 맞춘다
+    const say = v => v.toLocaleString("ko-KR", { minimumFractionDigits: part }), R = Math.max(...vals.map(v => say(v).length)) * 7.5 + 14;
+    const name = Math.max(58, Math.max(...g.x.map(x => x.length)) * 13 + 12), over = W - name - R < 120;  // 이름이 길어 막대가 짧아지면 이름을 막대 위에 적는다
+    const row = over ? 48 : 30, L = over ? 0 : name, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
+    H = n * row + 6;
     S[0].y.forEach((v, i) => {
-      const y = i * row + 5, a = at(Math.min(0, v)), b = at(Math.max(0, v));
-      body += `<text x="${L - 8}" y="${y + 15}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
+      const y = i * row + (over ? 23 : 5), a = at(Math.min(0, v)), b = at(Math.max(0, v));
+      body += `<text x="${over ? 0 : L - 8}" y="${over ? y - 6 : y + 15}" text-anchor="${over ? "start" : "end"}" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
         + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)" class="bar" style="transform-origin:${v < 0 ? b : a}px 0"/>`
-        + `<text class="val" x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${v.toLocaleString("ko-KR", { minimumFractionDigits: part })}</text>`;
+        + `<text class="val" x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${say(v)}</text>`;
     });
   } else {
     H = W < 560 ? 220 : 270;
@@ -183,8 +192,9 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
           if (!pen && s.y[i + 1] == null) body += `<circle cx="${X(i)}" cy="${Y(v)}" r="2" fill="var(--${COLORS[k]})"/>`;
           d += `${pen ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true;
         });
-        body += `<path class="flow" d="${d}" fill="none" stroke="var(--${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === 2 ? ' stroke-dasharray="4 3"' : ""}/>`;
+        body += `<path class="flow" d="${d}" fill="none" stroke="var(--${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${dashed(k) ? ' stroke-dasharray="4 3"' : ""}/>`;
       });
+      if (g.x[0] === "지금") body += `<circle class="pop" cx="${X(0)}" cy="${Y(S[0].y[0])}" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="1.5"/>`;
       for (const i of g["점"] || []) if (S[0].y[i] != null) body += `<circle class="pop" cx="${X(i)}" cy="${Y(S[0].y[i])}" r="4" fill="var(--series-2)" stroke="var(--panel)" stroke-width="1.5"/>`;
     }
     body += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" visibility="hidden"/>`;
