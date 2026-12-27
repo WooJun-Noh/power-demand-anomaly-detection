@@ -261,6 +261,10 @@ def direct(question, st, f):
         if most and bool(low) != bool(high):
             w = "최소" if low else "최대"
             return f"{span}에 전기를 가장 {'적게' if low else '많이'} 쓴 때는 {_when(st, f[w + ' 시각'])}, {_mw(f[w])}입니다. {'하루' if st['시작'] == st['끝'] else '이 기간'} 평균은 {_mw(f['평균'])}입니다."
+        if "하루 평균보다(%)" in f and re.search(MUCH, question) and not re.search(r"보다|비교|대비|비해", question):
+            gap = f["하루 평균보다(%)"]
+            than = "하루 평균과 비슷하게 전기를" if abs(gap) < .5 else f"하루 평균보다 전기를 {abs(gap):.1f}% {'더' if gap > 0 else '덜'}"
+            return f"{span} {f['하루의 한때'].split('(')[0]}에는 {than} 썼습니다. 이 시간대의 평균은 {_mw(f['평균'])}입니다. " + _ends(st, f)
         if "견줌" in f and re.search(MUCH, question):
             gap = f["견줌"]["차이(%)"]
             than = "과 비슷하게 전기를" if abs(gap) < .5 else f"보다 전기를 평균 {abs(gap):.1f}% {'더' if gap > 0 else '덜'}"

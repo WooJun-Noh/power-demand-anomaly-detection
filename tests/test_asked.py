@@ -167,7 +167,7 @@ class AskedTest(unittest.TestCase):
 
     def test_than_last_year_starts_from_now(self):
         head = self.answer("작년보다 이번 겨울 전기 많이 써?")["한줄"]
-        self.assertRegex(head, r"^12월.*2025년 12월 1일~12월 \d+일보다 전기를 평균")
+        self.assertRegex(head, r"^올해 12월.*2025년 12월 1일~12월 \d+일보다 전기를 평균")
 
     def test_winter_runs_into_the_next_year(self):
         """겨울은 12월부터 이듬해 2월까지다. 12월만 보고 「겨울」이라 답하지 않는다."""
@@ -260,6 +260,83 @@ class AskedTest(unittest.TestCase):
         self.assertIn("하루에 가장 많이 오른 날은 2024-05-15입니다. 15.00% 올라", money.reply("코스피 제일 많이 오른 날", m)["답"])
         self.assertIn("한 달에 가장 많이 내린 때는 2024년 3월", money.reply("코스닥 폭락한 날", m)["답"])  # 예전 자료
         self.assertTrue(money.reply("코스피 어제 올랐어?", m)["답"].startswith("가장 최근 거래일인 2024-06-28에 코스피는"))
+
+    def test_was_there_ever(self):
+        """있었는지를 물으면 평균이나 비중이 아니라 있었는지부터 답한다."""
+        d = replace(self.data)
+        t = pd.date_range("2024-12-30", "2025-01-02 23:00", freq="h")
+        smp = pd.Series(100.0, index=t)
+        smp["2024-12-31 12:00":"2024-12-31 13:00"] = 0
+        smp["2025-01-02 09:00"] = 310.5
+        d.smp = pd.DataFrame({"SMP": smp, "예측수요": 50000.0})
+        d.demand = pd.Series(60000.0, index=t)
+        d.demand["2025-01-01 18:00"] = 91000
+        d.gen = pd.DataFrame({k: 0.0 for k in d.gen.columns}, index=t) + 10
+        d.gen["원자력"], d.gen["태양광"] = 20000.0, 5000.0
+        d.gen.loc["2025-01-01 12:00", "태양광"] = 21000
+        say = lambda q: web.reply(q, d, date(2025, 1, 2))  # noqa: E731
+        r = say("전기 도매가격 0원이었던 적 있어?")
+        self.assertEqual("도매가격(SMP)이 0원이었던 적이 있습니다.", r["한줄"])
+        self.assertIn("자료가 있는 96시간 가운데 2시간입니다. 처음은 2024년 12월 31일 12시", r["답"])
+        self.assertIn("한 시간뿐입니다. 가장 비쌌던 때는 오늘 9시, 310.50원/kWh", say("도매가격 300원 넘은 적 있어?")["답"])
+        self.assertIn("500원을 넘은 적은 없습니다", say("도매가격 500원 넘은 적 있어?")["한줄"])
+        self.assertIn("50원보다 쌌던 적은 없습니다", say("올해 SMP 50원 아래로 떨어진 적 있어?")["한줄"])
+        self.assertIn("90,000MW를 넘은 적이 있습니다", say("전력수요 9만MW 넘은 적 있어?")["한줄"])
+        self.assertIn("100,000MW를 넘은 적은 없습니다", say("전기 100GW 넘은 적 있어?")["한줄"])
+        self.assertEqual("태양광이 원자력보다 많았던 때가 있습니다.", say("태양광이 원전보다 많을 때도 있어?")["한줄"])
+        self.assertIn("원자력이 태양광보다 적었던 때가 있습니다", say("태양광보다 원전이 적은 날도 있어?")["한줄"])
+        self.assertFalse(say("전기요금 10만원 넘은 적 있어?")["됨"])
+
+    def test_part_of_day(self):
+        self.assertIn("퇴근 시간에는 하루 평균", self.answer("퇴근 시간에 전기 많이 써?")["한줄"])
+        self.assertIn("밤(20~23시)만 본 값입니다", self.answer("어젯밤에 전기 얼마나 썼어?")["답"])
+        self.assertIn("퇴근 시간(17~19시)만", self.answer("퇴근길 도매가격")["답"])
+        self.assertFalse(self.answer("출퇴근 시간에 전기 많이 써?")["됨"])
+        r = self.answer("전기 언제 쓰는 게 이득이야?")
+        self.assertIn("전기요금 자료는 없어", r["알림"])
+        self.assertIn("시가 가장 쌉니다", r["한줄"])
+
+    def test_this_month_and_last_year(self):
+        r = self.answer("이번 달 전기 작년이랑 비교")
+        self.assertRegex(r["한줄"], r"^12월 1일~12월 \d+일에는 2025년 12월 2일~.*보다 전기를 평균")
+        self.assertEqual("", r["알림"])
+        self.assertEqual("2025년 12월 1일에는 올해 12월 1일보다", web.human("2025-12-01에는 2026-12-01보다", TODAY))
+        self.assertEqual("2024년 1월 1일~2025년 2월 1일 중 2025년 1월 3일 9시", web.human("2024-01-01~2025-02-01 중 2025-01-03 09시", TODAY))
+
+    def test_level_of_the_market(self):
+        days = pd.bdate_range("2024-01-01", "2024-06-28")
+        s = pd.Series(4000.0, index=days)
+        s["2024-03-13":] = 5200
+        s["2024-05-15":] = 4800
+        x = market.state(s)
+        say = lambda q: money.reply(q, {"market": {"지수": {"코스피": x, "코스닥": x}}})["답"]  # noqa: E731
+        self.assertTrue(say("코스피가 5000 넘은 적 있어?").startswith("코스피가 5,000을 넘은 적이 있습니다."))
+        self.assertIn("2024년 3월(5,200.00)에 처음 넘었습니다", say("코스피 5천 넘은 적 있어?"))
+        self.assertTrue(say("코스피 언제 5000 넘었어?").startswith("코스피가 5,000을 처음 넘은 때는"))
+        self.assertTrue(say("코스피 1만 돌파한 적 있어?").startswith("코스피가 10,000을 넘은 적은 없습니다."))
+        self.assertTrue(say("코스닥 3000 아래로 떨어진 적 있어?").startswith("코스닥이 3,000보다 낮았던 적은 없습니다."))
+        self.assertTrue(say("코스피 6000 넘을까?").startswith(money.NOT_AHEAD))
+        self.assertIn("종목별 주가나", say("비트코인 1억 원 넘은 적 있어?"))
+
+    def test_price_of_a_past_year_and_lease_rank(self):
+        n = json.loads(json.dumps(NATION))
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        self.assertIn("그때 얼마였는지는 아직", say("부평구 아파트 5년 전에는 얼마였어?"))  # 해마다의 값을 셈하기 전 자료
+        self.assertIn("전세금은 아직 계산해 두지 않아", say("인천에서 전세 제일 싼 동네는 어디야?"))
+        n["인천"]["구"][0] |= {"84㎡(만원)": 44000, "해마다 84㎡(만원)": {"2016": 30000, "2021": 40000}}
+        text = say("부평구 아파트 5년 전에는 얼마였어?")
+        self.assertTrue(text.startswith("2021년에 팔린 부평구의 84㎡ 안팎 아파트는 중간값이 4억 원이었습니다."))
+        self.assertIn("그때보다 10.0% 높습니다", text)
+        self.assertIn("같은 면적끼리만 비교하면 5년 전보다 1.0% 올랐습니다", text)
+        self.assertTrue(say("2016년 부평구 아파트 가격").startswith("2016년에 팔린"))
+        self.assertTrue(say("부평구 아파트 5년 전보다 올랐어?").startswith("부평구 아파트값은"))
+        n["인천"]["동"][0] |= {"전세 84㎡(만원)": 42000}
+        n["인천"]["동"][1] |= {"전세 84㎡(만원)": 29000}
+        self.assertIn("전세금이 가장 싼 동은 서해구 청라동(2억 9,000만 원)", say("인천에서 전세 제일 싼 동네는 어디야?"))
+
+    def test_gap_of_two_places(self):
+        self.assertIn("「어제 서울 날씨 어땠어?」", planner.cannot("서울 추운데 놀러가도 돼?"))
+        self.assertIn("전국을 합친 값뿐", planner.cannot("서울 전기 얼마나 써?"))
 
     def test_hello_and_thanks(self):
         for q in ("안녕하세요 처음인데요", "안녕 반가워", "고마워", "감사해요 잘 봤어요"):

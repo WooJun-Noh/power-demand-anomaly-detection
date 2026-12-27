@@ -64,7 +64,7 @@ class OutlookTest(unittest.TestCase):
         self.assertIn("1월 1일 서울 평균기온은 2.0°C쯤", say("서울 새해 첫날 날씨")["답"])
         self.assertIn("작년 자료가 없어", say("내일 서울 작년보다 추워?")["알림"])
         self.assertIn("최저 · 최고기온 예상은 없어", say("내일 서울 최저기온")["알림"])
-        self.assertTrue(say("내일 서울이랑 부산 중 어디가 더 추워?")["한줄"].startswith("내일에는 서울이 더 추울"))
+        self.assertTrue(say("내일 서울이랑 부산 중 어디가 더 추워?")["한줄"].startswith("내일은 서울이 더 추울"))
         for q in ("내일 제일 추운 곳은 어디야?", "내일 어디가 제일 추워?"):
             self.assertIn("가장 추울 곳은 대관령(-9.0°C)", say(q)["한줄"], q)
         self.assertIn("가장 따뜻할 곳은 부산", say("내일 어디가 제일 따뜻해?")["한줄"])
