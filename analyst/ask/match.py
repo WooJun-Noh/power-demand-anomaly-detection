@@ -24,7 +24,7 @@ SUBJECTS = [("없음", r"어린이집|유치원|(?:초등|중|고등|대)?학교
             ("일자리", JOB), ("가게", SHOP), ("인구", r"인구(?:수)?|주민(?:\s*수)?|거주자|사람(?:\s*수)?")]
 NUM = r"(?:이|가|은|는|을|를)?\s*"
 SIDE = r"(?:\s*(?:보다|을|를|도|이|가|으로|로)?\s*(?P<{0}>이상|넘\w*|초과|위|높|많|비싸|비싼|이하|아래|밑|미만|안\s*(?:쪽|되|돼|넘)|까지|안(?![가-힣])|못\s*미치|싸|싼|낮|적))?"
-MONEY = r"\d+(?:\.\d+)?\s*억(?:\s*\d\s*천|\s*\d{3,4}(?:\s*만)?)?\s*(?:대)?(?:\s*원)?"
+MONEY = r"\d+(?:\.\d+)?\s*억(?:\s*\d\s*천|\s*\d{3,4}(?:\s*만)?)?\s*(?:대)?(?:\s*원)?(?:\s*(?:대\s*)?(?:초반|중반|후반))?"
 PREDS = [("돈사이", rf"(?P<a1>{MONEY})\s*(?:에서|부터|~|-)\s*(?P<a2>{MONEY})(?:\s*(?:사이|까지))?"), ("돈", rf"(?P<b1>{MONEY}){SIDE.format('b2')}"), ("몫", rf"(?P<c1>\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로){SIDE.format('c2')}"),
          ("수", rf"(?P<d1>\d[\d,]*)(?:\s*(?P<d3>만|천)\s*(?:명|곳|개|군데)?|\s*(?:명|곳|개(?!월)|군데)){SIDE.format('d2')}"),
          ("덜내림", r"(?:안|별로)\s*(?:내린|내려|내렸|떨어|빠진|줄)\w*|(?:내리|떨어지|빠지|줄지|줄어들지|줄)지?\s*(?:않|안)\w*|버틴|버텼"),
@@ -109,8 +109,15 @@ def fits(name, pred):
     return True
 
 
+PART_OF = {"초반": (0, 3999), "중반": (4000, 6999), "후반": (7000, 9999)}  # 「2억 중반」은 2억 4천에서 6,999만 원까지로 읽는다
+
+
 def value(name, m):
     g = m.groupdict()
+    if name == "돈" and (part := next((v for k, v in PART_OF.items() if k in g["b1"]), None)):
+        base = budget(g["b1"])
+        base = (base[0] or base[1]) // 10000 * 10000
+        return "돈", base + part[0], base + part[1]
     if name == "돈사이":
         lo, hi = budget(g["a1"]), budget(g["a2"])
         return "돈", lo[0] or lo[1], hi[1]
@@ -235,6 +242,8 @@ def find(town, wants, rows, where, front):
         return out(town, front + text + f"없습니다. 값을 모두 아는 {int(have.sum()):,}곳을 따로 보면 {each}입니다. 조건을 조금 풀어서 다시 물어보세요.", f"{where}에서 {both(say)} 동", [], [], wants)
     # 잘 맞는 것부터: 정도를 말한 조건마다 순위를 매겨 평균한다. 금액 조건뿐이면 비싼 것부터
     soft = [top] if top else [w for w in wants if not isinstance(w.want, tuple)] or wants[:1]
+    best = words(soft[0])[0] if isinstance(soft[0].want, tuple) else "잘 맞는"
+    first = "가장 잘 맞는 곳" if best == "잘 맞는" else f"{_ga(soft[0].name)} {best} 곳"
     score = sum(vals[w.key].reindex(scope)[ok].rank(ascending=w.want in ("적음", "내림", "덜오름")) for w in soft)
     order = list(score.sort_values(kind="stable").index)
     item = lambda i: f"{name(i)}({', '.join(f'{w.name} {show(w, vals[w.key][i])}' for w in wants)})"  # noqa: E731
@@ -242,7 +251,7 @@ def find(town, wants, rows, where, front):
     if top and n > 1:
         text += f"그 가운데 {_ga(top.name)} 가장 {ends(top)} 곳은 {item(order[0])}입니다. 그다음은 {', '.join(item(i) for i in order[1:3])}입니다. "
     else:
-        text += f"{item(order[0])}입니다. " if n == 1 else ("가장 잘 맞는 곳부터 " if n > 3 else "") + ", ".join(item(i) for i in order[:3]) + (" 순입니다. " if n > 3 else "입니다. ")
+        text += f"{item(order[0])}입니다. " if n == 1 else (first + "부터 " if n > 3 else "") + ", ".join(item(i) for i in order[:3]) + (" 순입니다. " if n > 3 else "입니다. ")
     lost = len(scope) - int(have.sum())
     if lost:
         why = "거래가 적거나 최근에 나뉘어" if any(w.home for w in wants) else "최근에 나뉘어"
@@ -254,7 +263,7 @@ def find(town, wants, rows, where, front):
         lines.insert(-1, "")
     w = soft[0]
     unit = unit_of(w)
-    chart = _bar(f"{title_of(w)}, {f'가장 {ends(top)}' if top else '잘 맞는'} 동부터", unit, [(t.at[i, "동"], round(float(vals[w.key][i]), 1 if unit == "%" else None)) for i in order[:12]])
+    chart = _bar(f"{title_of(w)}, {f'가장 {ends(top)}' if top else best} 동부터", unit, [(t.at[i, "동"], round(float(vals[w.key][i]), 1 if unit == "%" else None)) for i in order[:12]])
     return out(town, front + text, f"{where}에서 {both(say)} 동", lines, [chart], wants)
 
 
@@ -378,6 +387,11 @@ def tied(town, a, b, rows, where, front):
     return out(town, front + text, f"{where} 동마다 {title_of(a)}, {title_of(b)}", lines, [chart], [a, b])
 
 
+def wa(names):
+    """「부평구와 강화군」, 「강화군과 부평구」."""
+    return "".join(n + ("과 " if (ord(n[-1]) - 0xAC00) % 28 else "와 ") for n in names[:-1]) + names[-1]
+
+
 def reply(question, town):
     q = question.strip()
     if town is None or re.search(rf"{POWER}|{STOCK}", q):
@@ -402,7 +416,7 @@ def reply(question, town):
         return _no(f"{eun(rest)} 2026년 7월에 {places}로 바뀌었습니다. 새 이름으로 물어보세요.")
     size = lambda c: town.total(c[1], ["인구"])  # noqa: E731
     places = [sorted(c, key=size, reverse=True) for c in places]  # 이름이 같은 곳이 여럿이면 하나가 훨씬 클 때만 그곳으로
-    if any(len(c) > 1 and size(c[0]) < 5 * size(c[1]) or c[0][0] == "동" and len(c[0][1]) < 3 for c in places) or len(places) > 1:  # 한 동네를 묻거나 두 곳을 견주는 질문은 여기 것이 아니다
+    if any(len(c) > 1 and size(c[0]) < 5 * size(c[1]) or c[0][0] == "동" and len(c[0][1]) < 3 for c in places):  # 한 동네를 묻거나 두 곳을 견주는 질문은 여기 것이 아니다
         return None
     why = next((say for pat, say in NOT if re.search(pat, said)), None) or next((w for w in wants if isinstance(w, str)), None)
     if why:
@@ -413,7 +427,7 @@ def reply(question, town):
     wants = list(seen.values())
     left = gone + unused(said)
     front = lead(left)
-    where, rows = ("전국", frozenset(town.t.index)) if not places else (town.label(*places[0][0]), places[0][0][1])
+    where, rows = ("전국", frozenset(town.t.index)) if not places else (wa([town.label(*c[0]) for c in places]), frozenset().union(*(c[0][1] for c in places)))
     if any(w.home for w in wants):
         if town.homes is None:
             return _no("동네마다의 집값을 아직 받지 못했습니다. 집값과 인구를 하나씩 물어보시면 답할 수 있습니다.")
