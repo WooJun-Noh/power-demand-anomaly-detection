@@ -8,7 +8,7 @@ from datetime import date
 
 import pandas as pd
 
-from . import words
+from . import habit, words
 
 EVER = r"(?:적|때|날|시간|순간)(?:이|가|은|도)?\s*(?:있|없)|넘은|넘었|넘긴|넘겼"
 AHEAD = r"내일|모레|앞으로|다음|예측|예상|전망|넘을|[을를]까"
@@ -164,6 +164,8 @@ def reply(question, data, today):
     from .narrator import FUEL
     from .planner import cannot
     q = words.spell(question)
+    if got := habit.reply(q, data, today):
+        return got
     if not re.search(AHEAD, re.sub(r"더울|추울", "", q)) and (got := on_extreme(q, data, today)):
         return got
     if not re.search(EVER, q) or re.search(AHEAD, q) or re.search(r"전기\s*(?:요금|세|료)", q):

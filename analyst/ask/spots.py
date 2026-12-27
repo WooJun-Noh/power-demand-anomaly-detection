@@ -198,6 +198,63 @@ def against(q, q_asked, ps, place, data, today, last, wet):
     return colder(q, ps, w, today, label(*place))
 
 
+def swing(question, data, today):
+    """지난 일교차(하루 최고기온에서 최저기온을 뺀 것). 곳을 말하면 그곳, 아니면 전국 지점의 평균."""
+    from .planner import _periods, cannot
+    from .talk import OTHER, PAIR, _ok, latest
+    if "일교차" not in question or re.search(f"{OTHER}|{PAIR}", question):
+        return None
+    names = list(data.spots.index.get_level_values(1).unique()) if len(data.spots) else []
+    said, rest = find(question, names) if names else ([], question)
+    where = names and re.search(WHERE, rest) and re.search(words.MOST, rest)
+    local = said or where
+    if len(said) > 1 or not local and not {"최저", "최고"} <= set(data.weather):
+        return None
+    w = data.spots if local else data.weather.dropna(subset=["최저", "최고"])
+    days = w.index.get_level_values(0)
+    if not len(days):
+        return None
+    first, last = date(min(data.spot_years), 1, 1) if local and data.spot_years else days.min().date(), days.max().date()
+    hours = pd.Series(0.0, index=pd.date_range(first, last))
+    q = words.plain("날씨 " + re.sub(rf"일교차\S*|{WHERE}|났\S*|나는|심[한했]\S*|벌어\S*|어땠\S*", " ", rest), today, hours, hours)
+    try:
+        ps = _periods(q, today, last)
+    except ValueError:
+        return None
+    if cannot(q) or len(ps) > 1:
+        return None
+    a, b = ps[0] if ps else (first, last) if re.search(words.MOST, rest) and not where else (last, last)
+    a, b, lead = latest(a, b, last, today)
+    b = min(b, last) if a <= last else b
+    d = during(data, a, b) if local else w
+    at = d.index.get_level_values(0)
+    d = d[(at >= pd.Timestamp(a)) & (at <= pd.Timestamp(b))].dropna(subset=["최저", "최고"])
+    d = d[d.index.isin(said[0][1], level=1)] if said else d
+    if d.empty:
+        return {"됨": False, "답": f"그때의 최저 · 최고기온 자료는 없습니다. {first}부터 {last}까지 있습니다."}
+    n = d.index.get_level_values(0).nunique()
+    when, small = f"{a}~{b}" if a != b else f"{a}", re.search(r"작[은았]|적[은었]|낮", rest)
+    few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {n}일로 계산했습니다." if n < (b - a).days + 1 else ""
+    if where:
+        v = (d["최고"] - d["최저"]).groupby(level=1).mean().sort_values(ascending=bool(small))
+        text = (f"{when}{' ' + said[0][0] + '에서' if said else '에'} 일교차가 가장 {'작았던' if small else '컸던'} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)입니다. "
+                + (f"그다음은 {', '.join(f'{short(k)}({x:.1f}°C)' for k, x in v.iloc[1:4].items())}입니다. " if len(v) > 1 else "") + f"기상청 지점 {len(v)}곳을 비교했습니다." + (" 하루하루의 일교차를 평균한 값입니다." if n > 1 else ""))
+        return _ok(lead + text + few, f"일교차 순위 {when}", ["어제 일교차 얼마나 났어?"], **CREDIT)
+    d = d[["최저", "최고"]].groupby(level=0).mean() if said else d
+    gap, name = d["최고"] - d["최저"], label(*said[0]) if said else "전국"
+    day = gap.idxmin() if small else gap.idxmax()
+    on = f"{day.year}년 {day.month}월 {day.day}일" if a.year != b.year else f"{day:%Y-%m-%d}"  # 여러 해를 본 답에서는 올해 날짜에도 해를 적는다
+    ends = lambda t: f"최저기온은 {d.at[t, '최저']:.1f}°C, 최고기온은 {d.at[t, '최고']:.1f}°C였습니다."  # noqa: E731
+    if n == 1:
+        text = f"{when} {name} 일교차는 {gap.iloc[0]:.1f}°C였습니다. {ends(day)}"
+    elif re.search(words.MOST, rest):
+        text = f"{when}에 {name} 일교차가 가장 {'작았던' if small else '컸던'} 날은 {on}({gap[day]:.1f}°C)입니다. 그날 {ends(day)} 이 기간의 일교차는 평균 {gap.mean():.1f}°C입니다."
+    else:
+        text = f"{when} {name} 일교차는 평균 {gap.mean():.1f}°C였습니다. 가장 컸던 날은 {on}({gap[day]:.1f}°C)입니다."
+    text += "" if said else " 전국 지점의 값을 평균한 것이라, 한 지역만 보면 더 큰 날도 있습니다." if n > 1 else " 전국 지점의 값을 평균한 것입니다."
+    return _ok(lead + text + few, f"일교차 {when}", ["어제 서울 일교차 얼마나 났어?"], **CREDIT)
+
+
 def reply(question, data, today):
     from .planner import _periods, cannot
     from .talk import AHEAD, NO_FORECAST, OTHER, PAIR, RAIN, WEATHER, _ok, both_years, latest, rain_last

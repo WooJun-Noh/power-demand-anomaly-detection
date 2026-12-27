@@ -135,8 +135,13 @@ def edges(question, asked, d, place, lead, a, b):
         ends = [f"최저기온이 가장 낮을 날은 {low:%Y-%m-%d}({d['최저'].min():.1f}°C)", f"최고기온이 가장 높을 날은 {high:%Y-%m-%d}({d['최고'].max():.1f}°C)"]
         ends = ends[::-1] if "최고" in asked else ends
         text = f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d} {place}에서 {ends[0]}, {ends[1]}로 예상합니다. 먼 날일수록 잘 맞지 않습니다."
+        if asked == "일교차":
+            gap = d["최고"] - d["최저"]
+            wide = gap.idxmax()
+            text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {place} 일교차가 가장 클 날은 {wide:%Y-%m-%d}({gap[wide]:.1f}°C)로 예상합니다. 그날 최저기온은 {d.at[wide, '최저']:.1f}°C, 최고기온은 {d.at[wide, '최고']:.1f}°C쯤입니다. "
+                    f"이 기간의 일교차는 평균 {gap.mean():.1f}°C입니다. 먼 날일수록 잘 맞지 않습니다.")
     chart = {"꼴": "선", "제목": f"{place} 최저 · 최고기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in d.index],
-             "값": [{"이름": k, "y": [round(float(v), 1) for v in d[k]]} for k in ("최고", "최저")]}
+             "값": [{"이름": k, "점선": True, "y": [round(float(v), 1) for v in d[k]]} for k in ("최고", "최저")]}
     return _ok(lead + (text + (" 전국 지점 97곳의 값을 평균한 것입니다." if place == "전국" else "")), f"최저 · 최고기온 예상 {a}" + (f"~{b}" if b != a else ""),
                ["내일 비 와?", "내일 서울 추워?"], 그래프=[chart] if len(d) > 2 else [], 메모=[sky.CREDIT, sky.HOURLY])
 
@@ -423,4 +428,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return sky.rain(q, data, today) or outlook(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return sky.rain(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

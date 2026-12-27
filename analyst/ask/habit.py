@@ -1,0 +1,84 @@
+"""하루와 한 주의 버릇을 묻는 질문: 「월요일이 일요일보다 전기 많이 써?」 「점심시간에 전기 줄어들어?」.
+
+때를 말하지 않은 요일 둘은 지난주의 그 날짜들이 아니라 늘 그런지를 묻는 말이므로, 한 해를 모아 평균끼리 비교한다. 그런 질문이 아니면 None.
+"""
+
+import re
+
+from .analyses import WD, by_group, workdays
+
+POWER = r"전기|전력|수요|사용량"
+PRICE = r"SMP|smp|도매\s*(?:가격|값|가)|(?:전기|전력)\s*(?:값|가격)"
+ELSE = r"예측|예상|전망|내일|모레|다음|쓸까|기온|날씨|발전|원전|태양광|요금|이상한|평소|지난|저번|이번"
+CREDIT = "출처: 한국전력거래소"
+
+
+def _year(x, q, today):
+    """비교할 한 해의 값과 그 이름. 해를 말하지 않으면 자료가 300일 이상 있는 가장 최근 해. 날짜를 말했으면 None."""
+    from .planner import SCAN
+    said = [m[0] for m in SCAN.finditer(q)]
+    if len(said) > 1 or said and not re.fullmatch(r"\d{4}년|작년|지난해|올해|금년", said[0]):
+        return None, ""
+    n = x.groupby(x.index.year).count()
+    y = (today.year - 1 if said[0] in ("작년", "지난해") else today.year if said[0] in ("올해", "금년") else int(said[0][:4])) if said else next(iter(n[n >= 300 * 24].index[::-1]), None)
+    if y not in n.index or n[y] < 60 * 24:
+        return None, ""
+    x = x[str(y)]
+    return x, f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}"
+
+
+def _out(text, read, chart, asks):
+    return {"됨": True, "답": text, "읽은 뜻": read, "메모": [CREDIT], "줄": [], "그래프": [chart], "예시": asks}
+
+
+def two_days(q, data, today):
+    """두 요일의 하루 평균 수요(가격을 물었으면 도매가격)."""
+    days = list(dict.fromkeys(re.findall(r"([월화수목금토일])요일", q)))
+    if len(days) != 2 or not re.search(r"보다|비교|차이|중에?\s|어느|어디|[이하]?랑|하고|와\s|과\s", q):
+        return None
+    price = bool(re.search(PRICE, q))
+    x, span = _year((data.smp["SMP"] if price else data.demand).dropna(), q, today)
+    by = dict(by_group(x, "요일")) if x is not None else {}
+    m = re.search(r"([월화수목금토일])요일\s*(?:보다|에\s*비해|대비)", q)
+    base = m[1] if m else days[1]
+    one = next(d for d in days if d != base)
+    a, b = by.get(f"{one}요일"), by.get(f"{base}요일")
+    if a is None or b is None:
+        return None
+    gap = (a / b - 1) * 100
+    if price:
+        head = f"{one}요일 도매가격(SMP)은 {base}요일보다 평균 {abs(a - b):.1f}원/kWh {'비쌉니다' if a > b else '쌉니다'}. 하루 평균은 {one}요일이 {a:.1f}원/kWh, {base}요일이 {b:.1f}원/kWh입니다."
+    else:
+        head = f"{one}요일에는 {base}요일보다 전기를 평균 {abs(gap):.1f}%({abs(a - b):,.0f}MW) {'더' if a > b else '덜'} 씁니다. 하루 평균은 {one}요일이 {a:,.0f}MW, {base}요일이 {b:,.0f}MW입니다."
+    chart = {"꼴": "막대", "제목": f"요일별 평균 {'도매가격' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": [f"{d}요일" for d in WD if f"{d}요일" in by],
+             "값": [{"이름": "평균", "y": [round(by[f"{d}요일"], 1 if price else None) for d in WD if f"{d}요일" in by]}]}
+    return _out(f"{head} {span}의 자료로 계산했고, 공휴일도 들어 있습니다.", f"{one}요일과 {base}요일 비교, {span}", chart,
+                ["전기 제일 많이 쓰는 요일은?", "주말에 전기 덜 써?"])
+
+
+def lunch(q, data, today):
+    """평일 12시를 앞뒤 시간과 비교한다."""
+    if not re.search(r"점심", q) or re.search(rf"{PRICE}|아침|저녁|새벽|밤|주말|[토일]요일|\d\s*시", q) or not re.search(r"줄|떨어|덜|적|늘|많|더|올라|차이", q):
+        return None
+    x, span = _year(data.demand.dropna(), q, today)
+    if x is None:
+        return None
+    x = x[workdays(x.index)]
+    x = x[x.groupby(x.index.normalize()).transform("count") == 24]
+    if x.empty:
+        return None
+    by = x.groupby(x.index.hour).mean()
+    near = (by[11] + by[13]) / 2
+    gap, day = (by[12] / near - 1) * 100, (by[12] / by.mean() - 1) * 100
+    text = (f"평일 점심시간인 12시에는 앞뒤 시간보다 전기를 평균 {abs(gap):.1f}% {'덜' if gap < 0 else '더'} 씁니다. "
+            f"11시에 {by[11]:,.0f}MW, 12시에 {by[12]:,.0f}MW, 13시에 {by[13]:,.0f}MW입니다. "
+            f"하루 전체 평균({by.mean():,.0f}MW)과 비교하면 12시가 {abs(day):.1f}% {'많' if day > 0 else '적'}습니다. "
+            f"{span}에서 공휴일을 뺀 평일 {len(x) // 24}일의 평균입니다.")
+    chart = {"꼴": "선", "제목": "평일 시간대별 평균 수요", "단위": "MW", "x": [f"{h}시" for h in range(24)], "값": [{"이름": "평균", "y": [round(v) for v in by]}]}
+    return _out(text, f"평일 12시와 앞뒤 시간 비교, {span}", chart, ["퇴근 시간에 전기 많이 써?", "전기 제일 많이 쓰는 요일은?"])
+
+
+def reply(q, data, today):
+    if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
+        return None
+    return two_days(q, data, today) or lunch(q, data, today)

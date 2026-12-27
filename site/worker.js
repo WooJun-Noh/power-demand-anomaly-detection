@@ -4,7 +4,7 @@ const DATA = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-
 const LIVE = DATA.replace(/data\/$/, "now/");  // 지금 붐비는 정도와 충전기 상태. 물을 때마다 새로 받는다
 // 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
-  "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
+  "analyst/sources/base.py", "analyst/sources/kpx_gen.py", "analyst/ask/habit.py",
   "analyst/ask/analyses.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/facts.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/sky.py", "analyst/ask/spare.py", "analyst/ask/spots.py", "analyst/ask/talk.py", "analyst/ask/topic.py", "analyst/ask/town.py", "analyst/ask/mix.py",
   "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
