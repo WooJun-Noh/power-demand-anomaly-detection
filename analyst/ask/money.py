@@ -6,7 +6,7 @@
 
 import re
 
-HOME = r"집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
+HOME = r"자취방?|집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
 DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))"  # 얼마나 많이 팔렸나
 PRICED = r"얼마(?!나)|가격|시세|평균|몇\s*억"
 STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
@@ -42,6 +42,10 @@ def _ga(name):
     return name + ("이" if (ord(name[-1]) - 0xAC00) % 28 else "가")
 
 
+def _un(name):
+    return name + ("은" if (ord(name[-1]) - 0xAC00) % 28 else "는")
+
+
 def most(v):
     """줄 세운 것의 맨 위와 맨 아래를 부르는 말. 다 올랐는데 「내린 곳」이라 하지 않는다."""
     return ("많이 오른" if max(v) > 0 else "적게 내린", "많이 내린" if min(v) < 0 else "적게 오른")
@@ -68,7 +72,7 @@ BOUGHT = r"샀으면|샀다면|샀을|사는\s*(?:게|것)|나았|나아|유리|
 
 def counted(q):
     """얼마나 많이 팔렸는지를 물었나. 거래가 늘었는지나 거래된 값은 아니다."""
-    return bool(re.search(DEALS, q)) and not re.search(rf"늘|줄|추이|변화|보다|{DEAR}|{CHEAP}|{UP}|{DOWN}", q)
+    return bool(re.search(DEALS, q)) and not re.search(rf"늘|줄|준\s|추이|변화|보다|{DEAR}|{CHEAP}|{UP}|{DOWN}", q)
 
 
 def eok(v):
@@ -244,9 +248,13 @@ def home(q, nation):
     trade = bool(re.search(BOUGHT, q))
     left = [w for w in money_left(q, names(nation), trade=trade) if not (w.startswith("거래") and counted(q))]
     a = _home(q, nation, left)
+    if a["됨"] and "월세" in a["읽은 뜻"]:
+        left = [w for w in left if not re.search(r"월세|자취|원룸|오피스텔|빌라|\d*만", w)]
+    if a["됨"] and re.search(r"거래 변화|에서 전세", a["읽은 뜻"]):
+        left = [w for w in left if not re.search(r"거래|줄|^준$|늘|정도|군데|비교|^갈$", w)]
     if a["됨"] and re.search(r"전세(?!가율)", q) and "전세" not in a["답"]:
         a["답"] += " 전세가 얼마나 올랐는지는 구 이름을 함께 적어 물어보세요."
-    if a["됨"] and not any(re.search(p, q) for p in SIDO.values()) and not any(place(q, r)[0] for r in nation.values()):
+    if a["됨"] and " 거래 변화" not in a["읽은 뜻"] and "수도권" not in q and not any(re.search(p, q) for p in SIDO.values()) and not any(place(q, r)[0] for r in nation.values()):
         cut = len(NOT_AHEAD) if a["답"].startswith(NOT_AHEAD) else 0
         a["답"] = a["답"][:cut] + HERE_NOTE + a["답"][cut:]
     if a["됨"] and re.match(r".*?\d{4}년에 팔린", a["답"]):  # 그해 값으로 답했으니 못 넣은 것이 아니다
@@ -265,7 +273,7 @@ def home(q, nation):
 
 
 SPAN = r"(\d+|한|두|석|세|넉|네)\s*(년|해|달|개월)(?!\s*(?:뒤|후))"
-PLACE_RANK = r"동네|(?:어느|무슨|어떤)\s*(?:구|동|곳|데)(?![가-힣]*역)|동별|구별|(?:[은는한싼린른진높낮]|비싸게)\s*(?:구|동|곳|데)(?=[은는이가을를\s?.!]|$)"
+PLACE_RANK = r"동네|(?:어느|무슨|어떤|[은는한싼린른진높낮던뛴된준])\s*(?:아파트\s*)?지역|(?:어느|무슨|어떤)\s*(?:구|동|곳|데)(?![가-힣]*역)|동별|구별|(?:[은는한싼린른진높낮든난]|비싸게)\s*(?:구|동|곳|데)(?=[은는이가을를\s?.!]|$)"
 DEAR, CHEAP = r"비싸|비싼|비쌌|비쌀", r"(?<!비)(?:싼|싸|쌌|쌀)|저렴"
 DOWN, UP = r"떨어|내린|내렸|하락|덜\s*오른|덜\s*올랐", r"오른|올랐|오르|상승|뛴|뛰었"
 
@@ -312,6 +320,93 @@ def within(r, ds, where, money, q):
 
 
 LEASE = "전세 84㎡(만원)"
+RENT = "작은 월세(만원)"
+FEWER = r"(?<!실)거래(?!가격)[^?]*?(?:줄|준(?=\s)|감소|급감|늘|증가|급증)"  # 거래가 줄거나 늘어난 곳
+SMALL = "전용 40㎡ 이하 아파트에 최근 1년 동안 새로 맺은 월세 계약 가운데 보증금이 5,000만 원 이하인 것만 계산했습니다. 월세가 아주 싼 공공임대로 보이는 단지는 뺐습니다."
+NO_ROOM = "원룸, 오피스텔, 빌라의 월세는 자료에 없어 작은 아파트의 월세로 답합니다. "
+
+
+def rented(r, q, kind, p, where, inside):
+    """작은 아파트의 월세. 한 곳이면 그 값, 아니면 싼(비싼) 동부터."""
+    top = re.search(r"(\d{2,3})\s*만", q)
+    if p and kind == "동" or not (re.search(rf"{PLACE_RANK}|어디|{CHEAP}|{DEAR}|추천", q) or top):
+        x = p or r
+        if not x.get(RENT):
+            return _no(f"{x.get('동', where)}에는 새로 맺은 월세 계약이 모자라 중간값을 내지 못합니다.")
+        return _out(f"{where if kind != '동' else p['구'] + ' ' + p['동']}에서 작은 아파트의 월세는 중간값이 한 달 {x[RENT]:,}만 원입니다. {SMALL}", f"{where} 작은 아파트 월세",
+                    _table(["동", "월세 중간값"], [(f"{d['구']} {d['동']}", f"{d[RENT]:,}만 원") for d in sorted((d for d in inside if d.get(RENT)), key=lambda d: d[RENT])]), [], "집")
+    ds = sorted((d for d in inside if d.get(RENT)), key=lambda d: d[RENT], reverse=bool(re.search(f"{DEAR}|높", q)))
+    if len(ds) < 2:
+        return _no(f"{where}에서는 새로 맺은 월세 계약이 모자라 동끼리 비교하지 못합니다.")
+    name = lambda d: f"{d['구']} {d['동']}(월 {d[RENT]:,}만 원)"  # noqa: E731
+    if top:
+        hit = [d for d in ds if d[RENT] <= int(top[1])]
+        text = f"{where}에서 작은 아파트의 월세 중간값이 한 달 {int(top[1]):,}만 원 이하인 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. " + (("싼 곳부터 " if len(hit) > 1 else "") + ", ".join(map(name, hit[:5])) + "입니다. " if hit else f"가장 싼 곳은 {name(ds[0])}입니다. ")
+        ds = hit or ds
+    else:
+        text = f"{where}에서 작은 아파트의 월세가 가장 {'비싼' if re.search(f'{DEAR}|높', q) else '싼'} 동은 {name(ds[0])}입니다. 그다음은 {', '.join(map(name, ds[1:5]))}입니다. 새 계약이 10건 이상인 {len(ds)}개 동을 비교했습니다. "
+    return _out(text + SMALL, f"{where} 작은 아파트 월세", _table(["동", "월세 중간값"], [(f"{d['구']} {d['동']}", f"{d[RENT]:,}만 원") for d in ds]),
+                [_bar("작은 아파트 월세 중간값", "만 원", [(d["동"].split()[-1], d[RENT]) for d in ds[:12]])], "집")
+
+
+def fewer(r, q, rows, where, kind):
+    """거래가 가장 많이 줄어든(늘어난) 구나 동. 석 달 동안과 한 해 앞 같은 석 달을 비교한다."""
+    if not r.get("거래 비교"):
+        return _no("거래가 줄었는지 늘었는지는 아직 계산해 두지 않았습니다. 최근 1년 동안 거래가 몇 건이었는지는 답할 수 있습니다.")
+    up, least = not re.search(r"줄|준(?=\s)|감소|급감", q), 100 if kind == "구" else 30
+    a, b = r["거래 비교"]
+    when = f"{ym(a)}~{int(b[5:7])}월" if a[:4] == b[:4] else f"{ym(a)}~{ym(b)}"
+    gap = lambda x: (x["석 달 거래"] / x["앞해 석 달 거래"] - 1) * 100  # noqa: E731
+    say = lambda x: f"{x['앞해 석 달 거래']:,}건에서 {x['석 달 거래']:,}건으로 {abs(gap(x)):.0f}% {'늘었' if gap(x) > 0 else '줄었'}습니다"  # noqa: E731
+    ds = sorted((d for d in rows if d.get("앞해 석 달 거래", 0) >= least), key=gap, reverse=up)
+    if len(ds) < 2:
+        return _no(f"{where}에서는 한 해 앞 석 달의 거래가 {least}건이 넘는 {kind}이 모자라 비교하지 못합니다.")
+    name = (lambda d: d["구"]) if kind == "구" else (lambda d: f"{d['구']} {d['동']}")
+    word = "늘어난" if up else "줄어든"
+    if (gap(ds[0]) > 0) != up:
+        text = f"{where}에서 1년 사이 아파트 매매가 {word} {_ga(kind)} 없습니다. {'가장 적게 ' + ('줄어든' if up else '늘어난')} 곳은 {name(ds[0])}로, {say(ds[0])}. "
+    else:
+        text = f"{where}에서 1년 사이 아파트 매매가 가장 많이 {word} {'구는' if kind == '구' else '동은'} {name(ds[0])}입니다. {say(ds[0])}. "
+        text += "그다음은 " + ", ".join(f"{name(d)}({gap(d):+.0f}%)" for d in ds[1:4] if (gap(d) > 0) == up) + "입니다. " if (gap(ds[1]) > 0) == up else ""
+    if r["지역"] == where:
+        whole = f"{where} 전체는 {say(r)}. "
+        text = text + whole if re.search(rf"{PLACE_RANK}|제일|가장|어디", q) else f"{where} 아파트 매매는 1년 사이 {say(r)}. " + text  # 「거래량 늘었어?」에는 늘었는지부터 답한다
+    text += f"{when}과 한 해 앞 같은 석 달을 비교했습니다. 그 뒤의 거래는 아직 신고 기한(30일)이 남아 뺐고, 한 해 앞 거래가 {least}건이 안 되는 {kind}도 뺐습니다."
+    return _out(text, f"{where} {kind}별 거래 변화", _table([kind, "한 해 앞", "최근", "변화"], [(name(d), f"{d['앞해 석 달 거래']:,}건", f"{d['석 달 거래']:,}건", f"{gap(d):+.0f}%") for d in ds[:30]]),
+                [_bar(f"1년 사이 거래 변화, 많이 {word} {kind}부터", "%", [(name(d).split()[-1], round(gap(d))) for d in ds[:12]])], "집")
+
+
+def joined(nation):
+    """시도를 말하지 않았을 때, 가진 시도의 구를 한데 모은 것. 거래 수를 비교할 때만 쓴다."""
+    last = [r for r in nation.values() if r.get("거래 비교")]
+    if not last or len({tuple(r["거래 비교"]) for r in last}) > 1:  # 시도마다 마지막 달이 다르면 섞지 않는다
+        last = last[:1] or list(nation.values())[:1]
+    return {"지역": "", "거래 비교": last[0].get("거래 비교"), "구": [g | {"구": f"{r['지역']} {g['구']}"} for r in last for g in r["구"]]}
+
+
+def compare_budget(nation, sidos, money):
+    """여러 시도에서 그 전세금으로 구할 만한 구와 동. 자료가 없는 시도는 밝힌다."""
+    lo, hi = money
+    have = [s for s in sidos if s in nation]
+    parts, rows, best = [], [], []
+    for s in have:
+        ds = [d for d in nation[s]["동"] if d.get(LEASE)]
+        hit = sorted((d for d in ds if lo <= d[LEASE] <= hi), key=lambda d: -d[LEASE])
+        if hit:
+            parts.append(f"{s}에서는 전세금이 높은 곳부터 " + ", ".join(f"{d['구']} {d['동']}({eok(d[LEASE])})" for d in hit[:4]) + "입니다.")
+            best.append((s, len(hit)))
+        elif ds:
+            low = min(ds, key=lambda d: d[LEASE])
+            parts.append(f"{s}에는 없습니다. 가장 싼 곳이 {low['구']} {low['동']}({eok(low[LEASE])})입니다.")
+        rows += [(s, f"{d['구']} {d['동']}", eok(d[LEASE]).removesuffix(" 원"), "-" if d["전세가율(%)"] is None else f"{d['전세가율(%)']:.0f}%") for d in hit[:15]]
+    if not have:
+        return _no(f"{', '.join(sidos)}의 전세금 자료는 아직 다 모으지 못했습니다.")
+    gone = [s for s in sidos if s not in nation]
+    what = f"{eok(lo)}대" if lo else f"{eok(hi)} 이하"
+    text = (f"전세 {what}로 84㎡ 안팎 아파트를 구할 만한 동은 " + (", ".join(f"{s}에 {n}곳" for s, n in best) + " 있습니다. " if best else f"{', '.join(have)}에 없습니다. ") + " ".join(sorted(parts, key=lambda p: "없습니다" in p[:12]))
+            + (f" {_un(', '.join(gone))} 거래 자료를 아직 모으는 중이라 비교에 넣지 못했습니다." if gone else "")
+            + " 최근 1년 동안 새로 맺은 전세 계약의 중간값이므로, 같은 동에도 더 비싼 집과 더 싼 집이 있습니다. 전세가율이 높은 곳은 집값이 내릴 때 전세금을 돌려받기 어려울 수 있어 표에 함께 적었습니다.")
+    return _out(text, f"{', '.join(have)}에서 전세 {what}인 동", _table(["시도", "동", "전세금", "전세가율"], rows), [_bar("맞는 동의 수", "곳", best)] if len(best) > 1 else [], "집")
 
 
 def rank(r, q, rows, where, kind):
@@ -369,6 +464,10 @@ def rank(r, q, rows, where, kind):
 
 
 def _home(q, nation, left):
+    if re.search(r"전세", q) and budget(q) and (sidos := ["서울", "인천", "경기"] if "수도권" in q else [k for k, p in SIDO.items() if re.search(p, q)])[1:]:
+        return compare_budget(nation, sidos, budget(q))
+    if re.search(FEWER, q) and not any(re.search(p, q) for p in SIDO.values()) and not any(place(q, r)[0] for r in nation.values()):
+        return fewer(joined(nation), q, joined(nation)["구"], "·".join(nation), "구")
     r, why = pick(q, nation)
     if why:
         return _no(why)
@@ -383,6 +482,15 @@ def _home(q, nation, left):
     then = past(p or r, where, year, int(r["마지막 거래"][:4]) - year) if year and kind != "동" else None
     if then:
         a = then
+    elif re.search(FEWER, q) and len(many) < 2 and kind != "동":
+        gu = kind != "구" and re.search(r"지역|구별|(?:어느|무슨|어떤|[은는한린른진준든난])\s*구(?=[은는이가을를\s?.!]|$)", q)
+        a = fewer(r, q, r["구"] if gu else inside, where, "구" if gu else "동")
+    elif re.search(r"월세|자취|원룸", q) and not re.search(r"전세", q) and any(d.get(RENT) for d in r["동"]):
+        a = rented(r, q, kind, p, where, inside)
+        if a["됨"] and re.search(rf"{UP}|{DOWN}", q):
+            a["답"] = "월세가 올랐는지 내렸는지는 아직 계산해 두지 않아 지금 값으로 답합니다. " + a["답"]
+        if a["됨"] and re.search(r"자취|원룸|오피스텔|빌라", q):
+            a["답"] = NO_ROOM + a["답"]
     elif budget(q) and kind != "동":
         a = within(r, inside, where, budget(q), q)
     elif re.search(BOUGHT, q):
@@ -393,7 +501,7 @@ def _home(q, nation, left):
     elif re.search(r"계속|이어", q):
         a = keeps(r)
     elif kind != "동" and len(many) < 2 and (re.search(PLACE_RANK, q) or re.search(r"전세가율.*(?:높|낮)|(?:제일|가장)\s*(?:비싼|싼)", q)):
-        gu = kind != "구" and re.search(r"(?:어느|무슨|어떤|[은는한싼린른진])\s*구(?![가-힣]*역)(?=[은는이가을를\s?.!]|$)|구별", q)
+        gu = kind != "구" and re.search(r"지역|(?:어느|무슨|어떤|[은는한싼린른진])\s*구(?![가-힣]*역)(?=[은는이가을를\s?.!]|$)|구별", q)
         a = rank(r, q, r["구"] if gu else inside, where, "구" if gu else "동")
     else:
         if len(many) > 1:
@@ -671,7 +779,7 @@ def reply(question, money):
     r = (money or {}).get("nation")
     if re.search(HOME, question) or (r and not re.search(STOCK, question) and re.search(r"올랐|오른|올라|내렸|내린|비싸|비싼|싼|싸|얼마(?!나)", question)
                                      and any(re.search(rf"(?<![가-힣]){g['구']}", question) for s in r.values() for g in s["구"])
-                                     or r and not re.search(STOCK, question) and (re.search(r"\d\s*억", question) or counted(question) or re.search(PLACE_RANK, question) and re.search(f"{DEAR}|{CHEAP}|{DOWN}|{UP}", question)) or r and HERE in r and len(places(question, r[HERE])) > 1):  # 「부평구랑 남동구 중 어디가 더 올랐어?」
+                                     or r and not re.search(STOCK, question) and (re.search(r"\d\s*억", question) or counted(question) or re.search(FEWER, question) or re.search(PLACE_RANK, question) and re.search(f"{DEAR}|{CHEAP}|{DOWN}|{UP}", question)) or r and HERE in r and len(places(question, r[HERE])) > 1):  # 「부평구랑 남동구 중 어디가 더 올랐어?」
         return home(question, r) if r else _no("집값 자료를 아직 받지 못했습니다.")
     if re.search(STOCK, question):
         m = (money or {}).get("market")

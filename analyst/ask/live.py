@@ -20,7 +20,7 @@ BASE = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detect
 
 
 class Missing(Exception):
-    """받아 와야 하는 파일. 첫 인자가 BASE 아래의 경로."""
+    """받아 와야 하는 파일. 첫 인자가 BASE 아래의 경로이고, 함께 받을 것이 더 있으면 뒤에 잇는다."""
 
 
 class Files:
@@ -79,7 +79,7 @@ SEOUL = "서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추�
 LEVEL = ["여유", "보통", "약간 붐빔", "붐빔"]
 IS = {"여유": "한산합니다", "보통": "크게 붐비지 않습니다", "약간 붐빔": "조금 붐빕니다", "붐빔": "많이 붐빕니다"}
 WILL = {"여유": "한산할", "보통": "크게 붐비지 않을", "약간 붐빔": "조금 붐빌", "붐빔": "많이 붐빌"}
-BUSY = r"붐[비벼볐빌빕빈빔]\w*|혼잡\w*|북적\w*|북새통|미어터\w*|인파|사람\S*\s*(?:얼마나|제일|가장|너무|엄청)?\s*(?:많|몰[려리린]|몰렸|적|없|있|바글)\w*|몇\s*명\S*\s*(?:있|모)\w*|바글\w*|핫한|핫해"
+BUSY = r"붐[비벼볐빌빕빈빔]\w*|혼잡\w*|북적\w*|북새통|미어터\w*|인파|사람\S*\s*(?:얼마나|제일|가장|너무|엄청|더)?\s*(?:많|몰[려리린]|몰렸|적|없|있|바글)\w*|몇\s*명\S*\s*(?:있|모)\w*|바글\w*|핫한|핫해"
 CALM = r"한산\w*|한적\w*|여유\w*|조용\w*|널널\w*|덜\s*붐\w*|안\s*붐\w*|사람\S*\s*(?:제일|가장|별로)?\s*(?:적|없)\w*"
 NICK = {"홍대입구": "홍대입구역(2호선)", "코엑스": "강남 MICE 관광특구", "고터": "고속터미널역", "고속터미널": "고속터미널역", "이수역": "총신대입구(이수)역", "총신대": "총신대입구(이수)역", "총신대입구역": "총신대입구(이수)역",
         "광장시장": "광장(전통)시장", "성수": "성수카페거리", "성수역": "성수카페거리", "압구정": "압구정로데오거리", "서울역": "서울역", "남산": "남산공원", "남산타워": "남산공원", "서울숲": "서울숲공원", "롯데타워": "잠실롯데타워·석촌호수",
@@ -334,6 +334,48 @@ def find(q, names):
     return side, at, spots, " ".join(rest), lost
 
 
+MANY = 45  # 한 번에 받을 충전소 목록의 수. 시도 가운데 경기가 가장 많다
+
+
+def lists(files, st, zss):
+    """시군구들의 목록을 한꺼번에 받게 한다."""
+    need = [p for zs in zss if (p := f"ev/list/{st['판']}/{zs}.json") not in files.got]
+    if need:
+        raise Missing(*need)
+
+
+def fast_wide(files, st, names, side, fast, t, now):
+    """시도에서 급속(완속)만 센 것과, 빈 것이 많은 충전소. 목록을 못 받았으면 None."""
+    zss = [z for z in st["상태"] if z in names and z[:2] == side]
+    if len(zss) > MANY:
+        return None
+    lists(files, st, zss)
+    v = load_spots(files, st, zss)
+    if v is None:
+        return None
+    want = lambda kw: kw >= 100 if fast == 100 else kw > 0 if fast == 1 else kw < 0  # noqa: E731
+    free, count, best = {}, {"2": 0, "3": 0, "0": 0}, []
+    for zs, name, addr, _, _, hour, kws, _, on in v:
+        if open_now(hour, now) is False:
+            continue
+        pick = [c for kw, c in zip(kws, on) if want(kw)]
+        for c in pick:
+            count[c if c in count else "0"] += 1
+        n = pick.count("2")
+        free[names[zs][0]] = free.get(names[zs][0], 0) + n
+        if n:
+            best.append((n, len(pick), name, addr))
+    kind = {1: "급속 충전기", -1: "완속 충전기", 100: "초급속(100kW 이상) 충전기"}[fast]
+    rows, best = sorted(free.items(), key=lambda x: -x[1]), sorted(best, reverse=True)
+    text = f"{SIDO[side]}에는 지금 비어 있는 {_ga(kind)} {count['2']:,}대 있습니다({clock(t, now)} 기준). 지금 문을 연 곳의 {sum(count.values()):,}대 가운데 {count['3']:,}대는 충전 중이고, {count['0']:,}대는 고장이거나 상태를 알 수 없습니다."
+    if len(rows) > 2:
+        text += f" 가장 많은 곳은 {rows[0][0]}({rows[0][1]:,}대)이고, 그다음은 {rows[1][0]}({rows[1][1]:,}대)입니다."
+    for n, total, name, addr in best[:3]:
+        text += f" 「{name}」({addr})에는 {total}대 가운데 {n}대가 비어 있습니다."
+    text += f" {KEPT} {GO} 구나 동 이름을 넣어 물어보면 가까운 충전소를 더 알려 드립니다."
+    return _ok(text, f"{SIDO[side]}의 빈 {kind}", CENTER, _table(["곳", f"빈 {kind}"], [(k, f"{x:,}대") for k, x in rows]), [_bar(f"지금 비어 있는 {kind}", "대", rows[:10])] if len(rows) > 2 else [], LIVE_ASKS)
+
+
 def load_spots(files, st, zss):
     """시군구들의 충전소 [시군구 코드, 이름, 주소, 동, 운영, 이용 시간, 출력들, 구, 상태 글자들]. 목록과 상태의 수가 어긋나면 None."""
     out = []
@@ -365,7 +407,7 @@ def charge(q, files, now):
         return _no("지금 값을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     side, at, spots, rest, lost = find(q, names)
     fast = 1 if re.search(r"(?<!초)급속|고속\s*충전|빨리|빠른", q) else 100 if "초급속" in q else -1 if "완속" in q else 0
-    known = rf"{CHARGE}|전기차|전기|자동차|차|충전|초?급속|완속|고속|빨리|빠른|자리|남은|남아|비[었어은]\w*|빈|주차장?|대|개|곳|데|사용|이용|가능\w*|할|동네|근처|주변|가까운|여기|내|우리|나|제|위치|시내|어디|추천\w*|찾아\w*|실시간|구|시|동|지역|구별|시별"
+    known = rf"{CHARGE}|전기차|전기|자동차|차|충전|초?급속|완속|고속|빨리|빠른|자리|남은|남아|비[었어은]\w*|빈|주차장?|대|개|곳|데|사용|이용|가능\w*|할|동네|근처|주변|가까운|여기|내|우리|나|제|집|위치|시내|어디|추천\w*|찾아\w*|실시간|구|시|동|지역|구별|시별"
     left = [w for w in unread(rest, known)]
     if side == "36" and not at and not spots:
         at, side = [(z, "") for z in names if z[:2] == "36"], None
@@ -397,6 +439,8 @@ def charge(q, files, now):
             cities = sorted(full(*x) for x in at)
             return _no(f"이름이 같은 곳이 여럿입니다({', '.join(cities[:5])}{' 등' if len(cities) > 5 else ''}). 시나 도 이름을 함께 적어 주세요. 예: 「{cities[0]} 빈 충전기 있어?」")
         zss, dongs, where = [at[0][0]], None, full(*at[0])
+    elif side and fast and (r := fast_wide(files, st, names, side, fast, t, now)):
+        return r | {"답": front + lead(left) + r["답"]}
     else:
         return wide(q, st, names, side, t, now, front + lead(left + (["급속" if fast > 0 else "완속"] if fast else [])))
     v = load_spots(files, st, zss)

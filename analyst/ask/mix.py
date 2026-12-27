@@ -1,0 +1,293 @@
+"""여러 자료를 엮는 답: 가게 한 곳에 주민이 몇 명인지, 병원과 노인 인구, 충전기와 인구, 전력수요와 도매가격처럼.
+
+어느 답을 쓸지는 topic.py가 고르고, 여기서는 계산과 문장만 맡는다. 동네와 가게가 좋을지 나쁠지는 판단하지 않는다.
+"""
+
+import re
+
+import pandas as pd
+
+from . import spots
+from .analyses import workdays
+from .live import SIDO as CODES, CENTER
+from .money import _bar, _ga, _no, _table
+from .town import CREDIT, NO_SHOP, eun, groups, when
+
+PEOPLE = 5000  # 이보다 적게 사는 동은 가게 하나로도 값이 크게 달라져 줄 세우지 않는다
+FEW = 5  # 가게가 이보다 적으면 자료에서 빠진 것인지 정말 적은 것인지 가릴 수 없다
+
+
+def out(text, read, credit, lines=(), charts=(), asks=()):
+    return {"됨": True, "답": text, "읽은 뜻": read, "메모": [f"출처: {credit}"], "줄": list(lines), "그래프": list(charts), "예시": list(asks)}
+
+
+def told(*kinds):
+    return ", ".join(CREDIT[k] for k in kinds)
+
+
+def ratio(town, level, rows, cols, unit=""):
+    """곳마다 (이름, 가게 한 곳에 주민 몇 명, 주민, 가게 수). 시도 안에서는 동, 전국에서는 시군구끼리 비교한다."""
+    unit = unit or ("시군구" if level == "나라" else "동")
+    v = []
+    for k, (_, rs) in groups(town, rows, unit).items():
+        n, p = town.total(rs, cols), town.total(rs, ["인구"])
+        if n and n >= FEW and p >= PEOPLE:
+            v.append((k, p / n, p, n))
+    return v, unit
+
+
+def rivals(town, level, rows, kind, q):
+    """「카페 경쟁이 덜한 곳」. 주민 수에 비해 가게가 적은 곳부터."""
+    _, name, cols, note = kind
+    where = town.label(level, rows)
+    many = bool(re.search(r"치열|포화|(?:제일|가장|너무)\s*많", q)) and not re.search(r"덜|적은|부족|없는", q)
+    v, unit = ratio(town, level, rows, cols, "시군구" if level == "시도" and re.search(r"(?:어느|무슨|어떤)\s*[구시군]|구별", q) else "")
+    if len(v) < 3:
+        return _no(f"{where}에는 비교할 곳이 모자랍니다. 더 넓은 지역으로 물어보세요.")
+    v.sort(key=lambda x: x[1], reverse=not many)
+    thing = {"동": "동네", "시군구": "시군구"}[unit]
+    mean = town.t["인구"].sum() / town.t[cols].sum().sum()
+    text = (f"{where}에서 주민 수에 비해 {_ga(name)} 가장 {'많은' if many else '적은'} {eun(thing)} {v[0][0]}입니다. 주민 {v[0][1]:,.0f}명에 한 곳꼴입니다({v[0][2]:,.0f}명, {v[0][3]:,.0f}곳). "
+            f"그다음은 {', '.join(f'{k}({x:,.0f}명에 한 곳)' for k, x, *_ in v[1:4])}입니다. 전국 평균은 {mean:,.0f}명에 한 곳입니다. "
+            f"주민이 {PEOPLE:,}명이 넘고 {_ga(name)} {FEW}곳 이상인 {len(v):,}곳을 비교했습니다. 가게 수만 본 것이라 경쟁이 얼마나 심한지의 어림일 뿐이고, 장사가 잘될지는 알 수 없습니다. 다른 동네에서 오는 손님과 매출, 임대료 자료는 없습니다. ")
+    text += f"가게는 {when(town.month['가게'])} 말, 인구는 {when(town.month['인구'])} 말 자료입니다." + (f" {note}" if note else "")
+    return out(text, f"{where}에서 {name} 한 곳에 주민 몇 명", told("인구", "가게"), _table([thing, "한 곳에 주민", "주민", name], [(k, f"{x:,.0f}명", f"{p:,.0f}명", f"{n:,.0f}곳") for k, x, p, n in v[:30]]),
+               [_bar(f"{name} 한 곳에 주민 수, {'적은' if many else '많은'} 곳부터", "명", [(k.split()[-1], round(x)) for k, x, *_ in v[:10]])])
+
+
+def spot(town, level, rows, kind, tell=""):
+    """「부평역 근처에 카페 차리면 괜찮을까?」 — 그곳의 가게 수와 사는 사람, 일하는 사람."""
+    _, name, cols, note = kind
+    where = town.label(level, rows)
+    n, p, job = (town.total(rows, c) for c in (cols, ["인구"], ["일자리"]))
+    if n is None:
+        return _no(NO_SHOP + " 구나 시 이름으로 물어보면 답할 수 있습니다.")
+    sido = town.t.loc[min(rows), "시도"]
+    near = frozenset(town.t.index[town.t["시도"] == sido])
+    share = lambda rs: town.total(rs, ["20대", "30대"]) / town.total(rs, ["인구"]) * 100  # noqa: E731
+    per = lambda rs: town.total(rs, ["인구"]) / town.total(rs, cols)  # noqa: E731
+    text = f"{where}에는 {_ga(name)} {n:,.0f}곳 있고, 주민은 {p:,.0f}명입니다. "
+    text += f"주민 {p / n:,.0f}명에 한 곳꼴로, {sido} 평균({per(near):,.0f}명에 한 곳)보다 주민 수에 비해 가게가 {'많은' if p / n < per(near) else '적은'} 편입니다. " if n else ""
+    text += f"20~30대는 주민의 {share(rows):.1f}%이고, {sido} 전체는 {share(near):.1f}%입니다. "
+    text += f"이곳 직장에서 일하는 국민연금 가입자는 {job:,.0f}명입니다. " if job is not None else ""
+    text += "장사가 될지는 이 숫자만으로 알 수 없습니다. 지나다니는 사람 수와 매출, 임대료 자료가 없기 때문입니다. "
+    text += f"가게는 {when(town.month['가게'])} 말, 인구는 {when(town.month['인구'])} 말 자료입니다." + (f" {note}" if note else "")
+    one = groups(town, rows, "동") if len(rows) > 1 else {}
+    lines = _table(["동", name, "주민", "20~30대"], [(k, "-" if (c := town.total(rs, cols)) is None else f"{c:,.0f}곳", f"{town.total(rs, ['인구']):,.0f}명", f"{share(rs):.1f}%") for k, (_, rs) in one.items()]) if one else []
+    return out(tell + text, f"{where}의 {name}와 사람".replace("집와", "집과").replace("실와", "실과").replace("점와", "점과"), told("인구", "가게", "일자리"), lines, [])
+
+
+def suits(town, level, rows, kind, who):
+    """「미용실은 40~50대가 많은 곳이 유리할까?」 — 그런 곳에 가게가 이미 더 많은지."""
+    _, name, cols, note = kind
+    _, group, ages, _ = who
+    where = town.label(level, rows)
+    v = []
+    for k, (_, rs) in groups(town, rows, "시군구" if level == "나라" else "동").items():
+        n, p = town.total(rs, cols), town.total(rs, ["인구"])
+        if n and p >= PEOPLE:
+            v.append((k, town.total(rs, ages) / p * 100, n / p * 1000, p / n))
+    d = pd.DataFrame(v, columns=["곳", "비율", "천명당", "한곳당"])
+    if len(d) < 20:
+        return _no(f"{where}에는 비교할 곳이 모자랍니다. 더 넓은 지역으로 물어보세요.")
+    r = d["비율"].rank().corr(d["천명당"].rank())
+    half = d["비율"] > d["비율"].median()
+    a, b = d.loc[half, "천명당"].median(), d.loc[~half, "천명당"].median()
+    real = abs(r) * (len(d) - 1) ** .5 > 2
+    head = (f"{group} 비율이 높은 곳이라고 {_ga(name)} 주민 수에 비해 더 많지는 않습니다. " if not real or r <= 0 else f"{group} 비율이 높은 곳에는 {_ga(name)} 주민 수에 비해 이미 더 많은 편입니다. ")
+    text = (f"매출 자료가 없어 유리한지는 말할 수 없습니다. {head}{where}의 {'시군구' if level == '나라' else '동네'} {len(d)}곳을 {group} 비율로 반씩 나누면, 주민 1,000명에 {eun(name)} 비율이 높은 쪽 {a:.1f}곳, 낮은 쪽 {b:.1f}곳입니다(중간값). ")
+    best = d[half].sort_values("한곳당", ascending=False).head(10)
+    text += f"{group} 비율이 높으면서 주민 수에 비해 {_ga(name)} 적은 곳은 " + ", ".join(f"{x['곳']}({group} {x['비율']:.1f}%, 주민 {x['한곳당']:,.0f}명에 한 곳)" for _, x in best.head(3).iterrows()) + "입니다. "
+    text += f"가게는 {when(town.month['가게'])} 말, 인구는 {when(town.month['인구'])} 말 자료입니다." + (f" {note}" if note else "")
+    return out(text, f"{group} 비율과 {name} 수", told("인구", "가게"), _table(["곳", f"{group} 비율", "한 곳에 주민"], [(x["곳"], f"{x['비율']:.1f}%", f"{x['한곳당']:,.0f}명") for _, x in best.iterrows()]), [])
+
+
+def retire(town, level, rows, q):
+    """은퇴하고 살 곳: 60세 이상 비율이 높으면서 주민 수에 비해 병원과 의원이 많은 곳."""
+    where, cols = town.label(level, rows), ["의원", "병원"]
+    v = []
+    for k, (_, rs) in groups(town, rows, "시군구" if level == "나라" else "동").items():
+        n, p = town.total(rs, cols), town.total(rs, ["인구"])
+        if n is not None and p >= (50000 if level == "나라" else PEOPLE):
+            v.append((k, town.total(rs, ["60대", "70대", "80세이상"]) / p * 100, n / p * 10000, n))
+    d = pd.DataFrame(v, columns=["곳", "비율", "만명당", "병원"])
+    if len(d) < 5:
+        return _no(f"{where}에는 비교할 곳이 모자랍니다. 더 넓은 지역으로 물어보세요.")
+    all_ = town.total(rows, ["60대", "70대", "80세이상"]) / town.total(rows, ["인구"]) * 100
+    t = d[d["비율"] > all_].sort_values("만명당", ascending=False)
+    say = lambda x: f"{x['곳']}(60세 이상 {x['비율']:.1f}%, 주민 1만 명에 병원과 의원 {x['만명당']:.1f}곳)"  # noqa: E731
+    text = (f"60세 이상 비율이 {where} 전체({all_:.1f}%)보다 높은 곳 가운데 주민 수에 비해 병원과 의원이 가장 많은 곳은 {say(t.iloc[0])}입니다. 그다음은 {', '.join(say(x) for _, x in t.iloc[1:4].iterrows())}입니다. "
+            f"주민이 {50000 if level == '나라' else PEOPLE:,}명이 넘는 {len(d)}곳을 비교했습니다. 버스와 지하철 자료는 없어 대중교통은 넣지 못했습니다. "
+            "큰 도시의 중심가는 다른 동네 사람도 찾아와 병원이 많게 나옵니다. 병원의 크기와 진료 과목도 구분하지 못합니다. "
+            f"인구는 {when(town.month['인구'])} 말, 병원은 {when(town.month['가게'])} 말 자료입니다.")
+    return out(text, f"{where}에서 60세 이상 비율이 높고 병원이 많은 곳", told("인구", "가게"), _table(["곳", "60세 이상", "1만 명에 병원"], [(x["곳"], f"{x['비율']:.1f}%", f"{x['만명당']:.1f}곳") for _, x in t.head(30).iterrows()]),
+               [_bar("주민 1만 명에 병원과 의원 수", "곳", [(x["곳"].split()[-1], round(x["만명당"], 1)) for _, x in t.head(10).iterrows()])], ["병원 많고 카페 적은 동네는?"])
+
+
+def chargers(town, st, names, side):
+    """충전기 한 대에 주민이 몇 명인지, 많은 시군구부터. 충전기 자료의 구는 시까지만 있어 동네 표도 시로 묶는다."""
+    t = town.t.assign(시=town.t["시군구"].str.split().str[0].fillna("").replace("", "세종시"))
+    people = t.groupby(["시도", "시"])["인구"].sum()
+    v = []
+    for z, s in st["상태"].items():
+        if z not in names or side and z[:2] != side:
+            continue
+        key = (CODES.get(z[:2], ""), names[z][0])
+        if key in people.index and s:
+            v.append((f"{key[0]} {key[1]}".replace("세종 세종시", "세종시"), people[key] / len(s), int(people[key]), len(s)))
+    if len(v) < 3:
+        return _no("비교할 곳이 모자랍니다. 시도 이름이나 전국으로 물어보세요.")
+    v.sort(key=lambda x: -x[1])
+    where = CODES[side] if side else "전국"
+    name = (lambda k: k.split()[-1]) if side else (lambda k: k)
+    mean = sum(x[2] for x in v) / sum(x[3] for x in v)
+    text = (f"{where}에서 인구에 비해 전기차 충전기가 가장 적은 곳은 {name(v[0][0])}입니다. 충전기 한 대에 주민 {v[0][1]:,.0f}명꼴입니다({v[0][2]:,}명, {v[0][3]:,}대). "
+            f"그다음은 {', '.join(f'{name(k)}({x:,.0f}명)' for k, x, *_ in v[1:4])}입니다. {where} 평균은 {mean:,.0f}명에 한 대이고, 가장 넉넉한 곳은 {name(v[-1][0])}({v[-1][1]:,.0f}명)입니다. "
+            f"시와 군, 구 {len(v)}곳을 비교했습니다. 누구나 쓸 수 있는 충전기만 셌고 아파트 안과 직원 전용은 뺐습니다. 그래서 아파트가 많은 곳은 실제보다 모자라 보일 수 있습니다.")
+    return out(text, f"{where} 충전기 한 대에 주민 수", f"{CENTER}, {CREDIT['인구']}", _table(["곳", "한 대에 주민", "충전기"], [(name(k), f"{x:,.0f}명", f"{n:,}대") for k, x, _, n in v[:30]]),
+               [_bar("충전기 한 대에 주민 수, 많은 곳부터", "명", [(k.split()[-1], round(x)) for k, x, *_ in v[:10]])])
+
+
+HOT = 33  # 기상청 폭염주의보의 첫 기준(체감온도 33°C)과 같은 숫자지만, 여기서는 기온으로 센다
+
+
+def heat(data, town, today):
+    """지난여름 33°C 이상 오른 날이 많은 지점과, 그 시군의 60세 이상 비율."""
+    y = today.year if today.month > 8 else today.year - 1
+    a, b = pd.Timestamp(y, 6, 1), pd.Timestamp(y, 8, 31)
+    t = spots.during(data, a.date(), b.date())
+    t = t[(t.index.get_level_values(0) >= a) & (t.index.get_level_values(0) <= b)] if len(t) else t
+    if len(t) == 0 or t.index.get_level_values(0).nunique() < 80:
+        return _no(f"{y}년 여름의 지역별 기온을 받지 못해 답하지 못합니다. 잠시 뒤에 다시 물어봐 주세요.")
+    hot = (t["최고"] >= HOT).groupby(level=1).sum().sort_values(ascending=False)
+    old = {}
+    for k in hot.index:
+        at = [c for c in (town.at.get(k, []) + town.at.get(spots.short(k), []) if town else []) if c[0] in ("시도", "시군구")]
+        if at:
+            old[k] = town.total(at[0][1], ["60대", "70대", "80세이상"]) / town.total(at[0][1], ["인구"]) * 100
+    say = lambda k: f"{spots.short(k)}({hot[k]}일" + (f", 60세 이상 {old[k]:.1f}%" if k in old else "") + ")"  # noqa: E731
+    text = (f"{y}년 여름(6~8월)에 낮 기온이 {HOT}°C 이상 오른 날이 가장 많았던 곳은 {say(hot.index[0])}입니다. 그다음은 {', '.join(say(k) for k in hot.index[1:5])} 순입니다. 기상청 지점 {len(hot)}곳을 비교했습니다. ")
+    risky = [k for k in hot.index if k in old and hot[k] >= hot.quantile(.75)]
+    top = sorted(risky, key=lambda k: -old[k])[:3]
+    text += f"더운 날이 많은 축에 들면서 60세 이상 비율도 높은 곳은 {', '.join(say(k) for k in top)}입니다. " if town and top else ""
+    text += "온열질환 환자 수와 무더위 쉼터 자료는 없어, 더위와 나이만으로 본 것입니다. 매시 정각의 기온으로 세어 기상청이 발표하는 폭염일수와는 조금 다릅니다."
+    return out(text, f"{y}년 여름 {HOT}°C 이상 오른 날", "기상청 종관기상관측(ASOS)" + (f", {CREDIT['인구']}" if town else ""), _table(["곳", f"{HOT}°C 이상인 날", "60세 이상"], [(spots.short(k), f"{hot[k]}일", f"{old[k]:.1f}%" if k in old else "-") for k in hot.index[:30]]),
+               [_bar(f"{y}년 여름 {HOT}°C 이상 오른 날", "일", [(spots.short(k), int(hot[k])) for k in hot.index[:10]])], ["내일 서울 추워?" if today.month in (11, 12, 1, 2) else "내일 서울 더워?"])
+
+
+def peak_season(data, today, summer):
+    """해마다 겨울(여름)에 전기를 가장 많이 쓴 때. 앞날의 최대는 엿새 뒤까지만 예측이 있어 지난 기록으로 답한다."""
+    s, name = data.demand.dropna(), "여름" if summer else "겨울"
+    rows = []
+    for y in range(s.index[0].year, today.year + 1):
+        a, b = (pd.Timestamp(y, 6, 1), pd.Timestamp(y, 9, 1)) if summer else (pd.Timestamp(y, 12, 1), pd.Timestamp(y + 1, 3, 1))
+        d = s[(s.index >= a) & (s.index < b)]
+        if len(d) > .97 * (b - a).days * 24:
+            rows.append((f"{y}년" if summer else f"{y}~{y + 1}년", d.idxmax(), d.max()))
+    if len(rows) < 2:
+        return None
+    months = pd.Series([r[1].month for r in rows]).value_counts()
+    text = f"{name}마다 전기를 가장 많이 쓴 때는 " + ", ".join(f"{k} {t.month}월 {t.day}일 {t.hour}시" for k, t, _ in rows) + "입니다. "
+    lead = f"이번 {name}의 가장 높은 때는 아직 예측하지 못하지만, 지난 {len(rows)}번의 {name} 가운데 {months.iloc[0]}번은 {months.index[0]}월이었습니다. "
+    now = s[s.index >= pd.Timestamp(today.year if today.month > 2 or summer else today.year - 1, 6 if summer else 12, 1)]
+    text = lead + text
+    if len(now) and (today.month in (12, 1, 2)) == (not summer):
+        text += f"올{name}은 {now.index[0]:%Y-%m-%d}부터 있는 자료에서 {now.idxmax():%Y-%m-%d %H}시의 {now.max():,.0f}MW가 가장 높습니다. "
+    text += "추운 날일수록 전기를 많이 쓰므로 한파가 언제 오느냐에 달려 있습니다. " if not summer else "더운 날일수록 전기를 많이 쓰므로 폭염이 언제 오느냐에 달려 있습니다. "
+    text += "수요 예측은 엿새 뒤까지만 있습니다."
+    return out(text, f"{name}마다 전력수요가 가장 높았던 때", "한국전력거래소", _table([name, "가장 많이 쓴 때", "수요"], [(k, f"{t:%Y-%m-%d %H}시", f"{v:,.0f}MW") for k, t, v in rows]),
+               [_bar(f"{name}마다 가장 높았던 전력수요", "MW", [(k, round(v)) for k, _, v in rows])], ["내일 전기 얼마나 쓸까?", "앞으로 일주일 전력수요 예측은?"])
+
+
+def demand_price(data):
+    """수요가 늘면 도매가격도 오르나. 평일 하루 평균을 바로 앞 평일과 비교한다(달마다 연료비가 달라 멀리 떼어 놓고 비교하지 않는다)."""
+    d = pd.concat([data.demand.rename("수요"), data.smp["SMP"].rename("값")], axis=1, join="inner").dropna()
+    n = d.groupby(d.index.normalize())["값"].size()
+    d = d.groupby(d.index.normalize()).mean()[n == 24]
+    d = d[workdays(d.index)]
+    gap = (d.index.to_series().diff().dt.days <= 4).to_numpy()
+    c = d.diff()[gap].dropna()
+    if len(c) < 100:
+        return None
+    up = c[c["수요"] > 0]
+    both = (up["값"] > 0).mean() * 100
+    r = c["수요"].corr(c["값"])
+    year = d[d.index > d.index[-1] - pd.Timedelta(days=365)]
+    text = (f"무조건 오르지는 않습니다. 앞 평일보다 전력수요가 늘어난 {len(up):,}일 가운데 도매가격(SMP)도 오른 날은 {both:.0f}%이고, 나머지 {100 - both:.0f}%는 그대로거나 내렸습니다. "
+            f"수요가 늘면 더 비싼 발전기까지 돌리게 되어 가격이 오르기 쉽지만, 가스 같은 연료의 값과 멈춰 있는 발전기, 햇빛에 따라서도 달라집니다. "
+            f"하루 사이 수요 변화와 가격 변화의 상관계수는 {r:.2f}입니다. {d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}의 평일 자료로 계산했습니다.")
+    k = year
+    chart = {"꼴": "점", "제목": "최근 1년 평일의 하루 평균 수요(가로)와 도매가격(세로)", "단위": "원/kWh", "x단위": "MW", "x": [round(x) for x in k["수요"]], "값": [{"이름": "하루", "y": [round(x, 1) for x in k["값"]]}], "이름표": [f"{t:%Y-%m-%d}" for t in k.index]}
+    return out(text, "전력수요 변화와 도매가격 변화", "한국전력거래소", [], [chart] if len(k) > 20 else [], ["내일 도매가격 예측은?"])
+
+
+def price_jump(data, fell=False):
+    """최근 1년 사이 도매가격의 달 평균이 가장 많이 오른(내린) 달."""
+    s = data.smp["SMP"].dropna()
+    g = s.groupby(s.index.to_period("M"))
+    m, whole = g.mean(), g.size() >= pd.Series({p: p.days_in_month * 24 * .8 for p in g.size().index})
+    m = m[whole].iloc[-13:]
+    if len(m) < 6 or (m.index[-1] - m.index[0]).n != len(m) - 1:
+        return None
+    d = m.diff().dropna()
+    at = d.idxmin() if fell else d.idxmax()
+    ym = lambda p: f"{p.year}년 {p.month}월"  # noqa: E731
+    word = "내린" if fell else "오른"
+    gap = "자료가 며칠 빠진 달은 있는 날만 평균했습니다. " if any(g.size()[p] < p.days_in_month * 24 for p in m.index) else ""
+    text = (f"최근 1년 사이 도매가격(SMP)이 가장 많이 {word} 달은 {ym(at)}입니다. 한 달 평균이 앞 달의 {m[at - 1]:.1f}원/kWh에서 {m[at]:.1f}원/kWh로 {abs(d[at]):.1f}원 {'내렸' if fell else '올랐'}습니다. "
+            f"{ym(m.index[0])}~{ym(m.index[-1])}의 달 평균끼리 비교한 결과이고, 이 가운데 가장 비쌌던 달은 {ym(m.idxmax())}({m.max():.1f}원/kWh)입니다. {gap}집에서 내는 전기요금이 아니라 발전소가 전기를 팔 때 받는 값입니다.")
+    return out(text, f"달마다의 도매가격, 가장 많이 {word} 때", "한국전력거래소", _table(["달", "평균(원/kWh)", "앞 달보다"], [(ym(p), f"{v:.1f}", "-" if p not in d.index else f"{d[p]:+.1f}") for p, v in m.items()]),
+               [{"꼴": "선", "제목": "도매가격 달 평균", "단위": "원/kWh", "x": [f"{p}-01" for p in m.index], "값": [{"이름": "SMP", "y": [round(float(v), 1) for v in m]}]}], ["내일 도매가격 예측은?"])
+
+
+def solar_price(data):
+    """태양광이 많은 날 낮 도매가격이 낮은가. 같은 달의 평일끼리 비교한다(연료비와 계절이 섞이지 않게)."""
+    s = data.smp["SMP"].dropna()
+    noon = s[(s.index.hour >= 10) & (s.index.hour < 16)]
+    noon = noon.groupby(noon.index.normalize()).mean().rename("값")
+    noon = noon[workdays(noon.index)]
+
+    def link(x, need):
+        t = pd.concat([noon, x.rename("x")], axis=1, join="inner").dropna()
+        k = t.index.to_period("M")
+        t = t[t.groupby(k)["x"].transform("size") >= 8]
+        if len(t) < need:
+            return None
+        k = t.index.to_period("M")
+        dev = t - t.groupby(k).transform("mean")
+        many = t["x"] > t.groupby(k)["x"].transform("median")
+        return t, dev["x"].corr(dev["값"]), dev.loc[many, "값"].mean() - dev.loc[~many, "값"].mean()
+
+    sun = link(data.weather["일조"].dropna(), 100) if "일조" in data.weather else None
+    g = data.gen["태양광"].dropna() if "태양광" in data.gen else pd.Series(dtype=float)
+    g = g.groupby(g.index.normalize()).agg(["mean", "size"]) if len(g) else None
+    gen = link(g.loc[g["size"] == 24, "mean"], 15) if g is not None else None
+    if not sun and not gen:
+        return None
+    main = sun or gen
+    t, r, gap = main
+    yes = r < -.2
+    what = "햇빛이 많은 날" if sun else "태양광 발전이 많은 날"
+    text = (f"{'네, 그런 경향이 있습니다' if yes else '이 자료에서는 뚜렷하지 않습니다'}. 같은 달의 평일끼리 비교하면 {what}의 낮(10~16시) 도매가격(SMP)이 {what.replace('많은', '적은')}보다 평균 {abs(gap):.1f}원/kWh {'낮았' if gap < 0 else '높았'}습니다. "
+            f"{t.index[0]:%Y-%m-%d}~{t.index[-1]:%Y-%m-%d} 가운데 {len(t)}일을 봤고, 상관계수는 {r:.2f}입니다. ")
+    if sun and not gen:
+        text += "태양광 발전량은 모아 둔 날이 짧아 햇빛이 비친 시간으로 대신 봤습니다. "
+    if sun and gen:
+        t2, r2, gap2 = gen
+        text += f"태양광 발전량 자료는 {t2.index[0]:%Y-%m-%d}부터만 있어 햇빛이 비친 시간으로 대신 봤습니다. 발전량이 있는 {len(t2)}일만 보면 태양광이 많은 날 낮 가격이 {abs(gap2):.1f}원/kWh {'낮았' if gap2 < 0 else '높았'}습니다(상관계수 {r2:.2f}). "
+    text += "태양광은 연료비가 들지 않아 많이 나오면 비싼 발전기를 덜 돌리게 됩니다. 다만 가격은 전력수요와 연료의 값에 따라서도 달라집니다."
+    dev = t - t.groupby(t.index.to_period("M")).transform("mean")
+    return out(text, f"{'일조시간' if sun else '태양광 발전량'}과 낮 도매가격", "한국전력거래소, 기상청", [], [{"꼴": "점", "제목": f"그달 평균보다 {'햇빛이 더 비친 시간' if sun else '태양광이 더 나온 만큼'}(가로)과 낮 가격 차이(세로)", "단위": "원/kWh", "x단위": "시간" if sun else "MW",
+               "x": [round(float(x), 1) for x in dev["x"]], "값": [{"이름": "하루", "y": [round(float(x), 1) for x in dev["값"]]}], "이름표": [f"{x:%Y-%m-%d}" for x in dev.index]}], ["어제 태양광 비중은?", "내일 도매가격 예측은?"])
+
+
+def two_markets(market):
+    """코스피와 코스닥이 어떻게 다른가."""
+    x, y = (market["지수"][k] for k in ("코스피", "코스닥"))
+    move = lambda v: pd.Series(v["달마다"]).pct_change().abs().median() * 100  # noqa: E731
+    text = ("코스피는 큰 회사가 많은 시장의 지수이고, 코스닥은 중소기업과 기술 기업이 많은 시장의 지수입니다. 회사는 두 시장 가운데 한 곳에 주식을 올리는데, 코스피가 속한 유가증권시장이 더 크고 오래됐고 심사 기준도 높습니다. "
+            "지수는 그 시장에 오른 회사들의 주가를 하나로 묶은 숫자라, 올랐다고 모든 종목이 오른 것은 아닙니다. "
+            f"{x['처음'][:4] if '처음' in x else next(iter(x['달마다']))[:4]}년부터 한 달에 움직인 폭의 중간값은 코스피 {move(x):.1f}%, 코스닥 {move(y):.1f}%입니다. "
+            f"{x['날']} 종가는 코스피 {x['종가']:,.2f}, 코스닥 {y['종가']:,.2f}입니다. 어디에 투자할지는 답하지 않습니다.")
+    return out(text, "코스피와 코스닥의 차이", "금융위원회 지수시세정보(한국거래소), 공공데이터포털", [], [{"꼴": "선", "제목": "두 지수의 흐름(자료 첫 달 = 100)", "단위": "", "x": [f"{m}-01" for m in x["달마다"]],
+               "값": [{"이름": k, "y": [round(v["달마다"][m] / next(iter(v["달마다"].values())) * 100, 1) if m in v["달마다"] else None for m in x["달마다"]]} for k, v in (("코스피", x), ("코스닥", y))]}], ["코스피 코스닥 비교", "코스피 요즘 어때?"])

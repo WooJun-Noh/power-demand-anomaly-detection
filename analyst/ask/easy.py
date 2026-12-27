@@ -66,7 +66,7 @@ def suggest(question):
 def finish(r, question, kinds=(), demand=None):
     """답(dict)에 읽기 쉽게 나눈 칸을 더한다. 원래 칸은 그대로 둔다."""
     if not r["됨"]:
-        return r | {"예시": [q for q in suggest(question) if q != question]}
+        return r | {"예시": [q for q in r.get("예시") or suggest(question) if q != question]}
     notice, head, body = split(r["답"])
     source = ", ".join(dict.fromkeys(x for k in kinds for x in SOURCE.get(k, "한국전력거래소").split(", ")))
     source = source or next((m[4:] for m in r["메모"] if m.startswith("출처: ")), "")
