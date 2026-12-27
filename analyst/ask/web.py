@@ -199,7 +199,7 @@ def _power(question, data, today):
         read.append(s + (f", {st['비교_시작']}~{st['비교_끝']}" if st["비교_시작"] else ""))
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
-    charts = [c | {"제목": human(c["제목"], today)} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
+    charts = [c | {"제목": human(c["제목"], today), "값": [v | {"이름": human(v["이름"], today)} for v in c["값"]]} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
     return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}, [st["종류"] for st in steps]
 

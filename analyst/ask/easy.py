@@ -5,7 +5,7 @@
 
 import re
 
-SENTENCE = re.compile(r"(?<=[다요]\.)\s+")
+SENTENCE = re.compile(r"(?:(?<=[다요]\.)|(?<=\)\.))\s+")  # 「가장 쌉니다(98.26원/kWh).」처럼 괄호로 끝나는 문장도 자른다
 NOTICE = re.compile(r"답에 넣지 못했습니다\.$|^앞으로 오를지|답합니다\.$")  # left.lead · money.NOT_AHEAD · money.HERE_NOTE의 문장
 
 WORDS = [  # (답에 이 말이 있으면, 이렇게 푼다)
