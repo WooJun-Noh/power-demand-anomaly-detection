@@ -18,6 +18,7 @@ SKY = (r"(?<![가-힣])(?:비|눈|소나기|장마|첫눈|빗방울|눈비)(?:�
 FOLLOW = r"(?:확률|가능성|예보|소식|예정|정도|양)\S*|있(?:어|나|을까|니|을지|나요|어요)\S*|몇\s*(?:퍼센트|%|mm|밀리)\S*|얼마나|많이|언제\S*|올까\S*|올지\S*|오나\S*|온대\S*|온다\S*|와(?:요)?(?=\s|[?.!]|$)|오는\s*(?:날|곳|데)\S*|날(?=\s|[?.!]|$)|안(?=\s)"
 HOURLY = "최저 · 최고기온은 매시 정각의 기온 가운데 가장 낮은 것과 높은 것입니다. 기상청이 발표하는 최고기온은 1분마다 잰 값이라 이보다 평균 0.4°C 높습니다."
 CREDIT = "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"
+DRY = r"(?:제일|가장)?\s*(?:적게|덜|조금|안|적은|낮은|없는)(?=\s*(?:오|온|올|내리|내릴|확률|곳|지역|데))"
 WASH = r"세차\S*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
 ASKS = ["내일 비 와?", "주말에 비 와?", "내일 서울 최저기온은?"]
 
@@ -89,8 +90,10 @@ def rain(question, data, today):
     end = t.index.get_level_values(0).max().date()
     said, rest = spots.find(rest, list(t.index.get_level_values(1).unique()))
     parts = [k for k, pat in WHEN.items() if re.search(pat, rest)]
+    dry = bool(re.search(DRY, rest))  # 「비가 적게 오는 곳」은 확률이 낮은 곳부터
+    rest = re.sub(DRY, " ", rest)
     where = re.search(rf"{spots.WHERE}|어느\s*게", rest) and (not said or len(said) == 1 and len(said[0][1]) > 1)
-    rest = re.sub("|".join([UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*"] + list(WHEN.values())), " ", rest)
+    rest = re.sub("|".join([UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*|나들이\S*|놀러\S*|여행\S*|가려고\S*|갈\s*건데|가기\S*|하는데|좋은|좋을까\S*"] + list(WHEN.values())), " ", rest)
     if re.search(r"\S", re.sub(r"[?.!,~]", " ", rest)) and (why := cannot(rest)):
         if small := spots.too_small(rest):
             return {"됨": False, "답": spots.no_small(small, f"내일 {said[0][0] if said else '서울'} 비 와?")}
@@ -111,8 +114,11 @@ def rain(question, data, today):
     late = "" if b <= end else " 그 뒤는 아직 예상이 없습니다."
     asks = [x for x in ASKS if x != question]
     read, more = f"비 예상 {when}", {"메모": [CREDIT], "풀이": ["비가 올 확률은 하루 0.1mm 이상 내릴 가능성입니다. 지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다."]}
+    if where and n > 1:  # 며칠 가운데 비 올 확률이 가장 높은 날의 값으로 곳을 줄 세운다
+        by = d.groupby(level=1)[["비", *PARTS]].max()
+        return _ok(nation(by, said, when, "비", kind, asked, where, dry) + " 날마다의 확률 가운데 가장 높은 값으로 비교했습니다." + late, read, asks[:2], **more)
     if n == 1 and (where or len(said) > 1 or not said):
-        return _ok(nation(d.droplevel(0), said, when + part, col, kind, asked, where) + late, read, asks[:2], **more)
+        return _ok(nation(d.droplevel(0), said, when + part, col, kind, asked, where, dry) + late, read, asks[:2], **more)
     name, stations = said[0] if said else ("전국", None)
     here = d[d.index.isin(stations, level=1)] if stations else d
     by = here.groupby(level=0).mean()
@@ -151,7 +157,7 @@ def advice(asked, p, name):
     return f"{name} 빨래를 밖에 말리지 않는 것이 좋습니다." if p >= 40 else f"{name} 빨래를 밖에 말려도 되지만 하늘을 살피세요." if p >= 20 else f"{name} 빨래를 밖에 말려도 될 것 같습니다."
 
 
-def nation(d, said, when, col, kind, asked, where):
+def nation(d, said, when, col, kind, asked, where, dry=False):
     """하루의 여러 곳. d는 지점마다 한 줄."""
     if len(said) > 1:
         v = pd.Series({k: d.loc[d.index.isin(s), col].mean() for k, s in said}).sort_values(ascending=False)
@@ -161,6 +167,13 @@ def nation(d, said, when, col, kind, asked, where):
     v = v[col].sort_values(ascending=False)
     wet = int((v >= 50).sum())
     cities = d[col].reindex([c for c in spots.CITIES if c in d.index])
+    if where and dry:
+        v = v[::-1]
+        place = f" {said[0][0]}에서" if said else "에"
+        if v.iloc[-1] - v.iloc[0] < 5:
+            return f"{when}{place} {ga(kind)} 올 확률은 어디나 비슷합니다. " + ", ".join(f"{spots.short(k)} {odds(x)}" for k, x in v.iloc[:7].items()) + "입니다."
+        return (f"{when}{place} {ga(kind)} 올 확률이 가장 낮은 곳은 {spots.short(v.index[0])}({odds(v.iloc[0])})입니다. 그다음은 "
+                + ", ".join(f"{spots.short(k)}({odds(x)})" for k, x in v.iloc[1:5].items()) + f" 순입니다. 확률이 가장 높은 곳은 {spots.short(v.index[-1])}({odds(v.iloc[-1])})입니다. 기상청 지점 {len(v)}곳을 비교했습니다.")
     if where:
         if v.iloc[0] < 20:
             return f"{when}에는 {ga(kind)} 올 만한 곳이 없습니다. 확률이 가장 높은 {spots.short(v.index[0])}도 {odds(v.iloc[0])}입니다."

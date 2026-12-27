@@ -15,7 +15,8 @@ from part5_money.regions import REGIONS
 
 from . import link
 
-COLS = ["거래", "㎡당(만원)", "84㎡(만원)", "전세 84㎡(만원)", "1년(%)", "전세 1년(%)", "전세가율(%)"]
+COLS = ["거래", "㎡당(만원)", "84㎡(만원)", "전세 84㎡(만원)", "1년(%)", "전세 1년(%)", "전세가율(%)", "작은 월세(만원)"]
+WHOLE = {"거래", "㎡당(만원)", "84㎡(만원)", "전세 84㎡(만원)", "작은 월세(만원)"}  # 정수로 적는 칸
 MIN_DEALS = 20    # 한 해 매매가 이보다 적으면 매매 값을 내지 않는다(part5_money의 동과 같음)
 MIN_LINKED = .9   # 최근 한 해 거래가 이만큼도 이어지지 않는 시도는 내지 않는다
 
@@ -32,21 +33,23 @@ def table(store, region, shares, lots, now=lambda c: c):
     """(행정동마다 COLS 한 줄, 최근 한 해 매매 가운데 이어진 몫, 마지막 거래일). now는 지난 동 코드를 지금 코드로 바꾼다."""
     sale, rent = realty.load(store, REGIONS[region])
     rent = rent[rent["contract"] != "갱신"]  # 갱신 계약은 올림폭이 묶여 시세보다 싸다
-    dong = attach(sale, rent, shares, lots)
-    sale, rent = (d.assign(at=d["unit"].map(dong).map(lambda c: now(c) if c else "")) for d in (sale, rent))
+    small = realty.small_rent(store, REGIONS[region])  # 월세(전용 40㎡ 이하)
+    dong = attach(sale, pd.concat([rent[["unit"]], small[["unit"]]]), shares, lots)
+    sale, rent, small = (d.assign(at=d["unit"].map(dong).map(lambda c: now(c) if c else "")) for d in (sale, rent, small))
     end = sale["month"].max()
     since = end - 11
     linked = float((sale.loc[sale["month"] >= since, "at"] != "").mean())
     out, rents = {}, dict(tuple(rent.groupby("at")))
+    month = {at: realty.rent_middle(d, since) for at, d in small.groupby("at")}
     for at, s in sale.groupby("at"):
         n, r = s[s["month"] >= since], rents.get(at, rent.iloc[:0])
         if not at:
             continue
         lease = [realty.middle(r, since), realty.change(r, 12, end, 6, 8)]
         if len(n) >= MIN_DEALS:
-            out[at] = [len(n), round(float((n["won"] / n["m2"]).median())), realty.middle(s, since), lease[0], realty.change(s, 12, end, 6, 8), lease[1], realty.jeonse_ratio(s, r, 12)[0]]
-        elif lease[0]:
-            out[at] = [len(n), None, None, lease[0], None, lease[1], None]
+            out[at] = [len(n), round(float((n["won"] / n["m2"]).median())), realty.middle(s, since), lease[0], realty.change(s, 12, end, 6, 8), lease[1], realty.jeonse_ratio(s, r, 12)[0], month.get(at)]
+        elif lease[0] or month.get(at):
+            out[at] = [len(n), None, None, lease[0], None, lease[1], None, month.get(at)]
     return pd.DataFrame.from_dict(out, orient="index", columns=COLS), linked, str(sale["day"].max().date())
 
 
@@ -83,6 +86,6 @@ def build(tables, homes, today, now, row_of):
         out["시도"][name] = {"이어짐(%)": round(linked * 100, 1), "마지막 거래": last}
         for code, r in t.iterrows():
             if code in row_of:
-                out["동"].append([row_of[code], *(None if pd.isna(v) else int(v) if c in COLS[:4] else float(v) for c, v in r.items())])
+                out["동"].append([row_of[code], *(None if pd.isna(v) else int(v) if c in WHOLE else float(v) for c, v in r.items())])
     out["동"].sort()
     return json.loads(json.dumps(out)) if out["시도"] else None

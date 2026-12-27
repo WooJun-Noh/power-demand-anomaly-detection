@@ -41,8 +41,8 @@ KINDS = [  # (질문의 말, 부르는 이름, 자료의 업종, 덧붙일 말)
     (r"음식점|식당|맛집|밥집", "음식점", ["음식"], "카페와 술집도 들어 있습니다."), (r"소매점", "소매점", ["소매"], ""),
 ]
 POP = r"인구|인구수|주민|거주자|(?:몇\s*명|사람)\S*\s*(?:이나|정도|쯤)?\s*(?:[가-힣]*\s*){0,3}(?:살|거주|있|많|적|돼|되)|(?:살|거주)\S*\s*(?:사람|주민)|(?:주민|사람|인원)\s*수|많이\s*(?:사는|살아)|적게\s*(?:사는|살아)"
-WHO = [(r"늙은|노인|어르신|고령\w*|노년\w*|할머니|할아버지|65\s*세\s*이상", "60세 이상", AGES[6:]), (r"청년\w*|젊은\s*(?:사람|층|이)\w*|젊은이|젊은(?=\s*(?:동네|곳|도시|구|시|동|지역))", "20~30대", AGES[2:4]),
-       (r"청소년|학생|중고생", "10대", AGES[1:2]), (r"어린이|아이들?|아기|애들|유아|영유아", "10세 미만", AGES[:1]), (r"중장년\w*|중년\w*", "40~50대", AGES[4:6])]
+WHO = [(r"늙은|노인|어르신|고령\w*|노년\w*|할머니|할아버지|6[05]\s*[세살대]\s*이상", "60세 이상", AGES[6:]), (r"청년\w*|젊은\s*(?:사람|층|이)\w*|젊은이|젊은(?=\s*(?:동네|곳|도시|구|시|동|지역))", "20~30대", AGES[2:4]),
+       (r"청소년|학생|중고생", "10대", AGES[1:2]), (r"어린이|아이들?|아기|애들|유아|영유아|10\s*[세살]\s*미만", "10세 미만", AGES[:1]), (r"중장년\w*|중년\w*", "40~50대", AGES[4:6])]
 JOB = r"일자리|일하(?:는|고)|직장인|직장(?!\s*(?:까지|근처))|근로자|노동자|회사원|취업자|일하는\s*(?:사람|곳)|고용"
 SHOP = r"가게|상점|점포|매장|상가|업소|상권"
 ABOUT = r"어떤\s*(?:동네|곳|데|지역|도시)|동네\s*(?:정보|소개)|어떤지|(?:에\s*대해|소개)\S*\s*(?:알려|말해|해)"
@@ -224,9 +224,14 @@ def ask_what(q):
         out.append(("일자리", "직장인", ["일자리"], ""))
         q = re.sub(JOB, " ", q)
     who = next(((name, cols, m[0]) for pat, name, cols in WHO if (m := re.search(pat, q))), None)
-    ten = re.search(r"(?<!\d)([1-7])0\s*대", q)
-    if ten:
-        who = f"{ten[1]}0대", [f"{ten[1]}0대"], ten[0]
+    ten = re.search(r"(?<!\d)([1-7])0\s*대?\s*(?:[~\-·,]|에서|부터)\s*([1-7])0\s*대|(?<!\d)([1-7])0\s*대", q)
+    edge = re.search(r"(?<!\d)([1-8])0\s*[세살대]\s*(이상|미만|넘)", q)
+    if edge and not who:
+        n = int(edge[1])
+        who = f"{n}0세 {'미만' if edge[2] == '미만' else '이상'}", AGES[:n] if edge[2] == "미만" else AGES[n:], edge[0]
+    elif ten and not edge:
+        a, b = sorted(int(x) for x in ((ten[1], ten[2]) if ten[1] else (ten[3], ten[3])))
+        who = f"{a}0대" if a == b else f"{a}0~{b}0대", [f"{x}0대" for x in range(a, b + 1)], ten[0]
     sex = re.search(r"여자|여성|남자|남성", q)
     if who:
         out.append(("인구", who[0], who[1], "나이를 열 살 단위로 나눈 자료라 65세 이상은 따로 세지 못합니다." if who[0] == "60세 이상" else ""))
@@ -402,6 +407,8 @@ def versus(town, places, whats):
     text = (f"{v[0][0]}에 {verb.format('가장' if len(v) > 2 else '더')}. " if v[0][1] > v[-1][1] else "수가 같습니다. ") + ", ".join(f"{eun(k)} {x:,.0f}{u}" for k, x, _ in v) + f"입니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})."
     if kind == "가게":
         text += " 주민 수로 나누면 " + ", ".join(f"{eun(k)} {town.total(rs, ['인구']) / x:,.0f}명" for k, x, rs in v if x) + "에 한 곳꼴입니다."
+    if kind == "인구" and name not in ("인구", "남자", "여자"):
+        text += " 전체 인구 가운데 차지하는 비율은 " + ", ".join(f"{k} {x / town.total(rs, ['인구']) * 100:.1f}%" for k, x, rs in v) + "입니다."
     if kind == "인구" and name == "인구":
         text += " " + " ".join(f"{eun(k)} {change(town, rs, k)}" for k, _, rs in v if town.grew(rs) is not None)
     text += f" {JOB_NOTE}" if kind == "일자리" else f" {note}" if note else ""
@@ -444,7 +451,7 @@ def reply(question, town):
 
 
 def _reply(question, town):
-    q = question.strip()
+    q = re.sub(r"고령\s*(?:인구|층|자|화)", "노인 인구", question.strip())  # 「고령인구」를 경북 고령군으로 읽지 않게
     if re.search(OTHER, q):
         return None
     whats = ask_what(q)

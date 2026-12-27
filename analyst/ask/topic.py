@@ -1,0 +1,218 @@
+"""규칙들이 질문을 나눠 갖기 전에 먼저 보는 곳. 하는 일은 셋이다.
+
+1. 사는 사람이나 가게를 엮어야 하는 질문(경쟁이 덜한 곳, 은퇴하고 살 곳)을 mix.py의 계산으로 보낸다.
+2. 자료에 없는 말을 가까운 자료로 바꾸어 다시 묻고(신혼부부 → 30대), 바꿨다고 밝힌다.
+3. 자료가 아예 없는 것은 무엇이 없는지와, 대신 물어볼 만한 것을 말한다. 예로 든 질문은 실제로 답이 나와야 한다(tests/test_topic.py).
+
+맞는 질문이 아니면 None을 돌려준다.
+"""
+
+import re
+
+import pandas as pd
+
+from . import mix
+from .live import BUSY, CALM, CHARGE, SAY
+from .live import SIDO as CODES
+from .money import _no
+from .town import KINDS, SHOP, ask_what, eun
+
+ME = (r"(?:(?:저는|나는|난|전)\s*)?(?:대학생|취준생|직장인|어르신|공무원|투자자|(?:주식|투자|부동산)?\s*초보(?:자)?|신입|학생|주부|자영업자)(?:인데요?|이고|이라서?|이에요|예요|입니다|라서)[,.]?\s+|"
+      r"(?:너무\s*)?걱정(?:이야|이에요|입니다|돼|되는데)[,.]?\s*|궁금(?:해|한데|합니다)[,.]?\s*|(?:카페|가게|식당|미용실|장사)?\s*(?:창업|개업)?하려고\s*하는데[,.]?\s*")
+PLACE = r"지역|동네|곳|시군구|어디|(?:어느|어떤|무슨)\s*(?:구|시|군|동)|(?:[한는은른란]\s*|인\s+)[구시군동](?=[은는이가을의\s?.!]|$)|데(?=\s|[?.!]|$)"
+OPEN = r"차리|차릴|차려|창업|개업|열려|열고|열까|열면|오픈|시작하"
+PLAY = r"나들이|놀러|데이트|구경|바람\s*쐬|가\s*볼\s*만|갈\s*만"
+NOW = r"지금|현재|실시간|방금|오늘|이따|저녁|혼잡|붐[비볐빈벼빌]"
+
+NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것, 눌러 볼 질문)
+    (r"응급실|응급\s*의료", "응급실이 어디 있고 거기까지 얼마나 걸리는지는 자료에 없습니다. 병원과 의원이 동네마다 몇 곳인지는 답할 수 있습니다.", ["인천에서 병원이 제일 적은 동은?", "부평구에 병원 몇 곳 있어?"]),
+    (r"출산율|출생률|출생아|혼인|결혼\s*(?:건수|률)|이혼|사망률|기대\s*수명", "출산율과 혼인, 출생, 사망 자료는 없습니다. 지금 인구와 1년 사이의 변화, 나이별 인구는 답할 수 있습니다.", ["우리나라 인구 1년 사이 얼마나 줄었어?", "10세 미만 비율이 가장 높은 시군구는?"]),
+    (r"예산|재정\s*자립|지방세|복지\s*(?:비|지출|시설|수준)", "구나 시의 예산 자료는 없습니다. 복지 수요를 가늠할 만한 나이별 인구는 답할 수 있습니다.", ["60세 이상 비율이 가장 높은 시군구는?", "부평구에 60세 이상 몇 명 살아?"]),
+    (r"취업률|졸업\s*(?:후|생)|진학률|등록금|입결|경쟁률", "대학별 취업률과 졸업 뒤의 진로 자료는 없습니다. 지역마다 일하는 사람이 얼마나 되는지는 답할 수 있습니다.", ["일자리가 가장 많은 시군구는?", "강남구에 일하는 사람이 몇 명이야?"]),
+    (r"범죄|치안|절도|성폭력", "범죄 자료와 면적 자료가 없어 답하지 못합니다. 지역마다 사는 사람과 가게가 얼마나 되는지는 답할 수 있습니다.", ["인구가 가장 많은 시군구는?", "부평구는 어떤 동네야?"]),
+    (r"배당|시가\s*총액|PER|PBR|삼성전자|하이닉스|현대차|네이버|카카오|LG\S*|(?:회사|기업)\S*\s*주가|주가\S*\s*(?:오른|높은)\s*(?:회사|기업)", "주식은 코스피와 코스닥 같은 지수만 있습니다. 회사마다의 주가와 배당은 자료에 없어 답하지 못합니다.", ["코스피 1년 사이 얼마나 올랐어?", "코스피와 코스닥의 차이는?"]),
+]
+
+# (이런 말을, 이렇게 바꾸어 묻고, 이렇게 밝힌다). 밝히는 말은 「…답합니다.」로 끝나야 화면이 알림으로 가른다(easy.NOTICE)
+SWAP = [
+    (r"신혼\s*부부\S*(?:\s*(?:들이|가|이))?\s*(?:살기|살|지내기)\s*(?:좋은|괜찮은|적당한)|신혼\s*부부\S*\s*(?:많은|많이\s*사는)|신혼\s*(?:집|부부)\S*", "30대가 많은", "신혼부부가 얼마나 사는지는 자료에 없어 30대 비율로 답합니다. "),
+    (r"유동\s*인구|생활\s*인구", "인구", "지나다니는 사람 수는 자료에 없어 그곳에 사는 사람 수로 답합니다. "),
+    (r"(?:이|가)?\s*(?:더\s*)?(?:많이\s*)?(?:유입|전입)\S*\s*(?=곳|데|동네|지역|구|편|쪽)|(?:이|가)?\s*(?:더\s*)?(?:많이\s*)?(?:유입|전입)(?:되|하|돼|됐|이)\S*", "가 더 많은 ", "사람이 얼마나 들어오고 나갔는지는 자료에 없어 지금 사는 사람 수로 답합니다. "),
+    (r"(?:어제|그제|그저께|지난\s*주|아까)\s*(?:보다|랑|이랑|하고|와|에\s*비해)\s*(?:오늘|지금)?", "지금 ", "지난 때의 값은 남겨 두지 않아 지금 얼마나 붐비는지만 답합니다. "),
+    (r"평소\s*(?:보다|랑|이랑|하고|와|에\s*비해)\s*(?:오늘|지금)?", "지금 ", "서울시가 평소와 비교해 매긴 단계로 답합니다. "),
+]
+
+
+def shop(q):
+    """질문이 말한 업종. ask_what의 「가게」 한 줄. 「가게」 「상권」처럼 업종을 말하지 않은 것은 빼고, 없으면 None."""
+    return next((w for w in ask_what(q) if w[0] == "가게" and w[1] != "가게"), None)
+
+
+def area(town, q):
+    """질문이 말한 한 곳 (갈래, 줄들). 「부평역」은 부평동으로 본다. 없으면 전국, 두 곳이 넘으면 None. 뒤의 것은 바꿔 읽었다고 밝히는 말."""
+    tell = ""
+    m = re.search(r"(?<![가-힣])([가-힣]{2,4})역(?=\s|$|[에은이가의을,?])", q)
+    if m and any(c[0] == "동" for c in town.at.get(m[1] + "동", [])):
+        q, tell = q.replace(m[0], m[1] + "동", 1), f"{m[1]}역 둘레를 따로 잘라 낸 자료는 없어 {m[1]}동 전체로 답합니다. "
+    got = town.find(q)[0]
+    if isinstance(got, str) or len(got) > 1:
+        return None, ""
+    if not got:
+        return ("나라", frozenset(town.t.index)), ""
+    return max(got[0], key=lambda c: town.total(c[1], ["인구"])), tell
+
+
+def none(q):
+    for pat, say, asks in NONE:
+        if re.search(pat, q) and not ("주식은" in say and re.search(r"전력|전기", q)):
+            name = re.search(r"삼성전자|SK\s*하이닉스|하이닉스|현대차|네이버|카카오", q)
+            return _no((f"「{name[0]}」 같은 종목은 답하지 않습니다. " if name else "") + say) | {"예시": asks}
+    return None
+
+
+def idea(q, money):
+    """뜻이나 생각을 묻는 질문. 일반적인 설명이라고 밝히고, 자료가 보여 주는 데까지만 말한다."""
+    talk = "일반적인 설명이고, 이곳의 자료로 확인한 것은 아닙니다."
+    if re.search(r"유동\s*인구", q) and re.search(r"무조건|항상|꼭|반드시|좋은\s*(?:거|건|것)|좋을까|중요", q) and not re.search(PLACE.replace("|곳", ""), q):
+        return mix.out(f"무조건 좋지는 않습니다. 지나다니는 사람이 많아도 가게에 들르지 않으면 매출로 이어지지 않고, 그런 자리는 임대료가 비싸고 경쟁하는 가게도 많은 편입니다. 파는 것과 맞는 사람이 지나가는지, 그 시간에 문을 여는지, 임대료를 내고도 남는지를 함께 봐야 합니다. {talk} "
+                       "이곳에는 유동인구와 임대료 자료가 없고, 동네마다 가게 한 곳에 주민이 몇 명인지는 답할 수 있습니다.", "유동인구가 많은 곳이 좋은지", "일반적인 설명", asks=["인천에서 카페 경쟁이 덜한 동네는?", "부평역 근처에 카페 차리면 괜찮을까?"])
+    if re.search(r"(?:주거|거주|상주)\s*인구", q) and re.search(r"(?:직장|근무)\s*인구|직장인", q) and re.search(r"중요|먼저|우선|어떤\s*(?:데이터|자료|것|걸)|뭘|무엇", q):
+        return mix.out(f"배달 음식점이라면 주거인구를 먼저 보고, 점심 장사를 크게 할 생각이면 직장인구도 함께 보는 편이 맞습니다. 저녁과 주말에는 집에서 시키는 주문이 많고, 평일 점심에는 일터에서 시키는 주문이 생기기 때문입니다. 배달이 닿는 거리 안의 인구를 봐야 하고, 같은 음식을 파는 가게가 몇 곳인지도 중요합니다. {talk} "
+                       "동네마다 사는 사람과 일하는 사람, 음식점이 얼마나 되는지는 답할 수 있습니다. 배달 주문 자료는 없습니다." if "배달" in q else
+                       f"저녁과 주말 손님이 많은 가게는 주거인구를, 평일 점심 손님이 많은 가게는 직장인구를 먼저 보는 편이 맞습니다. {talk} 동네마다 사는 사람과 일하는 사람이 얼마나 되는지는 답할 수 있습니다.",
+                       "주거인구와 직장인구 가운데 볼 것", "일반적인 설명", asks=["부평구는 어떤 동네야?", "인천에서 음식점 경쟁이 덜한 동네는?", "강남구에 일하는 사람이 몇 명이야?"])
+    if "코스피" in q and "코스닥" in q and re.search(r"차이|다른|달라|구분", q) and not re.search(r"\d|수익|올랐|오른|얼마|수치|등락", q) and money.get("market"):
+        return mix.two_markets(money["market"])
+    return None
+
+
+def power(q, data, today):
+    if not re.search(r"전력|전기|수요|SMP|smp|도매\s*가격|발전", q):
+        return None
+    price = r"SMP|smp|도매\s*가격|전력\s*(?:시장\s*)?가격|전기\s*(?:도매)?\s*가격|시장\s*가격"
+    if re.search(r"주가(?!지수)|주식|전력주", q) and not re.search(r"코스피|코스닥|증시", q):
+        return _no("발전회사마다의 주가는 자료에 없어 전력수요와 함께 비교하지 못합니다. 전력수요와 도매가격이 함께 움직이는지는 답할 수 있습니다.") | {"예시": ["전력수요가 늘면 도매가격도 올라?", "코스피 요즘 어때?"]}
+    if re.search(r"태양광|햇빛|일조", q) and re.search(price, q) and re.search(r"낮아|낮은|싸|내려|떨어|경향|관계|영향|상관", q):
+        return mix.solar_price(data)
+    if re.search(r"수요|사용량", q) and re.search(price, q) and re.search(r"무조건|항상|꼭|올라|오르|오를|관계|상관|영향|비례|따라", q) and not re.search(r"내일|예측|어제|지난|작년|\d", q):
+        return mix.demand_price(data)
+    if re.search(price, q) and re.search(r"(?:제일|가장|크게)[^?]*(?:오른|올랐|상승|뛴|내린|내렸|하락|떨어)", q) and re.search(r"시기|언제|때|달", q) and not re.search(r"시간대|몇\s*시|20\d\d", q):
+        return mix.price_jump(data, bool(re.search(r"내린|내렸|하락|떨어", q)))
+    season = re.search(r"(?:이번|올|올해)\s*(겨울|여름)", q)
+    if season and re.search(r"수요|사용|전기|전력", q) and re.search(r"언제|시기|때", q) and re.search(r"높|많|최대|피크|최고", q) and re.search(r"예상|예측|전망|[을일]까|높을|많을|될", q):
+        return mix.peak_season(data, today, season[1] == "여름")
+    return None
+
+
+def places(q, data):
+    """동네 자료를 엮는 질문."""
+    town = data.town
+    if town is None or re.search(r"폐업|망[한했하해]|문\s*닫|집값|전세|아파트|(?:개업|창업)\S*\s*(?:많|수|건수)|늘었|늘어|줄었|줄어|충전|SMP|전력|코스피|코스닥", q):
+        return None
+    if re.search(r"은퇴|노후|퇴직|부모님|정년", q) and re.search(rf"{PLACE}|살기|이사|추천", q):
+        at, tell = area(town, q)
+        return mix.retire(town, *at, q) if at and at[0] != "동" else None
+    kind = shop(q)
+    if kind is None:
+        if re.search(r"경쟁\s*(?:업체|가게|점포|업소)|비슷한\s*가게", q):
+            at, _ = area(town, q)
+            return _no("어느 동네의 어떤 가게인지 알려 주시면 그곳에 같은 업종이 몇 곳인지 답합니다.") | {"예시": ["부평역 근처에 카페 차리면 괜찮을까?", "송도에 미용실 몇 곳 있어?", "인천에서 카페 경쟁이 덜한 동네는?"]}
+        return None
+    who = next((w for w in ask_what(q) if w[0] == "인구" and w[1] not in ("인구", "남자", "여자")), None)
+    at, tell = area(town, q)
+    if at is None:
+        return None
+    level, rows = at
+    lack = "".join(f"{w} 자료는 없습니다. " for w in [" · ".join(x for x, pat in (("임대료", r"임대료|월세|권리금"), ("유동인구", r"유동\s*인구"), ("매출", r"매출")) if re.search(pat, q))] if w).replace(" · ", "와 ")
+    lack = lack.replace("자료는 없습니다. ", "자료는 없어 주민 수와 가게 수로 답합니다. ")
+    if who and re.search(r"유리|나을까|좋을까|될까|맞을까|잘\s*될", q) and level in ("나라", "시도"):
+        return mix.suits(town, level, rows, kind, who)
+    if re.search(rf"{OPEN}|장사|괜찮|경쟁|분석", q) and level in ("동", "시군구") and not re.search(r"덜|어느\s*동|어디", q):
+        a = mix.spot(town, level, rows, kind, tell)
+        return a | {"답": lack + a["답"]} if a["됨"] and lack else a
+    if re.search(r"주변|근처|우리\s*동네", q) and level == "나라":
+        return _no("어느 동네인지 알 수 없습니다. 동네 이름을 넣어 물어보세요.") | {"예시": [f"부평역 근처에 {kind[1]} 차리면 괜찮을까?".replace("과 ", " "), "인천에서 카페 경쟁이 덜한 동네는?"]}
+    if not who and (re.search(r"경쟁|포화|레드\s*오션|블루\s*오션|틈새|(?:인구|주민|사람)\S*\s*(?:수\s*)?(?:대비|에\s*비해|비해)|한\s*곳당", q) or re.search(OPEN, q) and re.search(PLACE, q) and not re.search(r"인구\S*\s*많|사람\S*\s*많", re.sub(r"유동\s*인구", "", q))) and level != "동":
+        a = mix.rivals(town, level, rows, kind, q)
+        return a | {"답": lack + a["답"]} if a["됨"] and lack else a
+    return None
+
+
+def cars(q, data):
+    """충전기가 모자란 곳."""
+    if not re.search(CHARGE, q) or not re.search(r"부족|모자[라란]|적은|드문|대비|인구|등록", q) or not re.search(PLACE, q) or re.search(r"빈|비어|비었|남은|요금", q) or data.live is None or data.town is None:
+        return None
+    st, names = data.live.get("ev/state.json"), data.live.get("ev/places.json")
+    if not st or not names:
+        return _no("충전기 자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
+    side = next((z for k, z in sorted(SAY.items(), key=lambda x: -len(x[0])) if re.search(rf"(?<![가-힣]){k}", q)), None)
+    a = mix.chargers(data.town, st, names, side)
+    return a | {"답": "전기차가 몇 대 등록됐는지는 자료에 없어 인구에 비해 충전기가 적은 곳으로 답합니다. " + a["답"]} if a["됨"] and re.search(r"등록|전기차\s*(?:수|대수|보급)", q) else a
+
+
+def crowded(q, data):
+    """서울 밖이 지금 붐비는지. 실시간 인구는 서울에만 있다."""
+    if not re.search(rf"{BUSY}|{CALM}", q) or not re.search(NOW, q) or re.search(rf"살아|사는|살고|거주|주민|인구|집값|전세|아파트|{CHARGE}|주차|출국|공항|도서관|열람실|자전거|따릉이|민원|주민\s*센터|전기|전력|도로|교통|버스|비행기|{SHOP}", q):
+        return None
+    if data.town is None or "서울" in q:
+        return None
+    got = data.town.find(q)[0]
+    if isinstance(got, str) or not got:
+        return None
+    t = data.town.t
+    if any("서울" in set(t.loc[sorted(c[1]), "시도"]) for c in got[0]):
+        return None
+    name = max((k for k in data.town.at if k in q), key=len, default="") or data.town.label(*got[0][0], short=True)  # 「송도」를 「송도1~5동」이라 하지 않는다
+    return _no(f"{eun(name)} 지금 사람이 얼마나 모여 있는지 알 수 없습니다. 실시간 인구는 서울시가 재는 역과 시장, 공원, 관광지에만 있습니다. {name}의 빈 충전기와 주차장 빈자리, 사는 사람 수는 답할 수 있습니다.") | {"예시": [f"{name}에 빈 충전기 있어?", f"{name}에 사람 얼마나 살아?", "지금 서울에서 제일 한산한 곳은?"]}
+
+
+def outing(q, data, again):
+    """주말 서울 나들이: 날씨와 지금 한산한 곳을 한 번에."""
+    if not re.search(PLAY, q) or "서울" not in q or not re.search(rf"혼잡|한산|{BUSY}|{CALM}", q) or data.live is None:
+        return None
+    day = next((m[0] for m in [re.search(r"이번\s*주말|다음\s*주말|주말|내일|모레|오늘|[월화수목금토일]요일", q)] if m), "오늘")
+    sky, now = again(f"{day} 서울 비 와?"), again("지금 서울에서 제일 한산한 공원은?")
+    if not now["됨"]:
+        return now
+    front = "혼잡도 예상은 몇 시간 뒤까지만 있어, 한산한 곳은 지금 값으로 답합니다. " if day != "오늘" else ""
+    text = now["한줄"] + " " + " ".join(now["본문"]) + (f" 날씨는 이렇습니다. {sky['한줄']} {' '.join(sky['본문'])}" if sky["됨"] else "")
+    return mix.out(front + text + " 가기 전에 한 번 더 물어보시면 그때 값으로 답합니다.", f"서울 나들이, {day} 날씨와 한산한 공원", ", ".join(x["출처"] for x in (now, sky) if x["됨"]), now["줄"], now["그래프"] + (sky["그래프"] if sky["됨"] else []), ["지금 홍대 붐벼?", "한강공원 중에 한산한 곳은?"])
+
+
+def hot(q, data, today):
+    if not re.search(r"폭염|무더위|더위|열사병|온열", q) or not re.search(PLACE, q) or not re.search(r"취약|위험|심한|심했|조심|많[은이았]", q) or re.search(r"전력|전기|수요", q) or not len(data.spots):
+        return None
+    return mix.heat(data, data.town, today)
+
+
+def swap(q, again):
+    """가까운 자료로 바꾸어 다시 묻는다. 바꿔도 답이 안 나오면 None."""
+    new, front = q, ""
+    for pat, to, say in SWAP:
+        if to == "지금 " and (not re.search(rf"{BUSY}|{CALM}", re.sub(pat, " ", new)) or re.search(r"인구|살|전기|전력|수요|거래|충전|기온|날씨", q)):
+            continue
+        if to == "인구" and not re.search(PLACE, q):  # 「송도 유동인구」에 사는 사람 수를 내밀지 않는다. 어디가 많은지를 물을 때만 바꾼다
+            continue
+        if "들어오고" in say and re.search(rf"{SHOP}|투자|자금", q):
+            continue
+        out = re.sub(pat, to, new)
+        if out != new:
+            new, front = out, front + say
+    if not front:
+        return None
+    new = re.sub(r"(?<=[가-힣\d])\s+가 더 많은", "가 더 많은", " ".join(new.split()))
+    r = again(new)
+    if not r["됨"]:
+        return None
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
+
+
+def reply(question, data, today, now, again):
+    """again은 바꾼 질문을 나머지 규칙에 다시 묻는 함수. 그 답은 이미 나눠져(easy.finish) 있다."""
+    q = question.strip()
+    bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
+    bare = " ".join(bare.split()) or q
+    r = (idea(q, data.money or {}) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or swap(bare, again))
+    if r:
+        return r
+    return again(bare) if bare != q else None

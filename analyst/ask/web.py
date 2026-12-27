@@ -23,6 +23,7 @@ from .money import reply as money_reply
 from .narrator import template
 from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
+from .topic import reply as topic_reply
 from .town import Town, reply as town_reply
 
 
@@ -171,7 +172,15 @@ def reply(question, data, today, now=None):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = ALIAS.get(question.rstrip("?!. "), question)
-    r = live_reply(question, data.live, now or now_kst()) or ever_reply(question, data, today) or talk_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
+    now = now or now_kst()
+    r = topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
+    if r is None or "한줄" in r:
+        return r or _reply(question, data, today, now)
+    return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
+
+
+def _reply(question, data, today, now):
+    r = live_reply(question, data.live, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)
@@ -236,4 +245,4 @@ def again(question):
     try:
         return json.dumps(reply(question, DATA, now_kst().date()), ensure_ascii=False)
     except Missing as need:
-        return json.dumps({"받을 것": need.args[0]}, ensure_ascii=False)
+        return json.dumps({"받을 것": need.args[0], "함께": list(need.args[1:])}, ensure_ascii=False)
