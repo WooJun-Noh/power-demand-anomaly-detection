@@ -1,6 +1,7 @@
 """매일 자정이 지나면 그날 24시간의 수요를 예측해 남기고, 지난 예측을 실제 값으로 채점한다.
 
 쓰는 값은 전날까지의 수요와 전날 15시에 시작한 예보뿐이다. 자정 뒤 몇 시에 돌아도 예측은 같다.
+날마다 새 자료까지 넣어 처음부터 다시 학습하고, 어느 방법으로 학습할지는 learn.py가 지난 점수로 고른다.
 data 브랜치의 forecast/ 에 남긴다.
 - <날짜>.csv: 시간별 예측과 열에 아홉이 들어올 범위(error_range.py). 한 번 만들면 고치지 않는다
 - gfs.csv: 그동안 받은 예보
@@ -20,7 +21,8 @@ sys.path.insert(0, str(ROOT))
 
 import error_range  # noqa: E402
 import holiday_hints  # noqa: E402
-import neural  # noqa: E402
+import learn  # noqa: E402
+import learn_ways  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
@@ -55,8 +57,8 @@ def known(recent: pd.Series, new_gfs: Path) -> tuple:
     return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D")
 
 
-def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
-    """day 0~23시 예측. x에서 day 뒤의 값은 버리고 시작한다."""
+def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
+    """(배울 지난 시각들, 예측할 day의 24시각). x에서 day 뒤의 값은 버리고 시작한다."""
     x = fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
     x = x.reindex(pd.date_range(x.index[0], day + pd.Timedelta(hours=23), freq="h"))
     table = train.make_table(x, None, gfs, drop=False)
@@ -66,7 +68,12 @@ def predict(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
-    model = neural.both(table[:day - pd.Timedelta(hours=1)].dropna(), today)
+    return table[:day - pd.Timedelta(hours=1)].dropna(), today
+
+
+def predict(past: pd.DataFrame, today: pd.DataFrame, way: str = learn_ways.DEMAND[0], errors=pd.DataFrame()) -> pd.DataFrame:
+    """rows()의 결과로 낸 24시간 예측과 범위. way는 지금 쓰는 방법(learn.py가 고른다)."""
+    model = learn_ways.demand(past, today, [way], errors)[way]
     width = error_range.spread(today.index, error_range.load())
     return pd.DataFrame({"모델": model, "지난주 같은 시각": today["지난주 같은 시각"],
                          "범위 아래": model * (1 - width), "범위 위": model * (1 + width)}).round(0).astype(int)
@@ -120,14 +127,16 @@ def main():
     out.mkdir(exist_ok=True)
 
     recent = collected.load_demand(args.store)
-    path = out / f"{day:%Y-%m-%d}.csv"
+    path, ways = out / f"{day:%Y-%m-%d}.csv", args.store / "learn" / "수요"
     if not path.exists():
+        way = learn.turn(ways, recent, MIN_SCORED, day, learn_ways.DEMAND_FIRST)
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         fetch_gfs.main(recent.index[0].normalize(), day, out / "gfs.csv")
         x, gfs = known(recent, out / "gfs.csv")
         made = f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"
-        predict(x, gfs, day).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
-        print(f"예측함: {path.name}")
+        past, today = rows(x, gfs, day)
+        predict(past, today, way, learn_ways.recent_error(ways, learn_ways.DEMAND[0], day, recent)).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
+        print(f"예측함: {path.name} · {way}")
     s = score(out, recent, collected.load_smp(args.store)["예측수요"])
     write_scores(out, s)
     print(s.round(1).to_string(index=False) if len(s) else "채점할 날이 아직 없음")

@@ -18,6 +18,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import learn  # noqa: E402
+import learn_ways  # noqa: E402
 import price  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
@@ -32,17 +34,19 @@ def all_prices(recent: pd.Series) -> pd.DataFrame:
     return pd.concat([old, new[new.index > old.index[-1]]]).asfreq("D")
 
 
-def predict(p: pd.DataFrame, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
-    """day 0~23시 예측. day와 그 뒤의 가격은 버리고 시작한다."""
+def table(p: pd.DataFrame, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
+    """day까지의 힌트 표. day와 그 뒤의 가격은 버리고 시작한다."""
     p = p[p.index < day].reindex(pd.date_range(p.index[0], day, name="날짜"))
     if p.iloc[-2].isna().any() or day not in gfs.index or gfs.loc[day].isna().any():
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 전날 가격이나 예보가 아직 없음")
-    t = price.make_table(p, gfs, None)
-    when = t.index.get_level_values("날짜")
-    today = t[when == day]
-    guess = price.fit_predict(t[(when >= price.START) & (when < day)], today, price.hints_of(t))
-    out = today[[price.BASE, "지난주 같은 시각"]].assign(모델=guess)[WAYS].round(2)
-    return out.set_axis(pd.date_range(day, periods=24, freq="h", name="시각"))
+    return price.make_table(p, gfs, None)
+
+
+def predict(t: pd.DataFrame, day: pd.Timestamp, way: str = learn_ways.PRICE[0], errors=pd.DataFrame()) -> pd.DataFrame:
+    """table()의 표로 낸 day 0~23시 예측. way는 지금 쓰는 방법(learn.py가 고른다)."""
+    guess = learn_ways.price(t, day, [way], errors)[way]
+    today = t[t.index.get_level_values("날짜") == day].set_axis(guess.index)
+    return today[[price.BASE, "지난주 같은 시각"]].assign(모델=guess)[WAYS].round(2)
 
 
 def score(out: Path, actual: pd.Series) -> pd.DataFrame:
@@ -74,6 +78,16 @@ def write_scores(out: Path, s: pd.DataFrame) -> None:
     (out / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def known(store: Path, recent: pd.Series, day: pd.Timestamp) -> tuple:
+    """(가격, 예보) 전부. 아직 안 받은 예보는 받아 둔다."""
+    gfs, live = price.load_weather(), store / "price_forecast" / "gfs_morning.csv"
+    if day > gfs.index[-1]:
+        import fetch_gfs_morning  # 예보를 받을 때만 eccodes가 필요하다
+        fetch_gfs_morning.main(gfs.index[-1] + pd.Timedelta(days=1), day, live)
+        gfs = pd.concat([gfs, pd.read_csv(live, index_col="날짜", parse_dates=True)]).asfreq("D")
+    return all_prices(recent), gfs
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, required=True, help="data 브랜치를 연 폴더")
@@ -84,15 +98,12 @@ def main():
     out = args.store / "price_forecast"
     out.mkdir(exist_ok=True)
     recent = collected.load_smp(args.store)["SMP"].dropna()
-    path = out / f"{day:%Y-%m-%d}.csv"
+    path, ways = out / f"{day:%Y-%m-%d}.csv", args.store / "learn" / "가격"
     if not path.exists():
-        import fetch_gfs_morning  # 예보를 받을 때만 eccodes가 필요하다
-        gfs, live = price.load_weather(), out / "gfs_morning.csv"
-        if day > gfs.index[-1]:
-            fetch_gfs_morning.main(gfs.index[-1] + pd.Timedelta(days=1), day, live)
-            gfs = pd.concat([gfs, pd.read_csv(live, index_col="날짜", parse_dates=True)]).asfreq("D")
-        predict(all_prices(recent), gfs, day).assign(**{"만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(path, encoding="utf-8-sig")
-        print(f"예측함: {path.name}")
+        way = learn.turn(ways, recent, 24, day, learn_ways.PRICE[0])
+        errors = learn_ways.recent_error(ways, learn_ways.PRICE[0], day, recent)
+        predict(table(*known(args.store, recent, day), day), day, way, errors).assign(**{"만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(path, encoding="utf-8-sig")
+        print(f"예측함: {path.name} · {way}")
     s = score(out, recent)
     write_scores(out, s)
     print(s.round(1).to_string(index=False) if len(s) else "채점할 날이 아직 없음")

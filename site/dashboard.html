@@ -68,6 +68,13 @@
     </div>
   </section>
 
+  <section class="panel" aria-labelledby="h-learn" id="learnPanel" hidden>
+    <h2 id="h-learn">예측은 이렇게 배우고 있습니다</h2>
+    <p id="learnLead"></p>
+    <div id="learnBody"></div>
+    <details><summary>방법을 바꾸는 기준</summary><p class="note" id="learnRule"></p></details>
+  </section>
+
   <section class="panel" aria-labelledby="h-chart" id="chartPanel" hidden>
     <div class="head">
       <h2 id="h-chart">시간별 수요와 기준선</h2>
@@ -162,7 +169,7 @@ async function load() {
   const ans = DATA["답"] || [];
   if (ans.length) $("answers").innerHTML = ans.filter((a, i) => ans.findIndex(b => b["질문"] === a["질문"]) === i).map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].replace(/^\d{4}-(\d\d)-(\d\d)-(\d\d)(\d\d)-.*$/, (_, m, d, h, n) => `${+m}월 ${+d}일 ${h}:${n}에 답함`))}</span></li>`).join("");
   if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; $("tiles").hidden = true; return; }
-  tiles(); forecast(); chart(); segTable(); hourTable(); dayTable(); Tables.fit();
+  tiles(); forecast(); learning(); chart(); segTable(); hourTable(); dayTable(); Tables.fit();
   Motion.enter(document.querySelectorAll("main > .panel:not([hidden])"));
 }
 
@@ -201,6 +208,34 @@ function forecast() {
   $("fcTable").innerHTML = f["채점"].length ? `<thead><tr><th>날짜</th><th class="num">우리 모델(MW)</th><th class="num">전력거래소(MW)</th><th class="num opt">지난주 값을 그대로 썼다면(MW)</th><th class="num opt">우리 모델 오차율</th><th class="num opt">범위에 든 시간</th></tr></thead><tbody>`
     + f["채점"].slice().reverse().map(r => `<tr><td>${dayLabel(r["날짜"])}</td><td class="num">${fmt(r["모델"])}</td><td class="num">${fmt(r["전력거래소"])}</td><td class="num opt">${fmt(r["지난주"])}</td><td class="num opt">${r["오차율"].toFixed(2)}%</td><td class="num opt">${r["범위 안"] == null ? "–" : r["범위 안"] + "%"}</td></tr>`).join("") + "</tbody>" : "";
   drawForecast();
+}
+
+/* 스스로 배우기(part4_forecast/learn.py의 summary). 나아졌다는 말은 채점한 결과가 있을 때만 한다 */
+const LEARN = { 수요: "전력수요", 가격: "전력 도매가격", 기온: "지역별 기온" };
+const WAY = { "두 모델 평균": "방식이 다른 두 모델의 예측을 평균", "신경망만": "두 모델 가운데 하나만 사용", "최근 1년 반만 배우기": "오래된 자료를 빼고 학습",
+  "최근 1년만 배우기": "오래된 자료를 빼고 학습", "최근 오차만큼 고치기": "요즘 빗나간 만큼을 더하거나 빼기", "새로 배우지 않기": "2026년 12월 27일까지만 배운 모델. 매일 배우는 것이 도움이 되는지 보려고 둠",
+  "기본 모델": "지난 가격과 날씨 예보로 학습", "기본 모델과 기준값 평균": "기본 모델과 요즘 비슷한 날의 평균 가격을 섞기", "그대로": "고치지 않은 예보" };
+const WHY = { "날이 모자람": "더 지켜보는 중", "낫지 않음": "지금 방법이 나음", "차이가 작음": "차이가 거의 없음", "우연일 수 있음": "앞서지만 아직 우연일 수 있음" };
+function learning() {
+  const all = Object.entries(DATA["배우기"] || {});
+  if (!all.length) return;
+  $("learnPanel").hidden = false;
+  const swaps = all.flatMap(([k, v]) => v["기록"].map(r => ({ ...r, k, u: v["단위"] }))), need = all[0][1]["필요한 날"];
+  $("learnLead").textContent = "새 자료가 들어올 때마다 다시 학습하고, 다른 방법들도 같은 날을 함께 예측해 점수를 비교합니다. "
+    + (swaps.length ? `지금까지 방법을 ${swaps.length}번 바꿨습니다.` : "아직 방법을 바꾼 적은 없습니다.");
+  $("learnRule").textContent = `${need}일 넘게 같은 날을 비교해 오차가 1% 이상 줄었고, 그 차이가 날마다의 들쭉날쭉함보다 충분히 클 때만 저절로 바꿉니다. 가장 크게 이긴 이틀을 빼도 앞서야 합니다. 바꾼 뒤에 전보다 더 빗나가면 원래 방법으로 되돌립니다. 다른 방법들도 그날보다 앞선 자료만으로 예측하게 해 비교합니다.`;
+  const val = (v, u) => v == null ? "–" : `${v.toLocaleString("ko-KR")}${u}`;
+  $("learnBody").innerHTML = all.map(([k, v]) => {
+    const b = v["배움"], u = v["단위"], rows = v["겨루기"], now = rows.find(r => r["지금 오차"] != null);
+    const learned = b ? `${dayText(b["때"])} ${b["때"].slice(11)}에 다시 학습했습니다. 지금까지 배운 것은 ${fmt(b["시간"])}시간 치입니다${b["앞"] && b["시간"] > b["앞"] ? `(전날보다 ${fmt(b["시간"] - b["앞"])}시간 늘어남)` : ""}. ` : "";
+    const left = need - v["잰 날"];
+    const stage = v["잰 날"] ? `${v["잰 날"]}일 동안 비교했습니다.${left > 0 ? ` ${left}일을 더 비교한 뒤부터 바꿀 수 있습니다.` : ""}` : `아직 비교한 날이 없습니다. ${need}일을 비교한 뒤부터 바꿀 수 있습니다.`;
+    const back = v["되짚은 날"] ? ` 이 가운데 ${v["되짚은 날"]}일은 미리 낸 예측이 아니라, 그날까지의 자료만으로 나중에 다시 계산한 것입니다.` : "";
+    const log = v["기록"].slice().reverse().map(r => `<li>${dayText(r["날짜"])}에 「${esc(r["에서"])}」에서 「${esc(r["으로"])}」${r["일"] === "되돌림" ? "로 되돌렸습니다" : "로 바꿨습니다"}. 그때까지 ${r["날"]}일 동안 평균 오차는 앞의 것이 ${val(r["전 오차"], u)}, 뒤의 것이 ${val(r["새 오차"], u)}였습니다.</li>`).join("");
+    const row = (name, note, err, why) => `<tr><td class="day">${name}<br><span class="note">${esc([note, why].filter(Boolean).join(" · "))}</span></td><td class="num">${val(err, u)}</td></tr>`;
+    return `<h3>${LEARN[k] || esc(k)}</h3><p>${learned}지금 쓰는 방법은 「${esc(v["지금"])}」입니다. ${stage}${back}</p>` + (log ? `<ul class="note">${log}</ul>` : "")
+      + (rows.length ? `<details><summary>방법마다의 점수</summary><div class="scroll"><table><thead><tr><th>방법</th><th class="num">평균 오차</th></tr></thead><tbody>${row(`<b>${esc(v["지금"])}</b>`, WAY[v["지금"]], now && now["지금 오차"], "지금 쓰는 중")}${rows.map(r => row(esc(r["방법"]), WAY[r["방법"]], r["오차"], WHY[r["까닭"]] || "곧 바꿉니다")).join("")}</tbody></table></div></details>` : "");
+  }).join("");
 }
 
 function drawForecast(again) {  // again: 폭이 바뀌어 다시 그릴 때는 움직이지 않는다

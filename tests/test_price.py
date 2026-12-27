@@ -62,13 +62,13 @@ class Price(unittest.TestCase):
         changed = self.p.copy()
         changed.loc[DAY:] = 9999.0
         with mock.patch.object(price, "START", "2026-01-10"):
-            a = price_live.predict(self.p, self.gfs, DAY)
-            b = price_live.predict(changed, self.gfs, DAY)
+            a = price_live.predict(price_live.table(self.p, self.gfs, DAY), DAY)
+            b = price_live.predict(price_live.table(changed, self.gfs, DAY), DAY)
         pd.testing.assert_frame_equal(a, b)
         self.assertEqual(len(a), 24)
         self.assertTrue((a["모델"] >= 0).all())
         with self.assertRaises(SystemExit):
-            price_live.predict(self.p[self.p.index < before(1)], self.gfs, DAY)
+            price_live.table(self.p[self.p.index < before(1)], self.gfs, DAY)
 
     def test_all_prices_drops_partial_days(self):
         last = price.load_prices().index[-1]

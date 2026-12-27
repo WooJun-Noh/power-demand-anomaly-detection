@@ -17,6 +17,7 @@ import pandas as pd
 from . import store
 from .analyses import anomaly
 from .sources.base import now_kst
+from part4_forecast import learn
 
 DAYS = 30
 
@@ -142,6 +143,7 @@ def main(argv=None):
     data["답"] = answers(a.collected)
     data["예측"] = forecast(a.collected, demand, store.load_smp(a.collected)["예측수요"])
     data["원천"] = sources(a.collected)
+    data["배우기"] = learn.summary(a.collected, now_kst().strftime("%Y-%m-%d"))
     if a.collect_status:
         data["수집"] = a.collect_status
     a.out.mkdir(parents=True, exist_ok=True)

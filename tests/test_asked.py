@@ -33,6 +33,10 @@ class AskedTest(unittest.TestCase):
     def answer(self, q, today=TODAY):
         return web.reply(q, self.data, today)
 
+    def test_asks_if_it_learns(self):
+        for q in ("너 학습하고 있어?", "AI가 스스로 학습하고 있어?", "매일 배우고 있니"):
+            self.assertIn("날마다 스스로 배웁니다", self.answer(q)["답"], q)
+
     def test_much_or_little_is_compared(self):
         self.assertIn("일주일 전 같은 요일보다 전기를 평균", self.answer("작년 설날에 전기 덜 썼어?")["한줄"])
         self.assertIn("2025년 12월 25일보다", self.answer("작년 크리스마스랑 비교하면?")["한줄"])
