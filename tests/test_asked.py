@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from analyst.ask import analyses, data, live, money, past, planner, spots, web, words
+from analyst.ask import analyses, data, live, money, past, planner, spots, sun, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -557,6 +557,53 @@ class AskedTest(unittest.TestCase):
     def test_percent_said_shortly(self):
         for q in ("인천 집값 1년 동안 몇 프로 올랐어", "인천 집값 1년 전이랑 비교"):
             self.assertNotIn("넣지 못했습니다", money.reply(q, {"nation": NATION})["답"], q)
+
+    def test_sunrise(self):
+        for day, name, up in ((date(2026, 1, 1), "독도", (7, 26)), (date(2026, 1, 1), "간절곶", (7, 31)), (date(2026, 1, 1), "서울", (7, 47))):  # 한국천문연구원이 발표한 새해 일출
+            self.assertEqual(divmod(round(sun.times(day, *sun.AT[name])[0]), 60), up, name)
+        a = self.answer("새해에 해 몇시에 떠")
+        self.assertIn(f"{TODAY.year + 1}년 1월 1일 서울에서는 오전 7시 47분에 해가 뜹니다", a["한줄"])
+        self.assertIn("서울 시각으로 답합니다", a["알림"])
+        self.assertIn("부산에서는 오후 5시", self.answer("내일 부산 일몰은?")["한줄"])
+        self.assertIn("낮이 가장 짧은 날은 12월 22일", self.answer("밤이 제일 긴 날")["한줄"])
+        self.assertIn("부산에서 먼저 뜹니다(오전 7시 3", self.answer("부산이랑 강릉 중에 해 어디가 먼저 떠")["한줄"])
+        for q in ("올해 지나면 뭐가 달라져", "해마다 수요가 늘고 있어?", "어느 해가 제일 더웠어", "해가 바뀌면 집값 오를까", "작년 한 해 전기 제일 많이 쓴 날", "추운 날 해가 지면 전기 더 써?"):
+            self.assertIsNone(sun.reply(q, TODAY), q)
+
+    def test_two_past_years(self):
+        """「재작년보다 작년이」를 올해와 작년의 요즘 두 주로 답하지 않는다."""
+        days = pd.date_range("2024-01-01", "2026-12-25")
+        w = pd.DataFrame({"기온": days.year.map({2024: 15.0, 2025: 14.0, 2026: 14.5}).astype(float), "일조": 6.0}, index=days)
+        d = replace(self.data, weather=w)
+        self.assertTrue(web.reply("재작년보다 작년이 더 더웠어?", d, date(2026, 12, 26))["한줄"].startswith("2025년은 2024년보다 평균 1.0°C 덜 더웠습니다"))
+        self.assertIn("0.5°C", web.reply("2024년이랑 올해 중에 언제가 더 더웠어", d, date(2026, 12, 26))["한줄"])
+
+    def test_year_is_said_when_many_years(self):
+        say = lambda t: web.human(t, date(2026, 12, 28))  # noqa: E731
+        self.assertIn("때는 2026년 3월 28일 12시", say("2023-03-28~2026-12-27에 가까웠던 때는 2026-03-28 12시입니다."))
+        self.assertIn("날은 12월 31일", say("2026-12-28~2027-01-03에 따뜻할 날은 2026-12-31입니다."))
+
+    def test_index_in_a_week(self):
+        s = pd.Series([100.0] * 400 + [110.0] * 5 + [99.0] * 3, index=pd.bdate_range(end="2026-12-23", periods=408))
+        got = market.weeks(s)
+        self.assertEqual(got, {"주(%)": -10.0, "앞 주(%)": 10.0, "주 시작": "2026-12-21"})
+        m = {"지수": {k: {**market.state(s), **got} for k in ("코스피", "코스닥", "코스피 200")}}
+        say = lambda q, day: money.reply(q, {"market": m}, day)["답"]  # noqa: E731
+        self.assertTrue(say("코스피 이번주에 올랐어 내렸어", date(2026, 12, 24)).startswith("코스피는 이번 주에 10.0% 내렸습니다"))
+        self.assertTrue(say("코스피 지난주에 어땠어", date(2026, 12, 24)).startswith("코스피는 지난주에 10.0% 올랐습니다"))
+        self.assertTrue(say("코스피 이번주에 올랐어?", date(2026, 12, 28)).startswith("이번 주 종가는 아직 들어오지 않아 지난주로 답합니다. 코스피는 지난주에 10.0% 내렸습니다"))
+
+    def test_clear_days_use_less(self):
+        t = pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h")
+        clear = (t.dayofyear // 3) % 2 == 0
+        s = pd.Series(60000.0, index=t) - 6000 * (clear & (t.hour >= 10) & (t.hour < 16))
+        days = t.normalize().unique()
+        w = pd.DataFrame({"기온": 10.0, "일조": [9.5 if d.dayofyear // 3 % 2 == 0 else 1.0 for d in days]}, index=days)
+        d = replace(self.data, demand=s, weather=w)
+        a = web.reply("맑은 날 전기 덜 써?", d, TODAY)
+        self.assertIn("흐린 평일보다 전기를 평균 2.5% 덜 썼습니다", a["한줄"])
+        self.assertIn("낮(10~16시)만 보면 평균 10.0% 덜", a["답"])
+        self.assertIn("맑은 평일보다 전기를 평균 2.6% 더 썼습니다", web.reply("흐린 날 전기 더 쓰나", d, TODAY)["한줄"])
 
 
 if __name__ == "__main__":

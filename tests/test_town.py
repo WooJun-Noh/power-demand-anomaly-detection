@@ -122,6 +122,11 @@ class TownTest(unittest.TestCase):
     def test_more_than_a_number(self):
         self.assertTrue(self.answer("평택시 인구 5만 넘어?")["한줄"].endswith("평택시 인구는 5만 명이 넘습니다."))
         self.assertTrue(self.answer("평택시 인구 100만 넘어?")["한줄"].endswith("평택시 인구는 100만 명을 넘지 않습니다."))
+        a = self.answer("인구 3만 넘는 동네 어디야")
+        self.assertIn("인구가 3만 명을 넘는 동네는 모두", a["한줄"])
+        self.assertIn("송도3동(50,000명)", a["답"])
+        self.assertNotIn("중앙동", a["답"])  # 2만 명
+        self.assertRegex(self.answer("서울에서 인구 500만 넘는 동 있어?")["한줄"], "서울에 인구가 500만 명을 넘는 .+ 없습니다")
         self.assertNotIn("넘", self.answer("평택시 60세 이상 몇 명이야")["답"])
 
     def test_says_what_it_does_not_know(self):

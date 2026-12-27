@@ -385,7 +385,7 @@ function weatherCards(w) {
   if (skies) {
     const [, wet, all, city] = skies, rows = Object.entries(city), share = wet / all, pct = p => p < 5 ? "5% 아래" : p >= 95 ? "95% 이상" : `${5 * Math.round(p / 5)}%`;
     const top = [...rows].sort((a, b) => b[1][2] - a[1][2])[0], low = [...rows].sort((a, b) => a[1][0] - b[1][0])[0], high = [...rows].sort((a, b) => b[1][1] - a[1][1])[0];
-    card({ title: "내일 비나 눈", big: share >= .7 ? "대부분 지역에 옴" : share >= .3 ? "곳곳에 옴" : wet ? "일부 지역에만 옴" : "대부분 지역에 안 옴", line: `여덟 도시 가운데 ${top[0]}에 올 확률이 가장 높습니다(${pct(top[1][2])}).`,
+    card({ title: "내일 비나 눈", big: share >= .7 ? "대부분 지역에 옴" : share >= .3 ? "곳곳에 옴" : wet ? "일부 지역에만 옴" : "대부분 지역에 안 옴", line: top[1][2] < 5 ? "여덟 도시 모두 올 확률이 5%가 안 됩니다." : `여덟 도시 가운데 ${top[0]}에 올 확률이 가장 높습니다(${pct(top[1][2])}).`,
       notes: [`${wet ? `전국 지점 ${all}곳 가운데 ${wet}곳에서 확률이 절반을 넘습니다. ` : ""}지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다. 다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
       body: table(["도시", "하루", "새벽", "오전", "오후", "밤"], rows.map(([n, v]) => [n, ...v.slice(2).map(p => p < 5 ? "<5%" : pct(p).replace(" 이상", "+"))])) });
     card({ title: "내일 최저 · 최고기온 예상", big: `${low[0]} ${num(low[1][0], 1)}°C`, line: `여덟 도시 가운데 ${ga(low[0])} 가장 춥게 시작하고, 낮에는 ${ga(high[0])} ${num(high[1][1], 1)}°C까지 올라 가장 높습니다.`,

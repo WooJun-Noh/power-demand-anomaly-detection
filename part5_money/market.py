@@ -54,6 +54,15 @@ def state(s):
             "달마다": {str(k): round(float(v), 2) for k, v in s.groupby(s.index.to_period("M")).last().items()}}
 
 
+def weeks(s):
+    """마지막 거래일이 든 주와 그 앞 주에 얼마나 움직였나. 앞 주의 마지막 종가와 견준다."""
+    end = s.groupby(s.index.to_period("W-SUN")).last()
+    if len(end) < 3:
+        return {}
+    pct = lambda n: round(float(end.iloc[n] / end.iloc[n - 1] - 1) * 100, 1)  # noqa: E731
+    return {"주(%)": pct(-1), "앞 주(%)": pct(-2), "주 시작": str(end.index[-1].start_time.date())}
+
+
 def moves(s):
     """하루에 가장 많이 오른 날과 내린 날. [날, 변화(%), 그날 종가]."""
     r = s.pct_change().dropna()
@@ -90,7 +99,7 @@ def main(argv=None):
         s = fetch(name, key)
         if len(s) < 2:
             raise RuntimeError(f"{name}: {len(s)}줄만 옴")
-        out["지수"][name] = {**state(s), **moves(s), "규칙": rules(s)}
+        out["지수"][name] = {**state(s), **weeks(s), **moves(s), "규칙": rules(s)}
         print(name, len(s), {k: v for k, v in out["지수"][name].items() if k != "달마다"})
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")

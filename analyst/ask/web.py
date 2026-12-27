@@ -140,7 +140,14 @@ def human(text, today, near=False):
     text = text.replace(" -0.0°C", " 0.0°C")
     text = re.sub(r"(?<![가-힣])내일에는(?=\s)", "내일은", text)
     text = re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
-    return _this_year(_once(text))
+    return _this_year(_which_year(_once(text), today))
+
+
+def _which_year(text, today):
+    """여러 해를 본 답에서는 해를 적지 않은 날짜가 어느 해인지 헷갈린다. 올해 날짜에도 해를 적는다."""
+    if not re.search(rf"(?!{today.year})20\d\d년 \d+월 \d+일~{today.year}년", text):
+        return text
+    return re.sub(r"(?<!년 )(?<!~)(?<!올해 )(?<![\d(])(\d+월 \d+일)(?!\s*\d*시?~)", rf"{today.year}년 \1", text)
 
 
 def _this_year(text):
@@ -185,7 +192,7 @@ def _reply(question, data, today, now):
     r = live_reply(question, data.live, now)
     if not r:
         attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
-    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money)
+    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_reply(question, data, today) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)
