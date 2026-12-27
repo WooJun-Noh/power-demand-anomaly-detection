@@ -1,7 +1,7 @@
 """어제 보고서 — 그날의 수요 · 이상 구간 · 날씨로 본 이유를 마크다운 한 장으로 낸다.
 
     python -m analyst.report --demand 수요.csv --asos ASOS_일자료.csv --date 2025-05-04 --out reports
-    python -m analyst.report --collected data --history analyst/history/kpx_2025.csv --out data/reports
+    python -m analyst.report --collected data --history analyst/history/kpx_202[5-9].csv --out data/reports
 
 --date를 비우면 어제(KST)다. 숫자는 모두 detect.py가 낸 값이고 문장은 정해진 틀로 만든다.
 """
@@ -107,7 +107,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="어제 전력수요 보고서")
     p.add_argument("--demand", type=Path, help="한국전력거래소 시간별 수요 CSV")
     p.add_argument("--collected", type=Path, help="수집된 자료 폴더(data 브랜치). 수요 · 날씨를 여기서 읽음")
-    p.add_argument("--history", type=Path, help="쌓인 자료 앞에 이을 연간 수요 CSV(z의 분모를 안정시킴)")
+    p.add_argument("--history", type=Path, nargs="*", help="쌓인 자료 앞에 이을 연간 수요 CSV(z의 분모를 안정시킴)")
     p.add_argument("--asos", type=Path, help="기상청 ASOS 일자료 CSV(날씨 이유)")
     p.add_argument("--date", help="YYYY-MM-DD. 기본은 어제(KST)")
     p.add_argument("--out", type=Path, default=Path("reports"))
@@ -117,7 +117,7 @@ def main(argv=None):
 
     day = a.date or (now_kst().date() - timedelta(days=1)).isoformat()
     if a.collected:
-        hist = anomaly.load_year_csv(a.history) if a.history else None
+        hist = store.load_history(a.history)
         x = store.with_history(store.load_demand(a.collected), hist)
         weather = store.load_weather(a.collected)
         weather = None if weather.empty else weather

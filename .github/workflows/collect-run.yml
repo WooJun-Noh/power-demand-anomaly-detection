@@ -96,7 +96,7 @@ jobs:
           IN_DATE: ${{ inputs.date }}
           COLLECT: ${{ steps.collect.outcome }}
         run: |
-          ARGS=(--collected store --history analyst/history/kpx_2025.csv --out store/reports --collect-status "$COLLECT")
+          ARGS=(--collected store --history analyst/history/kpx_202[5-9].csv --out store/reports --collect-status "$COLLECT")
           if [ -n "$IN_DATE" ]; then ARGS+=(--date "$IN_DATE"); fi
           python -m analyst.report "${ARGS[@]}"
 
@@ -150,7 +150,7 @@ jobs:
         if: always() && steps.collect.outcome != 'skipped'
         env:
           COLLECT: ${{ steps.collect.outcome }}
-        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_2025.csv --out store/dashboard --collect-status "$COLLECT"
+        run: python -m analyst.dashboard --collected store --history analyst/history/kpx_202[5-9].csv --out store/dashboard --collect-status "$COLLECT"
 
       # 첫 화면(index.html)이 읽는 오늘 요약. 위 대시보드 요약을 읽으므로 그 뒤에 둔다
       - name: 첫 화면 요약
