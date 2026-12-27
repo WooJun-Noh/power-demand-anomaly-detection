@@ -60,6 +60,8 @@ class AskedTest(unittest.TestCase):
         for q in ("누가 만들었어?", "너 뭐할 줄 알아?", "너 누구야?", "자료 어디서 가져와?"):
             self.assertTrue(self.answer(q)["됨"], q)
         self.assertIn("집값", self.answer("금값")["답"])
+        for q in ("시리우스넛이 뭐야?", "시리우스넛", "시리우스넛은 뭐하는 곳이야?", "Siriusnaut이 뭐야?", "시리우스넛 누가 만들었어?", "누가 만들었어?"):
+            self.assertTrue(self.answer(q)["답"].startswith("Siriusnaut은 "), q)  # 한글로 물어도 알아듣고, 답은 영어 표기로만
 
     def test_partial_year_is_compared_with_the_same_days(self):
         """며칠뿐인 올해를 지난해 전체와 견주지 않는다. 올해 값을 작년 같은 요일 · 시각의 1.1배로 두면 답도 10%여야 한다."""
