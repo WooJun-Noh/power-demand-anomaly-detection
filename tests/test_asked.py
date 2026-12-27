@@ -287,6 +287,22 @@ class AskedTest(unittest.TestCase):
         self.assertIn("원자력이 태양광보다 적었던 때가 있습니다", say("태양광보다 원전이 적은 날도 있어?")["한줄"])
         self.assertFalse(say("전기요금 10만원 넘은 적 있어?")["됨"])
 
+    def test_below_zero_and_the_hottest_day(self):
+        d = replace(self.data)
+        t = pd.date_range("2025-01-01", "2025-12-31")
+        d.weather = pd.DataFrame({"기온": 10.0, "일조": 6.0}, index=t)
+        d.weather.loc["2025-01-09", "기온"], d.weather.loc["2025-07-27", "기온"] = -6.8, 29.4
+        say = lambda q: web.reply(q, d, date(2025, 12, 31))["답"]  # noqa: E731
+        self.assertTrue(say("올해 영하로 떨어진 날 있어?").startswith("전국의 하루 평균기온이 영하로 내려간 날이 있습니다."))
+        self.assertIn("365일 가운데 1일입니다. 가장 낮았던 날은 1월 9일(-6.8°C)입니다.", say("영하로 떨어진 적 있어?"))
+        self.assertIn("-10°C보다 낮았던 날은 없습니다", say("영하 10도 밑으로 떨어진 적 있어?"))
+        self.assertIn("30°C를 넘은 날은 없습니다", say("기온 30도 넘은 적 있어?"))
+        r = web.reply("작년에 제일 더울 때 전기 얼마나 썼어?", d, date(2026, 1, 5))
+        self.assertTrue(r["한줄"].startswith("2025년에 가장 더웠던 날은 7월 27일(일), 전국 평균기온 29.4°C입니다."))
+        self.assertIn("이날 전기를 평균", r["답"])
+        self.assertIn("주말이나 공휴일은", r["답"])
+        self.assertNotIn("7월 27일", self.answer("더운 날 전기 많이 써?")["답"])
+
     def test_part_of_day(self):
         self.assertIn("퇴근 시간에는 하루 평균", self.answer("퇴근 시간에 전기 많이 써?")["한줄"])
         self.assertIn("밤(20~23시)만 본 값입니다", self.answer("어젯밤에 전기 얼마나 썼어?")["답"])

@@ -43,17 +43,116 @@ def _span(x, q, today):
         ps = _periods(q, today, x.index.max().date())
         if len(ps) != 1:
             return None, ""
-        a, b = ps[0]
+        a, b = ps[0][0], max(ps[0][0], min(ps[0][1], today))
         return x[str(a):f"{b} 23:59"], f"{a}~{b}" if a != b else f"{a}"
     return x, f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}"
+
+
+DEGREE = r"영하\s*(?P<cold>\d+)\s*도|(?P<zero>영하)|(?P<n>\d+)\s*도"
+EXTREME = r"(?:제일|가장)\s*(?P<w>더운|더울|더웠던|추운|추울|추웠던)\s*(?:날|때)(?:에는|에|엔|은|는)?"
+
+
+def _day(t, x, today):
+    """날짜. 지난 어느 한 해만 본 답이면 해를 되풀이하지 않는다."""
+    return f"{t.month}월 {t.day}일" if x.index[0].year == x.index[-1].year != today.year else f"{t:%Y-%m-%d}"
+
+
+def degrees(q, data, today):
+    """「서울 영하 10도 밑으로 떨어진 적 있어?」. 곳을 말하면 그곳의 하루 최저(최고)기온, 아니면 전국의 하루 평균기온으로 센다."""
+    from . import spots
+    from .planner import cannot
+    m = re.search(DEGREE, q)
+    if not m or re.search(r"전기|전력|수요|발전", q):
+        return None
+    n = -float(m["cold"]) if m["cold"] else 0.0 if m["zero"] else float(m["n"])
+    over = re.search(OVER, q) and not (m["cold"] or m["zero"])
+    if not over and not (m["cold"] or m["zero"] or re.search(UNDER, q)):
+        return None
+    names = list(data.spots.index.get_level_values(1).unique()) if len(data.spots) else []
+    said, rest = spots.find(q, names) if names else ([], q)
+    if said:
+        col = "최고" if over else "최저"
+        x = data.spots[data.spots.index.isin(said[0][1], level=1)][col].groupby(level=0).agg("max" if over else "min").dropna()
+        what = f"{said[0][0]} {col}기온이"
+    else:
+        x, what = data.weather["기온"].dropna(), "전국의 하루 평균기온이"
+    rest = re.sub(rf"{DEGREE}|날씨|기온|온도", " ", rest)
+    rest = re.sub(rf"(?:{OVER}|{UNDER}|내려)\S*|(?:적|때|날)(?:이|가|은|도)?\s*(?=있|없)|(?<!\S)(?:로|으로|가|이|까지)(?=\s)", " ", rest)
+    rest = words.plain(rest, today, x, x) if len(x) and len(said) < 2 else "?"
+    if x.empty or len(said) > 1 or cannot(rest):
+        return None
+    try:
+        x, span = _span(x, rest, today)
+    except ValueError:
+        return None
+    if x is None:
+        return None
+    if x.empty:
+        return {"됨": False, "답": f"{span}에는 날씨 자료가 없어 그런 날이 있었는지 알 수 없습니다."}
+    hit = x[x > n] if over else x[x < n]
+    far = x.idxmax() if over else x.idxmin()
+    state = f"{n:.0f}°C를 넘은" if over else "영하로 내려간" if n == 0 else f"{n:.0f}°C보다 낮았던"
+    end = f"가장 {'높았던' if over else '낮았던'} 날은 {_day(far, x, today)}({x[far]:.1f}°C)입니다."
+    if hit.empty:
+        text = f"{span}에 {what} {state} 날은 없습니다. {end} 자료가 있는 {len(x)}일을 살펴봤습니다."
+    else:
+        text = f"{what} {state} 날이 있습니다. {span}에 자료가 있는 {len(x)}일 가운데 {len(hit)}일입니다. {end}" + (f" 가장 최근은 {hit.index[-1]:%Y-%m-%d}입니다." if hit.index[-1] != far else "")
+    if not said:
+        text += f" {'한낮' if over else '새벽'}이나 한 지역의 기온은 이보다 더 {'높았을' if over else '낮았을'} 수 있습니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"{what[:-1]} {state} 날 찾기, {span}", "메모": ["출처: 기상청 종관기상관측(ASOS)"], "줄": [], "그래프": [],
+            "예시": ["어제 날씨 어땠어?", "작년에 제일 추웠던 날은?"]}
+
+
+def on_extreme(q, data, today):
+    """「작년에 제일 더울 때 전기 얼마나 썼어?」. 기온과 수요가 다 있는 날 가운데 가장 덥거나 추웠던 날의 수요."""
+    from .planner import SCAN, cannot
+    m = re.search(EXTREME, q)
+    if not m or not re.search(r"전기|전력|수요", q) or not re.search(r"얼마|몇", q):
+        return None
+    day = data.demand.dropna().groupby(lambda t: t.normalize()).agg(["mean", "max", "idxmax", "count"])
+    day = day[day["count"] == 24].join(data.weather["기온"].dropna(), how="inner")
+    rest = re.sub(EXTREME, " ", q)
+    if day.empty or cannot(words.plain(rest, today, day["mean"], day["mean"])):
+        return None
+    rest = words.plain(rest, today, day["mean"], day["mean"])
+    if not SCAN.search(rest):  # 때를 말하지 않으면 기온이 한 해 내내 있는 가장 최근 해로
+        n = day.groupby(day.index.year)["기온"].count()
+        n = n[n >= 300]
+        rest = f"{n.index[-1]}년 {rest}" if len(n) else rest
+    try:
+        d, span = _span(day, rest, today)
+    except ValueError:
+        return None
+    if d is None:
+        return None
+    if d.empty:
+        return {"됨": False, "답": f"{span}에는 기온과 전기 사용량이 함께 있는 날이 없습니다."}
+    hot = m["w"].startswith("더")
+    at = d["기온"].idxmax() if hot else d["기온"].idxmin()
+    r = d.loc[at]
+    from .analyses import workdays
+    from .spots import warm
+    gap = (r["mean"] / d["mean"].mean() - 1) * 100
+    text = (f"{span}에 가장 {warm(r['기온']) if hot else '추웠던'} 날은 {_day(at, d, today)}({'월화수목금토일'[at.dayofweek]}), 전국 평균기온 {r['기온']:.1f}°C입니다. "
+            f"이날 전기를 평균 {r['mean']:,.0f}MW 썼습니다. {r['idxmax'].hour}시에 {r['max']:,.0f}MW로 가장 많았습니다."
+            + (f" 이 기간의 하루 평균({d['mean'].mean():,.0f}MW)보다 {abs(gap):.1f}% {'많' if gap > 0 else '적'}습니다." if len(d) > 1 else ""))
+    text += "" if workdays(d.index[[d.index.get_loc(at)]])[0] else " 주말이나 공휴일은 공장과 사무실이 쉬어 평일보다 전기를 적게 씁니다."
+    whole = (d.index[-1] - d.index[0]).days + 1
+    text += f" 기온과 전기 자료가 함께 있는 {len(d)}일만 봤습니다." if len(d) < whole else ""
+    return {"됨": True, "답": text, "읽은 뜻": f"가장 {'더웠던' if hot else '추웠던'} 날의 수요, {span}", "메모": [CREDIT + ", 기상청"], "줄": [], "그래프": [],
+            "예시": ["추운 날 전기를 더 써?", "작년에 전기 제일 많이 쓴 날은?"]}
 
 
 def reply(question, data, today):
     from .narrator import FUEL
     from .planner import cannot
     q = words.spell(question)
+    if not re.search(AHEAD, re.sub(r"더울|추울", "", q)) and (got := on_extreme(q, data, today)):
+        return got
     if not re.search(EVER, q) or re.search(AHEAD, q) or re.search(r"전기\s*(?:요금|세|료)", q):
         return None
+    if re.search(DEGREE, q):
+        return degrees(q, data, today)
     won, mw = re.search(WON, q), re.search(POWER, q)
     fuels = sorted((m.start(), k) for k, (pat, _) in FUEL.items() for m in [re.search(pat, q)] if m)
     under, over = re.search(UNDER, q), re.search(OVER, q)
