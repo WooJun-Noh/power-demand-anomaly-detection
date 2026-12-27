@@ -9,18 +9,24 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <style>
+  @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
   :root { --wide: 1000px; }
   .status { color: var(--sub); font-size: var(--note); margin: 0; }
   .status.err { color: var(--hot); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin-top: 14px; }
   .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .tile > .sk { height: 5.4rem; }
   .tile .k, .tile .s { font-size: var(--small); line-height: 1.5; color: var(--sub); }
   .tile .n { font-size: 1.7rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.3; }
   .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .head h2 { margin: 0; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .seg button { font: inherit; font-size: var(--note); background: transparent; color: var(--sub); border: 0; padding: 0 16px; min-height: 44px; cursor: pointer; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .seg { position: relative; }
+  .seg i { position: absolute; inset: 0 auto 0 0; width: 50%; background: var(--accent); }
+  .seg button:last-of-type[aria-pressed="true"] ~ i { transform: translateX(100%); }
+  @media (prefers-reduced-motion: no-preference) { .seg i { transition: transform .3s var(--out); } .fold > summary::after { transition: transform .28s var(--out); } }
+  .seg button { position: relative; z-index: 1; flex: 1 0 64px; white-space: nowrap; font: inherit; font-size: var(--note); background: transparent; color: var(--sub); border: 0; padding: 0 16px; min-height: 44px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { color: var(--accent-ink); font-weight: 600; }
   .legend { margin: 4px 0 8px; }
   td.note { white-space: normal; padding-left: 0; padding-right: 0; border: 0; }
   .fold > summary { min-height: 44px; display: flex; align-items: center; }
@@ -47,7 +53,7 @@
 <main>
   <p class="status" id="status" role="status">자료를 불러오는 중입니다.</p>
 
-  <div class="tiles" id="tiles" hidden></div>
+  <div class="tiles" id="tiles"><div class="tile"><span class="sk"></span></div><div class="tile"><span class="sk"></span></div><div class="tile"><span class="sk"></span></div><div class="tile"><span class="sk"></span></div></div>
 
   <section class="panel" aria-labelledby="h-fc" id="fcPanel" hidden>
     <h2 id="h-fc">오늘 수요 예측</h2>
@@ -67,7 +73,7 @@
       <h2 id="h-chart">시간별 수요와 기준선</h2>
       <div class="seg" role="group" aria-label="기간">
         <button type="button" data-days="7" aria-pressed="false">7일</button>
-        <button type="button" data-days="30" aria-pressed="true">30일</button>
+        <button type="button" data-days="30" aria-pressed="true">30일</button><i></i>
       </div>
     </div>
     <div class="legend" id="legend"></div>
@@ -107,6 +113,7 @@
     </ul>
   </details>
 </main>
+<script src="motion.js"></script>
 <script src="table.js"></script>
 <script>
 "use strict";
@@ -136,6 +143,7 @@ async function load() {
   } catch (e) {
     $("status").textContent = `자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로고침해 보세요.`;
     $("status").classList.add("err");
+    $("tiles").hidden = true;
     return;
   }
   const up = DATA["갱신"] ? DATA["갱신"].replace("T", " ").replace("+09:00", "") : "?";
@@ -153,8 +161,9 @@ async function load() {
   $("status").textContent = text;
   const ans = DATA["답"] || [];
   if (ans.length) $("answers").innerHTML = ans.filter((a, i) => ans.findIndex(b => b["질문"] === a["질문"]) === i).map(a => `<li><a href="${ANSWER_URL(a["파일"])}">${esc(a["질문"])}</a> <span class="note">${esc(a["파일"].replace(/^\d{4}-(\d\d)-(\d\d)-(\d\d)(\d\d)-.*$/, (_, m, d, h, n) => `${+m}월 ${+d}일 ${h}:${n}에 답함`))}</span></li>`).join("");
-  if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; return; }
+  if (!DATA["날"].length) { $("status").textContent += " · 아직 쌓인 수요 자료가 없습니다."; $("tiles").hidden = true; return; }
   tiles(); forecast(); chart(); segTable(); hourTable(); dayTable(); Tables.fit();
+  Motion.enter(document.querySelectorAll("main > .panel:not([hidden])"));
 }
 
 // 같은 요일 자료가 3주 모이기 전에는 하루도 판정하지 못한다. 그때 「이상 0」이라고 하면 살펴보고 이상이 없었다는 말로 읽힌다
@@ -173,7 +182,7 @@ function tiles() {
     { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 자료가 3주치 모인 날부터" : "같은 요일 자료가 3주치 모이면 시작" },
   ];
   $("tiles").innerHTML = t.map(x => `<div class="tile"><div class="k">${esc(x.k)}</div><div class="n">${esc(x.n)}</div><div class="s">${esc(x.s)}</div></div>`).join("");
-  $("tiles").hidden = false;
+  Motion.enter($("tiles").children);
 }
 
 function forecast() {
@@ -194,7 +203,7 @@ function forecast() {
   drawForecast();
 }
 
-function drawForecast() {
+function drawForecast(again) {  // again: 폭이 바뀌어 다시 그릴 때는 움직이지 않는다
   const f = DATA["예측"];
   if (!f) return;
   const rows = f["시간"], box = $("fcChart");
@@ -210,17 +219,18 @@ function drawForecast() {
   for (let h = 0; h < 24; h += W < 300 ? 6 : 3) g += `<text x="${X(h)}" y="${H - 9}" text-anchor="middle" font-size="12" fill="var(--sub)">${h}시</text>`;
   const done = rows.filter(r => r[2] != null), last = done[done.length - 1];
   const edge = i => rows.map(r => `${X(r[0]).toFixed(1)} ${Y(r[i]).toFixed(1)}`);  // 12/26까지의 예측에는 범위가 없음
-  const band = rows[0].length > 4 ? `<path d="M${edge(4).concat(edge(5).reverse()).join("L")}Z" fill="var(--series-2)" opacity=".18"/>` : "";
+  const band = rows[0].length > 4 ? `<path d="M${edge(4).concat(edge(5).reverse()).join("L")}Z" fill="var(--series-2)" opacity=".18" class="area"/>` : "";
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(f["날짜"])} 시간별 예측과 실제 수요">
     ${g}
     ${band}
     <path class="flow" d="${path(3)}" fill="none" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>
     <path class="flow" d="${path(1)}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linejoin="round"/>
     <path class="flow" d="${path(2)}" fill="none" stroke="var(--series-1)" stroke-width="2.5" stroke-linejoin="round"/>
-    ${last ? `<circle cx="${X(last[0])}" cy="${Y(last[2])}" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/>` : ""}
+    ${last ? `<circle class="pop" cx="${X(last[0])}" cy="${Y(last[2])}" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/>` : ""}
     <line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" visibility="hidden"/>
     <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
   </svg><div class="tip" hidden></div>`;
+  if (!again) Motion.play(box);
   const svg = box.querySelector("svg"), tip = box.querySelector(".tip"), xh = svg.querySelector(".xh");
   const move = ev => {
     const rect = svg.getBoundingClientRect(), px = (ev.clientX - rect.left) * W / rect.width;
@@ -255,7 +265,7 @@ function legend(rows) {
   ].filter(Boolean).join("");
 }
 
-function draw() {
+function draw(again) {
   const all = DATA["시간"];
   const lastDay = all[all.length - 1][0].slice(0, 10);
   const cut = parseT(lastDay + "T00").getTime() - (RANGE - 1) * 864e5;
@@ -294,14 +304,14 @@ function draw() {
       g += `<text x="${x}" y="${H - m.b + 17}" text-anchor="middle" font-size="12" fill="var(--sub)">${d.getMonth() + 1}/${d.getDate()}</text>`;
     }
   }
-  let marks = "";
+  let marks = "";  // 튀어나오는 표시(.pop)
   for (const r of rows) {
     if (r[1] == null) continue;
     const x = X(parseT(r[0]).getTime() + 18e5), y = Y(r[1]);
-    if (r[4] === "이상" && r[3] > 0) marks += `<path d="M${x} ${y - 7} L${x + 5.5} ${y + 3} L${x - 5.5} ${y + 3} Z" fill="var(--series-2)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
-    else if (r[4] === "이상") marks += `<path d="M${x - 5.5} ${y - 3} L${x + 5.5} ${y - 3} L${x} ${y + 7} Z" fill="var(--series-3)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
-    else if (r[4] === "공휴일(정상)") marks += `<circle cx="${x}" cy="${y}" r="4" fill="var(--panel)" stroke="var(--base)" stroke-width="2"/>`;
-    else if (r[6] === "이상") marks += `<path d="M${x} ${y - 5} L${x + 5} ${y} L${x} ${y + 5} L${x - 5} ${y} Z" fill="var(--panel)" stroke="var(--series-1)" stroke-width="1.5"/>`;
+    if (r[4] === "이상" && r[3] > 0) marks += `<path class="pop" d="M${x} ${y - 7} L${x + 5.5} ${y + 3} L${x - 5.5} ${y + 3} Z" fill="var(--series-2)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
+    else if (r[4] === "이상") marks += `<path class="pop" d="M${x - 5.5} ${y - 3} L${x + 5.5} ${y - 3} L${x} ${y + 7} Z" fill="var(--series-3)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
+    else if (r[4] === "공휴일(정상)") marks += `<circle class="pop" cx="${x}" cy="${y}" r="4" fill="var(--panel)" stroke="var(--base)" stroke-width="2"/>`;
+    else if (r[6] === "이상") marks += `<path class="pop" d="M${x} ${y - 5} L${x + 5} ${y} L${x} ${y + 5} L${x - 5} ${y} Z" fill="var(--panel)" stroke="var(--series-1)" stroke-width="1.5"/>`;
   }
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="최근 ${RANGE}일 시간별 전력수요와 기준선. 숫자는 아래 하루하루 기록 표에 있습니다.">
     ${g}
@@ -313,6 +323,7 @@ function draw() {
     <circle id="xd" r="4" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2" visibility="hidden"/>
     <rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>
   </svg><div class="tip" id="tip" hidden></div>`;
+  if (!again) Motion.play(box);
   const svg = box.querySelector("svg"), tip = $("tip"), xh = svg.querySelector("#xh"), xd = svg.querySelector("#xd");
   const move = ev => {
     const rect = svg.getBoundingClientRect();
@@ -396,7 +407,7 @@ document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click"
   if (DATA) draw();
 }));
 let rz, was = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다
-addEventListener("resize", () => { if (innerWidth === was) return; was = innerWidth; clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(), drawForecast()), 150); });
+addEventListener("resize", () => { if (innerWidth === was) return; was = innerWidth; clearTimeout(rz); rz = setTimeout(() => DATA && DATA["시간"].length && (draw(true), drawForecast(true)), 150); });
 // 맨 아래 접힌 둘은 위 자료가 다 그려진 뒤에 보인다(먼저 보이면 아래로 밀려 내려간다)
 load().finally(() => document.querySelectorAll(".fold").forEach(d => { d.hidden = false; }));
 </script>

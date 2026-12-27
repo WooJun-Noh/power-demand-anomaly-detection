@@ -10,12 +10,15 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="answer.css">
 <style>
+  @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
   .group { font-size: 1.0625rem; margin: 24px 0 0; }
   #chips > .group:first-child { margin-top: 0; }
+  #chips:empty { min-height: 100vh; }  /* 스크립트가 채우기 전에도 자리를 잡아 아래가 밀리지 않게 */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
   .chips button { font: inherit; font-size: var(--note); line-height: 1.4; text-align: left; color: var(--accent); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 13px; min-height: 44px; cursor: pointer; }
+  .chips button:hover { border-color: var(--accent); }
   #answers > article { margin: 0 0 18px; }
-  #answers > article > h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; color: var(--sub); }
+  #answers > article > h2 { position: relative; z-index: 1; font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; color: var(--sub); }
   main > article { margin-top: 32px; }
   main > article > details { margin-top: 12px; }
 </style>
@@ -46,6 +49,7 @@
     <details><summary>자료가 있는 기간</summary><ul class="note" id="cover"></ul></details>
   </article>
 </main>
+<script src="motion.js"></script>
 <script src="answer.js"></script>
 <script>
 "use strict";
@@ -60,14 +64,17 @@ function submit(q) {
   el.className = "panel";
   el.innerHTML = `<h2>${esc(q)}</h2><div></div>`;
   $("answers").prepend(el);
+  Motion.fly(el.firstElementChild, $("q"));
+  Motion.push([...$("answers").children, ...$("answers").parentElement.children].filter(x => x !== el && x.id !== "answers"), el.offsetHeight + 18);
   Ask.show(el.lastElementChild, q, submit);
-  $("form").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  $("form").scrollIntoView({ block: "start", behavior: Motion.scroll() });
 }
 const cover = d => { if (d) $("cover").innerHTML = d["기간"].map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join(""); };
 $("form").addEventListener("submit", e => { e.preventDefault(); submit($("q").value); });
 $("q").addEventListener("focus", Ask.warm, { once: true });
 $("chips").innerHTML = Object.entries(Ask.ASKS).map(([t, qs]) => `<h2 class="group">${t}</h2><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("");
 $("chips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") submit(e.target.textContent); });
+Motion.enter(document.querySelectorAll(".chips"));
 Ask.prune([...document.querySelectorAll(".chips button")]);
 Ask.ready.then(cover);
 Ask.onReady(cover);
