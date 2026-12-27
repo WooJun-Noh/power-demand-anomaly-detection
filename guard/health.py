@@ -82,10 +82,10 @@ def now_values(folder, now):
             return None
     seoul, ev = read("seoul.json"), read("ev/state.json")
     times = [("서울 혼잡도", 2, max((p[4] for p in seoul["곳"]), default=None) if seoul else None), ("충전기", 2, ev and ev["때"]), ("충전기 전체 목록", 12, ev and ev["전체"])]
-    times += [(n, 3, (read(f) or {}).get("때")) for n, f in (("주차장", "parking.json"), ("도서관", "library.json"), ("민원실", "office.json"))]
+    times += [(n, 3, (read(f) or {}).get("때")) for n, f in (("주차장", "parking.json"), ("도서관", "library.json"), ("민원실", "office.json"), ("출국장", "airport.json"), ("자전거", "bike.json"))]
     age = lambda t: (now - (d if (d := datetime.fromisoformat(t)).tzinfo else d.replace(tzinfo=KST))).total_seconds() / 3600 if t else float("inf")  # noqa: E731
     bad = [n for n, limit, t in times if age(t) > limit]
-    return "지금 값", bool(bad), "늦음 " + ", ".join(bad) if bad else "서울 혼잡도, 충전기, 주차장, 도서관, 민원실 모두 새것"
+    return "지금 값", bool(bad), "늦음 " + ", ".join(bad) if bad else "서울 혼잡도, 충전기, 주차장, 도서관, 민원실, 출국장, 자전거 모두 새것"
 
 
 def main(argv=None):

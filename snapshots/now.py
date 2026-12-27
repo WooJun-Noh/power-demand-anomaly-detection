@@ -3,7 +3,7 @@
     python -m snapshots.now --root live --out now
 
 내보내는 것은 서울 121곳의 인구 · 혼잡도(서울시가 함께 주는 몇 시간 뒤까지의 예상 포함)와 전국 전기차 충전기 상태의
-주차장 빈자리 · 도서관 열람실 남은 자리 · 민원실 대기 인원(spare.py)의 **지금 값**뿐이다 [우준 결정 2026-12-27, 뒤의 셋은 그날 저녁에 더함].
+주차장 빈자리 · 도서관 열람실 남은 자리 · 민원실 대기 인원 · 인천공항 출국장 대기 시간 · 공영자전거 남은 대수(spare.py)의 **지금 값**뿐이다 [우준 결정 2026-12-27].
 카드 소비 같은 다른 순간 자료와 지난 값은 넣지 않는다. 더 내려면 먼저 묻는다.
 now 브랜치는 커밋 하나로 새로 써서 지난 값이 남지 않는다.
 
@@ -275,16 +275,18 @@ def main(argv=None):
     print(f"충전기 {st['때'][:16]}" if st else "충전기 없음")
     try:
         n = spare.build(a.root, out, now, load(out / "ev" / "places.json"), recent, write, load, dong, near, spot)
-        print(f"주차장 {n['parking']}곳 · 열람실 {n['library_seat']}실 · 민원실 창구 {n['office_queue']}개")
+        print(f"주차장 {n['parking']}곳 · 열람실 {n['library_seat']}실 · 민원실 창구 {n['office_queue']}개 · 출국장 줄 {n['departure_queue']}개 · 자전거 대여소 {n['bike']}곳")
     except Exception as err:  # noqa: BLE001 — 여기서 틀려도 서울과 충전기 값은 낸다. 기록은 누구나 보므로 자료가 섞일 수 있는 까닭은 적지 않는다
         for f in spare.FILES.values():
             (out / f).unlink(missing_ok=True)
-        print(f"::warning::주차장 · 도서관 · 민원실 값을 내지 못함: {type(err).__name__}")
+        print(f"::warning::주차장 · 도서관 · 민원실 · 출국장 · 자전거 값을 내지 못함: {type(err).__name__}")
     (out / "README.md").write_text("지금 값만 담는 브랜치. 실행마다 커밋 하나로 새로 쓰므로 직접 커밋하지 말 것. 만드는 코드는 main의 snapshots/now.py\n\n"
                                    "- seoul.json: 서울시 주요 장소 실시간 인구. 출처: 서울특별시(서울 열린데이터광장), SKT · KT\n"
                                    "- ev/: 전국 전기차 충전기 상태. 출처: 한국환경공단(공공누리 제1유형)\n"
                                    "- parking.json: 빈자리 수가 실제로 바뀌는 주차장만. 출처: 한국교통안전공단\n"
-                                   "- library.json: 공공도서관 열람실의 남은 자리. office.json: 시청 · 구청 민원실에서 기다리는 사람. 출처: 행정안전부 · 한국지역정보개발원\n", encoding="utf-8")
+                                   "- library.json: 공공도서관 열람실의 남은 자리. office.json: 시청 · 구청 민원실에서 기다리는 사람. 출처: 행정안전부 · 한국지역정보개발원\n"
+                                   "- airport.json: 인천공항 출국장마다 기다리는 시간. 출처: 인천국제공항공사\n"
+                                   "- bike.json: 공영자전거 대여소에 남은 자전거. 출처: 행정안전부 · 한국지역정보개발원\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

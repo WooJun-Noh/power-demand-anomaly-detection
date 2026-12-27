@@ -173,7 +173,7 @@ class Spare(unittest.TestCase):
 
     def test_nothing_received_leaves_nothing(self):
         n.write(self.out / "parking.json", {"때": "옛것"})
-        self.assertEqual(self.build(), {"parking": None, "library_seat": None, "office_queue": None})
+        self.assertEqual(self.build(), dict.fromkeys(spare.FILES))
 
     def test_rooms(self):
         def room(k, busy, free, told="20261227153000", total=100, **kw):
@@ -190,6 +190,24 @@ class Spare(unittest.TestCase):
         got = self.build()["office_queue"]
         self.assertEqual(got["곳"], [["12270", "광주 남구청"], ["26290", "부산 남구청"], ["41110", "경기 수원시청"], ["41610", "경기 광주시청"], ["50", "제주특별자치도청"]])
         self.assertEqual(got["창구"], [["광주 남구청", "여권 접수", 3], ["부산 남구청", "여권접수", 2], ["경기 광주시청", "가족관계 신고", 1], ["제주특별자치도청", "여권신청", 4]])
+
+    def test_gates(self):
+        def gate(term, k, wait, hours="05:00~22:00", told="20261227155000"):
+            return {"terminal": term, "gateId": k, "waitTime": wait, "waitLength": "9", "occurtime": told, "operatingTime": hours}
+        self.put("departure_queue", T - timedelta(minutes=5), gate("T1", "DG3_E", "60+"), gate("T1", "DG1_W", "6", " "), gate("T2", "DG1_A", "15"), gate("T2", "DG1_B", "15", told="20261227120000"), gate("T2", "DG1_C", ""))
+        self.assertEqual(self.build()["departure_queue"]["곳"], [[1, 1, "서편", 6, ""], [1, 3, "동편", 60, "05:00~22:00"], [2, 1, "A", 15, "05:00~22:00"]])
+
+    def test_only_bikes_that_move(self):
+        def rack(k, n, name="108. 서교동 사거리", lat="37.5527"):
+            return {"lcgvmnInstCd": "1100000000", "lcgvmnInstNm": "서울특별시", "rntstnId": k, "rntstnNm": name, "lat": lat, "lot": "126.9186", "bcyclTpkctNocs": str(n)}
+        names = NAMES | {"11440": ["마포구", {}, []]}
+        with mock.patch.dict(NAMES, names):
+            for i in range(3):
+                self.put("bike", T - timedelta(minutes=70 - 30 * i), rack("ST-10", 4 + i), rack("늘 0", 0), rack("새로 생김", i, "새 대여소", "37.5530"), rack("창고", 500 + i, "누비자운영센터"))
+            self.assertEqual(self.build()["bike"]["곳"], [["11440", "", "서교동", "새 대여소", 2], ["11440", "", "서교동", "서교동 사거리", 6]])
+            for i in range(3):  # 도시가 통째로 하루 넘게 멈추면 뺀다
+                self.put("bike", T + timedelta(hours=26, minutes=i), rack("ST-10", 6), rack("새로 생김", 2))
+            self.assertEqual(self.build(T + timedelta(hours=26, minutes=5))["bike"]["곳"], [])
 
 
 if __name__ == "__main__":
