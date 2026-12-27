@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Siriusnaut — 생활 자료에 묻기</title>
-<meta name="description" content="전기, 집값, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답합니다. 오늘 전력 사용량과 예측, 도매가격, 인천 아파트값, 주가지수도 한눈에 볼 수 있습니다.">
+<meta name="description" content="전기, 집값, 동네, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답합니다. 오늘 전력 사용량과 예측, 도매가격, 인천 아파트값, 주가지수도 한눈에 볼 수 있습니다.">
 <link rel="preload" href="site/fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/fonts/fonts.css">
 <link rel="stylesheet" href="site/base.css">
@@ -63,7 +63,7 @@
   <nav aria-label="화면"><a href="./" aria-current="page">묻기</a><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav></div></header>
 <section class="top"><div>
   <h1>무엇이 궁금하세요?</h1>
-  <p>시리우스넛에 전기, 집값, 주가, 날씨를 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
+  <p>시리우스넛에 전기, 집값, 동네, 주가, 날씨를 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
   <form id="form" action="site/ask.html" method="get">
     <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
     <button type="submit">묻기</button>
@@ -83,7 +83,7 @@
   <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 동안 전기를 얼마나 썼는지, 평소와 달랐던 때는 언제인지, 예측은 맞았는지 볼 수 있습니다.</span></a>
   <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 전기 사용량 파일을 넣으면 평소와 달랐던 때와 더 싼 요금제를 찾아 줍니다.</span></a>
 
-  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소). 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
+  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소), 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장. 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
 </main>
 <script src="site/answer.js"></script>
 <script>
@@ -284,6 +284,19 @@ function homeCards(h) {
     body: table(["동", "집값 1년", "1년 거래"], dong.map(r => [r[0], sign(r[1]), `${num(r[2])}건`])) });
 }
 
+function townCards(t) {
+  const month = m => `${+m.slice(0, 4)}년 ${+m.slice(5)}월`, rows = (a, unit) => a.map(r => [r[0], `${num(r[1])}${unit}`]);
+  const up = t.변화, man = v => v >= 1e4 ? `${num(Math.round(v / 1e4))}만` : num(v);
+  card({ title: `전국 주민등록 인구, ${month(t.달.인구)}`, big: `${num(t.인구)}명`, line: up == null ? "" : `1년 전보다 ${num(Math.abs(up))}명 ${up > 0 ? "늘었습니다" : "줄었습니다"}.`,
+    notes: ["아래는 사람이 많이 사는 도시입니다. 출처: 행정안전부 주민등록 인구"], body: table(["도시", "인구"], rows(t.도시, "명")) });
+  if (t.늘어난.length) card({ title: "1년 사이 사람이 가장 많이 늘어난 도시", big: t.늘어난[0][0], line: `${num(t.늘어난[0][1])}명 늘었습니다. 그다음은 ${t.늘어난[1][0]}(${num(t.늘어난[1][1])}명)입니다.`,
+    notes: ["출처: 행정안전부 주민등록 인구"], body: table(["도시", "1년 사이 늘어난 사람"], rows(t.늘어난, "명")) });
+  card({ title: `가게가 가장 많은 시군구, ${month(t.달.가게)}`, big: t.가게[0][0], line: `${num(t.가게[0][1])}곳입니다. 음식점과 소매점뿐 아니라 학원, 병원, 사무소도 셌습니다.`,
+    notes: ["출처: 소상공인시장진흥공단 상가(상권)정보"], body: table(["시군구", "가게"], rows(t.가게, "곳")) });
+  card({ title: `일하는 사람이 가장 많은 시군구, ${month(t.달.일자리)}`, big: t.일자리[0][0], line: `그곳 직장의 국민연금 가입자가 약 ${man(t.일자리[0][1])} 명입니다.`,
+    notes: ["직원이 적은 사업장과 공무원, 교사는 빠져 있어 실제 일자리는 더 많습니다. 본사 주소로 신고한 직장은 본사가 있는 곳으로 잡힙니다.", "출처: 국민연금공단 가입 사업장 내역"], body: table(["시군구", "일하는 사람"], rows(t.일자리, "명")) });
+}
+
 function stockCards(m) {
   for (const [name, r] of Object.entries(m)) card({ title: `${name} ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
     notes: [r["하루(%)"] == null ? "" : `하루 전보다 ${ended(r["하루(%)"])}.`, r["1달(%)"] == null ? "" : `한 달 전보다 ${ended(r["1달(%)"])}.`, r["3달(%)"] == null ? "" : `석 달 전보다 ${ended(r["3달(%)"])}.`,
@@ -322,6 +335,7 @@ const NOW = {
     priceCards(d.가격);
   }],
   "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `인천, ${day(d.집값["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
+  "동네": d => d.동네 && ["요즘 동네는 이렇습니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => townCards(d.동네)],
   "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
   "날씨": d => d.날씨 && ["요즘 날씨는 이렇습니다", `지난 기록은 ${day(d.날씨.날[d.날씨.날.length - 1][0])}까지 있습니다.`, () => weatherCards(d.날씨)]
 };

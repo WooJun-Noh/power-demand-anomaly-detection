@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import alert, store
-from .ask import spots
+from .ask import data as ask_data, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
 from part4_forecast import outlook, spots_ahead, update_today, week_top
@@ -126,6 +126,20 @@ def money(root):
                              | {"흐름": trend(index[n].get("달마다"))} for n in ("코스피", "코스닥") if n in index}}
 
 
+def towns(root):
+    """동네 표에서 첫 화면에 실을 줄 세우기 넷. 표가 없으면 None. 저마다 [이름, 값] 여덟씩."""
+    t = ask_data.load_town(root)
+    if not t:
+        return None
+    whole = frozenset(t.t.index)
+    top = lambda got: sorted(([k, int(v)] for k, v in got if v is not None), key=lambda r: -r[1])[:8]  # noqa: E731
+    gu, city = town.groups(t, whole, "시군구"), town.groups(t, whole, "도시")
+    grew = [(k, t.grew(c[1])) for k, c in city.items()]
+    return {"달": t.month, "인구": int(t.t["인구"].sum()), "변화": t.grew(whole),
+            "도시": top((k, t.total(c[1], ["인구"])) for k, c in city.items()), "늘어난": top(grew),
+            "가게": top((k, t.total(c[1], ["가게"])) for k, c in gu.items()), "일자리": top((k, t.total(c[1], ["일자리"])) for k, c in gu.items())}
+
+
 def weather(root):
     """하루치가 온전한 최근 두 주의 [날짜, 평균기온, 일조시간]과, 마지막 날의 한 해 전 기온(없으면 None)."""
     w = store.load_weather(root).dropna(subset=["기온"])
@@ -151,7 +165,7 @@ def build(root, now):
             "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
             "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
             "앞으로": week(root, now),
-            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), **money(root)}
+            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), "동네": towns(root), **money(root)}
 
 
 def main(argv=None):

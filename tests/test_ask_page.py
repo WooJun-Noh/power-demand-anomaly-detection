@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from analyst.ask import data as data_mod, ready, web  # noqa: E402
 from analyst.ask.money import ro  # noqa: E402
+from analyst.ask.town import Town  # noqa: E402
 from tests.test_ask import fake_data  # noqa: E402
 from tests.test_ask_money import money  # noqa: E402
 
@@ -58,10 +59,13 @@ class PageTest(unittest.TestCase):
 
     def test_shown_questions_are_answered_ahead(self):
         """화면이 보이는 질문은 모두 미리 셈하고, 셈이 깨지지 않는다."""
+        from tests.test_town import fake  # 그 파일이 이 파일을 불러온다
         js = (ROOT / "site" / "answer.js").read_text(encoding="utf-8")
         self.assertEqual(json.loads(re.search(r"const ASKS = (\{.*?\n\});", js, re.S)[1]), ready.QUESTIONS)
         d = full()
         d.money = money()
+        with tempfile.TemporaryDirectory() as tmp:
+            d.town = Town(json.loads(json.dumps(fake(tmp))))
         out = ready.build(d, datetime(2026, 12, 26, 21, 0))
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")

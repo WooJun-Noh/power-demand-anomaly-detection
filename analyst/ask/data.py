@@ -9,7 +9,7 @@ import pandas as pd
 from .. import store
 from ..sources.kpx_gen import FUELS
 from ..analyses import anomaly
-from . import money
+from . import money, town
 
 HISTORY = Path(__file__).resolve().parents[1] / "history"
 
@@ -29,6 +29,7 @@ class Data:
     spots_width: pd.DataFrame = field(default_factory=pd.DataFrame)  # 같은 모양의 폭(열에 아홉이 들어온 차이)
     spots: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 그 지점의 하루 날씨(store.SPOT)
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
+    town: object = None  # 동네마다 인구 · 가게 · 일자리(ask/places.json)
 
     def ranges(self, s):
         """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""
@@ -53,7 +54,7 @@ class Data:
                 + (f"\n- 전국 평균기온 예상(°C): {fmt(self.ranges(self.outlook['기온']))}" if len(self.outlook) else "")
                 + (f"\n- 지점 97곳의 하루 평균기온 예상(°C): {fmt(self.ranges(self.spots_ahead.mean(axis=1)))}" if len(self.spots_ahead) else "")
                 + (f"\n- 지점 97곳의 하루 날씨: {fmt(self.ranges(self.spots['기온'].groupby(level=0).mean()))}" if len(self.spots) else "")
-                + (("\n" + money.coverage(self.money)) if self.money else ""))
+                + (("\n" + money.coverage(self.money)) if self.money else "") + (("\n" + town.coverage(self.town)) if self.town else ""))
 
 
 def load_model(root, folder="forecast"):
@@ -78,7 +79,7 @@ def load_collected(root):
     from part4_forecast import outlook, spots_ahead, week_top
     demand, spots = store.load_demand(root), store.load_spots(root)
     return Data(demand, store.load_weather(root, spots), store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), named(spots), load_money(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), named(spots), load_money(root), load_town(root))
 
 
 def named(spots):
@@ -91,6 +92,12 @@ def load_money(root):
     """part5_money가 낸 집값 · 주가지수 요약. 없으면 빈 dict."""
     files = {k: Path(root) / "dashboard" / f"{k}.json" for k in ("nation", "market")}
     return {k: json.loads(f.read_text(encoding="utf-8")) for k, f in files.items() if f.exists()}
+
+
+def load_town(root):
+    """places/open.py가 낸 동네 표. 없으면 None."""
+    f = Path(root) / "ask" / "places.json"
+    return town.Town(json.loads(f.read_text(encoding="utf-8"))) if f.exists() else None
 
 
 # ---------- 질문 화면용 작은 파일 ----------
@@ -158,4 +165,4 @@ def load(collected=None):
     if not new.weather.empty:
         w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.spots, new.money)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.spots, new.money, new.town)

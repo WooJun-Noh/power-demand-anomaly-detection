@@ -20,6 +20,7 @@ SOURCE = {"가격": "한국전력거래소", "가격예측": "직접 만든 모�
 POWER_ASKS = ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?"]
 HOME_ASKS = ["인천 집값 요즘 어때?", "집을 샀으면 전세보다 나았어?"]
 PLACE_ASKS = ["어제 서울 날씨 어땠어?", "어제 제일 추운 곳은 어디야?", "이번 달 부산 비 왔어?"]
+TOWN_ASKS = ["송도에 사람 얼마나 살아?", "인천에서 카페가 제일 많은 동은?", "강남구에 일하는 사람이 몇 명이야?"]
 STOCK_ASKS = ["코스피 요즘 어때?", "코스닥 요즘 어때?"]
 
 
@@ -48,13 +49,15 @@ def split(text):
 
 def suggest(question):
     """답하지 못했을 때 눌러 볼 질문."""
+    if re.search(r"인구|주민|가게|상가|상권|일자리|직장|카페|식당|음식점|사는\s*사람|찾지 못", question):
+        return TOWN_ASKS
     if re.search(r"집|아파트|부동산|전세|월세|땅|동네", question):
         return HOME_ASKS
     if re.search(r"주식|주가|종목|증시|코인|투자", question):
         return STOCK_ASKS
     if re.search(r"날씨|기온|추[워운웠울]|더[워운웠울]|비가|눈이", question):
         return ["어제 날씨 어땠어?", "추운 날 전기를 더 써?"]
-    return [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]]
+    return [POWER_ASKS[0], HOME_ASKS[0], TOWN_ASKS[0]]
 
 
 def finish(r, question, kinds=(), demand=None):
