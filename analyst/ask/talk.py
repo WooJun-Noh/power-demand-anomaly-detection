@@ -156,6 +156,21 @@ def both_years(q):
     return bool(re.search(r"작년|지난해", q) and re.search(r"올해|금년", q))
 
 
+def two_years(q, ps, last, today):
+    """「재작년보다 작년이 더 더웠어?」처럼 해만 둘 말했으면 두 해를 기간 둘로. 뒤에 「보다」가 붙은 해가 견줄 쪽이다. 아직 안 끝난 올해가 들어 있으면 두 해 모두 마지막 자료가 있는 날까지만 본다."""
+    if len(ps) > 1 or any(p[0].month != 1 or p[0].day != 1 or p[1].month != 12 for p in ps):
+        return ps
+    said = [(today.year - 1 if m[2] in ("작년", "지난해") else today.year if m[2] else int(m[1]), bool(m[3])) for m in re.finditer(r"(?:(20\d\d)년|(작년|지난해|올해|금년))(?!\s*\d)\s*(보다|대비|에\s*비)?", q)]
+    years = list(dict.fromkeys(y for y, _ in said))
+    if len(years) != 2 or set(years) == {today.year, today.year - 1}:  # 올해와 작년은 colder와 wetter가 날을 맞춰 견준다
+        return ps
+    than = next((y for y, t in said if t), years[1])
+    one = next(y for y in years if y != than)
+    end = (last.month, last.day) if today.year in years else (12, 31)
+    end = (2, 28) if end == (2, 29) else end
+    return [(date(y, 1, 1), date(y, *end)) for y in (one, than)]
+
+
 def snow_only(q):
     return bool(re.search(r"(?<![가-힣])눈|적설", q)) and not re.search(r"(?<![가-힣])비(?!교)|강수|강우", q)
 
@@ -240,6 +255,7 @@ def rain(question, data, today):
         ps = winters(_periods(q, today, last), w, today)
     except ValueError:
         return None
+    ps = two_years(q, ps, last, today)
     if len(ps) == 2 or re.search(PAIR, question) and re.search(r"작년|지난해|재작년|\d년", question) or both_years(question):
         return wetter(q, ps, w, today, lead=ONLY_SNOW if snow_only(question) else "")
     a, b = ps[0] if ps else (last, last) if not re.search(rf"{words.MOST}|날", question) else (w.index.min().date(), last)
@@ -310,6 +326,7 @@ def weather(question, data, today):
         return None
     if re.search(r"평소|평년|예년|보통", question):
         return {"됨": False, "답": "평년 기온 자료는 없습니다. 대신 작년 같은 때와는 비교할 수 있습니다. 예: 「이번 겨울 작년보다 추워?」"}
+    ps = two_years(q, ps, last, today)
     if re.search(PAIR, question) or len(ps) > 1 or both_years(question):
         return colder(q + (" 따뜻" if mild else ""), ps, w, today)
     a, b = ps[0] if ps else (last, last)

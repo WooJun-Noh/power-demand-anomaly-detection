@@ -257,7 +257,7 @@ def swing(question, data, today):
 
 def reply(question, data, today):
     from .planner import _periods, cannot
-    from .talk import AHEAD, NO_FORECAST, OTHER, PAIR, RAIN, WEATHER, _ok, both_years, latest, rain_last
+    from .talk import AHEAD, NO_FORECAST, OTHER, PAIR, RAIN, WEATHER, _ok, both_years, latest, rain_last, two_years
     question = rain_last(question)
     wet = re.search(rf"{RAIN}|{ALONE}", question)
     if not (wet or re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도", question)) or re.search(OTHER.replace("|쓰|쓴|썼|써|쓸", ""), question):
@@ -282,6 +282,7 @@ def reply(question, data, today):
         ps = _periods(q, today, last)
     except ValueError:
         return None
+    ps = two_years(q, ps, last, today) if len(said) == 1 else ps
     if len(said) == 1 and (len(ps) == 2 or re.search(PAIR, rest) and re.search(r"작년|지난해|재작년|\d년", rest) or both_years(rest)):
         return against(q + (" 따뜻" if re.search("따뜻|따듯", rest) else ""), question, ps, said[0], data, today, last, wet)
     asks_most = re.search(rf"{words.MOST}|제일|언제", rest)

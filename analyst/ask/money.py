@@ -5,6 +5,9 @@
 """
 
 import re
+from datetime import date, timedelta
+
+from ..sources.base import now_kst
 
 HOME = r"자취방?|집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
 DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))|(?:많이|적게|덜|잘|안|몇\s*(?:채|건)(?:나|이나)?)\s*(?:팔[린리렸]|거래된)"  # 얼마나 많이 팔렸나
@@ -688,12 +691,13 @@ def crossed(name, x, q):
     return _out(text, f"{un} {what} 때 찾기", [], [_line(f"{name} 달 끝 값", "", {name: s})], "주식")
 
 
-def stock(q, m):
+def stock(q, m, today=None):
     """주가지수 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     from .left import lead, money_left
-    a = _stock(q, m)
+    a = _stock(q, m, today)
     left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])
             and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
+            and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
     return a
@@ -740,11 +744,27 @@ def big_move(name, x, fell):
     return _out(text, f"{un} 가장 많이 {word} 때", [], [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
 
 
-def _stock(q, m):
+def week(name, x, q, today):
+    """이번 주나 지난주에 얼마나 움직였나. 이번 주 자료가 아직 없으면 그렇다고 말하고 마지막 주로 답한다."""
+    begin, un = date.fromisoformat(x["주 시작"]), name + ("은" if name == "코스닥" else "는")
+    monday = today - timedelta(days=today.weekday())
+    back = (monday - begin).days // 7  # 자료의 마지막 주가 몇 주 전인가
+    last = re.search(r"(?:지난|저번)\s*주(?!\s*보다)", q)
+    front, v, when = "", x["주(%)"], f"{begin}이 든 주에" if back > 1 else "지난주에" if back == 1 else "이번 주에"
+    if last and back <= 0:
+        v, when = x["앞 주(%)"], "지난주에"
+    elif not last and back == 1:
+        front = "이번 주 종가는 아직 들어오지 않아 지난주로 답합니다. "
+    end = "" if when == "지난주에" and back <= 0 else f" {x['날']} 종가는 {x['종가']:,.2f}입니다."
+    return (f"{front}{un} {when} {moved(v)}.{end} 그 앞 주의 마지막 종가와 비교한 값입니다. " + (f"그 앞 주에는 {moved(x['앞 주(%)'])}. " if v == x["주(%)"] else f"이번 주에는 {x['날']}까지 {moved(x['주(%)'])}. ")
+            + f"한 달 전보다는 {moved(x['1달(%)'])}. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
+
+
+def _stock(q, m, today=None):
     one = re.search(r"(\w+?)(?:의|은|는|이|가)?\s*(?:주가|주식)", q)
     if (one and not re.fullmatch(GENERAL, one[1])) or re.search(r"종목|미국|일본|중국|나스닥|S&P|비트코인|코인", q):
         return _no("주식은 코스피, 코스닥, 코스피 200 지수만 있습니다. 종목별 주가나 무엇을 살지는 답하지 않습니다.")
-    ahead = NOT_AHEAD if re.search(AHEAD, q) else ""
+    ahead = NOT_AHEAD if re.search(AHEAD, re.sub(r"이번\s*주(?=.*[았었랐렸])", " ", q)) else ""  # 「이번 주에 올랐어?」는 지난 일이다
     name = "코스닥" if "코스닥" in q and "코스피" not in q else "코스피"
     x = m["지수"][name]
     if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
@@ -770,6 +790,8 @@ def _stock(q, m):
     if key and x[key] is not None and key != "1달(%)" and not ("코스피" in q and "코스닥" in q):
         text = (f"{name}{'은' if name == '코스닥' else '는'} {when} {moved(x[key])}. {x['날']} 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
+    elif not said and x.get("주 시작") and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q) and not ("코스피" in q and "코스닥" in q):
+        text = week(name, x, q, today or now_kst().date())
     elif not said and re.search(r"오늘|어제|하루", q) and not ("코스피" in q and "코스닥" in q):
         text = (f"가장 최근 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
@@ -791,7 +813,7 @@ def _stock(q, m):
                 [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
 
 
-def reply(question, money):
+def reply(question, money, today=None):
     """집값 · 주식 질문이면 답, 아니면 None. money: {"nation": {시도: 요약}, "market": …}(없을 수 있음)."""
     if re.search(POWER, question):
         return None
@@ -802,5 +824,5 @@ def reply(question, money):
         return home(question, r) if r else _no("집값 자료를 아직 받지 못했습니다.")
     if re.search(STOCK, question):
         m = (money or {}).get("market")
-        return stock(question, m) if m else _no("주가지수 자료를 아직 받지 못했습니다.")
+        return stock(question, m, today) if m else _no("주가지수 자료를 아직 받지 못했습니다.")
     return None

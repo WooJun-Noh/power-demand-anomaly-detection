@@ -7,7 +7,7 @@ import re
 
 import pandas as pd
 
-from . import spots
+from . import spots, sun
 from .analyses import workdays
 from .live import SIDO as CODES, CENTER
 from .money import _bar, _ga, _no, _table
@@ -319,6 +319,39 @@ def wet_power(data, snow):
     by = by[by["size"] >= 5]
     chart = [_bar("비나 눈이 온 평일에 더 쓴 전기", "%", [(f"{3 * q - 2}~{3 * q}월", round(float(v), 1)) for q, v in by["mean"].items()])] if len(by) > 1 else []
     return out(text, "비나 눈이 온 평일과 오지 않은 평일의 전력수요", "한국전력거래소, 기상청", [], chart, ["추운 날 전기를 더 써?", "내일 비 와?"])
+
+
+def clear_power(data, dull):
+    """맑은 날 전기를 덜 쓰나. 앞뒤 4주 안에서 기온이 비슷했던(±2°C) 흐린 평일과 비교한다. 맑고 흐림은 낮의 길이 가운데 햇빛이 난 몫으로 가른다."""
+    if not {"기온", "일조"} <= set(data.weather):
+        return None
+    s = data.demand.dropna()
+    day = s.groupby(s.index.normalize()).agg(["mean", "size"])
+    noon = s[(s.index.hour >= 10) & (s.index.hour < 16)]
+    t = pd.concat([day.loc[day["size"] == 24, "mean"].rename("하루"), noon.groupby(noon.index.normalize()).mean().rename("낮"), data.weather[["기온", "일조"]]], axis=1, join="inner").dropna()
+    t = t[workdays(t.index)]
+    long = pd.Series({d: (lambda x: (x[1] - x[0]) / 60)(sun.times(d, 36.5, 127.8)) for d in t.index}, dtype=float)
+    share = t["일조"] / long
+    bright, dark = t[share >= .7], t[share <= .3]
+    this, that, a, b = (dark, bright, "흐린", "맑은") if dull else (bright, dark, "맑은", "흐린")  # 물은 쪽을 앞에 둔다
+    rows = {}
+    for x, v in this.iterrows():
+        near = that[(abs((that.index - x).days) <= 28) & (abs(that["기온"] - v["기온"]) <= 2)]
+        if len(near) >= 2:
+            rows[x] = [(v[k] / near[k].mean() - 1) * 100 for k in ("하루", "낮")]
+    if len(rows) < 20:
+        return None
+    g = pd.DataFrame(rows, index=["하루", "낮"]).T
+    m, n = g.mean()
+    say = lambda v: "거의 비슷했습니다" if abs(v) < .5 else f"평균 {abs(v):.1f}% {'더' if v > 0 else '덜'} 썼습니다"  # noqa: E731
+    text = (f"{a} 평일에는 기온이 비슷한 {b} 평일{'과 전기 사용량이' if abs(m) < .5 else '보다 전기를'} {say(m)}. 낮(10~16시)만 보면 {say(n)}. "
+            f"{g.index[0]:%Y-%m-%d}~{g.index[-1]:%Y-%m-%d}의 {a} 평일 {len(g)}일을 봤고, 그 가운데 {((g['하루'] > 0) if dull else (g['하루'] < 0)).mean() * 100:.0f}%가 비교한 날보다 {'많이' if dull else '적게'} 썼습니다. "
+            "맑은 날은 해가 떠 있는 시간의 70% 넘게 햇빛이 난 날, 흐린 날은 30%가 안 된 날입니다. 앞뒤 4주 안에서 평균기온 차이가 2°C를 넘지 않는 날끼리만 비교했습니다. "
+            "맑은 날에는 지붕에 단 태양광이 전기를 만들어 전력망에서 덜 받아 쓰는 까닭도 있을 수 있지만, 이 자료로 확인한 것은 아닙니다.")
+    by = g["낮"].groupby(g.index.quarter).agg(["mean", "size"])
+    by = by[by["size"] >= 5]
+    chart = [_bar(f"{a} 평일 낮에 더 쓴 전기", "%", [(f"{3 * q - 2}~{3 * q}월", round(float(v), 1)) for q, v in by["mean"].items()])] if len(by) > 1 else []
+    return out(text, "맑은 평일과 흐린 평일의 전력수요", "한국전력거래소, 기상청", [], chart, ["비 오는 날 전기 더 써?", "추운 날 전기를 더 써?"])
 
 
 def two_markets(market):
