@@ -91,6 +91,10 @@ class Town:
         t["시군구"] = [raw["시군구"][i][1] for i in t["곳"]]
         t["견줌"] = ~t.index.isin(raw["못견줌"])
         self.t = t
+        self.homes = self.home_at = None  # 동마다의 아파트값(색인은 t의 줄 번호)과, 그것이 있는 시도
+        if h := raw.get("집값"):
+            self.home_at = h["시도"]
+            self.homes = pd.DataFrame([r[1:] for r in h["동"]], columns=h["칸"], index=[r[0] for r in h["동"]], dtype=float)
         self.at = {}  # 부르는 이름 → [(갈래, 줄 번호들)]. 갈래가 넓은 것부터
         add = lambda name, level, rows: self.at.setdefault(name, []).append((level, frozenset(rows)))  # noqa: E731
         side = {k: set(g.index) for k, g in t.groupby("시도")}
@@ -428,7 +432,10 @@ def _out(text, read, lines, charts, kinds):
 
 def coverage(town):
     m = town.month
-    return f"- 동네마다 인구 · 가게 · 일자리: 인구 {when(m['인구'])}, 가게 {when(m['가게'])}, 일자리 {when(m['일자리'])} 자료"
+    text = f"- 동네마다 인구 · 가게 · 일자리: 인구 {when(m['인구'])}, 가게 {when(m['가게'])}, 일자리 {when(m['일자리'])} 자료"
+    if town.home_at:
+        text += f"\n- 같은 동끼리 엮은 아파트값({' · '.join(town.home_at)}): {max(x['마지막 거래'] for x in town.home_at.values())}까지"
+    return text
 
 
 def reply(question, town):
