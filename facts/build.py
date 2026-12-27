@@ -184,6 +184,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     old = json.loads(a.old.read_text(encoding="utf-8")) if a.old and a.old.exists() else {}
     out, failed = dict(old), 0
+    save = lambda: a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")  # noqa: E731 — 시간이 모자라 멈춰도 받은 데까지는 남게 자료마다 쓴다
     with tempfile.TemporaryDirectory() as tmp:
         for name, (pk, make, word, many) in PLAN.items():
             try:
@@ -194,6 +195,7 @@ def main(argv=None):
                 asks = [(pk, u) for _, u in vs] + ([(HOSPITALS, portal.versions(HOSPITALS)[0][1])] if name == "응급실" else [])
                 files = [Path(portal.download(k, u, Path(tmp) / f"{name}{n}")) for n, (k, u) in enumerate(asks)]
                 out[name] = {"판": vs[0][0]} | make(*files)
+                save()
                 for f in files:
                     f.unlink()
                 print(name, "새로", vs[0][0], flush=True)
@@ -213,7 +215,7 @@ def main(argv=None):
         except Exception as err:  # noqa: BLE001
             failed = 1
             print(f"::warning::미세먼지: {type(err).__name__} {err}"[:300], flush=True)
-    a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    save()
     print({k: len(json.dumps(v, ensure_ascii=False)) for k, v in out.items()})
     return failed
 

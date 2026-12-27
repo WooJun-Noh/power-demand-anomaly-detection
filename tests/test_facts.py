@@ -6,6 +6,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 
@@ -146,6 +147,29 @@ class BuildTest(unittest.TestCase):
         got = build.air(pd.DataFrame(rows, columns=["시도", "도시", "군구", "측정소코드", "날", "a", "an", "b", "bn"]))
         self.assertEqual([got["곳"]["서울 중구"]["해"][y][0] for y in YEARS], [31] * 6)
         self.assertEqual(got["곳"]["서울"]["측정소"], 1)
+
+
+class SaveTest(unittest.TestCase):
+    def test_one_failure_keeps_the_rest(self):
+        """한 자료를 못 받아도 옛것은 남고, 나머지는 그때그때 파일에 쓰인다."""
+        seen = []
+        with tempfile.TemporaryDirectory() as d:
+            out, old = Path(d) / "out.json", Path(d) / "old.json"
+            old.write_text(json.dumps({"나": {"판": "나_1", "값": 1}, "미세먼지": {"판": "먼지_20251231"}}), encoding="utf-8")
+
+            def get(pk, uddi, path):
+                seen.append(out.exists())
+                if pk == "2":
+                    raise RuntimeError("막힘")
+                Path(path).write_text("x", encoding="utf-8")
+                return path
+
+            plan = {"가": ("1", lambda f: {"값": 9}, "", 1), "나": ("2", lambda f: {"값": 9}, "", 1)}
+            versions = lambda pk: [("먼지_20251231" if pk == build.AIR else f"판_{pk}", "u")]  # noqa: E731
+            with mock.patch.object(build, "PLAN", plan), mock.patch.object(build.portal, "versions", versions), mock.patch.object(build.portal, "download", get):
+                self.assertEqual(build.main(["--old", str(old), "--out", str(out)]), 1)
+            got = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual((got["가"]["값"], got["나"]["값"], seen), (9, 1, [False, True]))
 
 
 class StockBuildTest(unittest.TestCase):
