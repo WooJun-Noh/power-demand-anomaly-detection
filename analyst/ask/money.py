@@ -7,7 +7,7 @@
 import re
 
 HOME = r"자취방?|집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
-DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))"  # 얼마나 많이 팔렸나
+DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))|(?:많이|적게|덜|잘|안|몇\s*(?:채|건)(?:나|이나)?)\s*(?:팔[린리렸]|거래된)"  # 얼마나 많이 팔렸나
 PRICED = r"얼마(?!나)|가격|시세|평균|몇\s*억"
 STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
@@ -129,6 +129,20 @@ def place(q, r):
     return None, None
 
 
+OLD_GU = {"서구": ("서해구", "검단구"), "중구": ("제물포구", "영종구"), "동구": ("제물포구",)}
+
+
+def renamed(q, nation):
+    """2026년 7월에 없어진 인천의 구를 지금 이름으로. (고친 질문, 답에 앞세울 말)."""
+    if HERE not in nation or not (HERE in q or any(re.search(rf"(?<![가-힣]){g['구']}", q) for g in nation[HERE]["구"])) or any(re.search(p, q) for k, p in SIDO.items() if k != HERE):
+        return q, ""
+    m = re.search(r"(?<![가-힣])(서구|중구|동구)", q)
+    if not m or not {g["구"] for g in nation[HERE]["구"]} >= set(OLD_GU[m[1]]):
+        return q, ""
+    new = OLD_GU[m[1]]
+    return q[:m.start()] + "랑 ".join(new) + q[m.end():], f"인천 {m[1]}는 2026년 7월에 {'와 '.join(new)}{'로 나뉘어 두 곳으로' if len(new) > 1 else '에 들어가 그 구로'} 답합니다. "
+
+
 def places(q, r):
     """「부평구랑 남동구」처럼 나란히 말한 곳들. [(「구」·「동」, 줄)]."""
     out = []
@@ -246,7 +260,7 @@ def home(q, nation):
     """집값 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     from .left import THEN, lead, money_left  # left가 planner를, data가 이 파일을 불러와 위에서 부르면 서로 물린다
     trade = bool(re.search(BOUGHT, q))
-    left = [w for w in money_left(q, names(nation), trade=trade) if not (w.startswith("거래") and counted(q))]
+    left = [w for w in money_left(renamed(q, nation)[0], names(nation), trade=trade) if not (w.startswith("거래") and counted(q))]
     a = _home(q, nation, left)
     if a["됨"] and "월세" in a["읽은 뜻"]:
         left = [w for w in left if not re.search(r"월세|자취|원룸|오피스텔|빌라|\d*만", w)]
@@ -413,7 +427,7 @@ def rank(r, q, rows, where, kind):
     """구나 동을 값 · 전세가율 · 오른 정도로 줄 세운다. kind는 「구」나 「동」."""
     note = ""
     if counted(q):
-        key, what, down = "1년 거래" if kind == "구" else "거래", "최근 1년 아파트 매매가", bool(re.search(r"적", q))
+        key, what, down = "1년 거래" if kind == "구" else "거래", "최근 1년 아파트 매매가", bool(re.search(r"적|덜|안\s*팔", q))
         ends = ("많은", "적은")
         show = lambda v: f"{v:,}건"  # noqa: E731
     elif "전세가율" in q:
@@ -468,6 +482,7 @@ def _home(q, nation, left):
         return compare_budget(nation, sidos, budget(q))
     if re.search(FEWER, q) and not any(re.search(p, q) for p in SIDO.values()) and not any(place(q, r)[0] for r in nation.values()):
         return fewer(joined(nation), q, joined(nation)["구"], "·".join(nation), "구")
+    q, old = renamed(q, nation)
     r, why = pick(q, nation)
     if why:
         return _no(why)
@@ -496,7 +511,7 @@ def _home(q, nation, left):
     elif re.search(BOUGHT, q):
         a = bought(r, int(years[1]) if years else None)
     elif len(many) < 2 and counted(q):
-        whole = re.search(r"(?:[은는한]|어느|무슨|어떤)\s*구(?=[은는이가을를\s?.!]|$)|구별", q) and kind != "구"
+        whole = re.search(r"(?:[은는한린]|어느|무슨|어떤)\s*구(?=[은는이가을를\s?.!]|$)|구별", q) and kind != "구"
         a = _deals(p, kind, r) if kind == "동" or kind == "구" and not re.search(PLACE_RANK, q) else rank(r, q, r["구"] if whole else inside, where, "구" if whole else "동")
     elif re.search(r"계속|이어", q):
         a = keeps(r)
@@ -519,6 +534,8 @@ def _home(q, nation, left):
             from .left import lead
             have = [k[:-3].replace("3달", "석 달") for k in ("3달(%)", "1년(%)", "3년(%)", "5년(%)", "10년(%)") if (p or r).get(k) is not None]
             a["답"] = lead([" ".join(said[1].split())], f"계산해 둔 {', '.join(have)} 변화로 답합니다.") + a["답"]
+    if old and a["됨"]:
+        a["답"] = old + a["답"]
     if ahead and a["됨"]:
         a["답"] = ahead + a["답"]
     return a

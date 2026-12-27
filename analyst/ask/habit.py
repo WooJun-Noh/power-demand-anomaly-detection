@@ -56,6 +56,33 @@ def two_days(q, data, today):
                 ["전기 제일 많이 쓰는 요일은?", "주말에 전기 덜 써?"])
 
 
+def one_day(q, data, today):
+    """「일요일 새벽 도매가격은 보통 얼마야?」처럼 늘 그런지를 물은 요일 하나의 평균. 날짜가 아니라 버릇을 묻는 말이 있을 때만."""
+    from .analyses import asked_hour, asked_part
+    days = set(re.findall(r"([월화수목금토일])요일", q))
+    if len(days) != 1 or not re.search(r"정도|보통|평균|대개|대체로|주로|평소에", q) or asked_hour(q) is not None or re.search(r"제일|가장|최[고대저소]|몇\s*시|보다|비교", q):
+        return None
+    d = days.pop()
+    price = bool(re.search(PRICE, q))
+    x, span = _year((data.smp["SMP"] if price else data.demand).dropna(), q, today)
+    if x is None:
+        return None
+    part = asked_part(q)
+    if part:
+        x = x[(x.index.hour >= part[1]) & (x.index.hour <= part[2])]
+    by = {f"{WD[k]}요일": float(v) for k, v in x.groupby(x.index.dayofweek).mean().items()}  # by_group은 하루가 스무 시간 넘게 있어야 해서 한때만 남긴 자료를 버린다
+    v, mean = by[f"{d}요일"], float(x.mean())
+    when, thing = f"{d}요일" + (f" {part[0]}" if part else ""), "도매가격(SMP)" if price else "수요"
+    gap = (v / mean - 1) * 100
+    head = f"{when} 도매가격(SMP)은 평균 {v:.1f}원/kWh입니다. " if price else f"{when}에는 전기를 평균 {v:,.0f}MW 씁니다. "
+    text = (head + ("모든 요일의 평균" if not part else f"모든 요일의 {part[0]} 평균") + (f"({mean:.1f}원/kWh)" if price else f"({mean:,.0f}MW)")
+            + ("과 거의 같습니다. " if abs(gap) < .5 else f"보다 {abs(gap):.1f}% {'비쌉니다' if price and gap > 0 else '쌉니다' if price else '많습니다' if gap > 0 else '적습니다'}. ")
+            + (f"{part[0]}은 {part[1]}시부터 {part[2]}시까지로 봤습니다. " if part else "") + f"{span}의 자료로 계산했고, 공휴일도 들어 있습니다.")
+    chart = {"꼴": "막대", "제목": f"요일별 {part[0] + ' ' if part else ''}평균 {'도매가격' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": [f"{w}요일" for w in WD if f"{w}요일" in by],
+             "값": [{"이름": "평균", "y": [round(by[f"{w}요일"], 1 if price else None) for w in WD if f"{w}요일" in by]}]}
+    return _out(text, f"{when} 평균 {thing}, {span}", chart, ["전기 제일 많이 쓰는 요일은?", "월요일이 일요일보다 전기 많이 써?"])
+
+
 def lunch(q, data, today):
     """평일 12시를 앞뒤 시간과 비교한다."""
     if not re.search(r"점심", q) or re.search(rf"{PRICE}|아침|저녁|새벽|밤|주말|[토일]요일|\d\s*시", q) or not re.search(r"줄|떨어|덜|적|늘|많|더|올라|차이", q):
@@ -81,4 +108,4 @@ def lunch(q, data, today):
 def reply(q, data, today):
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
-    return two_days(q, data, today) or lunch(q, data, today)
+    return two_days(q, data, today) or one_day(q, data, today) or lunch(q, data, today)

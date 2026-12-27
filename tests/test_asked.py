@@ -80,7 +80,7 @@ class AskedTest(unittest.TestCase):
         for q in ("작년보다 전기 많이 써?", "올해가 작년보다 전기 더 써?", "이번 달이랑 작년 12월 전기 비교", "요새 전기 사용 작년에 비해 늘었어?"):
             r = web.reply(q, d, date(2026, 12, 26))
             self.assertIn("10.0%", r["한줄"], q)
-            self.assertIn("240시간만 비교했습니다", r["답"], q)
+            self.assertIn(f"{216 if '올해' in q else 240}시간만 비교했습니다", r["답"], q)  # 「올해」는 1월 1일부터 작년 같은 날짜까지라, 요일을 맞추면 하루가 빠진다
         two = analyses.pair(x, date(2025, 6, 1), date(2025, 8, 31), date(2024, 6, 1), date(2024, 8, 31))
         self.assertEqual((len(two[0]), len(two[1]), two[2]), (92 * 24, 92 * 24, ""))
 
@@ -224,7 +224,7 @@ class AskedTest(unittest.TestCase):
         d.smp = pd.DataFrame({"SMP": x / 500, "예측수요": x})
         self.assertIn("평균 10.0%(5,000MW) 더 썼습니다", web.reply("전기 지난주보다 많이 써?", d, day)["한줄"])
         self.assertIn("평균 10.00원/kWh 비쌌습니다", web.reply("전기 도매가격 지난주보다 올랐어?", d, day)["한줄"])
-        self.assertIn("오늘은 어제보다 전기를 평균 0.0%", web.reply("어제보다 전기 많이 써?", d, day)["한줄"])
+        self.assertIn("오늘은 어제만큼 전기를 썼습니다", web.reply("어제보다 전기 많이 써?", d, day)["한줄"])
         self.assertIn("11월에는 수요 자료가 없어 비교하지 못했습니다", web.reply("지난달보다 전기 많이 썼어?", d, day)["답"])
 
     def test_two_months_are_of_the_same_year(self):
@@ -508,6 +508,55 @@ class AskedTest(unittest.TestCase):
 
     def test_going_on_a_trip(self):
         self.assertIn("부산", self.answer("부산 놀러가는데 이번주 날씨 어때")["답"])
+
+    def test_this_year_means_the_whole_year(self):
+        """「올해 작년보다」를 최근 4주만으로 답하지 않는다. 앞 열한 달을 작년보다 5% 줄이고 12월만 5% 늘리면 답은 「덜 썼습니다」여야 한다."""
+        x = pd.Series(60000.0, index=pd.date_range("2025-01-01", "2026-12-25 23:00", freq="h"))
+        x["2026-01-01":"2026-11-30 23:00"] *= .95
+        x["2026-12-01":] *= 1.05
+        d = replace(self.data, demand=x)
+        for q in ("올해 전체 전기 사용량 작년보다 늘었어", "올해가 작년보다 더 써?"):
+            self.assertRegex(web.reply(q, d, date(2026, 12, 26))["한줄"], r"^올해 1월 1일~12월 25일에는 2025년 1월 1일~12월 25일보다 전기를 평균 4\.\d%.*덜 썼습니다", q)
+        self.assertRegex(web.reply("요즘 작년보다 전기 더 써?", d, date(2026, 12, 26))["한줄"], r"^11월 28일~12월 25일에는.*더 썼습니다")
+        same = replace(self.data, demand=pd.Series(60000.0, index=x.index))
+        self.assertIn("12월 25일만큼 전기를 썼습니다", web.reply("올해가 작년보다 더 써?", same, date(2026, 12, 26))["한줄"])
+
+    def test_missing_half_month_is_not_averaged_with_a_whole_one(self):
+        """비싼 12월 보름이 빠진 올해 가격을, 12월이 온전한 작년과 그대로 견주지 않는다."""
+        x = pd.Series(100.0, index=pd.date_range("2025-01-01", "2026-12-28 23:00", freq="h"))
+        x[x.index.month == 12] = 200.0
+        a, b, note = analyses.pair(x.drop(x["2026-12-01":"2026-12-15"].index).asfreq("h"), date(2026, 1, 1), date(2026, 12, 28), date(2025, 1, 1), date(2025, 12, 28))
+        self.assertEqual(len(a), len(b))
+        self.assertLess(abs(a.mean() - b.mean()), 1)
+        self.assertIn("요일과 시각을 맞춰", note)
+
+    def test_one_weekday_as_a_habit(self):
+        s = pd.Series(60000.0, index=pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h"))
+        s[s.index.dayofweek == 6] = 54000.0
+        d = replace(self.data, demand=s, smp=pd.DataFrame({"SMP": 100.0 - 20 * ((s.index.dayofweek == 6) & (s.index.hour < 6)), "예측수요": s}, index=s.index))
+        self.assertIn("일요일에는 전기를 평균 54,000MW 씁니다", web.reply("일요일에 전기 보통 얼마나 써", d, TODAY)["한줄"])
+        self.assertIn("일요일 새벽 도매가격(SMP)은 평균 80.0원/kWh입니다", web.reply("일요일 새벽 전기 도매가격 얼마정도 해", d, TODAY)["한줄"])
+        self.assertNotIn("보통", web.reply("지난주 일요일 전기 평균", d, TODAY)["답"])
+
+    def test_old_gu_of_incheon(self):
+        n = json.loads(json.dumps(NATION))
+        n["인천"]["구"] += [GU | {"구": k, "㎡당(만원)": v, "1년(%)": 0.3, "전세 1년(%)": 3.0, "전세가율(%)": 66} for k, v in (("서해구", 660), ("검단구", 602), ("제물포구", 361))]
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        a = say("인천 서구 아파트값 얼마야")
+        self.assertTrue(a.startswith("인천 서구는 2026년 7월에 서해구와 검단구로 나뉘어 두 곳으로 답합니다. 아파트값은 1㎡로 치면 서해구가 660만 원"), a)
+        self.assertIn("제물포구 아파트값은", say("인천 동구 집값"))
+        self.assertIn("검단구", say("부평구랑 서구 중에 집값 어디가 더 올랐어"))
+        self.assertNotIn("서해구와 검단구로 나뉘어", say("서구 아파트값"))  # 어느 도시의 서구인지 모른다
+
+    def test_most_sold(self):
+        n = json.loads(json.dumps(NATION))
+        n["인천"]["동"][0]["거래"] = 3000
+        self.assertIn("매매가 가장 많은 동은 연수구 송도동(3,000건)", money.reply("인천에서 아파트 제일 많이 팔린 동네", {"nation": n})["답"])
+        self.assertIn("매매가 가장 적은 동은 서해구 청라동(100건)", money.reply("인천에서 제일 안 팔린 동네", {"nation": n})["답"])
+
+    def test_percent_said_shortly(self):
+        for q in ("인천 집값 1년 동안 몇 프로 올랐어", "인천 집값 1년 전이랑 비교"):
+            self.assertNotIn("넣지 못했습니다", money.reply(q, {"nation": NATION})["답"], q)
 
 
 if __name__ == "__main__":

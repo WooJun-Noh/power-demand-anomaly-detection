@@ -197,7 +197,7 @@ def pair(x, a, b, a2, b2):
         return (s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)], f"두 날 모두 자료가 있는 {min(both)}~{max(both)}시만")
     size = [((pd.Timestamp(q) - pd.Timestamp(p)).days + 1) * x.index.hour.nunique() for p, q in ((a, b), (a2, b2))]
     gap = (pd.Timestamp(a) - pd.Timestamp(a2)).days
-    if len(s1) >= .9 * size[0] and len(s2) >= .9 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
+    if len(s1) >= .97 * size[0] and len(s2) >= .97 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
         return s1, s2, ""
     if gap == 7 and size[0] == size[1] or abs(gap) >= 300 and min(abs(gap) % 365.25, 365.25 - abs(gap) % 365.25) <= 7:
         moved = s2.copy()
@@ -333,6 +333,10 @@ def coming_days(data, a, b, **_):
                      "가장 적게 쓸 시각": int(p.idxmin().hour), "최소": round100(p.min()), "시험 오차(%)": round(float(g["오차율(%)"].iloc[0]), 1)})
     lines = ["**내일부터의 전력수요 예측**", ""] + [
         f"- {r['날']} 가장 많이 쓸 때 {r['가장 많이 쓸 시각']}시 {mw(r['최대'])}(범위 {mw(r['아래'])} ~ {mw(r['위'])}) · 하루 평균 {mw(r['평균'])}" for r in days]
+    if len(days) == 1:  # 「많이 쓸까 적게 쓸까」는 견줄 것이 있어야 답이 된다
+        week = _slice(data.demand, w.index[0].date() - pd.Timedelta(days=7), w.index[0].date() - pd.Timedelta(days=7)).dropna()
+        if len(week) == 24:
+            days[0]["지난주 최대"] = round100(week.max())
     return {"날마다": days}, lines + ["- 범위는 지난 자료로 시험했을 때 열에 아홉이 들어온 폭입니다."]
 
 

@@ -109,8 +109,10 @@ def sentence(st, f, lines):
     if k == "비교":
         f1, f2, d = f["기간"], f["비교 기간"], f["평균 차이"]
         more = "더" if d > 0 else "덜"
-        return (f"{span}에는 {then}보다 전기를 평균 {abs(f['평균 차이(%)']):.1f}%({abs(d):,}MW) {more} 썼습니다. "
-                f"평균은 각각 {_mw(f1['평균'])}와 {_mw(f2['평균'])}, 최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다." + (f" {f['견준 시각']} 비교했습니다." if "견준 시각" in f else ""))
+        same = abs(f["평균 차이(%)"]) < .1
+        return ((f"{span}에는 {then}만큼 전기를 썼습니다(평균 차이 {abs(d):,}MW). " if same else
+                 f"{span}에는 {then}보다 전기를 평균 {abs(f['평균 차이(%)']):.1f}%({abs(d):,}MW) {more} 썼습니다. ")
+                + f"평균은 각각 {_mw(f1['평균'])}와 {_mw(f2['평균'])}, 최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다." + (f" {f['견준 시각']} 비교했습니다." if "견준 시각" in f else ""))
     if k == "날씨관계":
         r = f["기온 상관계수"]
         much = lambda v: f"{abs(v):,}MW {'많' if v > 0 else '적'}"  # noqa: E731
@@ -153,6 +155,9 @@ def sentence(st, f, lines):
         top, low = max(d, key=lambda r: r["최대"]), min(d, key=lambda r: r["최대"])
         many = f"{top['날']} {top['가장 많이 쓸 시각']}시에 전기를 가장 많이 쓸 것으로 예측합니다. 약 {_mw(top['최대'])}이고, 대개 {_mw(top['아래'])}~{_mw(top['위'])} 사이에 듭니다. "
         if len(d) == 1:
+            if "지난주 최대" in top:
+                gap = round((top["최대"] / top["지난주 최대"] - 1) * 100, 1)
+                many += f"일주일 전 같은 요일의 최대({_mw(top['지난주 최대'])})" + ("와 거의 같습니다. " if abs(gap) < .5 else f"보다 {abs(gap)}% {'많' if gap > 0 else '적'}습니다. ")
             return (many + f"가장 적게 쓸 때는 {top['가장 적게 쓸 시각']}시({_mw(top['최소'])})입니다. "
                     f"지난 자료로 시험했을 때는 시간마다 평균 {top['시험 오차(%)']}% 빗나갔습니다.")
         return (many + f"{d[0]['날']}부터 {d[-1]['날']}까지의 예측이고, 이 가운데 최대 사용량이 가장 적은 날은 {low['날']}, {_mw(low['최대'])}입니다. "
