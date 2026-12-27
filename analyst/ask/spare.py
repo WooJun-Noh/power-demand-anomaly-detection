@@ -1,4 +1,4 @@
-"""「수원에 빈 주차장 있어?」 「도서관에 자리 있어?」 「구청 민원실 얼마나 기다려?」에 답한다. 값은 now 브랜치(snapshots/spare.py)의 것이다.
+"""「수원에 빈 주차장 있어?」 「도서관에 자리 있어?」 「구청 민원실 얼마나 기다려?」 「인천공항 출국장 얼마나 기다려?」 「여의도에 자전거 남아 있어?」에 답한다. 값은 now 브랜치(snapshots/spare.py)의 것이다.
 
 값을 실시간으로 보내는 곳이 많지 않다. 물은 동네에 없으면 없다고 먼저 말하고, 가장 가까운 범위에서 값이 있는 곳을 알린다.
 """
@@ -335,9 +335,200 @@ def office(q, files, now):
     return _ok(front + text + end, f"{what} 대기 인원 비교", HALL_BY, _table(["곳", "기다리는 사람"], [(n, f"{w}명") for n, w, _ in v]), [_bar("지금 기다리는 사람", "명", [(n, w) for n, w, _ in v[:8]])], LIVE_ASKS)
 
 
+# ── 인천공항 출국장 ────────────────────────────────────────────────
+
+ICN = r"인천\s*(?:국제\s*)?공항"
+GATE = r"출국\s*(?:장|심사|수속|대기|줄)|보안\s*(?:검색|검사)(?:대|장)?"
+TERM = r"제?\s*([12])\s*(?:여객\s*)?(?:터미널|청사)|(?<![A-Za-z])[Tt]\s*([12])"
+GATE_BY = "인천국제공항공사 출국장 혼잡도"
+GATE_END = " 인천국제공항공사가 출국장마다 알려 주는 대기 시간입니다. 체크인 줄은 자료에 없습니다."
+
+
+def opened(hours, now):
+    a, b = hours.split("~") if hours else ("", "")
+    return bool(hours) and a <= f"{now:%H:%M}" < b
+
+
+def minutes(v):
+    """기다리는 시간의 폭. 60은 「60분 이상」이라는 뜻이다."""
+    a, b = min(v), max(v)
+    if a >= 60:
+        return "60분 이상"
+    return f"{a}분" if a == b else f"{a}~60분 이상" if b >= 60 else f"{a}~{b}분"
+
+
+def lanes(rows, now):
+    """{터미널: {연 출국장: [(줄, 분), …]}}"""
+    out = {}
+    for term, gate, lane, wait, hours in rows:
+        if opened(hours, now):
+            out.setdefault(term, {}).setdefault(gate, []).append((lane, wait))
+    return out
+
+
+def departure(q, files, now):
+    icn, gate = re.search(ICN, q), re.search(GATE, q)
+    ask = re.search(rf"{WAIT}|얼마나|몇\s*분|걸[려리릴]\w*|빨리|빠른|많[아은이]\w*|적은|시간", q)
+    if not (gate and (icn or ask) or icn and re.search(WAIT, q)) or re.search(r"집값|아파트|인구|주차|버스|택시|리무진|철도|가는\s*(?:길|데|법)|면세점|날씨", q):
+        return None
+    if re.search(r"(?:김포|김해|제주|청주|대구|광주|여수|울산|무안|양양)\s*(?:국제\s*)?공항", q):
+        return _no("출국장 대기 시간은 인천공항만 답할 수 있습니다. 예: 「인천공항 출국장 지금 얼마나 기다려?」")
+    if re.search(r"입국|도착|수하물|짐\s*찾|체크인|탑승\s*수속", q) and not gate:
+        return _no("입국장과 체크인 줄의 대기 시간은 자료에 없습니다. 인천공항 출국장에서 얼마나 기다리는지는 답할 수 있습니다.")
+    if no := ahead(re.sub(r"몇\s*시|언제|새벽|이른", "이따", q), "인천공항 출국장은"):
+        return no
+    d, t = fresh(files, "airport.json", now)
+    if not d:
+        return _no(FAIL)
+    m = re.search(TERM, q)
+    term = int(m[1] or m[2]) if m else None
+    rest = re.sub(TERM, " ", q)
+    m = re.search(r"([1-9])\s*번?\s*출국장|출국장\s*([1-9])\s*번", rest)
+    want = int(m[1] or m[2]) if m else None
+    left = unread(re.sub(rf"{ICN}|{GATE}", " ", rest), rf"{WAIT}|{SEAT}|{TALK}|공항|인천|국제선|번|얼마\w*|걸\w*|분|심사|통과\w*|들어\w*|가는데|빨\w*|빠른|짧\w*|긴")
+    front, stamp = lead(left) + ("" if icn else "공항 이름이 없어 인천공항으로 답합니다. ") + late(t, now, 45), f"({clock(t, now)} 기준)"
+    rows = [r for r in d["곳"] if (not term or r[0] == term) and (not want or r[1] == want)]
+    if not rows:
+        have = sorted({(r[0], r[1]) for r in d["곳"]})
+        if term and any(x[0] == term for x in have) or want and not term and have:
+            return _no(f"인천공항 {f'{term}터미널' if term else ''}에는 {want}번 출국장이 없습니다. 1터미널은 1번부터 6번까지, 2터미널은 1번과 2번이 있습니다.".replace("  ", " ").replace("공항 에", "공항에"))
+        return _no(f"인천공항 {f'{term}터미널 ' if term else ''}출국장의 지금 값이 들어오지 않고 있습니다. 잠시 뒤에 다시 물어봐 주세요.")
+    v = lanes(rows, now)
+    if not v:
+        hours = sorted({r[4] for r in rows if r[4]})
+        name = f"인천공항 {f'{rows[0][0]}터미널 ' if len({r[0] for r in rows}) == 1 else ''}{f'{want}번 ' if want else ''}출국장"
+        return _no(f"{name}은 지금 열려 있지 않습니다." + (f" 운영 시간은 {hours[0].replace('~', '부터 ')}까지입니다." if hours else " 자료에 오늘 운영 시간이 적혀 있지 않습니다."))
+    table = _table(["출국장", "줄", "기다리는 시간"], [(f"{a}터미널 {g}번", ("동편(스마트패스)" if (a, g, k) == (1, 2, "동편") else k), minutes([w])) for a in sorted(v) for g in sorted(v[a]) for k, w in v[a][g]])
+    every = [(a, g, [w for _, w in v[a][g]]) for a in sorted(v) for g in sorted(v[a])]
+    chart = [_bar("출국장마다 가장 긴 줄에서 기다리는 시간", "분", [(f"{a}터미널 {g}번", max(w)) for a, g, w in every])] if len(every) > 1 else []
+    title = "인천공항 " + (f"{term}터미널 " if term else "") + (f"{want}번 " if want else "") + "출국장에서 기다리는 시간"
+    if len(every) == 1:
+        a, g, w = every[0]
+        text = f"인천공항 {a}터미널 {g}번 출국장은 지금 {minutes(w)}을 기다립니다{stamp}.".replace("이상을", "이상")
+        each = [f"{k + '은' if k in ('동편', '서편') else k + ' 줄은'} {minutes([x])}" for k, x in v[a][g]]
+        text += (f" {', '.join(each)}입니다." if min(w) != max(w) else "")
+        return _ok(front + text + GATE_END, title, GATE_BY, table, chart, LIVE_ASKS)
+    parts = []
+    for a in sorted(v):
+        shut = lambda g: next((r[4][6:] for r in rows if r[:2] == [a, g] and r[4] and "00:00" < r[4][6:] <= f"{now + timedelta(hours=1):%H:%M}"), None)  # noqa: E731
+        gs = sorted(v[a].items(), key=lambda x: sum(w for _, w in x[1]) / len(x[1]))
+        f = lambda g: minutes([w for _, w in g[1]])  # noqa: E731
+        if len(gs) == 1:
+            parts.append(f"{a}터미널은 {gs[0][0]}번 출국장만 열려 있고 {f(gs[0])}입니다.")
+        else:
+            parts.append(f"{a}터미널은 {gs[0][0]}번 출국장이 {f(gs[0])}으로 가장 짧고, {gs[-1][0]}번 출국장이 {f(gs[-1])}으로 가장 깁니다.")
+            if end := shut(gs[0][0]):
+                parts.append(f"{a}터미널 {gs[0][0]}번 출국장은 {clock(datetime.strptime(end, '%H:%M'))}에 닫습니다.")
+    if len(v) == 1:
+        a = next(iter(v))
+        text = f"인천공항 {a}터미널 출국장은 지금 {minutes([w for x, _, ws in every if x == a for w in ws])}을 기다립니다{stamp}.".replace("이상을", "이상")
+    else:
+        text = f"인천공항 출국장은 지금 1터미널에서 {minutes([w for x, _, ws in every if x == 1 for w in ws])}, 2터미널에서 {minutes([w for x, _, ws in every if x == 2 for w in ws])}을 기다립니다{stamp}.".replace("이상을", "이상")
+    text += " " + " ".join(parts)
+    gone = {1, 2} - set(v) if not term else set()
+    if gone and not want:
+        text += f" {gone.pop()}터미널 값은 지금 들어오지 않고 있습니다."
+    return _ok(front + text + GATE_END, title, GATE_BY, table, chart, LIVE_ASKS)
+
+
+# ── 공영자전거 ───────────────────────────────────────────────────
+
+SERVICE = {"따릉이": "11", "타슈": "30", "어울링": "36", "누비자": "창원시", "타실라": "경주시", "여수랑": "여수시", "백제씽씽": "공주시"}
+RIDE = r"(?:공영|공공|공유)?\s*(?:자전거|" + "|".join(SERVICE) + r")\s*(?:대여소|정류소|정류장)?"
+RIDE_BY = "행정안전부, 한국지역정보개발원 전국 공영자전거 실시간 정보"
+RIDE_AT = "서울, 대전, 세종과 창원, 경주, 순천, 여수, 공주, 거창, 부산 기장군"
+LANDMARKS = r"(?<![가-힣])([가-힣A-Za-z\d]{1,12}(?:역|공원|대학교|대입구|대|시장|병원|학교|도서관|터미널|호수|광장|사거리|시청|구청|미술관|박물관|해수욕장))(?=에서|에는|에|은|는|이|가|앞|근처|주변|쪽|도|의|\s|$|[?.,!])"
+
+
+def bike(q, files, now):
+    if not re.search(RIDE, q) or re.search(r"자전거\s*(?:도로|길|사고|가게|매장|코스|주차)|집값|아파트|인구", q):
+        return None
+    if re.search(r"요금|가격|비용|얼마(?!나)|무료|이용권|정기권|할인|환승", q):
+        return _no("공영자전거 요금 자료는 없습니다. 대여소에 지금 자전거가 몇 대 남았는지는 답할 수 있습니다.")
+    if re.search(r"반납|거치대|세울", q):
+        return _no("반납할 자리가 얼마나 비었는지는 자료에 없습니다. 대여소에 지금 자전거가 몇 대 남았는지는 답할 수 있습니다.")
+    if not re.search(rf"{SEAT}|있[어나니을]\w*|대수|많\w*|대여|빌[리릴려]\w*|탈|없\w*|어디|상황|현황|대여소", q):
+        return None
+    if no := ahead(q, "공영자전거는"):
+        return no
+    names = files.get("ev/places.json") if files else None
+    d, t = fresh(files, "bike.json", now)
+    if not d or not names:
+        return _no(FAIL)
+    rows = d["곳"]
+    said = next((k for k in SERVICE if k in q.replace(" ", "")), None)
+    q2 = re.sub(RIDE, " ", q)
+    marks = [m[1] for m in re.finditer(LANDMARKS, q2)]
+    spot = next((k for k in marks if any(re.search(rf"(?<![가-힣]){re.escape(k)}", r[3]) for r in rows)), None)
+    a = Asked(q2.replace(spot, " ") if spot else q2, names)
+    left = unread(a.rest, rf"{SEAT}|{TALK}|대수|대여\w*|빌\w*|탈|타\w*|없\w*|공영|전거")
+    if said and not a.any:
+        code = SERVICE[said]
+        if code.isdigit() and code != "36":
+            a.side = code
+        else:
+            a.at = [(z, "") for z in names if (z[:2] == "36" if code == "36" else names[z][0] == code)]
+        a.any = True
+    if a.side == "36" and not a.at:
+        a.at, a.side = [(z, "") for z in names if z[:2] == "36"], None
+    if no := one_place(a, {r[0] for r in rows}):
+        return no
+    inside = lambda r: (not a.side or r[0][:2] == a.side) and (not a.at or any(r[0] == z and (not g or r[1] == g) for z, g in a.at))  # noqa: E731
+    v, none, front, stamp = [r for r in rows if inside(r)], "", late(t, now, 60), f"({clock(t, now)} 기준)"
+    where = a.where()
+    if a.any and not v:
+        return _no(f"{where}에는 남은 자전거 수를 실시간으로 알려 주는 공영자전거가 없습니다. 답할 수 있는 곳은 {RIDE_AT}입니다.")
+    pick, hit = ([r for r in v if re.search(rf"(?<![가-힣]){re.escape(spot)}", r[3])], [spot]) if spot else named(left, v, lambda r: r[3])
+    if pick:
+        v, left = pick, [w for w in left if w not in hit]
+        where = (f"{where}에서 " if a.any else "") + f"이름에 「{', '.join(hit)}」{_ga(hit[-1])[len(hit[-1]):]} 들어간"
+    elif a.lost:
+        return lost_no(a)
+    elif not a.any:
+        if left and not re.search(NEAR, q):
+            return _no(f"「{left[0]}」{eun(left[0])[len(left[0]):]} 찾지 못했습니다. 구, 동, 역이나 대여소 이름으로 물어보세요. 예: 「여의도에 자전거 남아 있어?」")
+        return _no(f"어느 동네인지 알 수 없습니다. 휴대폰의 위치는 쓰지 않으니 구, 동이나 역 이름을 넣어 물어보세요. 예: 「여의도에 자전거 남아 있어?」 답할 수 있는 곳은 {RIDE_AT}입니다.")
+    elif a.dongs:
+        here = [r for r in v if (r[0], r[2]) in a.dongs]
+        if here:
+            v = here
+        else:
+            none, where = where, a.full(*a.at[0])
+    if a.dongs and marks and not pick:
+        front += f"이름에 「{marks[0]}」{_ga(marks[0])[len(marks[0]):]} 들어간 대여소가 없어 그 동네로 답합니다. "
+    v = sorted(v, key=lambda r: -r[4])
+    n, bikes, many = sum(r[4] > 0 for r in v), sum(r[4] for r in v), len({r[0][:2] for r in v}) > 1
+    name = lambda r: f"{SIDO[r[0][:2]]} {r[3]}" if many else r[3]  # noqa: E731
+    text = f"{none}에서는 값을 알려 주는 대여소를 찾지 못해 {where} 전체로 답합니다. " if none else ""
+    if len(v) == 1:
+        r = v[0]
+        text += f"{a.full(r[0], r[1])} {r[2]}의 「{r[3]}」 대여소에는 " + (f"지금 자전거가 {r[4]:,}대 남아 있습니다{stamp}." if r[4] else f"지금 남은 자전거가 없습니다{stamp}.")
+    elif n:
+        text += (f"{where} 대여소 가운데 지금 자전거가 남은 곳은 {n:,}곳이고" if pick else f"{where}에는 지금 자전거가 남은 대여소가 {n:,}곳 있고") + f", 남은 자전거는 모두 {bikes:,}대입니다{stamp}."
+        text += " " + ", ".join(f"「{name(r)}」에 {r[4]:,}대" for r in v[:3] if r[4]) + ("가 있습니다." if n < 3 else "가 있어 가장 많습니다.")
+        if len(v) > n:
+            text += f" {len(v) - n:,}곳에는 남은 자전거가 없습니다."
+    else:
+        text += f"{where}{'' if pick else '의'} 대여소 {len(v)}곳에는 지금 남은 자전거가 없습니다{stamp}."
+    text += " 남은 수가 요즘 실제로 바뀐 대여소만 셌고, 가는 동안 달라질 수 있습니다."
+    r = _ok(lead(left) + front + text, f"{where} 대여소에 남은 자전거" if pick else f"{where}에 남은 공영자전거", RIDE_BY, _table(["대여소", "남은 자전거", "동"], [(name(r), f"{r[4]:,}대", r[2] or "-") for r in v[:20]]),
+            [_bar("지금 남은 자전거", "대", [(name(r), r[4]) for r in v[:8]])] if n > 1 else [], LIVE_ASKS)
+    r["메모"].append("대여소의 동은 좌표로 어림한 것이라 옆 동일 수 있습니다.")
+    return r
+
+
+def by_city(rows, names):
+    out = {}
+    for z, _, _, _, n in rows:
+        x = out.setdefault({"11": "서울", "30": "대전", "36": "세종"}.get(z[:2]) or names[z][0], [0, 0])
+        x[0] += n
+        x[1] += 1
+    return sorted(([k, *x] for k, x in out.items()), key=lambda r: -r[1])
+
+
 def reply(q, files, now):
     now = now.replace(tzinfo=None)
-    return parking(q, files, now) or library(q, files, now) or office(q, files, now)
+    return parking(q, files, now) or departure(q, files, now) or bike(q, files, now) or library(q, files, now) or office(q, files, now)
 
 
 def board(files, now):
@@ -355,4 +546,12 @@ def board(files, now):
     if d and d["창구"] and working(now):
         v = totals(d["창구"])
         out["민원실"] = {"때": f"{t:%Y-%m-%d %H:%M}", "곳": [[n, w] for n, w, _ in v]}
+    d, t = fresh(files, "airport.json", now)
+    if d and (v := lanes(d["곳"], now)):
+        wait = lambda gs: [w for g in gs for _, w in g]  # noqa: E731
+        out["출국장"] = {"때": f"{t:%Y-%m-%d %H:%M}", "터미널": [[a, minutes(wait(v[a].values()))] for a in sorted(v)], "곳": [[f"{a}터미널 {g}번", minutes(wait([v[a][g]]))] for a in sorted(v) for g in sorted(v[a])]}
+    d, t = fresh(files, "bike.json", now)
+    if d and d["곳"] and names:
+        v = by_city(d["곳"], names)
+        out["자전거"] = {"때": f"{t:%Y-%m-%d %H:%M}", "합": sum(r[1] for r in v), "대여소": len(d["곳"]), "도시": v}
     return out
