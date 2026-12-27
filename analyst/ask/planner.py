@@ -392,7 +392,7 @@ class RulePlanner:
                 ps = back
         ago = {"작년": 1, "지난해": 1, "올해": 0, "금년": 0}
         years = list(dict.fromkeys(today.year - ago[y] if y in ago else int(y[:4]) for y in re.findall(r"20\d\d년|작년|지난해|올해|금년", q)))
-        if kind in ("요약", "가격") and len(ps) == 1 and len(years) == 2 and not re.search(YEARLY, q):  # 「2022년이랑 2024년 여름」 → 두 해의 같은 때
+        if kind in ("요약", "가격", "발전원") and len(ps) == 1 and len(years) == 2 and not re.search(YEARLY, q):  # 「2022년이랑 2024년 여름」 → 두 해의 같은 때
             (a, b) = ps[0]
             kind = "비교" if kind == "요약" else kind
             gap = b.year - a.year
