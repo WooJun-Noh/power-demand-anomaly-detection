@@ -9,9 +9,6 @@ on:
       years:
         description: "받을 해(JSON 배열)"
         default: "[2025]"
-  push:
-    branches: [claude/project-thread-bz2h8o]
-    paths: [.github/workflows/asos-history.yml]
 
 permissions:
   contents: write
@@ -24,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        year: ${{ fromJSON(inputs.years || '[2024]') }}
+        year: ${{ fromJSON(inputs.years) }}
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
     steps:

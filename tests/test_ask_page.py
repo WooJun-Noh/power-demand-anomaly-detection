@@ -73,7 +73,7 @@ class PageTest(unittest.TestCase):
         out = ready.build(d, datetime(2026, 12, 26, 21, 0))
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
-        for q in (q for qs in ready.QUESTIONS.values() for q in qs):
+        for q in (q for topic, qs in ready.QUESTIONS.items() if topic != "지금" for q in qs):  # 「지금」은 test_live에서 본다
             self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도", q), q)  # 이것들은 시험 자료에 없다. 뒤의 둘은 test_match에서 본다
 
     def test_answer_is_cut_into_pieces(self):
@@ -89,7 +89,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(web.reply("연수구 집값", d, TODAY)["알림"], "")
 
     def test_first_visitor_questions(self):
-        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨와 기온 예상에 답하고, 비 예보는 없다고 한다."""
+        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨와 기온 예상, 비 예상에 답한다."""
         d = full()
         d.money = money()
         for q, want in (("안녕", "날씨를 물어보세요"), ("뭐 물어볼 수 있어?", "날씨를 물어보세요"), ("SMP가 뭐야?", "발전소가"), ("코스피가 뭐야", "유가증권시장"),
@@ -98,10 +98,7 @@ class PageTest(unittest.TestCase):
             r = web.reply(q, d, TODAY)
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
-        r = web.reply("내일 비 와?", d, TODAY)
-        self.assertFalse(r["됨"])
-        self.assertIn("예보", r["답"])
-        self.assertTrue(r["예시"])
+        self.assertIn("올 것으로 예상합니다", web.reply("내일 비 와?", d, TODAY)["한줄"])
         self.assertTrue(web.reply("어제 서울 날씨", d, TODAY)["됨"])
 
     def test_number_particle(self):

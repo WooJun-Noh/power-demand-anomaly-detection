@@ -16,6 +16,7 @@ UMBRELLA, LAUNDRY = r"우산\S*(?:\s*(?:챙|가져|들고|가지고|필요|있�
 SKY = (r"(?<![가-힣])(?:비|눈|소나기|장마|첫눈|빗방울|눈비)(?:이나|가|이|는|은|도|나|랑|올)?\s*(?:많이\s*|제일\s*많이\s*|좀\s*|안\s*)*"
        r"(?:(?:오|온|올|와|내리|내린|내릴|내려|쏟|그치|그칠|그쳐|예보|소식|확률|가능성)[가-힣]*|(?=\s|[?.!]|$))|강[수우설](?:량|\s*확률)?\S*|적설량?|비\s*(?:예보|소식|확률)|눈\s*(?:예보|소식|확률)")
 FOLLOW = r"(?:확률|가능성|예보|소식|예정|정도|양)\S*|있(?:어|나|을까|니|을지|나요|어요)\S*|몇\s*(?:퍼센트|%|mm|밀리)\S*|얼마나|많이|언제\S*|올까\S*|올지\S*|오나\S*|온대\S*|온다\S*|와(?:요)?(?=\s|[?.!]|$)|오는\s*(?:날|곳|데)\S*|날(?=\s|[?.!]|$)|안(?=\s)"
+HOURLY = "최저 · 최고기온은 매시 정각의 기온 가운데 가장 낮은 것과 높은 것입니다. 기상청이 발표하는 최고기온은 1분마다 잰 값이라 이보다 평균 0.4°C 높습니다."
 CREDIT = "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"
 WASH = r"세차\S*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
 ASKS = ["내일 비 와?", "주말에 비 와?", "내일 서울 최저기온은?"]
@@ -26,9 +27,11 @@ def ga(word):
 
 
 def what(d):
-    """그날들의 기온으로 비인지 눈인지. 하루 가운데쯤의 기온이 1°C 아래면 눈, 4°C 아래면 둘 다 말한다."""
+    """그날들의 기온으로 비인지 눈인지. 최저와 최고의 가운데가 0°C 아래면 눈, 4°C 아래면 둘 다 말한다.
+
+    2025 · 2026년 실측에서 비나 눈이 내린 시각의 기온이 1°C 아래였던 비율: 가운데가 -1~0°C면 70%, 0~1°C 53%, 3~4°C 12%, 4~5°C 4%."""
     mid = (d["최저"].mean() + d["최고"].mean()) / 2
-    return "눈" if mid < 1 else "비나 눈" if mid < 4 else "비"
+    return "눈" if mid < 0 else "비나 눈" if mid < 4 else "비"
 
 
 def odds(p):
@@ -86,7 +89,7 @@ def rain(question, data, today):
     end = t.index.get_level_values(0).max().date()
     said, rest = spots.find(rest, list(t.index.get_level_values(1).unique()))
     parts = [k for k, pat in WHEN.items() if re.search(pat, rest)]
-    where = re.search(spots.WHERE, rest) and not said or re.search(r"어느\s*게", rest)
+    where = re.search(rf"{spots.WHERE}|어느\s*게", rest) and (not said or len(said) == 1 and len(said[0][1]) > 1)
     rest = re.sub("|".join([UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*"] + list(WHEN.values())), " ", rest)
     if re.search(r"\S", re.sub(r"[?.!,~]", " ", rest)) and (why := cannot(rest)):
         if small := spots.too_small(rest):
@@ -103,8 +106,8 @@ def rain(question, data, today):
     only_snow = re.search(r"눈|적설", question) and not re.search(r"(?<![가-힣])비", question)
     near = d[d.index.isin([x for _, v in said for x in v], level=1)] if said else d
     kinds = {what(x) for _, x in near.groupby(level=1)}
-    kind = kinds.pop() if len(kinds) == 1 else "비나 눈"
-    kind = "눈" if kind == "비나 눈" and only_snow else "비나 눈" if kind == "눈" and not only_snow and near[col].max() < 40 else kind
+    kind = next(iter(kinds)) if len(kinds) == 1 else "비나 눈"
+    kind = "눈" if kind == "비나 눈" and only_snow and "비" not in kinds else "비나 눈" if kind == "눈" and not only_snow and near[col].max() < 40 else kind
     late = "" if b <= end else " 그 뒤는 아직 예상이 없습니다."
     read, more = f"비 예상 {when}", {"메모": [CREDIT], "풀이": ["비가 올 확률은 하루 0.1mm 이상 내릴 가능성입니다. 지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다."]}
     if n == 1 and (where or len(said) > 1 or not said):
@@ -125,6 +128,7 @@ def rain(question, data, today):
         text += f" 하루 가운데 {top.index[0]}에 올 가능성이 가장 높습니다({odds(top.iloc[0])})." if top.iloc[0] - top.iloc[-1] >= 10 else " 하루 가운데 언제든 올 수 있습니다."
     if col == "비" and p >= 40:
         text += f" 온다면 하루에 {amount(r)}쯤 내릴 것으로 봅니다{'(눈은 녹은 물의 양)' if '눈' in kind else ''}."
+    text += " 기온이 높아 온다면 눈이 아니라 비일 것으로 봅니다." if only_snow and kind == "비" else ""
     text += " " + ends(r.to_frame().T)
     chart = {"꼴": "막대", "제목": f"{name} 시간대별 비나 눈이 올 확률", "단위": "%", "x": PARTS, "값": [{"이름": "확률", "y": [int(round(r[k])) for k in PARTS]}]}
     return _ok(text, read, ASKS[1:], 그래프=[chart] if p >= 20 else [], **more)

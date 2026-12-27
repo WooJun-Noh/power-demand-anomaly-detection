@@ -93,7 +93,7 @@ def outlook(question, data, today):
         past = real.get(pd.Timestamp(_last_year(day)))
         text += f" 작년 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
         if len(e) and place != "전국":
-            text += f" {sky.ga(sky.what(e))} 올 확률은 {sky.odds(e['비'].mean())}입니다."
+            text += f" {sky.ga(sky.what(e) if e['비'].mean() >= 40 or sky.what(e) == '비' else '비나 눈')} 올 확률은 {sky.odds(e['비'].mean())}입니다."
         text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     else:
         low, high = d["기온"].idxmin(), d["기온"].idxmax()
@@ -129,7 +129,7 @@ def edges(question, asked, d, place, lead, a, b):
     chart = {"꼴": "선", "제목": f"{place} 최저 · 최고기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in d.index],
              "값": [{"이름": k, "y": [round(float(v), 1) for v in d[k]]} for k in ("최고", "최저")]}
     return _ok(lead + (text + (" 전국 지점 97곳의 값을 평균한 것입니다." if place == "전국" else "")), f"최저 · 최고기온 예상 {a}" + (f"~{b}" if b != a else ""),
-               ["내일 비 와?", "내일 서울 추워?"], 그래프=[chart] if len(d) > 2 else [], 메모=[sky.CREDIT])
+               ["내일 비 와?", "내일 서울 추워?"], 그래프=[chart] if len(d) > 2 else [], 메모=[sky.CREDIT, sky.HOURLY])
 
 
 def _last_year(day):
@@ -296,13 +296,13 @@ def reply(question, data, today):
     if re.fullmatch(rf"(?:{THANKS})(?:[\s,.!~]+(?:{THANKS}))*[\s.!~]*", q, re.I):
         return _ok("도움이 됐다니 다행입니다. 더 궁금한 것이 있으면 이어서 물어보세요.", "인사", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"(?:{HELLO}|{CAN})(?:[\s,.!~]+(?:{HELLO}|{CAN}))*[\s?.!~]*", q, re.I):
-        return _ok("전기, 집값, 동네, 주가, 날씨를 물어보세요. 공공데이터로 직접 계산해서 답하고, 자료에 없는 것은 없다고 말씀드립니다. 아래 질문을 눌러 보셔도 됩니다.",
+        return _ok("전기, 집값, 동네, 주가, 날씨를 물어보세요. 서울 어디가 붐비는지, 빈 전기차 충전기가 있는지도 지금 값으로 답합니다. 공공데이터로 직접 계산해서 답하고, 자료에 없는 것은 없다고 말씀드립니다. 아래 질문을 눌러 보셔도 됩니다.",
                    "쓰는 법", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"{MADE}[\s?.!~]*", q):
         return _ok("시리우스넛은 한 사람이 만들고 있는 개인 프로젝트입니다. 전력거래소, 기상청, 국토교통부, 금융위원회, 행정안전부 등이 공개한 자료를 모아 직접 계산합니다. 코드는 GitHub에서 누구나 볼 수 있습니다.",
                    "만든 곳", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"{FROM}[\s?.!~]*", q):
-        return _ok("전기는 한국전력거래소, 날씨는 기상청, 집값은 국토교통부 아파트 실거래가, 주가지수는 금융위원회가 공개한 자료입니다. 동네의 인구는 행정안전부, 가게는 소상공인시장진흥공단, 일하는 사람 수는 국민연금공단 자료입니다. 답 아래에 출처와 자료의 날짜를 함께 적습니다. 전력수요와 도매가격 예측은 직접 만든 모델로 냅니다.",
+        return _ok("전기는 한국전력거래소, 날씨는 기상청, 집값은 국토교통부 아파트 실거래가, 주가지수는 금융위원회가 공개한 자료입니다. 동네의 인구는 행정안전부, 가게는 소상공인시장진흥공단, 일하는 사람 수는 국민연금공단 자료입니다. 지금 붐비는 정도는 서울특별시, 충전기 상태는 한국환경공단 자료입니다. 답 아래에 출처와 자료의 날짜를 함께 적습니다. 전력수요와 도매가격 예측은 직접 만든 모델로 냅니다.",
                    "자료의 출처", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
     for name, text, asks in TERMS:
         if re.fullmatch(rf"(?:{name}){MEAN}", q):

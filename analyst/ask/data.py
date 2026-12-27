@@ -31,6 +31,7 @@ class Data:
     spots: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 그 지점의 하루 날씨(store.SPOT)
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
     town: object = None  # 동네마다 인구 · 가게 · 일자리(ask/places.json)
+    live: object = None  # 지금 붐비는 정도 · 충전기 상태(now 브랜치, live.Files). 물을 때 받는다
 
     def ranges(self, s):
         """값이 있는 날짜 구간 목록 [(시작, 끝), …] — 하루라도 비면 끊는다."""

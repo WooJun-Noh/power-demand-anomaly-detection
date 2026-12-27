@@ -46,7 +46,7 @@ class OutlookTest(unittest.TestCase):
         self.assertIn("서울 예보를 아직 받지 못해 전국 평균으로", say("서울 내일 추워?")["알림"])
         self.assertIn("가장 추울 날은 내일(-1.0°C)", say("날씨 예보")["답"])
         self.assertIn("그 뒤는 아직 예상이 없습니다", say("다음 주 추워?")["답"])
-        for q in ("내일 비 와?", "열흘 뒤 날씨", "내일 비트코인 날씨"):
+        for q in ("열흘 뒤 비 와?", "열흘 뒤 날씨", "내일 비트코인 날씨"):
             self.assertFalse(say(q)["됨"], q)
         self.assertFalse(say("내일 추워?", TODAY + timedelta(days=30))["됨"])  # 묵은 예보로 답하지 않는다
         self.assertIn("12월 24일", web.human(say("12월 24일 날씨")["답"], date(2026, 12, 26)))
@@ -63,13 +63,16 @@ class OutlookTest(unittest.TestCase):
         self.assertIn("어제(1.0°C)보다 4.0°C 낮습니다", say("내일 서울 어제보다 추워?")["답"])
         self.assertIn("1월 1일 서울 평균기온은 2.0°C쯤", say("서울 새해 첫날 날씨")["답"])
         self.assertIn("작년 자료가 없어", say("내일 서울 작년보다 추워?")["알림"])
-        self.assertIn("최저 · 최고기온 예상은 없어", say("내일 서울 최저기온")["알림"])
+        with_sky, d.sky = d.sky, pd.DataFrame()
+        self.assertIn("최저 · 최고기온 예상을 아직 받지 못해", say("내일 서울 최저기온")["알림"])
+        self.assertFalse(say("내일 서울 비 와?")["됨"])
+        d.sky = with_sky
         self.assertTrue(say("내일 서울이랑 부산 중 어디가 더 추워?")["한줄"].startswith("내일은 서울이 더 추울"))
         for q in ("내일 제일 추운 곳은 어디야?", "내일 어디가 제일 추워?"):
             self.assertIn("가장 추울 곳은 대관령(-9.0°C)", say(q)["한줄"], q)
         self.assertIn("가장 따뜻할 곳은 부산", say("내일 어디가 제일 따뜻해?")["한줄"])
         self.assertIn("서울 -3.0°C, 부산 6.0°C", say("내일 지역별 기온")["답"])
-        for q, why in (("내일 서울 비 와?", "비나 눈 예보는 없습니다"), ("내일 서울 강남구 추워?", "「강남구」 날씨는 따로 없습니다"),
+        for q, why in (("내일 서울 강남구 추워?", "「강남구」 날씨는 따로 없습니다"),
                        ("서울 열흘 뒤 날씨", "아직 없습니다"), ("내일 서울 전기 얼마나 써?", "지역별로 나눠 볼 수 없습니다")):
             self.assertFalse(say(q)["됨"], q)
             self.assertIn(why, say(q)["답"], q)
