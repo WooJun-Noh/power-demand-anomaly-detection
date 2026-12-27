@@ -16,26 +16,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from analyst.ask.facts import SIDO, place
 from places import portal
 
 AIR_YEARS = 6
 BAD25, BAD10 = 35, 80  # ㎍/㎥. 하루 평균이 이보다 높으면 「나쁨」(환경부 예보 등급)
-SIDO = {"전라남도": "전남광주", "광주광역시": "전남광주", "전남": "전남광주", "광주": "전남광주", "충청북도": "충북", "충청남도": "충남", "전라북도": "전북", "경상북도": "경북", "경상남도": "경남"}
-# 2026년 7월에 인천의 구가 바뀌었다. 옛 중구와 동구는 제물포구와 영종구로 섞여 나뉘어 하나로 묶는다
-INCHEON = dict.fromkeys(("중구", "동구", "제물포구", "영종구"), "제물포구·영종구") | dict.fromkeys(("서구", "서해구", "검단구"), "서해구·검단구")
-
-
-def place(name):
-    """「경기도 수원시 장안구」 「인천 서구」 「전남 목포시」를 「경기 수원시」 「인천 서해구·검단구」 「전남광주 목포시」로. 구가 있는 시는 시까지만 쓴다. 시군구가 아니면 빈 글."""
-    w = name.split()
-    if not w or w[0].startswith("세종"):
-        return "세종 세종시" if w else ""
-    side = SIDO.get(w[0]) or SIDO.get(w[0][:2], w[0][:2])  # 「전남광주통합특별시」도 여기서 전남광주가 된다
-    if len(w) < 2:
-        return ""
-    if (side, w[1]) == ("부산", "진구"):  # 경찰청 표의 이름
-        return "부산 부산진구"
-    return f"{side} {INCHEON.get(w[1], w[1]) if side == '인천' else w[1]}"
 
 
 def table(path, **kw):

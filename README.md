@@ -7,7 +7,8 @@
 | 분야 | 지금 되는 것 | 자세히 |
 |---|---|---|
 | 전력 | 이상탐지, 내일 수요와 도매가격 예측, 매일 채점, 전기요금 진단 | 아래 「전력 수요 이상탐지」, [part2_building](part2_building/README.md), [part3_tool](part3_tool/README.md), [part4_forecast](part4_forecast/README.md) |
-| 집값과 주가 | 인천 아파트 실거래가와 주가지수의 지난 기록(예측이나 권유가 아님) | [part5_money](part5_money/README.md) |
+| 집값과 주가 | 인천 아파트 실거래가와 주가지수, 회사마다의 주가 지난 기록(예측이나 권유가 아님) | [part5_money](part5_money/README.md) |
+| 미세먼지, 범죄, 응급실, 전기차, 환율 | 지난 기록으로 답하기 | [analyst](analyst/README.md) |
 | 동네 가게와 인구 | 자료를 모으고 잇는 중 | [places](places/README.md), [licenses](licenses/README.md) |
 
 자료를 모으고 답하는 프로그램은 [analyst](analyst/README.md)에 있습니다.

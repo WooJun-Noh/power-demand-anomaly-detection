@@ -1,8 +1,9 @@
-"""규칙들이 질문을 나눠 갖기 전에 먼저 보는 곳. 하는 일은 셋이다.
+"""규칙들이 질문을 나눠 갖기 전에 먼저 보는 곳. 하는 일은 넷이다.
 
 1. 사는 사람이나 가게를 엮어야 하는 질문(경쟁이 덜한 곳, 은퇴하고 살 곳)을 mix.py의 계산으로 보낸다.
 2. 자료에 없는 말을 가까운 자료로 바꾸어 다시 묻고(신혼부부 → 30대), 바꿨다고 밝힌다.
-3. 자료가 아예 없는 것은 무엇이 없는지와, 대신 물어볼 만한 것을 말한다. 예로 든 질문은 실제로 답이 나와야 한다(tests/test_topic.py).
+3. 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py가 답한다.
+4. 자료가 아예 없는 것은 무엇이 없는지와, 대신 물어볼 만한 것을 말한다. 예로 든 질문은 실제로 답이 나와야 한다(tests/test_topic.py).
 
 맞는 질문이 아니면 None을 돌려준다.
 """
@@ -11,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import mix
+from . import facts, mix
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
 from .money import _no
@@ -25,12 +26,10 @@ PLAY = r"나들이|놀러|데이트|구경|바람\s*쐬|가\s*볼\s*만|갈\s*�
 NOW = r"지금|현재|실시간|방금|오늘|이따|저녁|혼잡|붐[비볐빈벼빌]"
 
 NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것, 눌러 볼 질문)
-    (r"응급실|응급\s*의료", "응급실이 어디 있고 거기까지 얼마나 걸리는지는 자료에 없습니다. 병원과 의원이 동네마다 몇 곳인지는 답할 수 있습니다.", ["인천에서 병원이 제일 적은 동은?", "부평구에 병원 몇 곳 있어?"]),
     (r"출산율|출생률|출생아|혼인|결혼\s*(?:건수|률)|이혼|사망률|기대\s*수명", "출산율과 혼인, 출생, 사망 자료는 없습니다. 지금 인구와 1년 사이의 변화, 나이별 인구는 답할 수 있습니다.", ["우리나라 인구 1년 사이 얼마나 줄었어?", "10세 미만 비율이 가장 높은 시군구는?"]),
     (r"예산|재정\s*자립|지방세|복지\s*(?:비|지출|시설|수준)", "구나 시의 예산 자료는 없습니다. 복지 수요를 가늠할 만한 나이별 인구는 답할 수 있습니다.", ["60세 이상 비율이 가장 높은 시군구는?", "부평구에 60세 이상 몇 명 살아?"]),
     (r"취업률|졸업\s*(?:후|생)|진학률|등록금|입결|경쟁률", "대학별 취업률과 졸업 뒤의 진로 자료는 없습니다. 지역마다 일하는 사람이 얼마나 되는지는 답할 수 있습니다.", ["일자리가 가장 많은 시군구는?", "강남구에 일하는 사람이 몇 명이야?"]),
-    (r"범죄|치안|절도|성폭력", "범죄 자료와 면적 자료가 없어 답하지 못합니다. 지역마다 사는 사람과 가게가 얼마나 되는지는 답할 수 있습니다.", ["인구가 가장 많은 시군구는?", "부평구는 어떤 동네야?"]),
-    (r"배당|시가\s*총액|PER|PBR|삼성전자|하이닉스|현대차|네이버|카카오|LG\S*|(?:회사|기업)\S*\s*주가|주가\S*\s*(?:오른|높은)\s*(?:회사|기업)", "주식은 코스피와 코스닥 같은 지수만 있습니다. 회사마다의 주가와 배당은 자료에 없어 답하지 못합니다.", ["코스피 1년 사이 얼마나 올랐어?", "코스피와 코스닥의 차이는?"]),
+    (r"배당|\bPER\b|\bPBR\b|영업\s*이익", "회사마다의 배당과 실적 자료는 아직 없습니다. 주가가 얼마나 오르내렸는지는 답할 수 있습니다.", ["삼성전자 주가 어때?", "코스피와 코스닥의 차이는?"]),
 ]
 
 # (이런 말을, 이렇게 바꾸어 묻고, 이렇게 밝힌다). 밝히는 말은 「…답합니다.」로 끝나야 화면이 알림으로 가른다(easy.NOTICE)
@@ -64,9 +63,8 @@ def area(town, q):
 
 def none(q):
     for pat, say, asks in NONE:
-        if re.search(pat, q) and not ("주식은" in say and re.search(r"전력|전기", q)):
-            name = re.search(r"삼성전자|SK\s*하이닉스|하이닉스|현대차|네이버|카카오", q)
-            return _no((f"「{name[0]}」 같은 종목은 답하지 않습니다. " if name else "") + say) | {"예시": asks}
+        if re.search(pat, q):
+            return _no(say) | {"예시": asks}
     return None
 
 
@@ -90,8 +88,6 @@ def power(q, data, today):
     if not re.search(r"전력|전기|수요|SMP|smp|도매\s*가격|발전", q):
         return None
     price = r"SMP|smp|도매\s*가격|전력\s*(?:시장\s*)?가격|전기\s*(?:도매)?\s*가격|시장\s*가격"
-    if re.search(r"주가(?!지수)|주식|전력주", q) and not re.search(r"코스피|코스닥|증시", q):
-        return _no("발전회사마다의 주가는 자료에 없어 전력수요와 함께 비교하지 못합니다. 전력수요와 도매가격이 함께 움직이는지는 답할 수 있습니다.") | {"예시": ["전력수요가 늘면 도매가격도 올라?", "코스피 요즘 어때?"]}
     if re.search(r"태양광|햇빛|햇볕|일조|쨍쨍|화창|맑은\s*날|해가?\s*(?:많이|잘|오래)\s*(?:나|뜨|비)", q) and re.search(price, q) and re.search(r"낮아|낮은|싸|내려|떨어|경향|관계|영향|상관", q):
         return mix.solar_price(data)
     if re.search(r"수요|사용량", q) and re.search(price, q) and re.search(r"무조건|항상|꼭|올라|오르|오를|관계|상관|영향|비례|따라|(?:많은|높은|늘어난)\s*날|(?:많으|높으|늘)면", q) and not re.search(r"내일|예측|어제|지난|작년|\d", q):
@@ -140,14 +136,14 @@ def places(q, data):
 
 def cars(q, data):
     """충전기가 모자란 곳."""
-    if not re.search(CHARGE, q) or not re.search(r"부족|모자[라란]|적은|드문|대비|인구|등록", q) or not re.search(PLACE, q) or re.search(r"빈|비어|비었|남은|요금", q) or data.live is None or data.town is None:
+    if not re.search(CHARGE, q) or not re.search(r"부족|모자[라란]|적은|드문|대비|인구", q) or not re.search(PLACE, q) or re.search(r"빈|비어|비었|남은|요금", q) or data.live is None or data.town is None:
         return None
     st, names = data.live.get("ev/state.json"), data.live.get("ev/places.json")
     if not st or not names:
         return _no("충전기 자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     side = next((z for k, z in sorted(SAY.items(), key=lambda x: -len(x[0])) if re.search(rf"(?<![가-힣]){k}", q)), None)
     a = mix.chargers(data.town, st, names, side)
-    return a | {"답": "전기차가 몇 대 등록됐는지는 자료에 없어 인구에 비해 충전기가 적은 곳으로 답합니다. " + a["답"]} if a["됨"] and re.search(r"등록|전기차\s*(?:수|대수|보급)", q) else a
+    return a
 
 
 def crowded(q, data):
@@ -240,7 +236,7 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
     bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = " ".join(bare.split()) or q
-    r = (idea(q, data.money or {}) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or weather(bare, data, again) or swap(bare, again))
+    r = (idea(q, data.money or {}) or facts.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or weather(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != q else None
