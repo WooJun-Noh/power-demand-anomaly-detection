@@ -13,6 +13,7 @@ const ASKS = {
   "날씨": ["내일 추워?", "내일 서울 추워?", "어제 날씨 어땠어?", "어제 제일 추운 곳은 어디야?", "추운 날 전기를 더 써?", "작년에 제일 추웠던 날은?", "작년에 제일 더웠던 날은?"]
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fx = typeof Motion === "undefined" ? null : Motion;  // 옛 화면이 남아 motion.js 없이 열려도 답은 나오게
 const COLORS = ["series-1", "series-2", "base"];
 const same = q => q.replace(/[\s?!.~]/g, "");  // 띄어쓰기와 물음표만 다른 질문은 같은 것으로 본다
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
@@ -21,7 +22,7 @@ const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" })
 const ready = fetch(READY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
   .then(d => ({ ...d, at: new Map(Object.entries(d["답"]).map(([q, r]) => [same(q), r])) })).catch(() => null);
 
-let worker = null, dead = false, seq = 0, made = "", step = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
+let worker = null, dead = false, seq = 0, made = "", stage = 0, step = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
 const jobs = new Map(), watchers = [];
 const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 보세요.", "예시": [] };
 
@@ -31,11 +32,23 @@ function warm() {
   worker = new Worker(WORKER);
   worker.onerror = () => fail();
   worker.onmessage = ({ data: m }) => {
-    if (m.step) { step = m.step; document.querySelectorAll(".a .wait").forEach(p => { p.textContent = step; }); }
-    if (m.ready) { made = m.ready["만든 시각"]; step = "계산하고 있습니다."; watchers.forEach(f => f(m.ready)); }
+    if (m.step) { step = m.step; stage = 1; waits(); }
+    if (m.ready) { made = m.ready["만든 시각"]; step = "계산하고 있습니다."; stage = 2; waits(); watchers.forEach(f => f(m.ready)); }
     if (m.dead) fail();
     if (m.id) { jobs.get(m.id)(m.r); jobs.delete(m.id); }
   };
+}
+/* 기다리는 화면. 처음 한 번은 계산 도구와 자료를 받느라 오래 걸리므로 어디까지 왔는지 보인다 */
+const STEPS = ["도구 받기", "자료 읽기", "계산하기"];
+const waits = () => document.querySelectorAll(".a .wait").forEach(w => {
+  w.querySelector("p").textContent = step;
+  w.querySelectorAll(".steps li").forEach((li, i) => { li.className = i < stage ? "done" : i === stage ? "now" : ""; });
+});
+const waiting = () => `<div class="wait">${stage < 2 ? `<ol class="steps" aria-hidden="true">${STEPS.map((s, i) => `<li>${s}${i < 2 ? "<i></i>" : ""}</li>`).join("")}</ol>` : ""}<p class="note">${step}</p><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>`;
+// 결론에서 가장 중요한 숫자 하나에 밑칠을 한다. 몇 %인지가 있으면 그것, 없으면 단위가 붙은 첫 숫자
+function marked(s) {
+  const m = /[+-]?\d[\d,.]*%/.exec(s) || /[+-]?\d[\d,.]*(MW|원\/kWh|°C|만 ?명|명|곳|건|억|만 ?원|원)/.exec(s);
+  return m ? `${esc(s.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(s.slice(m.index + m[0].length))}` : esc(s);
 }
 function fail() { dead = true; jobs.forEach(f => f(DEAD)); jobs.clear(); }
 
@@ -53,7 +66,7 @@ async function reply(q) {
 /* box에 답을 그린다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다 */
 async function show(box, q, again) {
   box.classList.add("a");
-  const slow = setTimeout(() => { box.innerHTML = `<p class="note wait">${step}</p>`; }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
+  const slow = setTimeout(() => { box.innerHTML = waiting(); waits(); }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
   const [r, when] = await reply(q);
   clearTimeout(slow);
   const next = (r["예시"] || []).length ? `<div class="next">${r["예시"].map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
@@ -62,7 +75,7 @@ async function show(box, q, again) {
   if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
-    box.innerHTML = (r["알림"] ? `<p class="notice">${esc(r["알림"])}</p>` : "") + `<p class="head">${esc(r["한줄"])}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : "")
+    box.innerHTML = (r["알림"] ? `<p class="notice">${esc(r["알림"])}</p>` : "") + `<p class="head">${marked(r["한줄"])}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : "")
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다.</p>` : "")
@@ -74,7 +87,7 @@ async function show(box, q, again) {
       draw(s);
     }
   }
-  box.classList.add("in");
+  if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
 }
 
@@ -101,7 +114,7 @@ function niceStep(raw) {
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
 }
 
-function draw(box) {
+function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움직이지 않는다
   const g = box.spec, S = g["값"], n = g.x.length, bar = g["꼴"] === "막대", dots = g["꼴"] === "점";
   const man = v => v ? `${+(v / 1e4).toFixed(2)}만` : "0";  // 세로축의 큰 수는 「7.5만」처럼
   const num = v => v == null ? "없음" : v.toLocaleString("ko-KR") + g["단위"];
@@ -120,8 +133,8 @@ function draw(box) {
     S[0].y.forEach((v, i) => {
       const y = i * row + 5, a = at(Math.min(0, v)), b = at(Math.max(0, v));
       body += `<text x="${L - 8}" y="${y + 15}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
-        + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)"/>`
-        + `<text x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${v.toLocaleString("ko-KR", { minimumFractionDigits: part })}</text>`;
+        + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)" class="bar" style="transform-origin:${v < 0 ? b : a}px 0"/>`
+        + `<text class="val" x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${v.toLocaleString("ko-KR", { minimumFractionDigits: part })}</text>`;
     });
   } else {
     H = W < 560 ? 220 : 270;
@@ -137,7 +150,7 @@ function draw(box) {
       a = Math.floor(a / xs) * xs; b = Math.ceil(b / xs) * xs; if (a === b) b = a + xs;
       X = i => m.l + (g.x[i] - a) / (b - a) * (W - m.l - m.r);
       for (let v = a; v <= b + xs / 1e6; v += xs) body += `<text x="${m.l + (v - a) / (b - a) * (W - m.l - m.r)}" y="${H - 9}" text-anchor="${v > b - xs / 2 ? "end" : "middle"}" font-size="12" fill="var(--sub)">${+v.toFixed(1)}${g["x단위"]}</text>`;
-      S[0].y.forEach((v, i) => { body += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--series-1)" fill-opacity=".7" stroke="var(--panel)"/>`; });
+      S[0].y.forEach((v, i) => { body += `<circle class="pop" cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--series-1)" fill-opacity=".7" stroke="var(--panel)"/>`; });
     } else {
       X = i => m.l + (n > 1 ? i / (n - 1) : .5) * (W - m.l - m.r);
       const many = W < 560 ? 4 : 7, days = new Set(g.x.map(x => x.slice(0, 10))).size, span = (new Date(g.x[n - 1].slice(0, 10)) - new Date(g.x[0].slice(0, 10))) / 864e5;
@@ -158,12 +171,13 @@ function draw(box) {
         });
         body += `<path class="flow" d="${d}" fill="none" stroke="var(--${COLORS[k]})" stroke-width="2" stroke-linejoin="round"${k === 2 ? ' stroke-dasharray="4 3"' : ""}/>`;
       });
-      for (const i of g["점"] || []) if (S[0].y[i] != null) body += `<circle cx="${X(i)}" cy="${Y(S[0].y[i])}" r="4" fill="var(--series-2)" stroke="var(--panel)" stroke-width="1.5"/>`;
+      for (const i of g["점"] || []) if (S[0].y[i] != null) body += `<circle class="pop" cx="${X(i)}" cy="${Y(S[0].y[i])}" r="4" fill="var(--series-2)" stroke="var(--panel)" stroke-width="1.5"/>`;
     }
     body += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--sub)" visibility="hidden"/>`;
     pick = px => { let best = 0; for (let i = 1; i < n; i++) if (Math.abs(X(i) - px) < Math.abs(X(best) - px)) best = i; return best; };
   }
   c.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g["제목"])}. 숫자는 아래 자세히에 있습니다.">${body}</svg><div class="tip" hidden></div>`;
+  if (fx && !again) fx.play(c);
   if (!pick) return;
   const svg = c.querySelector("svg"), tip = c.querySelector(".tip"), xh = c.querySelector(".xh");
   const move = e => {
@@ -179,7 +193,7 @@ function draw(box) {
 }
 
 let rz, wide = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
-addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(rz); rz = setTimeout(() => document.querySelectorAll(".a section").forEach(b => b.spec && b.clientWidth && draw(b)), 150); });
+addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(rz); rz = setTimeout(() => document.querySelectorAll(".a section").forEach(b => b.spec && b.clientWidth && draw(b, true)), 150); });
 /* 오늘은 자료가 없어 답하지 못하는 질문을 목록에서 뺀다. items: 질문이 첫 자식(또는 자신)의 글인 요소들 */
 const prune = items => ready.then(d => { if (d && d["날"] === today()) items.forEach(el => {
   const r = d.at.get(same((el.firstElementChild || el).textContent));
