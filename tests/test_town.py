@@ -112,6 +112,18 @@ class TownTest(unittest.TestCase):
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
 
+    def test_only_gu_when_asked_for_gu(self):
+        """「구」만 물으면 시를 섞지 않는다. 이 시험 자료에는 군이 없다."""
+        r = self.answer("인구가 제일 많은 구는?")
+        self.assertIn("사람이 가장 많이 사는 구는 인천 연수구(120,000명)", r["답"])
+        self.assertNotIn("평택시", r["답"])
+        self.assertIn("평택시", self.answer("인구가 제일 많은 시군구는?")["답"])
+
+    def test_more_than_a_number(self):
+        self.assertTrue(self.answer("평택시 인구 5만 넘어?")["한줄"].endswith("평택시 인구는 5만 명이 넘습니다."))
+        self.assertTrue(self.answer("평택시 인구 100만 넘어?")["한줄"].endswith("평택시 인구는 100만 명을 넘지 않습니다."))
+        self.assertNotIn("넘", self.answer("평택시 60세 이상 몇 명이야")["답"])
+
     def test_says_what_it_does_not_know(self):
         for q, want in (("마곡동 인구", "「마곡동」은 찾지 못했습니다"), ("카페 폐업 많은 동네", "답하지 않습니다"), ("송도동에 카페가 몇 개 망했어?", "답하지 않습니다"), ("송도 유동인구", "지나다니는 사람 수는 없습니다"), ("우리 동네 인구", "어느 동네인지"),
                         ("스타벅스 많은 동네", "브랜드별 수는 없습니다"), ("인천 서구 인구", "서해구와 검단구")):

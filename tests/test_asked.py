@@ -423,6 +423,52 @@ class AskedTest(unittest.TestCase):
         for q in ("안녕하세요 처음인데요", "안녕 반가워", "고마워", "감사해요 잘 봤어요"):
             self.assertTrue(self.answer(q)["됨"], q)
 
+    def test_misspelt_ss(self):
+        self.assertEqual(words.typo("어제 전기 얼마나 썻어? 집값 올랏어 추웟나 왓어 됬어"), "어제 전기 얼마나 썼어? 집값 올랐어 추웠나 왔어 됐어")
+        same = "못 본 햇빛 옷 갓난아기 엇나간 맛나는 이웃은"
+        self.assertEqual(words.typo(same), same)
+        self.assertEqual(self.answer("어제 전기 얼마나 썻어?")["답"], self.answer("어제 전기 얼마나 썼어?")["답"])
+
+    def test_haeundae_is_not_daegu(self):
+        self.assertIn("부산 집값 자료는", money.reply("부산 해운대구 아파트 얼마야", {"nation": NATION})["답"])
+        self.assertNotIn("「대구」", planner.cannot("해운대구 전기 얼마나 써?"))
+
+    def test_price_of_a_town_comes_first(self):
+        text = money.reply("송도 아파트 사려면 얼마 필요해", {"nation": NATION})["답"]
+        self.assertTrue(text.startswith("연수구 송도동의 84㎡ 안팎 아파트는 중간값이 5억 원입니다."), text)
+        self.assertIn("1년 사이 3.4% 올랐습니다", text)
+        self.assertTrue(money.reply("송도 아파트 올랐어?", {"nation": NATION})["답"].startswith("연수구 송도동 아파트값은 1년 사이"))
+
+    def test_gap_between_lease_and_price(self):
+        d = replace(self.data, money={"nation": NATION})
+        self.assertIn("전세가율이 가장 높은 동은 연수구 송도동(60%)", web.reply("전세랑 매매 차이 제일 적은 동네는?", d, TODAY)["답"])
+        self.assertIn("전세가율이 가장 낮은 구는 부평구(73%)", web.reply("인천에서 갭 제일 큰 구", d, TODAY)["답"])
+
+    def test_rain_and_power(self):
+        """기온이 같은 평일끼리 비교하므로, 비 온 날에만 5%를 더하면 5%가 나와야 한다."""
+        days = pd.date_range("2025-01-01", "2025-12-31")
+        w = pd.DataFrame({"기온": 10.0, "일조": 5.0, "강수": 0.0, "비온곳": 0.0, "곳": 97.0}, index=days)
+        w.loc[days[::6], ["강수", "비온곳"]] = [10.0, 90.0]
+        s = pd.Series(60000.0, index=pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h"))
+        s[s.index.normalize().isin(days[::6])] *= 1.05
+        d = replace(self.data, demand=s, weather=w)
+        for q in ("비 오는 날 전기 더 써?", "눈 온 날 전기 더 썼어?", "장마철에 전기 더 써?"):
+            r = web.reply(q, d, TODAY)
+            self.assertIn("전기를 평균 5.0% 더 씁니다", r["한줄"], q)
+        self.assertIn("눈만 따로 잰 자료가 없어", web.reply("눈 온 날 전기 더 썼어?", d, TODAY)["알림"])
+        self.assertNotIn("평균 5.0%", web.reply("비 오는 날 태양광 발전 많아?", d, TODAY)["답"])
+
+    def test_rainy_season(self):
+        days = pd.date_range("2025-01-01", "2026-12-25")
+        w = pd.DataFrame({"기온": 10.0, "일조": 5.0, "강수": 0.0, "비온곳": 0.0, "곳": 97.0, "눈쌓인곳": 0.0}, index=days)
+        w.loc["2025-06-18":"2025-06-19", ["강수", "비온곳"]] = [30.0, 90.0]  # 하루는 장마철 바로 앞
+        w.loc["2026-07-26":"2026-07-27", ["강수", "비온곳"]] = [70.0, 90.0]
+        d = replace(self.data, weather=w)
+        for q, mm in (("작년 장마 때 비 얼마나 왔어?", "모두 30mm"), ("장마철에 비 얼마나 왔어", "모두 70mm")):
+            r = web.reply(q, d, TODAY)
+            self.assertIn(mm, r["한줄"], q)
+            self.assertIn("6월 19일~7월 26일로 답합니다", r["알림"], q)
+
 
 if __name__ == "__main__":
     unittest.main()

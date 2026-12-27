@@ -51,8 +51,11 @@ def outlook(question, data, today):
     if re.search(AHEAD, q) or re.search(r"\d\s*월\s*\d+\s*일", q) and not re.search(r"[웠었였했]", q):
         q = re.sub(r"예보", " ", q) + " 예상"
         q = q if ahead.find(q, today) or re.search(r"오늘|\d\s*월", q) else "앞으로 " + q
-    got = ahead.find(q, today)
+    left = len(t) and re.search(r"이번\s*주(?!\s*(?:말|[월화수목금토일]요일))", q) and not re.search(rf"[웠었였했]|{PAIR}", q)  # 「이번 주에 제일 추운 날」은 오늘부터 일요일까지에서 찾는다
+    got = ahead.find(q + " 예상" if left else q, today)
     a, b, rest = got or (today, today, q)
+    rest = rest.replace(" 예상", " ") if got and left else rest
+    a = today if got and left and len(t) and t.index[0].date() == today else a
     if got and re.search(r"오늘", rest) and not re.search(PAIR, rest):
         a = today
     if not got and not (re.search(r"오늘|지금|현재", q) and not re.search(PAIR + ("" if len(data.sky) else "|최저|최고"), q) and len(t) and t.index[0].date() == today):
