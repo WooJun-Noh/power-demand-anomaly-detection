@@ -27,6 +27,7 @@ class Data:
     outlook: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘부터 엿새 뒤까지 전국 평균기온 예상(기온 · 폭)
     spots_ahead: pd.DataFrame = field(default_factory=pd.DataFrame)  # 날짜 × 지점 이름 → 오늘부터 엿새 뒤까지 하루 평균기온 예상
     spots_width: pd.DataFrame = field(default_factory=pd.DataFrame)  # 같은 모양의 폭(열에 아홉이 들어온 차이)
+    sky: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 오늘부터 엿새 뒤까지 최저 · 최고기온과 비 확률(part4_forecast/spots_sky.py의 COLUMNS)
     spots: pd.DataFrame = field(default_factory=pd.DataFrame)  # (날짜, 지점 이름) → 그 지점의 하루 날씨(store.SPOT)
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
     town: object = None  # 동네마다 인구 · 가게 · 일자리(ask/places.json)
@@ -54,6 +55,7 @@ class Data:
                 + (f"\n- 내일부터의 수요 예측(MW): {fmt(self.ranges(self.week['예측']))}" if len(self.week) else "")
                 + (f"\n- 전국 평균기온 예상(°C): {fmt(self.ranges(self.outlook['기온']))}" if len(self.outlook) else "")
                 + (f"\n- 지점 97곳의 하루 평균기온 예상(°C): {fmt(self.ranges(self.spots_ahead.mean(axis=1)))}" if len(self.spots_ahead) else "")
+                + (f"\n- 지점 97곳의 최저 · 최고기온과 비 확률 예상: {fmt(self.ranges(self.sky['비'].groupby(level=0).mean()))}" if len(self.sky) else "")
                 + (f"\n- 지점 97곳의 하루 날씨: {fmt(self.ranges(self.spots['기온'].groupby(level=0).mean()))}" if len(self.spots) else "")
                 + (("\n" + money.coverage(self.money)) if self.money else "") + (("\n" + town.coverage(self.town)) if self.town else ""))
 
@@ -77,10 +79,10 @@ def load_smp_history():
 def load_collected(root):
     """data 브랜치에 쌓인 것만(연간 파일 빼고)."""
     from .. import today  # 수집 실행에서만 쓴다. 질문 화면은 이 함수를 부르지 않아 today.py를 받지 않는다
-    from part4_forecast import outlook, spots_ahead, week_top
+    from part4_forecast import outlook, spots_ahead, spots_sky, week_top
     demand, spots = store.load_demand(root), store.load_spots(root)
     return Data(demand, store.load_weather(root, spots), store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), named(spots), load_money(root), load_town(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), load_money(root), load_town(root))
 
 
 def named(spots):
@@ -125,7 +127,7 @@ def unpack_spots(d):
 
 
 def pack(data):
-    out = {"spots": pack_spots(data.spots)} if len(data.spots) else {}
+    out = {name: pack_spots(getattr(data, name)) for name in ("spots", "sky") if len(getattr(data, name))}
     for name, freq in FREQ.items():
         t = getattr(data, name)
         t = t.to_frame("값") if isinstance(t, pd.Series) else t
@@ -144,8 +146,9 @@ def unpack(d):
             cols = d[name]["칸"]
             t = pd.DataFrame(cols, dtype=float, index=pd.date_range(d[name]["시작"], periods=len(next(iter(cols.values()))), freq=freq))
             got[name] = t["값"] if list(cols) == ["값"] else t
-    if "spots" in d:
-        got["spots"] = unpack_spots(d["spots"])
+    for name in ("spots", "sky"):
+        if name in d:
+            got[name] = unpack_spots(d[name])
     got.setdefault("demand", pd.Series(dtype=float))
     got.setdefault("weather", pd.DataFrame(columns=["일조", "기온"], dtype=float))
     return Data(**got)
@@ -166,4 +169,4 @@ def load(collected=None):
     if not new.weather.empty:
         w = pd.concat([w[~w.index.isin(new.weather.index)], new.weather]).sort_index()
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.spots, new.money, new.town)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.money, new.town)

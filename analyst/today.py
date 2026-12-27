@@ -19,7 +19,7 @@ from . import alert, store
 from .ask import data as ask_data, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
-from part4_forecast import outlook, spots_ahead, update_today, week_top
+from part4_forecast import outlook, spots_ahead, spots_sky, update_today, week_top
 
 HISTORY = Path(__file__).with_name("history") / "weather_2025.csv"
 NOON = (11, 13)  # 마지막 값이 이 시각일 때 처음 고친 예측을 채점용으로 남긴다
@@ -149,7 +149,11 @@ def weather(root):
     past = pd.read_csv(HISTORY, index_col=0, parse_dates=True)["기온"]
     t = outlook.latest(root)
     near, wide = spots_ahead.latest(root)
-    return {"지역": [[f"{d:%Y-%m-%d}", {c: [_num(near.at[d, c], 1), _num(wide.at[d, c], 1)] for c in spots.CITIES}] for d in near.index[:3]],
+    sky = spots_sky.latest(root)
+    ahead = [[f"{d:%Y-%m-%d}", int((r["비"] >= 50).sum()), len(r), {c: [_num(v, 1) for v in r.loc[c, ["최저", "최고", "비", *spots_sky.PARTS]]] for c in spots.CITIES if c in r.index}]
+             for d, r in ((d, r.droplevel(0)) for d, r in sky.groupby(level=0))][:3] if len(sky) else []
+    return {"하늘": ahead,  # [날짜, 비 올 확률이 절반을 넘는 지점 수, 지점 수, {도시: [최저, 최고, 비 확률, 새벽 · 오전 · 오후 · 밤 확률]}]
+            "지역": [[f"{d:%Y-%m-%d}", {c: [_num(near.at[d, c], 1), _num(wide.at[d, c], 1)] for c in spots.CITIES}] for d in near.index[:3]],
             "예상": [[f"{d:%Y-%m-%d}", _num(r["기온"], 1), _num(r["폭"], 1)] for d, r in t.iterrows()],
             "날": [[f"{t:%Y-%m-%d}", _num(r["기온"], 1), _num(r["일조"], 1)] for t, r in w.iterrows()],
             "작년": _num(past.get(w.index[-1] - pd.DateOffset(years=1)), 1)}

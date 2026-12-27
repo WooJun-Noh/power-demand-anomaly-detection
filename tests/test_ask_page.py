@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from analyst.ask import data as data_mod, ready, web  # noqa: E402
 from analyst.ask.money import ro  # noqa: E402
 from analyst.ask.town import Town  # noqa: E402
+from part4_forecast import spots_sky  # noqa: E402
 from tests.test_ask import fake_data  # noqa: E402
 from tests.test_ask_money import money  # noqa: E402
 
@@ -37,6 +38,9 @@ def full():
     d.outlook = pd.DataFrame({"기온": [2.0, -1.0, 0, 1, 3, 4, 5], "폭": [1.3, 1.3, 1.6, 1.9, 2.2, 2.6, 3.0]}, index=pd.date_range("2026-12-26", periods=7))
     d.spots_ahead = pd.DataFrame({"서울": [0.0, -3, -2, -1, 0, 1, 2], "대관령": [-5.0, -9, -8, -7, -6, -5, -4], "부산": 6.0}, index=d.outlook.index)
     d.spots_width = pd.DataFrame(1.5, index=d.outlook.index, columns=d.spots_ahead.columns)
+    chance = {"서울": [5, 80, 30, 10, 0, 45, 60], "대관령": [90, 90, 20, 10, 10, 10, 10], "부산": [0, 10, 10, 10, 10, 10, 10]}
+    rows = {(day, k): [d.spots_ahead.at[day, k] - 5, d.spots_ahead.at[day, k] + 4, 2.0, 2.5, v[i], v[i] // 2, v[i] // 2, v[i], v[i] // 4, 2.0, 12.0] for k, v in chance.items() for i, day in enumerate(d.outlook.index)}
+    d.sky = pd.DataFrame(rows, index=spots_sky.COLUMNS, dtype=float).T
     at = pd.MultiIndex.from_product([pd.date_range("2026-12-20", "2026-12-25"), ["서울", "대관령"]])
     d.spots = pd.DataFrame({"일조": 5.0, "기온": [1.0, -4] * 6, "최저": -8.0, "최고": 9.0, "강수": 0.0, "눈": None}, index=at, dtype=float)
     return d
@@ -85,7 +89,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(web.reply("연수구 집값", d, TODAY)["알림"], "")
 
     def test_first_visitor_questions(self):
-        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨와 기온 예상에 답하고, 비 예보는 없다고 한다."""
+        """처음 온 사람이 적을 법한 말. 인사 · 낱말 뜻 · 지난 날씨와 기온 예상, 비 예상에 답한다."""
         d = full()
         d.money = money()
         for q, want in (("안녕", "날씨를 물어보세요"), ("뭐 물어볼 수 있어?", "날씨를 물어보세요"), ("SMP가 뭐야?", "발전소가"), ("코스피가 뭐야", "유가증권시장"),
@@ -94,10 +98,7 @@ class PageTest(unittest.TestCase):
             r = web.reply(q, d, TODAY)
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
-        r = web.reply("내일 비 와?", d, TODAY)
-        self.assertFalse(r["됨"])
-        self.assertIn("예보", r["답"])
-        self.assertTrue(r["예시"])
+        self.assertIn("올 것으로 예상합니다", web.reply("내일 비 와?", d, TODAY)["한줄"])
         self.assertTrue(web.reply("어제 서울 날씨", d, TODAY)["됨"])
 
     def test_number_particle(self):

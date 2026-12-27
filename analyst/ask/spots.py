@@ -66,26 +66,31 @@ def label(name, stations):
     return name + (f"({len(stations)}개 지점 평균)" if len(stations) > 1 else "")
 
 
-def compare_ahead(question, t, said, today):
-    """앞날에 어디가 더 추울지. t는 물은 날들의 지점별 기온 예상(data.spots_ahead)."""
+def un(word):
+    return word + ("은" if (ord(word[-1]) - 0xAC00) % 28 else "는")
+
+
+def compare_ahead(question, t, said, today, end=""):
+    """앞날에 어디가 더 추울지. t는 물은 날들의 지점별 기온 예상(data.spots_ahead, end가 「최저」나 「최고」면 data.sky의 그 칸)."""
     from .talk import _ok
     if t.empty:
         return {"됨": False, "답": "그날의 지역별 예상 기온은 없습니다. 엿새 뒤까지만 답할 수 있습니다. 예: 「내일 제일 추운 곳은 어디야?」"}
     when = f"{t.index[0]:%Y-%m-%d}" + (f"~{t.index[-1]:%Y-%m-%d}" if len(t) > 1 else "")
+    kind = (end or "평균") + "기온"
     cold = re.search(COLD, question) or not re.search(HOT, question)
-    word = "추울" if cold else "더울" if t.mean(axis=1).mean() >= 20 else "따뜻할"
+    lead, word = (f"{kind}이 ", "낮을" if cold else "높을") if end else ("", "추울" if cold else "더울" if t.mean(axis=1).mean() >= 20 else "따뜻할")
     if len(said) > 1:
         v = pd.Series({k: t[s].mean(axis=1).mean() for k, s in said}).sort_values(ascending=bool(cold))
         head = (f"{when}에는 {', '.join(v.index)}의 기온이 비슷할 것으로 예상합니다." if abs(v.iloc[0] - v.iloc[-1]) < .5 else
-                f"{when}에는 {v.index[0]}{'이' if (ord(v.index[0][-1]) - 0xAC00) % 28 else '가'} {'가장' if len(v) > 2 else '더'} {word} 것으로 예상합니다.")
-        text = f"{head} 예상 평균기온은 " + ", ".join(f"{k} {x:.1f}°C" for k, x in v.items()) + "입니다."
+                f"{when}에는 {v.index[0]}{'이' if (ord(v.index[0][-1]) - 0xAC00) % 28 else '가'} {lead}{'가장' if len(v) > 2 else '더'} {word} 것으로 예상합니다.")
+        text = f"{head} 예상 {kind}은 " + ", ".join(f"{k} {x:.1f}°C" for k, x in v.items()) + "입니다."
         text += f" 차이는 {abs(round(v.iloc[0], 1) - round(v.iloc[-1], 1)):.1f}°C입니다." if len(v) == 2 else ""
     else:
         v = t[said[0][1] if said else list(t.columns)].mean().sort_values(ascending=bool(cold))
-        text = (f"{when}{f' {said[0][0]}에서' if said else '에'} 가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)로 예상합니다. 그다음은 "
-                + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {len(v)}곳의 하루 평균기온 예상을 비교했습니다.")
+        text = (f"{when}{f' {said[0][0]}에서' if said else '에'} {lead}가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)로 예상합니다. 그다음은 "
+                + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {len(v)}곳의 하루 {kind} 예상을 비교했습니다.")
     top = v.iloc[:10]
-    return _ok(text, f"지역 기온 예상 {when}", ["내일 추워?", PLACE_ASKS[1]], 그래프=[{"꼴": "막대", "제목": "평균기온 예상", "단위": "°C", "x": [short(k) for k in top.index],
+    return _ok(text, f"지역 기온 예상 {when}", ["내일 추워?", PLACE_ASKS[1]], 그래프=[{"꼴": "막대", "제목": f"{kind} 예상", "단위": "°C", "x": [short(k) for k in top.index],
                "값": [{"이름": "예상", "y": [round(float(x), 1) for x in top]}]}], 메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
 
 

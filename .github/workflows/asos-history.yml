@@ -1,0 +1,51 @@
+# 지난 해의 지점별 시간 기온 · 강수를 한 번 받아 data 브랜치 history/에 둔다(part4_forecast/asos_history.py).
+# 이미 받은 달은 건너뛰므로, 포털에 닿지 않는 실행기를 만나 실패하면 다시 돌리면 된다.
+
+name: asos-history
+
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: "받을 해(JSON 배열)"
+        default: "[2025]"
+
+permissions:
+  contents: write
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        year: ${{ fromJSON(inputs.years) }}
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 포털에 닿는지 확인
+        run: python3 -m analyst.collect check
+      - run: |
+          git fetch --depth 1 origin data
+          git worktree add store FETCH_HEAD
+          pip install -q pandas numpy
+      - run: python -m part4_forecast.asos_history ${{ matrix.year }} store/history
+      - name: data 브랜치에 올리기
+        if: always()
+        run: |
+          cp -r store/history /tmp/got 2>/dev/null || exit 0
+          for i in 1 2 3 4 5 6; do
+            git -C store fetch -q --depth 1 origin data  # FETCH_HEAD는 작업 폴더마다 따로라 store 안에서 받는다
+            git -C store checkout -qf FETCH_HEAD
+            mkdir -p store/history && cp /tmp/got/asos_${{ matrix.year }}_* store/history/
+            git -C store add history
+            git -C store diff --cached --quiet && exit 0
+            git -C store -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "asos-history: ${{ matrix.year }}"
+            git -C store push origin HEAD:data && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
