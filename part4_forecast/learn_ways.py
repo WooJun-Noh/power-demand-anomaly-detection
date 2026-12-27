@@ -89,6 +89,21 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: pd.DataF
     return pd.DataFrame({w: make[w]() for w in ways})
 
 
+def begin_demand(folder: Path) -> None:
+    """다시 계산해 둔 지난 넉 달의 예측(learn_past.py)을 한 번 넣는다. 그날 미리 내 둔 예측이 있으면 그것을 그대로 둔다."""
+    import learn
+    state = learn.load_state(folder, DEMAND_FIRST)
+    if state.get("되짚음"):
+        return
+    past = pd.read_csv(Path(__file__).with_name("learn_demand.csv"), index_col="시각", parse_dates=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    for day, t in past.groupby(past.index.normalize()):
+        path = folder / f"{day:%Y-%m-%d}.csv"
+        if not path.exists():
+            t.to_csv(path, index_label="시각", encoding="utf-8")
+    learn.save_state(folder, state | {"되짚음": f"{past.index[-1]:%Y-%m-%d}"})
+
+
 # ---------- 가격 ----------
 
 PRICE = ["기본 모델", "기본 모델과 기준값 평균", "최근 1년만 배우기", LAST, STALE]
@@ -152,8 +167,9 @@ def shadow(root: Path, what: str, day: pd.Timestamp) -> pd.DataFrame:
     if what == "수요":
         import live
         recent = collected.load_demand(root)
-        past, today = live.rows(*live.known(recent, root / "forecast" / "gfs.csv"), day)
-        out = demand(past, today, DEMAND, recent_error(folder, DEMAND[0], day, recent))
+        x, gfs = live.known(recent, root / "forecast" / "gfs.csv")
+        past, today = live.rows(x, gfs, day)
+        out = demand(past, today, DEMAND, recent_error(folder, DEMAND[0], day, x))
         n = len(past)
     else:
         import price_live

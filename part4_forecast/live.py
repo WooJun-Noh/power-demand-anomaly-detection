@@ -129,13 +129,14 @@ def main():
     recent = collected.load_demand(args.store)
     path, ways = out / f"{day:%Y-%m-%d}.csv", args.store / "learn" / "수요"
     if not path.exists():
-        way = learn.turn(ways, recent, MIN_SCORED, day, learn_ways.DEMAND_FIRST)
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         fetch_gfs.main(recent.index[0].normalize(), day, out / "gfs.csv")
         x, gfs = known(recent, out / "gfs.csv")
+        learn_ways.begin_demand(ways)
+        way = learn.turn(ways, x, MIN_SCORED, day, learn_ways.DEMAND_FIRST)  # 다시 계산해 넣은 지난 넉 달도 채점하도록 연간 파일까지 이은 x로 잰다
         made = f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"
         past, today = rows(x, gfs, day)
-        predict(past, today, way, learn_ways.recent_error(ways, learn_ways.DEMAND[0], day, recent)).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
+        predict(past, today, way, learn_ways.recent_error(ways, learn_ways.DEMAND[0], day, x)).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name} · {way}")
     s = score(out, recent, collected.load_smp(args.store)["예측수요"])
     write_scores(out, s)
