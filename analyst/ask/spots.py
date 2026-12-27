@@ -1,9 +1,10 @@
 """「서울 어제 비 왔어?」 「제일 추운 곳은 어디야?」처럼 곳을 말한 지난 날씨. 기상청 지점 97곳의 하루 값으로 답한다.
 
-도 이름은 그 도의 지점들을 평균한다. 화면에는 최근 45일치만 있다(data.SPOT_DAYS).
+도 이름은 그 도의 지점들을 평균한다. 화면은 최근 45일치만 처음에 받고(data.SPOT_DAYS), 그보다 앞을 물으면 그 해의 파일을 더 받는다(during).
 """
 
 import re
+from datetime import date
 
 import pandas as pd
 
@@ -37,6 +38,17 @@ def too_small(rest):
 
 def no_small(small, ask):
     return f"「{small}」 날씨는 따로 없습니다. 기상청 관측 지점이 있는 시와 군까지만 답할 수 있습니다. 예: 「{ask}」"
+
+
+def during(data, a, b):
+    """a~b가 든 지점별 하루 날씨. 화면이 아직 안 받은 해가 있으면 live.Missing을 내어 받게 한다."""
+    if data.live is None or not data.spot_years or not len(data.spots):
+        return data.spots
+    from .data import unpack_spots
+    first = data.spots.index.get_level_values(0).min()
+    years = [y for y in data.spot_years if a.year <= y <= b.year and (a if y == a.year else date(y, 1, 1)) < first.date()]
+    old = [t for y in years if (d := data.live.get(f"ask/spots_{y}.json")) for t in [unpack_spots(d)] for t in [t[t.index.get_level_values(0) < first]] if len(t)]
+    return pd.concat([*old, data.spots]) if old else data.spots
 
 
 def short(name):
@@ -100,18 +112,24 @@ def value(d, col):
     return by_day.sum(min_count=1) if col == "강수" else by_day.mean()
 
 
+def mm(v):
+    return f"{v:,.0f}mm" if v >= 100 else f"{v:.1f}mm"
+
+
 def rained(d):
     """비 · 눈 한 문장."""
     days, spots = d.index.get_level_values(0).nunique(), d.index.get_level_values(1).nunique()
     wet = d[d["강수"] > 0]
-    deep = d["눈"].max()
+    deep = d["눈"].max() if d.index.get_level_values(0).min().date() >= SNOW_FROM else 0  # 자료가 있는 며칠만 보고 한 해의 눈을 말하지 않는다
     where = f" {short(d['눈'].idxmax()[1])}에" if deep > 0 and spots > 1 else ""
     snow = f"{where}는 눈이 {deep:.1f}cm까지 쌓여 있었습니다." if where else f" 눈은 {deep:.1f}cm까지 쌓여 있었습니다." if deep > 0 else ""
     if wet.empty:
         return "비나 눈은 오지 않았습니다." + snow
     if days > 1:
+        most = d["강수"].groupby(level=0).mean()
+        snow = f" 가장 많이 온 날은 {most.idxmax():%Y-%m-%d}({most.max():.1f}mm)입니다." + snow
         n = wet.index.get_level_values(0).nunique()
-        return f"비나 눈이 온 날은 {days}일 가운데 {n}일이고, 모두 합쳐 {value(d, '강수'):.1f}mm 왔습니다." + snow
+        return f"비나 눈이 온 날은 {days}일 가운데 {n}일이고, 모두 합쳐 {mm(value(d, '강수'))} 왔습니다." + snow
     if spots > 1:
         return f"{spots}개 지점 가운데 {wet.index.get_level_values(1).nunique()}곳에 비나 눈이 왔고, 평균 {value(d, '강수'):.1f}mm입니다." + snow
     return f"비나 눈이 {value(d, '강수'):.1f}mm 왔습니다." + snow
@@ -122,12 +140,30 @@ def warm(v):
     return "더웠던" if v >= 20 else "따뜻했던"
 
 
-def temps(d, name, when):
+def cool(v):
+    """한여름의 가장 낮은 기온을 「추웠다」고 하지 않는다."""
+    return "선선했던" if v >= 15 else "추웠던"
+
+
+def temps(d, name, when, ask=""):
+    """ask는 질문. 며칠을 묻되 가장 추웠던(더웠던) 날을 물었으면 그날부터 말한다."""
+    end = next((k for k in ("최저", "최고") if k in ask), "")
+    days = d[end or "기온"].groupby(level=0).mean()
+    if len(days) > 1 and re.search(words.MOST, ask) and re.search(rf"{COLD}|{HOT}", ask):
+        cold = end == "최저" or not end and re.search(COLD, ask)
+        at = days.idxmin() if cold else days.idxmax()
+        what = f"{end}기온이 가장 {'낮았던' if cold else '높았던'}" if end else f"가장 {cool(days.min()) if cold else warm(days.max())}"
+        return (f"{when} {name}에서 {what} 날은 {at:%Y-%m-%d}({days[at]:.1f}°C)입니다. " + ("" if end else "하루 평균기온으로 비교했습니다. ")
+                + f"이 기간의 평균기온은 {d['기온'].groupby(level=0).mean().mean():.1f}°C였습니다.")
     days = d["기온"].groupby(level=0).mean()
     if len(days) == 1:
         return f"{when} {name} 평균기온은 {value(d, '기온'):.1f}°C, 최저 {value(d, '최저'):.1f}°C, 최고 {value(d, '최고'):.1f}°C였습니다."
-    return (f"{when} {name} 평균기온은 {days.mean():.1f}°C였습니다. 가장 추웠던 날은 {days.idxmin():%Y-%m-%d}({days.min():.1f}°C), "
+    return (f"{when} {name} 평균기온은 {days.mean():.1f}°C였습니다. 가장 {cool(days.min())} 날은 {days.idxmin():%Y-%m-%d}({days.min():.1f}°C), "
             f"가장 {warm(days.max())} 날은 {days.idxmax():%Y-%m-%d}({days.max():.1f}°C)입니다.")
+
+
+SNOW_FROM = date(2026, 11, 1)  # 매일 수집을 시작한 때. 그 전의 시간자료에는 쌓인 눈을 받지 않았다
+NO_SNOW = "그때 눈이 얼마나 쌓였는지는 자료가 없습니다. 비와 눈을 합친 양은 답할 수 있습니다."
 
 
 def rank(question, d, when, wet):
@@ -136,6 +172,8 @@ def rank(question, d, when, wet):
     cold = not wet and (re.search(COLD, question) or not re.search(HOT, question))
     col = "눈" if snow else "강수" if wet else "최저" if "최저" in question else "최고" if "최고" in question else "기온"
     g = d[col].groupby(level=1)
+    if snow and d["눈"].isna().all() and d.index.get_level_values(0).max().date() < SNOW_FROM:
+        return NO_SNOW, None
     v = (g.max() if snow else g.sum() if wet else g.mean()).dropna().sort_values(ascending=bool(cold))
     unit = "cm" if snow else "mm" if wet else "°C"
     if v.empty or wet and v.iloc[0] <= 0:
@@ -148,9 +186,22 @@ def rank(question, d, when, wet):
     return text, {"꼴": "막대", "제목": what.replace("가장 ", "") + " 곳", "단위": unit, "x": [short(k) for k in top.index], "값": [{"이름": "지점", "y": [round(float(x), 1) for x in top]}]}
 
 
+def against(q, q_asked, ps, place, data, today, last, wet):
+    """한 곳의 두 때를 견준다. 비를 물었으면 비와 눈의 양을, 아니면 기온을."""
+    from .talk import ONLY_SNOW, colder, snow_only, wetter
+    years = [d.year for p in ps for d in p] or [last.year]
+    a = min(years) - (len(ps) < 2 and min(years) >= today.year)  # 지난 해를 말했으면 올해와, 올해를 말했으면 지난해와 견준다
+    t = during(data, date(a, 1, 1), last if len(ps) < 2 else max(d for p in ps for d in p))
+    w = t[t.index.isin(place[1], level=1)].groupby(level=0).mean()
+    if wet:
+        return wetter(q, ps, w, today, label(*place), ONLY_SNOW if snow_only(q_asked) else "")
+    return colder(q, ps, w, today, label(*place))
+
+
 def reply(question, data, today):
     from .planner import _periods, cannot
-    from .talk import AHEAD, NO_FORECAST, OTHER, RAIN, WEATHER, _ok, latest
+    from .talk import AHEAD, NO_FORECAST, OTHER, PAIR, RAIN, WEATHER, _ok, both_years, latest, rain_last
+    question = rain_last(question)
     wet = re.search(rf"{RAIN}|{ALONE}", question)
     if not (wet or re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도", question)) or re.search(OTHER.replace("|쓰|쓴|썼|써|쓸", ""), question):
         return None
@@ -161,12 +212,12 @@ def reply(question, data, today):
         return None
     if re.search(rf"{AHEAD}|(?:비|눈)\S*\s*(?:오나|올|와(?:요)?\s*(?:[?.!]|$))", rest):
         return {"됨": False, "답": NO_FORECAST}
-    if re.search(r"작년|지난해|재작년|평소|평년|예년", rest):
-        return {"됨": False, "답": "지역별 날씨는 최근 자료만 있어 지난해나 평년과 비교하지 못합니다. 전국 평균은 작년과 비교할 수 있습니다. 예: 「이번 겨울 작년보다 추워?」"}
+    if re.search(r"평소|평년|예년", rest):
+        return {"됨": False, "답": "평년 날씨 자료는 없습니다. 대신 작년 같은 때와는 비교할 수 있습니다. 예: 「서울 작년보다 추워?」"}
     days = data.spots.index.get_level_values(0)
-    first, last = days.min().date(), days.max().date()
-    hours = pd.Series(0.0, index=days.unique())
-    q = words.plain(re.sub(rf"{RAIN}|{WHERE}|따뜻\S*|따듯\S*|몇\s*도\S*|차이\S*|났\S*|쌓\S*|{ALONE}|(?<=\s)[왔온]\S*", " ", rest), today, hours, hours)
+    first, last = date(min(data.spot_years), 1, 1) if data.spot_years else days.min().date(), days.max().date()
+    hours = pd.Series(0.0, index=pd.date_range(first, last) if data.spot_years else days.unique())
+    q = words.plain(("날씨 " if wet else "") + re.sub(rf"{RAIN}|{WHERE}|따뜻\S*|따듯\S*|몇\s*도\S*|차이\S*|났\S*|쌓\S*|{ALONE}|(?<=\s)[왔온]\S*|며칠\S*|몇\s*일\S*", " ", rest), today, hours, hours)
     if cannot(q):
         small = too_small(rest)
         return {"됨": False, "답": no_small(small, f"어제 {said[0][0]} 날씨")} if said and small else None
@@ -174,11 +225,17 @@ def reply(question, data, today):
         ps = _periods(q, today, last)
     except ValueError:
         return None
-    a, b = ps[0] if ps else (last, last)
+    if len(said) == 1 and (len(ps) == 2 or re.search(PAIR, rest) and re.search(r"작년|지난해|재작년|\d년", rest) or both_years(rest)):
+        return against(q + (" 따뜻" if re.search("따뜻|따듯", rest) else ""), question, ps, said[0], data, today, last, wet)
+    asks_most = re.search(rf"{words.MOST}|제일|언제", rest)
+    a, b = ps[0] if ps else (last, last) if not (asks_most and re.search(r"날|언제", rest)) else (max(first, date(last.year, 1, 1)), last)
     a, b, lead = latest(a, min(b, max(a, today)), last, today)
-    at = data.spots[(days >= pd.Timestamp(a)) & (days <= pd.Timestamp(b))]
+    b = min(b, last) if a <= last else b
+    spots = during(data, a, b)
+    days = spots.index.get_level_values(0)
+    at = spots[(days >= pd.Timestamp(a)) & (days <= pd.Timestamp(b))]
     if at.empty:
-        return {"됨": False, "답": f"그때의 지역 날씨는 없습니다. 지역별 날씨는 {first}부터 {last}까지 있고, 그 사이에도 빠진 날이 있습니다."}
+        return {"됨": False, "답": f"그때의 지역 날씨는 없습니다. 지역별 날씨는 {first}부터 {last}까지 있습니다."}
     n = at.index.get_level_values(0).nunique()
     when = f"{a}~{b}" if n > 1 or a != b else f"{a}"
     few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {n}일로 계산했습니다." if n < (b - a).days + 1 else ""
@@ -189,6 +246,8 @@ def reply(question, data, today):
     if not said or where and len(said) == 1 and len(said[0][1]) > 1:
         d = at[at.index.isin(said[0][1], level=1)] if said else at
         text, chart = rank(rest, d, when + (f" {said[0][0]}에서" if said else "에"), wet)
+        if text == NO_SNOW:
+            return {"됨": False, "답": text}
         return _ok(lead + text + few, f"지역 날씨 {when}", 그래프=[chart] if chart else [], **more)
     got = [(k, at[at.index.isin(v, level=1)]) for k, v in said]
     got = [(k, d) for k, d in got if len(d)]
@@ -202,7 +261,7 @@ def reply(question, data, today):
         if abs(x - y) < .05:
             text = f"{when} 두 곳의 {'비와 눈의 양' if wet else col + '기온'}은 같았습니다." .replace("기온기온", "평균기온")
         else:
-            text = f"{when}에는 {k}{'이' if (ord(k[-1]) - 0xAC00) % 28 else '가'} {'비나 눈이 ' if wet else ''}{'가장' if len(v) > 2 else '더'} {'많이 왔' if wet else '추웠' if cold else '따뜻했'}습니다."
+            text = f"{when}에는 {k}{'이' if (ord(k[-1]) - 0xAC00) % 28 else '가'} {'비나 눈이 ' if wet else ''}{'가장' if len(v) > 2 else '더'} {'많이 왔' if wet else '추웠' if cold else '더웠' if y >= 20 else '따뜻했'}습니다."
         name = {"강수": "비와 눈의 양", "기온": "평균기온", "최저": "최저기온", "최고": "최고기온"}[col]
         text += f" {name}은 " + ", ".join(f"{k} {x:.1f}{unit}" for x, k in v) + "입니다."
         text += f" 차이는 {abs(round(x, 1) - round(y, 1)):.1f}{unit}입니다." if len(v) == 2 and abs(x - y) >= .05 else ""
@@ -212,7 +271,14 @@ def reply(question, data, today):
         many = d.index.get_level_values(1).nunique()
         name = k + (f"({many}개 지점 평균)" if many > 1 else "")
         rain = rained(d)
-        text = f"{when} {k}에 {rain} {temps(d, name, '').strip()}" if wet else f"{temps(d, name, when)} {rain}"
+        text = f"{when} {k}에 {rain} {temps(d, name, '').strip()}" if wet else f"{temps(d, name, when, rest)} {rain}"
+        if wet and n > 1 and asks_most and not re.search(r"며칠", rest) and d["강수"].max() > 0:
+            by = d["강수"].groupby(level=0).mean()
+            text = f"{when} {k}에 비나 눈이 가장 많이 온 날은 {by.idxmax():%Y-%m-%d}({by.max():.1f}mm)입니다. {re.sub(r' 가장 많이 온 날은 .*?입니다[.]', '', rain)}"
+        if wet and re.search(r"눈|적설", rest) and not re.search(r"(?<![가-힣])비", rest) and b < SNOW_FROM and d["강수"].max() > 0:
+            text += " 눈은 따로 재지 않아 비와 합친 양입니다."
+        if re.search(r"일조|햇[빛볕]", rest) and d["일조"].isna().all():
+            return {"됨": False, "답": f"그때 {k}의 햇빛이 난 시간은 자료가 없습니다. {SNOW_FROM}부터 답할 수 있습니다."}
         if re.search(r"일조|햇[빛볕]", rest):
             text = f"{when} {k}에 햇빛이 난 시간은 하루 {value(d, '일조'):.1f}시간{'꼴' if n > 1 else ''}입니다. {temps(d, name, '').strip()}"
         by = d["기온"].groupby(level=0).mean()

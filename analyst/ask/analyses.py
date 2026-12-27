@@ -145,7 +145,7 @@ def anomalies(data, a, b, **_):
     if _slice(x, a, b).dropna().empty:
         return None, [f"{a}~{b}에는 수요 자료가 없습니다."]
     d = anomaly.detect.classify(_years(x, a, b))
-    d = anomaly.detect.add_weather(d, day=data.weather)
+    d = anomaly.detect.add_weather(d, day=data.weather.dropna(subset=["일조"]))
     d = _slice(d, a, b)
     n = d["분류"].value_counts().to_dict()
     seg = anomaly.segments(d)
@@ -234,13 +234,14 @@ def weather_relation(data, a, b, **_):
     s = _slice(data.demand, a, b)
     day = s.groupby(s.index.normalize()).agg(["mean", "count"])
     day = day[(day["count"] == 24) & workdays(day.index)]["mean"]
-    j = pd.concat([day.rename("수요"), data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
+    j = pd.concat([day.rename("수요"), data.weather[["일조", "기온"]]], axis=1, join="inner").dropna(subset=["수요", "기온"])
+    seen = [("기온", "°C")] + ([("일조", "시간")] if j["일조"].notna().all() else [])  # 2024년은 기온만 있다
     if len(j) < 10:
         return None, [f"{a}~{b}에 수요와 날씨가 다 있는 평일(공휴일 제외)이 {len(j)}일뿐이라 상관계수를 계산하지 않았습니다(10일 이상 있어야 합니다)."]
     whole = int(workdays(pd.date_range(a, b)).sum())
     f = {"평일 수": int(len(j))} | ({"빠진 날": whole - len(j)} if len(j) < .9 * whole else {})
     lines = [f"**{a}~{b} 평일 {len(j)}일(공휴일 제외)의 하루 평균 수요와 날씨**", ""]
-    for c, unit in (("기온", "°C"), ("일조", "시간")):
+    for c, unit in seen:
         r = float(np.corrcoef(j[c], j["수요"])[0, 1])
         slope = float(np.polyfit(j[c], j["수요"], 1)[0])
         f[f"{c} 상관계수"] = round(r, 2)

@@ -51,10 +51,10 @@ onmessage = async e => {
   let r;
   try {
     r = JSON.parse(f.ask(e.data.q));
-    // 받는 것은 정해진 이름의 파일뿐이다. 동네를 물으면 그 시군구의 충전소 목록 하나를 받고, 적은 질문은 보내지 않는다
+    // 받는 것은 정해진 이름의 파일뿐이다. 지난 해의 지역 날씨(ask/)는 자료 자리에서, 나머지는 지금 값 자리에서 받는다. 동네를 물으면 그 시군구의 충전소 목록 하나를 받고, 적은 질문은 보내지 않는다
     for (let n = 0; r["받을 것"] && n < 12; n++) {
       const path = r["받을 것"];
-      f.give(path, await get(LIVE + path, "text").catch(() => ""));
+      f.give(path, await get((path.startsWith("ask/") ? DATA : LIVE) + path, "text").catch(() => ""));
       r = JSON.parse(f.again(e.data.q));
     }
     if (r["받을 것"]) throw new Error("지금 값을 다 받지 못함");

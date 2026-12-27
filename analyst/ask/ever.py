@@ -4,6 +4,7 @@
 """
 
 import re
+from datetime import date
 
 import pandas as pd
 
@@ -57,6 +58,21 @@ def _day(t, x, today):
     return f"{t.month}월 {t.day}일" if x.index[0].year == x.index[-1].year != today.year else f"{t:%Y-%m-%d}"
 
 
+def _spots(data, q, today):
+    """질문이 말한 때의 지점 날씨. 때를 말하지 않으면 있는 해를 모두 본다."""
+    from . import spots
+    from .planner import SCAN, _periods
+    if not data.spot_years:
+        return data.spots
+    first, last = date(min(data.spot_years), 1, 1), data.spots.index.get_level_values(0).max().date()
+    q = words.plain(q, today, *[pd.Series(0.0, pd.date_range(first, last))] * 2)
+    try:
+        ps = _periods(q, today, last) if SCAN.search(q) else []
+    except ValueError:
+        ps = []
+    return spots.during(data, min([a for a, _ in ps] or [first]), max([b for _, b in ps] or [last]))
+
+
 def degrees(q, data, today):
     """「서울 영하 10도 밑으로 떨어진 적 있어?」. 곳을 말하면 그곳의 하루 최저(최고)기온, 아니면 전국의 하루 평균기온으로 센다."""
     from . import spots
@@ -72,11 +88,12 @@ def degrees(q, data, today):
     said, rest = spots.find(q, names) if names else ([], q)
     if said:
         col = "최고" if over else "최저"
-        x = data.spots[data.spots.index.isin(said[0][1], level=1)][col].groupby(level=0).agg("max" if over else "min").dropna()
+        t = _spots(data, re.sub(DEGREE, " ", rest), today)
+        x = t[t.index.isin(said[0][1], level=1)][col].groupby(level=0).agg("max" if over else "min").dropna()
         what = f"{said[0][0]} {col}기온이"
     else:
         x, what = data.weather["기온"].dropna(), "전국의 하루 평균기온이"
-    rest = re.sub(rf"{DEGREE}|날씨|기온|온도", " ", rest)
+    rest = re.sub(rf"{DEGREE}|날씨|기온|온도|며칠\S*|몇\s*[일번]\S*", " ", rest)
     rest = re.sub(rf"(?:{OVER}|{UNDER}|내려)\S*|(?:적|때|날)(?:이|가|은|도)?\s*(?=있|없)|(?<!\S)(?:로|으로|가|이|까지)(?=\s)", " ", rest)
     rest = words.plain(rest, today, x, x) if len(x) and len(said) < 2 else "?"
     if x.empty or len(said) > 1 or cannot(rest):

@@ -1,7 +1,7 @@
 """분석으로 가기 전에 답할 것: 인사와 쓰는 법, 낱말 뜻, 지난 날씨. 아니면 None을 돌려준다."""
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -39,6 +39,8 @@ ENDS = r"최[저고]\s*(?:기온|온도)?|영하|영상|일교차"
 def outlook(question, data, today):
     """오늘부터 엿새 뒤까지의 평균기온. 곳을 말했으면 그곳, 아니면 전국. 앞날을 묻지 않았거나 예상이 없으면 None."""
     if not re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도|영하|일교차", question) or re.search(OTHER, question):
+        return None
+    if re.search(r"(?:작년|지난해|재작년)\s*(?:의\s*)?오늘(?!\s*(?:보다|대비))", question):  # 지난 해의 그날을 묻는 말이다
         return None
     t = data.outlook[data.outlook.index >= pd.Timestamp(today)] if len(data.outlook) else data.outlook
     q = words.spell(question)
@@ -81,8 +83,10 @@ def outlook(question, data, today):
     if asked and len(e):
         return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b)
     lead += "최저 · 최고기온 예상을 아직 받지 못해 하루 평균기온으로 답합니다. " if asked else ""
-    lead += "지역별로는 작년 자료가 없어 하루 전과 비교해 답합니다. " if place != "전국" and re.search(r"작년|지난해|평년|예년|평소", q) else ""
-    real = (data.weather["기온"] if place == "전국" else data.spots[data.spots.index.isin(said[0][1], level=1)]["기온"].groupby(level=0).mean()).dropna()
+    lead += "평년 기온 자료는 없어 하루 전과 비교해 답합니다. " if re.search(r"평년|예년|평소", q) else ""
+    old = place != "전국" and re.search(r"작년|지난해", q)  # 지난 해의 지역 날씨는 물었을 때만 받는다
+    near = spots.during(data, *[_last_year(d.index[0])] * 2) if old else data.spots
+    real = (data.weather["기온"] if place == "전국" else near[near.index.isin(said[0][1], level=1)]["기온"].groupby(level=0).mean()).dropna()
     known = pd.concat([real[real.index < t.index[0]].tail(1), t["기온"]])
     if len(d) == 1:
         day, v, wide = d.index[0], d["기온"].iloc[0], d["폭"].iloc[0]
@@ -139,6 +143,64 @@ def _last_year(day):
     return _year_back(day.date())
 
 
+def both_years(q):
+    """「작년이랑 올해 중에 언제가 더 더웠어?」. 기간을 읽는 쪽은 해만 말한 것을 하나만 돌려주므로 따로 본다."""
+    return bool(re.search(r"작년|지난해", q) and re.search(r"올해|금년", q))
+
+
+def snow_only(q):
+    return bool(re.search(r"(?<![가-힣])눈|적설", q)) and not re.search(r"(?<![가-힣])비(?!교)|강수|강우", q)
+
+
+def rain_last(q):
+    """「비가 작년보다 많이 왔어?」 → 「작년보다 비가 많이 왔어?」. 비와 왔다는 말이 붙어 있어야 알아듣는다."""
+    return re.sub(r"(?<![가-힣])((?:비|눈)[가이는은도]?)\s+((?:(?:작년|지난해|재작년|올해|금년)\S*\s+)+)", r"\2\1 ", q)
+
+
+NO_WEEKEND = "날씨는 평일이나 주말만 골라 비교하지 못합니다. 예: 「12월 작년보다 추웠어?」"
+ONLY_SNOW = "눈만 따로 잰 자료가 없어 비와 합친 양으로 답합니다. "
+
+
+def wetter(q, ps, w, today, place="전국", lead=""):
+    """두 때의 비와 눈의 양을 견준다. 한쪽만 말했으면 한 해 전의 같은 날들과. 두 쪽 다 자료가 있는 날만 더한다."""
+    from .planner import _year_back
+    w = w["강수"].dropna()
+    last = w.index.max().date()
+    if re.search(r"평일|주말", q):
+        return {"됨": False, "답": NO_WEEKEND}
+    if len(ps) > 2:
+        return {"됨": False, "답": "언제와 언제를 비교할지 알아듣지 못했습니다. 예: 「올해 비가 작년보다 많이 왔어?」"}
+    if len(ps) == 2:
+        (a, b), (a2, b2) = ps
+    else:
+        a, b = ps[0] if ps else (date(today.year, 1, 1), last)
+        if a.year < today.year:  # 「작년보다 비 많이 왔어?」는 올해와 작년을 묻는 말이다
+            a, b = (_forward(d, today.year - a.year) for d in (a, b))
+        a, b, late = latest(a, b, last, today)
+        lead += late
+        a2, b2 = _year_back(a), _year_back(b)
+    if a.year != a2.year and max(b, b2) > last:  # 아직 안 끝난 해는 두 해 모두 오늘까지의 같은 날짜로
+        end = last
+        b, b2 = (end, _forward(end, b2.year - b.year)) if b > b2 else (_forward(end, b.year - b2.year), end)
+    one, two = w[str(a):str(b)], w[str(a2):str(b2)]
+    if last < max(a, a2) <= today:
+        return {"됨": False, "답": "오늘 비가 얼마나 왔는지는 내일 오전에 들어와 아직 비교하지 못합니다. 앞으로의 비는 「내일 비 와?」처럼 물어보세요."}
+    if one.empty or two.empty:
+        return {"됨": False, "답": f"두 기간 가운데 비와 눈 자료가 없는 쪽이 있어 비교하지 못합니다. 자료는 {w.index.min():%Y-%m-%d}부터 {last}까지 있습니다."}
+    x, y = one.sum(), two.sum()
+    span = lambda p, q: f"{p}" + (f"~{q}" if p != q else "")  # noqa: E731
+    more = "비슷하게" if abs(x - y) < max(.5, .03 * max(x, y)) else "더 많이" if x > y else "더 적게"
+    where = "" if place == "전국" else f" {place}에"
+    text = (f"{span(a, b)}{where} 비나 눈은 {span(a2, b2)}{'과' if more == '비슷하게' else '보다'} {more} 왔습니다. {place + ' 평균으로 ' if place == '전국' else ''}각각 {spots.mm(x)}와 {spots.mm(y)}입니다."
+            + ("" if len(one) == len(two) == 1 else f" 비나 눈이 온 날은 {int((one > (1 if place == '전국' else 0)).sum())}일과 {int((two > (1 if place == '전국' else 0)).sum())}일{'(전국 평균 1mm가 넘은 날)' if place == '전국' else ''}입니다."))
+    text += f" 자료가 있는 {len(one)}일과 {len(two)}일로 계산했습니다." if abs(len(one) - len(two)) > 1 or len(one) < (b - a).days + 1 else ""
+    return _ok(lead + text, f"비 · 눈 비교 {span(a, b)}, {span(a2, b2)}", ["올해 비 가장 많이 온 날은?"], 메모=["출처: 기상청 종관기상관측(ASOS). 눈은 녹인 물의 양으로 재어 함께 더합니다"])
+
+
+def _forward(d, years):
+    return d.replace(year=d.year + years, day=min(d.day, 28) if d.month == 2 else d.day)
+
+
 def _ok(text, read, asks=(), **more):
     return {"됨": True, "답": text, "읽은 뜻": read, "메모": [], "줄": [], "그래프": [], "예시": list(asks)} | more
 
@@ -150,18 +212,19 @@ def latest(a, b, last, today):
     return a, b, ""
 
 
-RAIN = r"(?<![가-힣])(?:비|눈)(?:가|이|는|은|도)?\s*(?:많이\s*|제일\s*많이\s*)?(?:(?:오|온|올|왔|내리|내린|내렸|쌓)[가-힣]*|와(?:요)?(?=\s*(?:[?.!]|$)))|강수량?|강우량?|적설량?"
+RAIN = r"(?<![가-힣])(?:비|눈)(?:가|이|는|은|도)?\s*(?:(?:(?:더|제일|가장|얼마나)\s*)*많이\s*|얼마나\s*|더\s*)?(?:(?:오|온|올|왔|내리|내린|내렸|쌓)[가-힣]*|와(?:요)?(?=\s*(?:[?.!]|$)))|강수량?|강우량?|적설량?"
 
 
 def rain(question, data, today):
     """비 · 눈이 온 곳과 양. 전기와 엮은 질문이거나 비를 묻지 않았으면 None."""
     from .planner import _periods, cannot, winters
+    question = rain_last(question)
     if not re.search(RAIN, question) or re.search(OTHER.replace("|쓰|쓴|썼|써|쓸", ""), question):
         return None
     if re.search(rf"{AHEAD}|(?:비|눈)\S*\s*(?:오나|올|와(?:요)?\s*(?:[?.!]|$))", question):
         return {"됨": False, "답": NO_FORECAST}
     w = data.weather.dropna(subset=["강수"]) if "강수" in data.weather else data.weather[:0]
-    q = words.plain(re.sub(RAIN, " ", question), today, w["기온"], w["기온"])
+    q = words.plain("날씨 " + re.sub(RAIN, " ", question), today, w["기온"], w["기온"])
     if w.empty or cannot(re.sub(r"며칠\S*|몇\s*일\S*", " ", q)):
         return None
     last = w.index.max().date()
@@ -169,8 +232,11 @@ def rain(question, data, today):
         ps = winters(_periods(q, today, last), w, today)
     except ValueError:
         return None
+    if len(ps) == 2 or re.search(PAIR, question) and re.search(r"작년|지난해|재작년|\d년", question) or both_years(question):
+        return wetter(q, ps, w, today, lead=ONLY_SNOW if snow_only(question) else "")
     a, b = ps[0] if ps else (last, last) if not re.search(rf"{words.MOST}|날", question) else (w.index.min().date(), last)
     a, b, lead = latest(a, b, last, today)
+    b = min(b, last) if a <= last else b
     d = w[str(a):str(b)]
     if d.empty:
         return {"됨": False, "답": f"그때의 비와 눈 기록은 {'아직 ' if a > last else ''}없습니다. 비와 눈 기록은 {w.index.min():%Y-%m-%d}부터 {last}까지 있습니다."}
@@ -180,11 +246,30 @@ def rain(question, data, today):
         lead = left_out(["비교"]) + lead
     top = d["비온곳"].idxmax()
     r = d.loc[top]
-    snow = lambda r: f" 눈이 쌓여 있던 곳은 {int(r['눈쌓인곳'])}곳입니다." if r["눈쌓인곳"] else " 눈이 쌓인 곳은 없었습니다." if "눈" in question else ""  # noqa: E731
+    snow = lambda r: f" 눈이 쌓여 있던 곳은 {int(r['눈쌓인곳'])}곳입니다." if r["눈쌓인곳"] > 0 else " 눈이 얼마나 쌓였는지는 자료가 없습니다." if "눈" in question and pd.isna(r["눈쌓인곳"]) else " 눈이 쌓인 곳은 없었습니다." if "눈" in question else ""  # noqa: E731
     if len(d) == 1:
         head = ("비나 눈이 온 곳이 없었습니다." if not r["비온곳"] else
                 f"전국 {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 비나 눈이 왔습니다. 평균 {r['강수']:.1f}mm입니다.")
         return _ok(f"{lead}{top:%Y-%m-%d}에는 {head}{snow(r)}", f"비 · 눈 {top:%Y-%m-%d}", ["어제 날씨 어땠어?"], **credit)
+    if snow_only(question):
+        lead += ONLY_SNOW
+    if re.search(rf"많이|{words.MOST}|얼마나|강수|강우", question):
+        big = d["강수"].idxmax()
+        amount = f"{a}~{b}에 비나 눈은 전국 평균으로 모두 {d['강수'].sum():,.0f}mm 왔습니다."
+        most = f"가장 많이 온 날은 {big:%Y-%m-%d}입니다. 전국 {int(d.at[big, '곳'])}개 지점 평균 {d.at[big, '강수']:.1f}mm였습니다."
+        first = re.search(rf"{words.MOST}|언제|날", question)
+        text = f"{a}~{b}에 비나 눈이 {most} {amount}" if first else f"{amount} {most}"
+        text += f" 절반이 넘는 곳에 비나 눈이 온 날은 {int((d['비온곳'] >= d['곳'] / 2).sum())}일입니다."
+        text += f" 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""
+        month = d["강수"].groupby(d.index.to_period("M")).sum()
+        chart = ({"꼴": "막대", "제목": "달마다 비와 눈의 양", "단위": "mm", "x": [f"{m.year}-{m.month:02d}" for m in month.index], "값": [{"이름": "전국 평균", "y": [round(float(v), 1) for v in month]}]} if len(month) > 2 else
+                 {"꼴": "막대", "제목": "날마다 비와 눈의 양", "단위": "mm", "x": [f"{t:%m-%d}" for t in d.index], "값": [{"이름": "전국 평균", "y": [round(float(v), 1) for v in d["강수"]]}]})
+        return _ok(lead + text, f"비 · 눈 {a}~{b}", ["어제 날씨 어땠어?"], 그래프=[chart], **credit)
+    if re.search(r"며칠|몇\s*일", question):
+        n = int((d["비온곳"] >= d["곳"] / 2).sum())
+        text = (f"{a}~{b}에 전국 지점의 절반이 넘는 곳에 비나 눈이 온 날은 {n}일입니다. 지역마다 비가 온 날수는 다릅니다. 예를 들어 「올해 서울에 며칠이나 비 왔어?」처럼 물어보세요."
+                + (f" 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""))
+        return _ok(text, f"비 · 눈 {a}~{b}", ["올해 비 가장 많이 온 날은?"], **credit)
     many = int((d["비온곳"] >= d["곳"] / 2).sum())
     text = (f"{a}~{b}에 비나 눈이 가장 널리 온 날은 {top:%Y-%m-%d}입니다. {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔고, 평균 {r['강수']:.1f}mm였습니다. "
             f"절반이 넘는 곳에 비나 눈이 온 날은 {many}일입니다.")
@@ -197,7 +282,7 @@ def rain(question, data, today):
 def weather(question, data, today):
     """지난 날씨. 전기와 엮은 질문이면 None."""
     from .planner import _periods, cannot, winters
-    if not re.search(WEATHER, question) or re.search(OTHER, question):
+    if not re.search(rf"{WEATHER}|따뜻|따듯", question) or re.search(OTHER, question):
         return None
     if re.search(AHEAD, question):
         return {"됨": False, "답": NO_FORECAST}
@@ -205,6 +290,8 @@ def weather(question, data, today):
     if w.empty:
         return None
     hours = w["기온"].copy()
+    mild = re.search(r"따뜻|따듯", question)
+    question = re.sub(r"(?:더\s*)?(?:따뜻|따듯)\S*", " 날씨 ", question)
     q = words.plain(question, today, hours, hours)
     if cannot(q):
         return None
@@ -215,13 +302,14 @@ def weather(question, data, today):
         return None
     if re.search(r"평소|평년|예년|보통", question):
         return {"됨": False, "답": "평년 기온 자료는 없습니다. 대신 작년 같은 때와는 비교할 수 있습니다. 예: 「이번 겨울 작년보다 추워?」"}
-    if re.search(PAIR, question) or len(ps) > 1:
-        return colder(q, ps, w, today)
+    if re.search(PAIR, question) or len(ps) > 1 or both_years(question):
+        return colder(q + (" 따뜻" if mild else ""), ps, w, today)
     a, b = ps[0] if ps else (last, last)
     a, b, lead = latest(a, b, last, today)
+    b = min(b, last) if a <= last else b
     d = w[str(a):str(b)]
     if d.empty:
-        return {"됨": False, "답": f"그날의 날씨는 아직 없습니다. 가장 최근은 {last.month}월 {last.day}일입니다."}
+        return {"됨": False, "답": f"그때의 날씨 자료는 없습니다. {w.index.min():%Y-%m-%d}부터 있습니다." if b < w.index.min().date() else f"그날의 날씨는 아직 없습니다. 가장 최근은 {last.month}월 {last.day}일입니다."}
     read = f"날씨 {a}" + (f"~{b}" if a != b else "")
     credit = {"메모": ["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점 평균"]}
     if len(d) == 1:
@@ -240,28 +328,37 @@ def weather(question, data, today):
         return _ok(lead + text, read, ["추운 날 전기를 더 써?", *PLACE_ASKS[:1]], **credit)
     cold, hot = d["기온"].idxmin(), d["기온"].idxmax()
     few = f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""
-    ends = [f"가장 추웠던 날은 {cold:%Y-%m-%d}({d['기온'].min():.1f}°C)입니다.", f"가장 {spots.warm(d['기온'].max())} 날은 {hot:%Y-%m-%d}({d['기온'].max():.1f}°C)입니다."]
+    ends = [f"가장 {spots.cool(d['기온'].min())} 날은 {cold:%Y-%m-%d}({d['기온'].min():.1f}°C)입니다.", f"가장 {spots.warm(d['기온'].max())} 날은 {hot:%Y-%m-%d}({d['기온'].max():.1f}°C)입니다."]
     mean = f"{a}~{b} 전국 평균기온은 {d['기온'].mean():.1f}°C였습니다."
     if len(d) < .8 * ((b - a).days + 1):  # 보름치 자료로 「2026년 평균」이나 「올해 가장 추웠던 날」이라고 하면 틀린 말이 된다
         got = f"자료가 있는 {len(d)}일"
         ends = [f"{got} 가운데 {x}" if re.search(words.MOST, question) else x for x in ends]
         mean = f"{got}의 전국 평균기온은 {d['기온'].mean():.1f}°C였습니다."
         few = f" {d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d} 가운데 {len(d)}일의 자료만 있어, 빠진 날까지 보면 달라질 수 있습니다."
-    if re.search(words.MOST, question):
+    end = next((k for k in ("최저", "최고") if k in question), "")
+    if end and end in d and d[end].notna().sum() >= .8 * len(d):
+        cold = end == "최저"
+        at = d[end].idxmin() if cold else d[end].idxmax()
+        text = (f"{a}~{b}에 전국 {end}기온이 가장 {'낮았던' if cold else '높았던'} 날은 {at:%Y-%m-%d}({d.at[at, end]:.1f}°C)입니다. 전국 지점의 하루 {end}기온을 평균한 값이라 "
+                f"한 지역만 보면 더 {'낮은' if cold else '높은'} 날도 있습니다. {mean}")
+        end = "쓴 칸"
+    elif re.search(words.MOST, question):
         if re.search(r"더[워운웠울]|덥|높|최고", question):
             ends.reverse()
         text = f"{ends[0]} {mean.replace('자료가 있는', '그')}"
     else:
         text = f"{mean} {ends[0]} {ends[1]}"
-    if re.search(r"최저|최고", question):
+    if end in ("최저", "최고"):
         few = " 하루 평균기온으로 비교했습니다." + few
     chart = {"꼴": "선", "제목": "하루 평균기온", "단위": "°C", "x": [f"{t:%Y-%m-%d}" for t in d.index], "값": [{"이름": "기온", "y": [round(float(v), 1) for v in d["기온"]]}]}
     return _ok(text + few, read, ["추운 날 전기를 더 써?"], 그래프=[chart], **credit)
 
 
-def colder(q, ps, w, today):
+def colder(q, ps, w, today, place="전국"):
     """두 때의 기온을 견준다. 한쪽만 말했으면 한 해 전(지난해를 말했으면 올해)의 같은 날들과 견준다."""
     from .planner import _year_back
+    if re.search(r"평일|주말", q):
+        return {"됨": False, "답": NO_WEEKEND}
     if len(ps) > 2 or not ps and not re.search(r"작년|지난해|20\d\d년", q):
         return {"됨": False, "답": "언제와 언제를 비교할지 알아듣지 못했습니다. 예: 「이번 겨울 작년보다 추워?」"}
     if len(ps) == 2:
@@ -269,7 +366,7 @@ def colder(q, ps, w, today):
         same = False
     else:
         last = w.index.max().date()
-        a, b = ps[0] if ps and (ps[0][1] - ps[0][0]).days < 200 else (last - timedelta(days=13), last)
+        a, b = ps[0] if ps and (ps[0][1] - ps[0][0]).days < 200 else (date(today.year, 1, 1) if re.search(r"올해|금년", q) else last - timedelta(days=13), last)
         if a.year < today.year:
             gap = today.year - a.year if b.year > a.year else 1  # 겨울은 두 해에 걸친다. 지난 어느 겨울이든 올겨울과 견준다
             a, b = (d.replace(year=d.year + gap, day=min(d.day, 28) if d.month == 2 else d.day) for d in (a, b))
@@ -281,7 +378,9 @@ def colder(q, ps, w, today):
     if one.empty or two.empty:
         return {"됨": False, "답": f"두 기간 가운데 날씨 자료가 없는 쪽이 있어 비교하지 못합니다. 올해 날씨는 {(w[w.index.year == today.year].index.min()):%Y-%m-%d}부터 있습니다." if (w.index.year == today.year).any() else "올해 날씨 자료가 아직 없습니다."}
     gap = one.mean() - two.mean()
-    if re.search(r"더[위워운웠울]|덥", q):
+    if re.search(r"따뜻", q):
+        word = "따뜻했" if gap > 0 else "덜 따뜻했"
+    elif re.search(r"더[위워운웠울]|덥", q):
         word = "더웠" if gap > 0 else "덜 더웠"
     elif re.search(r"추[위워운웠울]|춥", q):
         word = "추웠" if gap < 0 else "덜 추웠"
@@ -290,7 +389,7 @@ def colder(q, ps, w, today):
     span = lambda s: f"{s.index[0]:%Y-%m-%d}" + (f"~{s.index[-1]:%Y-%m-%d}" if len(s) > 1 else "")  # noqa: E731
     then = "작년 같은 " + ("날들" if len(one) > 1 else "날") if same and one.index[0].year == today.year else span(two)
     how = "과 비슷했" if abs(gap) < .3 else f"보다 평균 {abs(gap):.1f}°C {word}"
-    text = f"{span(one)}은 {then}{how}습니다. 전국 평균기온은 각각 {one.mean():.1f}°C와 {two.mean():.1f}°C입니다."
+    text = f"{span(one)}{' ' + spots.un(re.sub(r'[(].*', '', place)) if place != '전국' else '은'} {then}{how}습니다. {place} 평균기온은 각각 {one.mean():.1f}°C와 {two.mean():.1f}°C입니다."
     if same and len(one) > 1:
         text += f" 두 해 모두 자료가 있는 {len(one)}일만 비교했습니다."
     elif not same and max(len(one), len(two)) > 1:

@@ -70,8 +70,8 @@ def chart(st, f, data):
         s = _slice(data.demand, a, b)
         d = s.groupby(s.index.normalize()).agg(["mean", "count"])
         d = d[(d["count"] == 24) & workdays(d.index)]["mean"].rename("수요")
-        j = pd.concat([d, data.weather[["일조", "기온"]]], axis=1, join="inner").dropna()
-        c = "일조" if abs(f["일조 상관계수"]) > abs(f["기온 상관계수"]) else "기온"
+        j = pd.concat([d, data.weather[["일조", "기온"]]], axis=1, join="inner").dropna(subset=["수요", "기온"])
+        c = "일조" if abs(f.get("일조 상관계수", 0)) > abs(f["기온 상관계수"]) else "기온"
         return {"꼴": "점", "제목": f"평일(공휴일 제외) 하루 평균 수요와 {'일조시간' if c == '일조' else '평균기온'}", "단위": "MW",
                 "x단위": "시간" if c == "일조" else "°C", "x": _vals(j[c], 1), "값": [{"이름": "하루", "y": _vals(j["수요"])}],
                 "이름표": [f"{t:%Y-%m-%d}" for t in j.index]}

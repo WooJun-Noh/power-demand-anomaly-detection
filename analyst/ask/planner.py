@@ -399,6 +399,10 @@ class RulePlanner:
                 if len(_weekdays(data, *season)) >= 10:
                     ps = [season]
                     break
+        elif kind == "날씨관계" and (ps[0][1] - ps[0][0]).days >= 300 and (m := re.search(r"(더[워운웠울]|덥)|추[워운웠울]|춥", q)):  # 한 해를 통째로 보면 여름과 겨울이 서로 지운다
+            y = ps[0][0].year
+            season = (date(y, 6, 1), date(y, 8, 31)) if m[1] else (date(y, 1, 1), _month_range(y, 2)[1])
+            ps = [season] if len(_weekdays(data, *season)) >= 10 else ps
         (a, b) = ps[0]
         if kind == "요약" and a == b == today and re.search(r"쓸(?!모)", q) and len(data.model) and data.model.index.max().date() == today:
             kind = "예측"

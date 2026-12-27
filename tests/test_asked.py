@@ -1,13 +1,15 @@
 """공개 화면을 써 보며 물은 것과 다르게 답한 질문들. 고친 뒤 다시 어긋나지 않게 둔다."""
 
 import json
+import tempfile
 import unittest
 from dataclasses import replace
 from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 
-from analyst.ask import analyses, data, money, planner, spots, web, words
+from analyst.ask import analyses, data, live, money, past, planner, spots, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -288,6 +290,50 @@ class AskedTest(unittest.TestCase):
         self.assertEqual("태양광이 원자력보다 많았던 때가 있습니다.", say("태양광이 원전보다 많을 때도 있어?")["한줄"])
         self.assertIn("원자력이 태양광보다 적었던 때가 있습니다", say("태양광보다 원전이 적은 날도 있어?")["한줄"])
         self.assertFalse(say("전기요금 10만원 넘은 적 있어?")["됨"])
+
+    def test_weather_of_past_years(self):
+        """지난 해의 날씨. 시간자료를 하루로 모으고, 화면은 지난 해의 지역 날씨를 물을 때만 받는다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "history").mkdir()
+            for y, base in ((2025, 10.0), (2026, 12.0)):
+                hours = pd.date_range(f"{y}-01-01", f"{y}-12-24 23:00", freq="h", name="시각")
+                ta = pd.DataFrame({"108": base, "159": base + 4}, index=hours)
+                ta.loc[f"{y}-01-20", "108"] = -15.0
+                ta.loc[f"{y}-03-03 05:00":f"{y}-03-03 23:00", "108"] = None  # 다섯 시간뿐인 날은 쓰지 않는다
+                rn = pd.DataFrame({"108": float("nan"), "159": float("nan")}, index=hours)
+                rn.loc[f"{y}-07-10 03:00", "108"], rn.loc[f"{y}-07-11 03:00", ["108", "159"]] = y - 1965.0, 5.0
+                for k, t in (("기온", ta), ("강수", rn)):
+                    t.to_csv(Path(tmp) / "history" / f"asos_{y}_{k}.csv.gz")
+            got = data.load_collected(tmp)
+            past.write_years(got.spots, tmp)
+            files = {f"ask/{f.name}": f.read_text(encoding="utf-8") for f in Path(tmp).glob("spots_*.json")}
+        self.assertNotIn((pd.Timestamp("2026-03-03"), "서울"), got.spots.index)
+        self.assertEqual(got.weather.loc["2026-07-11", ["강수", "비온곳", "곳"]].tolist(), [5.0, 2.0, 2.0])
+        d = data.unpack(json.loads(json.dumps(data.pack(got))))
+        self.assertEqual(d.spot_years, [2025, 2026])
+        self.assertEqual(d.spots.index.get_level_values(0).nunique(), data.SPOT_DAYS)
+        d.live, asked = live.Files(), []
+
+        def say(q):
+            while True:
+                try:
+                    return web.reply(q, d, date(2026, 12, 25))
+                except live.Missing as need:
+                    asked.append(need.args[0])
+                    d.live.put(need.args[0], files[need.args[0]])
+        self.assertIn("어제 서울 평균기온은 12.0°C", say("어제 서울 날씨")["한줄"])
+        self.assertEqual(asked, [])  # 최근 것만 물으면 더 받지 않는다
+        self.assertIn("서울에서 가장 추웠던 날은 1월 20일(-15.0°C)", say("올해 서울 제일 추웠던 날은?")["한줄"])
+        self.assertEqual(asked, ["ask/spots_2026.json"])
+        self.assertIn("비나 눈이 가장 많이 온 날은 7월 10일", say("올해 비 가장 많이 온 날은?")["한줄"])
+        self.assertIn("2.0°C 더웠습니다", say("서울 여름 작년보다 더웠어?")["한줄"])
+        self.assertIn("2.0°C 따뜻했습니다", say("올봄 작년보다 따뜻했어?")["한줄"])
+        self.assertIn("각각 66.0mm와 65.0mm", say("올해 비가 서울에 작년보다 많이 왔어?")["답"])
+        self.assertIn("31일 가운데 2일", say("서울 7월에 며칠이나 비 왔어?")["한줄"])
+        self.assertIn("눈만 따로 잰 자료가 없어", say("작년 7월에 눈 많이 왔어?")["알림"])
+        self.assertFalse(say("작년에 눈 제일 많이 쌓인 곳은?")["됨"])
+        self.assertIn("2025년 12월 24일 서울", say("작년 12월 24일 서울 날씨")["한줄"])
+        self.assertIn("2025년 1월 1일부터", say("2023년 여름 더웠어?")["답"])
 
     def test_below_zero_and_the_hottest_day(self):
         d = replace(self.data)
