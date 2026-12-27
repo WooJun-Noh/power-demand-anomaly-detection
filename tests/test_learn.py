@@ -96,6 +96,17 @@ class Learn(unittest.TestCase):
             self.assertEqual(learn.turn(folder, plain + 1, 50, "2026-12-28", "그대로"), learn_ways.LAST)
             self.assertEqual(learn.summary(tmp, "2026-12-28")["기온"]["되짚은 날"], 21)
 
+    def test_each_fix_uses_its_own_errors(self):
+        """「신경망만 쓰고 고치기」는 신경망의 지난 오차로, 「고치기」는 두 모델 평균의 지난 오차로 고친다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for d in DAYS[:8]:
+                t = pd.date_range(d, periods=24, freq="h", name="시각")
+                pd.DataFrame({"두 모델 평균": 100.0, learn_ways.NET: 80.0}, index=t).to_csv(Path(tmp) / f"{d:%Y-%m-%d}.csv")
+            real = pd.Series(100.0, pd.date_range(DAYS[0], periods=24 * 8, freq="h"))
+            e = learn_ways.demand_errors(Path(tmp), DAYS[8], real)
+        self.assertAlmostEqual(learn_ways.level(e[learn_ways.LAST]), 0)
+        self.assertAlmostEqual(learn_ways.level(e[learn_ways.NET_LAST]), .125)  # 25% 낮았으니 그 절반만 올린다
+
     def test_demand_starts_with_past_months(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "learn" / "수요"
@@ -106,6 +117,7 @@ class Learn(unittest.TestCase):
             self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW)
             self.assertIn(",1\n", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
             self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-26")
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
             for f in folder.glob("20*.csv"):
                 f.unlink()
             learn_ways.begin_demand(folder)

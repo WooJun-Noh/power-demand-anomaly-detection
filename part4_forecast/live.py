@@ -71,7 +71,7 @@ def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
     return table[:day - pd.Timedelta(hours=1)].dropna(), today
 
 
-def predict(past: pd.DataFrame, today: pd.DataFrame, way: str = learn_ways.DEMAND[0], errors=pd.DataFrame()) -> pd.DataFrame:
+def predict(past: pd.DataFrame, today: pd.DataFrame, way: str = learn_ways.DEMAND[0], errors=None) -> pd.DataFrame:
     """rows()의 결과로 낸 24시간 예측과 범위. way는 지금 쓰는 방법(learn.py가 고른다)."""
     model = learn_ways.demand(past, today, [way], errors)[way]
     width = error_range.spread(today.index, error_range.load())
@@ -136,7 +136,7 @@ def main():
         way = learn.turn(ways, x, MIN_SCORED, day, learn_ways.DEMAND_FIRST)  # 다시 계산해 넣은 지난 넉 달도 채점하도록 연간 파일까지 이은 x로 잰다
         made = f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"
         past, today = rows(x, gfs, day)
-        predict(past, today, way, learn_ways.recent_error(ways, learn_ways.DEMAND[0], day, x)).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
+        predict(past, today, way, learn_ways.demand_errors(ways, day, x)).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name} · {way}")
     s = score(out, recent, collected.load_smp(args.store)["예측수요"])
     write_scores(out, s)

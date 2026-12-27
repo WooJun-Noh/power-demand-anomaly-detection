@@ -50,11 +50,12 @@ def main():
     tree, net, tree18, net18 = (pd.concat(got[i * n:(i + 1) * n]) for i in range(4))
     out = pd.DataFrame({"두 모델 평균": (tree + net) / 2, "신경망만": net, "최근 1년 반만 배우기": (tree18 + net18) / 2})
     real = x.reindex(out.index)
-    both = pd.DataFrame({"실제": real, "예측": out["두 모델 평균"]}).dropna()
-    daily = both.groupby(both.index.normalize()).agg(["sum", "count"])
-    miss = (daily["실제", "sum"] / daily["예측", "sum"] - 1)[daily["실제", "count"] >= live.MIN_SCORED].to_frame("하루")
-    more = {d: 1 + learn_ways.level(miss[miss.index < d]) for d in days}
-    out[learn_ways.LAST] = out["두 모델 평균"] * out.index.normalize().map(more)
+    for way, base in learn_ways.FIXED.items():
+        both = pd.DataFrame({"실제": real, "예측": out[base]}).dropna()
+        daily = both.groupby(both.index.normalize()).agg(["sum", "count"])
+        miss = (daily["실제", "sum"] / daily["예측", "sum"] - 1)[daily["실제", "count"] >= live.MIN_SCORED].to_frame("하루")
+        more = {d: 1 + learn_ways.level(miss[miss.index < d]) for d in days}
+        out[way] = out[base] * out.index.normalize().map(more)
     out[FIRST:].round(0).astype(int).to_csv(PATH, index_label="시각", encoding="utf-8")
     print(out[FIRST:].sub(real, axis=0).abs().mean().round(0).to_string())
 
