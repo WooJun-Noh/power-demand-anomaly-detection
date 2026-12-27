@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from analyst.ask import data, web
-from part4_forecast import outlook
+from part4_forecast import outlook, spots_ahead
 from tests.test_ask_page import TODAY, full
 
 TEMPS = [f"기온_{h:02d}" for h in range(0, 24, 3)]
@@ -42,13 +42,57 @@ class OutlookTest(unittest.TestCase):
             self.assertTrue(say(q)["한줄"].startswith("내일 전국 평균기온은 -1.0°C쯤"), q)
             self.assertIn("오늘(2.0°C)보다 3.0°C 낮습니다", say(q)["답"], q)
         self.assertTrue(say("오늘 추워?")["한줄"].startswith("오늘 전국 평균기온은 2.0°C쯤"))
-        self.assertIn("서울 예보는 따로 없어", say("서울 내일 추워?")["알림"])
+        d.spots_ahead = pd.DataFrame()
+        self.assertIn("서울 예보를 아직 받지 못해 전국 평균으로", say("서울 내일 추워?")["알림"])
         self.assertIn("가장 추울 날은 내일(-1.0°C)", say("날씨 예보")["답"])
         self.assertIn("그 뒤는 아직 예상이 없습니다", say("다음 주 추워?")["답"])
         for q in ("내일 비 와?", "열흘 뒤 날씨", "내일 비트코인 날씨"):
             self.assertFalse(say(q)["됨"], q)
         self.assertFalse(say("내일 추워?", TODAY + timedelta(days=30))["됨"])  # 묵은 예보로 답하지 않는다
         self.assertIn("12월 24일", web.human(say("12월 24일 날씨")["답"], date(2026, 12, 26)))
+
+    def test_places(self):
+        """곳을 말한 앞날의 기온. 자료를 화면이 받는 파일을 거친 값으로 바꿔 묻는다."""
+        d = full()
+        got = data.unpack(data.pack(d))
+        d.spots_ahead, d.spots_width = got.spots_ahead, got.spots_width
+        say = lambda q: web.reply(q, d, TODAY)  # noqa: E731
+        for q in ("내일 서울 추워?", "서울 내일 날씨 알려줘", "내일 서울 몇 도야?"):
+            self.assertTrue(say(q)["한줄"].startswith("내일 서울 평균기온은 -3.0°C쯤"), q)
+        self.assertIn("오늘(0.0°C)보다 3.0°C 낮습니다", say("내일 서울 추워?")["답"])
+        self.assertIn("어제(1.0°C)보다 4.0°C 낮습니다", say("내일 서울 어제보다 추워?")["답"])
+        self.assertIn("1월 1일 서울 평균기온은 2.0°C쯤", say("서울 새해 첫날 날씨")["답"])
+        self.assertIn("작년 자료가 없어", say("내일 서울 작년보다 추워?")["알림"])
+        self.assertIn("최저 · 최고기온 예상은 없어", say("내일 서울 최저기온")["알림"])
+        self.assertTrue(say("내일 서울이랑 부산 중 어디가 더 추워?")["한줄"].startswith("내일에는 서울이 더 추울"))
+        for q in ("내일 제일 추운 곳은 어디야?", "내일 어디가 제일 추워?"):
+            self.assertIn("가장 추울 곳은 대관령(-9.0°C)", say(q)["한줄"], q)
+        self.assertIn("가장 따뜻할 곳은 부산", say("내일 어디가 제일 따뜻해?")["한줄"])
+        self.assertIn("서울 -3.0°C, 부산 6.0°C", say("내일 지역별 기온")["답"])
+        for q, why in (("내일 서울 비 와?", "비나 눈 예보는 없습니다"), ("내일 서울 강남구 추워?", "「강남구」 날씨는 따로 없습니다"),
+                       ("서울 열흘 뒤 날씨", "아직 없습니다"), ("내일 서울 전기 얼마나 써?", "지역별로 나눠 볼 수 없습니다")):
+            self.assertFalse(say(q)["됨"], q)
+            self.assertIn(why, say(q)["답"], q)
+
+    def test_spots_file(self):
+        """가장 최근에 받은 파일만 읽고, 폭은 며칠 뒤인가를 따라 넓어진다. 고칠 값은 지점 97곳에 다 있다."""
+        fix = pd.read_csv(spots_ahead.FIX, index_col="지점")
+        self.assertEqual(set(fix.index), set(pd.read_csv(spots_ahead.NAMES)["stnNm"]))
+        self.assertTrue(fix[spots_ahead.MONTHS + ["폭"]].notna().all().all())
+        self.assertTrue(set(" ".join(fix["격자"]).split()) <= set(spots_ahead.GRID))
+        grid = pd.DataFrame(1.0, index=pd.date_range("2026-12-31", periods=2), columns=spots_ahead.GRID)
+        t = spots_ahead.fixed(grid, fix)
+        self.assertAlmostEqual(t.iloc[0]["서울"], 1 + fix.at["서울", "12월"])
+        self.assertAlmostEqual(t.iloc[1]["서울"], 1 + fix.at["서울", "1월"])
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(spots_ahead.latest(tmp)[0].empty)
+            folder = Path(tmp) / "forecast" / "spots"
+            folder.mkdir(parents=True)
+            t.to_csv(folder / "2026-12-30.csv", index_label="날짜")
+            t.set_axis(pd.date_range("2027-01-01", periods=2)).to_csv(folder / "2026-12-31.csv", index_label="날짜")
+            near, wide = spots_ahead.latest(tmp)
+        self.assertEqual(near.index[0], pd.Timestamp("2027-01-01"))
+        self.assertGreaterEqual(wide.iloc[1]["서울"], wide.iloc[0]["서울"])
 
     def test_demand_question_is_not_taken(self):
         d = full()
