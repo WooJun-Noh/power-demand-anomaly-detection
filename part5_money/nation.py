@@ -66,7 +66,7 @@ def slim(s):
     def thin(index):
         keys = sorted(index)
         return {k: index[k] for i, k in enumerate(keys) if (len(keys) - 1 - i) % 3 == 0}
-    return {**s, "지수": thin(s["지수"]), "구": [{**g, "지수": thin(g["지수"])} for g in s["구"]]}
+    return {**s, "지수": thin(s["지수"]), **{k: [{**g, "지수": thin(g["지수"])} for g in s.get(k, [])] for k in ("구", "시")}}
 
 
 def main(argv=None):

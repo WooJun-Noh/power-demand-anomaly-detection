@@ -245,18 +245,24 @@ def summary(store, region):
     # 갱신 계약은 올림폭이 5%로 묶여 시세보다 싸다. 시세를 보는 전세 지수와 전세가율에서는 뺀다
     fresh = rent[rent["contract"] != "갱신"]
     small, full = small_rent(store, names), settled(sale["day"].max())
-    gu = []
-    for code, name in names.items():
-        s, r = sale[sale["code"] == code], fresh[fresh["code"] == code]
+
+    def row(name, codes):
+        s, r = sale[sale["code"].isin(codes)], fresh[fresh["code"].isin(codes)]
         i = index(s)
         since = sale["month"].max() - 11
         n = s[s["month"] >= since]
-        gu.append({"구": name, "1년 거래": len(n), "㎡당(만원)": round(float((n["won"] / n["m2"]).median())) if len(n) else None,
-                   "84㎡(만원)": middle(s, since), "전세 84㎡(만원)": middle(r, since), "해마다 84㎡(만원)": yearly(s),
-                   "3달(%)": change(s, 3, end), "1년(%)": change(s, 12, end), "3년(%)": change(s, 36, end), "5년(%)": change(s, 60, end),
-                   "10년(%)": change(s, 120, end), "전세 1년(%)": change(r, 12, end), "전세가율(%)": jeonse_ratio(s, r)[0],
-                   **deals(s, full), "작은 월세(만원)": rent_middle(small[small["code"] == code], since),
-                   "지수": {str(k): round(float(v), 1) for k, v in i.items()}})
+        return {"구": name, "1년 거래": len(n), "㎡당(만원)": round(float((n["won"] / n["m2"]).median())) if len(n) else None,
+                "84㎡(만원)": middle(s, since), "전세 84㎡(만원)": middle(r, since), "해마다 84㎡(만원)": yearly(s),
+                "3달(%)": change(s, 3, end), "1년(%)": change(s, 12, end), "3년(%)": change(s, 36, end), "5년(%)": change(s, 60, end),
+                "10년(%)": change(s, 120, end), "전세 1년(%)": change(r, 12, end), "전세가율(%)": jeonse_ratio(s, r)[0],
+                **deals(s, full), "작은 월세(만원)": rent_middle(small[small["code"].isin(codes)], since),
+                "지수": {str(k): round(float(v), 1) for k, v in i.items()}}
+
+    gu = [row(name, [code]) for code, name in names.items()]
+    towns = {}  # 「수원 장안구」처럼 구가 여럿인 도시는 도시 전체도 낸다
+    for code, name in names.items():
+        if " " in name:
+            towns.setdefault(name.split()[0] + "시", []).append(code)
     tests = []
     for years in (2, 4, 6, 10):
         for rate in (0.03, 0.05):
@@ -276,7 +282,7 @@ def summary(store, region):
     return {"지역": region, "84㎡(만원)": middle(sale, end - 11), "전세 84㎡(만원)": middle(fresh, end - 11), "해마다 84㎡(만원)": yearly(sale), "3달(%)": change(sale, 3, end), "1년(%)": change(sale, 12, end), "3년(%)": change(sale, 36, end), "5년(%)": change(sale, 60, end),
             "10년(%)": change(sale, 120, end), "마지막 거래": str(sale["day"].max().date()), "매매": len(sale), "전세": len(rent),
             "처음": str(sale["month"].min()), "거래 비교": [str(full - 2), str(full)], **deals(sale, full), "작은 월세(만원)": rent_middle(small, end - 11), "지수": {str(k): round(float(v), 1) for k, v in whole.items()},
-            "구": gu, "동": dongs(sale, fresh, names, small=small), "샀으면": tests,
+            "구": gu, "시": [row(name, codes) for name, codes in towns.items() if len(codes) > 1], "동": dongs(sale, fresh, names, small=small), "샀으면": tests,
             "이어짐": None if p.empty else {"분기 수": len(p), "상관 평균": round(float(p["상관"].mean()), 2),
                                          "상관이 양인 분기(%)": round(float((p["상관"] > 0).mean()) * 100),
                                          "많이 오른 동의 다음 2년(%)": round(float(p["많이 오른 동(%)"].mean()), 1),

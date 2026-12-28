@@ -23,7 +23,7 @@ class AsideTest(unittest.TestCase):
     def answer(self, q, knows):
         """knows에 있는 질문에만 답하는 프로그램에 물었을 때."""
         plain = lambda x: {"됨": True, "답": x, "알림": ""} if x in knows else NO  # noqa: E731
-        ask = lambda x: aside.answer(x, self.data, ask, plain)  # noqa: E731
+        ask = lambda x: aside.answer(x, self.data, ask, plain, date(2026, 12, 28))  # noqa: E731
         return ask(q)
 
     def test_who_is_asking_is_dropped(self):

@@ -21,6 +21,21 @@ def seaside(q, ask):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
+WEAR = (r"(?:무슨\s*옷|어떤\s*옷|옷|뭐|뭘|무엇을?|어떻게|패딩|롱패딩|코트|외투|겉옷|목도리|장갑|내복|반팔|긴팔)(?:차림|을|를|은|이)?(?:\s*(?:뭐|뭘|어떻게|얼마나|두껍게|따뜻하게|든든히|좀))*\s*(?:껴입|입|챙기|챙겨|걸치|걸쳐|필요)\S*"
+        r"(?:\s*(?:돼|되|될|할|하|해|좋|가|나가)\S*)*")
+
+
+def clothes(q, today, ask):
+    """「내일 뭐 입지?」 「내일 패딩 입어야 돼?」. 옷은 정해 주지 않고, 고르는 데 쓸 예상 기온으로 답한다."""
+    if not re.search(WEAR, q) or re.search(r"가게|매장|전기|수요(?!일)", q):
+        return None
+    rest = " ".join(re.sub(WEAR, " ", q.rstrip("?!. ")).split())
+    rest = rest if re.search(SKY, rest) else f"{rest} {'더워' if 5 <= today.month <= 9 else '추워'}"
+    r = ask((rest if re.search(WHEN + r"|\d\s*일", rest) else f"오늘 {rest}") + "?")
+    front = "무엇을 입을지 고르실 수 있게 예상 기온으로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
 ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
 WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|친구|"
        r"신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
@@ -30,15 +45,15 @@ WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아�
 ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오른|올랐|내리|내린|내렸|미국|일본|중국|유럽|해외|외국(?!인)"  # 이런 말이 든 것은 제 사정이 아니라 물음의 한쪽이다(「사람 많이 사는데 병원 적은 동네」)
 
 
-WHEN = r"새해\s*첫\s*날|신정|오늘|내일|모레|글피|크리스마스|(?:이번|다음)\s*주(?:\s*말)?|주말|(?:다음\s*주\s*)?[월화수목금토일]요일"
+WHEN = r"새해\s*첫\s*날|신정|오늘|내일|모레|글피|크리스마스|(?:이번|다음)\s*주(?:\s*말)?|주말|(?:다음\s*주\s*)?[월화수목금토일]요일|\d{1,2}월\s*\d{1,2}일"
 
 
 def alone(q, data, ask):
     """묻기 전에 한 제 사정을 떼고 다시 묻는다. 그 안의 지역 이름은 남기고(「부산 사는데 내일 비 와?」), 사람과 하는 일 말고 다른 것이 있었으면 뺐다고 밝힌다. 안 되면 None."""
     m = ASIDE.match(q)
-    if not m or re.search(rf"\d|{ASKED}", m["말"]) or data.town is None:
+    if not m or re.search(rf"\d|{ASKED}", re.sub(r"\d{1,2}월\s*\d{1,2}일", "", m["말"])) or data.town is None:
         return None
-    when = re.search(WHEN, m["말"]) if not re.search(WHEN, m["뒤"]) else None  # 「새해 첫날 강릉 가는데 추울까」의 새해 첫날은 남긴다
+    when = re.search(rf"(?:{WHEN})(?:에)?(?:\s*(?:새벽|아침|저녁|밤)(?:에|까지)?(?=\s))?", m["말"]) if not re.search(WHEN, m["뒤"]) else None  # 「새해 첫날 강릉 가는데 추울까」의 새해 첫날은 남긴다
     words_ = (m["말"].replace(when[0], " ") if when else m["말"]).split()
     at = [next((w[:n] for n in range(len(w), 1, -1) if w[:n] in data.town.at and re.fullmatch(r"(?:에서|에|의|은|는|이|가|인데|으로|로)?", w[n:])), "") for w in words_]
     near = [a for a in at if a]
@@ -50,10 +65,13 @@ def alone(q, data, ask):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if front else r
 
 
-def answer(q, data, ask, plain):
+def answer(q, data, ask, plain, today):
     """plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
-    if r := seaside(q, ask):
+    if r := seaside(q, ask) or clothes(q, today, ask):
         return r
+    if "시골" in q and (r := ask(re.sub(r"시골\s*(?:동네|마을)?", "동네", q)))["됨"]:
+        front = "시골인지를 가른 자료는 없어 모든 읍, 면, 동에서 찾았습니다. "
+        return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
     r, m = plain(q), ASIDE.match(q)
     lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
     if not m or r["됨"] and not any(w in m["말"] for w in lost):

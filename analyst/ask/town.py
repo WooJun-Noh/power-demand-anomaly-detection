@@ -6,6 +6,7 @@
 
 import re
 
+import numpy as np
 import pandas as pd
 
 from .easy import TOWN_ASKS
@@ -91,6 +92,7 @@ class Town:
         t["시군구"] = [raw["시군구"][i][1] for i in t["곳"]]
         t["견줌"] = ~t.index.isin(raw["못견줌"])
         self.t = t
+        self._cols = {}
         self.homes = self.home_at = None  # 동마다의 아파트값(색인은 t의 줄 번호)과, 그것이 있는 시도
         if h := raw.get("집값"):
             self.home_at = h["시도"]
@@ -183,17 +185,25 @@ class Town:
             joined = bool(AND.search(tail))
         return out, " ".join(x for x in rest if x)
 
+    def _of(self, rows, col):
+        """그 줄들의 한 칸. 줄 세울 때 동 3,500곳을 하나씩 꺼내므로, 표에서 바로 고르지 않고 칸마다 한 번만 뽑아 둔다."""
+        if not self._cols:
+            self._cols["자리"] = {k: i for i, k in enumerate(self.t.index)}
+        if col not in self._cols:
+            self._cols[col] = self.t["동"].eq("").to_numpy() if col == "합계" else self.t[col].to_numpy()
+        return self._cols[col][[self._cols["자리"][i] for i in sorted(rows)]]
+
     def total(self, rows, cols):
         """여러 동을 더한 값. 동 하나라도 자료가 없으면 None(시군구 합계에는 나뉘지 않은 몫이 따로 들어 있다)."""
-        d = self.t.loc[sorted(rows)]
-        whole = d["동"].eq("").any()
-        v = d[cols]
-        return None if not whole and v.isna().any().any() else float(v.fillna(0).to_numpy().sum())
+        v = np.array([self._of(rows, c) for c in cols], float)
+        return None if np.isnan(v).any() and not self._of(rows, "합계").any() else float(np.nansum(v))
 
     def grew(self, rows):
         """1년 전보다 몇 명 늘었나. 그사이 동이 나뉘거나 합쳐졌으면 None. 나뉜 동이 모두 들어 있으면 견줄 수 있다."""
+        if self.month["앞인구"] and self._of(rows, "견줌").all():
+            return int(np.nansum(self._of(rows, "인구").astype(float)) - np.nansum(self._of(rows, "앞인구").astype(float)))
         d = self.t.loc[sorted(rows)]
-        if not self.month["앞인구"] or not d["견줌"].all() and not self._all_split(d):
+        if not self.month["앞인구"] or not self._all_split(d):
             return None
         return int(d["인구"].sum() - d["앞인구"].sum())
 
@@ -340,7 +350,8 @@ def groups(town, rows, unit):
         keys = t["시군구"].where(t["시군구"] != "", "세종시")
         return {(k if t["시도"].nunique() == 1 else f"{s} {k}".replace("세종 세종시", "세종시")): ("시군구", frozenset(g.index)) for (s, k), g in t.groupby(["시도", keys])}
     one, solo = t[(t["동"] != "") & ~t["동"].str.endswith("출장소")], t["곳"].nunique() == 1
-    return {(r["동"] if solo else " ".join(x for x in (r["시도"] if t["시도"].nunique() > 1 else "", r["시군구"], r["동"]) if x)): ("동", frozenset([i])) for i, r in one.iterrows()}
+    wide = t["시도"].nunique() > 1
+    return {(c if solo else " ".join(x for x in (a if wide else "", b, c) if x)): ("동", frozenset([i])) for i, a, b, c in zip(one.index, one["시도"], one["시군구"], one["동"])}
 
 
 EXCEPT = re.compile(r"^(.*?)(?:을|를|은|는)?\s*(?:말고|빼고|빼면|제외하고|제외하면|제외한|제외|뺀)(?:는|도)?(?=\s|,)")
@@ -384,9 +395,10 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone=""):
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
     ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구)|늙은", q)
     vals = {}
-    for k, (lv, rs) in groups(town, rows, unit).items():
+    all_ = groups(town, rows, unit)
+    for k, (lv, rs) in all_.items():
         if grew:
-            n, old = town.grew(rs), town.t.loc[sorted(rs), "앞인구"].sum()
+            n, old = town.grew(rs), np.nansum(town._of(rs, "앞인구").astype(float))
             if n is not None and old >= (1000 if unit == "동" else 1):
                 vals[k] = n
         else:
@@ -418,7 +430,7 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone=""):
     if len(v) > 2:
         text += " 그다음은 " + ", ".join(f"{k}({show(x)})" for k, x in v[1:4]) + "입니다."
     text += f" {thing.replace('시군구', '시와 군, 구').replace('동네', '읍, 면, 동')} {len(v):,}곳을 비교했습니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})."
-    if len(groups(town, rows, unit)) > len(v) and not only:
+    if len(all_) > len(v) and not only:
         text += " 1년 사이 나뉘거나 합쳐진 동과 1,000명이 안 되던 동은 뺐습니다." if grew else " 최근에 나뉘어 아직 따로 집계되지 않은 동은 뺐습니다."
     if kind == "인구" and unit == "동" and not (grew or ratio or down):
         text += " 동마다 넓이가 달라, 사람이 많다고 꼭 붐비는 동네는 아닙니다."

@@ -50,6 +50,25 @@ def _span(x, q, today):
     return x, f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}"
 
 
+def record(q, data, today):
+    """「오늘 최대수요 역대 최고보다 얼마나 낮아?」 「역대 최대랑 오늘 비교하면」. 하루의 가장 많이 쓴 때를 모아 둔 자료의 최고와 비교한다."""
+    if not re.search(r"역대|사상|(?:최고|최대)\s*기록", q) or not re.search(r"수요|전기|전력|사용량|피크", q) or not re.search(r"비교|보다|차이|얼마나|대비", q) or re.search(rf"{PRICE}|발전|기온|더[웠운위]|추[웠운위]", q):
+        return None
+    m = re.search(r"오늘|어제|그제", q)
+    x = data.demand.dropna()
+    if not m or x.empty:
+        return None
+    day = (pd.Timestamp(today) - pd.Timedelta(days=("오늘", "어제", "그제").index(m[0]))).date()
+    d = x[str(day):str(day)]
+    if d.empty:
+        return None
+    top, at = x.idxmax(), d.idxmax()
+    gap = x[top] - d[at]
+    text = (f"{at:%Y-%m-%d}에 전기를 가장 많이 쓴 때는 {at.hour}시, {d[at]:,.0f}MW입니다. " + ("모아 둔 자료 가운데 가장 많습니다. " if gap <= 0 else f"역대 가장 많았던 {top.year}년 {top.month}월 {top.day}일 {top.hour}시({x[top]:,.0f}MW)보다 {gap:,.0f}MW({gap / x[top] * 100:.1f}%) 적습니다. ")
+            + f"{x.index[0].year}년부터의 자료에서 찾은 기록입니다." + (f" 오늘은 {d.index[-1].hour}시까지의 값입니다." if day == today and d.index[-1].hour < 23 else ""))
+    return {"됨": True, "답": text, "읽은 뜻": f"{day}의 최대와 역대 최대", "메모": [CREDIT], "줄": [], "그래프": [{"꼴": "막대", "제목": "가장 많이 쓴 한 시간", "단위": "MW", "x": ["역대 최고", m[0]], "값": [{"이름": "최대", "y": [round(float(x[top])), round(float(d[at]))]}]}], "예시": ["역대 최대수요는 언제였어?"]}
+
+
 DAYS = r"며칠|몇\s*(?:일|번)"  # 있었는지가 아니라 몇 날이었는지를 물었다
 DEGREE = r"영하\s*(?P<cold>\d+)\s*도|(?P<zero>영하)|(?P<n>\d+)\s*도"
 EXTREME = r"(?:제일|가장)\s*(?P<w>더운|더울|더웠던|추운|추울|추웠던)\s*(?:날|때)(?:에는|에|엔|은|는)?"
@@ -214,7 +233,7 @@ def reply(question, data, today):
     q = words.spell(question)
     if got := habit.reply(q, data, today):
         return got
-    if got := waves(q, data, today):
+    if got := waves(q, data, today) or record(q, data, today):
         return got
     if not re.search(AHEAD, re.sub(r"더울|추울", "", q)) and (got := on_extreme(q, data, today)):
         return got
