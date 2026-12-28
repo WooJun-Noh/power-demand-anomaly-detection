@@ -54,6 +54,15 @@ class Price(unittest.TestCase):
         self.assertEqual(r["어제 같은 시각"].tolist(), self.p.loc[before(1)].tolist())
         self.assertTrue(np.allclose(r[price.BASE], r[price.SIMPLE[:4]].mean(axis=1)))
 
+    def test_flow_hints(self):
+        """요즘 가격의 흐름은 어제까지의 값이고, 달라고 할 때만 모델에 준다."""
+        r, y = self.rows(self.p, self.gfs), self.p.loc[before(1)]
+        self.assertTrue(np.allclose(r["어제 한 시간 앞"][1:] + r[price.BASE][1:], y[:-1]))
+        self.assertTrue(np.allclose(r["어제 한 시간 뒤"][:-1] + r[price.BASE][:-1], y[1:]))
+        self.assertTrue(np.allclose(r["최근 7일 최저"] + r[price.BASE], self.p.loc[before(7):before(1)].min()))
+        self.assertFalse(set(price.FLOW_HINTS) & set(price.hints_of(r)))
+        self.assertTrue(set(price.FLOW_HINTS) <= set(price.hints_of(r, flow=True)))
+
     def test_same_type_skips_other_days(self):
         got = price.same_type(self.p, price.day_type(self.p.index), 1)
         self.assertEqual(got.loc[before(1)].tolist(), self.p.loc[before(4)].tolist())  # 월요일의 비슷한 날은 금요일
