@@ -25,7 +25,7 @@ from .narrator import template
 from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
 from .topic import reply as topic_reply
-from .town import Town, reply as town_reply
+from .town import GWANGJU, Town, reply as town_reply
 
 
 def _vals(s, nd=0):
@@ -182,7 +182,14 @@ def reply(question, data, today, now=None):
     question = " ".join(question.split())[:200]
     question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.typo(ALIAS.get(question.rstrip("?!. "), question)))), today), today)
     now = now or now_kst()
-    return aside.answer(question, data, lambda q: reply(q, data, today, now), lambda q: _topic(q, data, today, now), today)
+    return _old_names(aside.answer(question, data, lambda q: reply(q, data, today, now), lambda q: _topic(q, data, today, now), today))
+
+
+def _old_names(x):
+    """2026년 7월에 합쳐진 전남광주는 자료마다 이름이 다르다. 시와 군, 구는 사람들이 부르는 대로 「광주 북구」 「전남 여수시」로 맞춘다."""
+    if isinstance(x, str):
+        return re.sub(r"전남광주 (?!시군구)(?=([가-힣]+?[시군구]))", lambda m: "광주 " if m[1] in GWANGJU else "전남 ", x)
+    return {k: _old_names(v) for k, v in x.items()} if isinstance(x, dict) else [_old_names(v) for v in x] if isinstance(x, list) else x
 
 
 def _topic(question, data, today, now):

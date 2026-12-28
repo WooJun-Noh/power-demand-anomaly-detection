@@ -175,7 +175,7 @@ def heat(data, town, today):
                [_bar(f"{y}년 여름 {HOT}°C 이상 오른 날", "일", [(spots.short(k), int(hot[k])) for k in hot.index[:10]])], ["내일 서울 추워?" if today.month in (11, 12, 1, 2) else "내일 서울 더워?"])
 
 
-def peak_season(data, today, summer):
+def peak_season(data, today, summer, record=False):
     """해마다 겨울(여름)에 전기를 가장 많이 쓴 때. 앞날의 최대는 엿새 뒤까지만 예측이 있어 지난 기록으로 답한다."""
     s, name = data.demand.dropna(), "여름" if summer else "겨울"
     rows = []
@@ -190,6 +190,10 @@ def peak_season(data, today, summer):
     text = f"{name}마다 전기를 가장 많이 쓴 때는 " + ", ".join(f"{k} {t.month}월 {t.day}일 {t.hour}시" for k, t, _ in rows) + "입니다. "
     lead = f"이번 {name}의 가장 높은 때는 아직 예측하지 못하지만, 지난 {len(rows)}번의 {name} 가운데 {months.iloc[0]}번은 {months.index[0]}월이었습니다. "
     now = s[s.index >= pd.Timestamp(today.year if today.month > 2 or summer else today.year - 1, 6 if summer else 12, 1)]
+    if record:  # 「이번 겨울 최대수요 기록 깰까?」
+        top, best = s.idxmax(), max(rows, key=lambda r: r[2])
+        lead = (f"기록을 깰지는 아직 예측하지 못합니다. {s.index[0].year}년부터의 자료에서 {name} 최고는 {best[0]}의 {best[2]:,.0f}MW입니다. "
+                + ("" if best[2] == s[top] else f"철을 가리지 않으면 {top:%Y-%m-%d %H}시의 {s[top]:,.0f}MW가 가장 높습니다. "))
     text = lead + text
     if len(now) and (today.month in (12, 1, 2)) == (not summer):
         text += f"올{name}은 {now.index[0]:%Y-%m-%d}부터 있는 자료에서 {now.idxmax():%Y-%m-%d %H}시의 {now.max():,.0f}MW가 가장 높습니다. "
