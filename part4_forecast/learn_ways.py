@@ -157,33 +157,50 @@ def price_rows(table: pd.DataFrame, days: pd.DatetimeIndex, ways: list, errors: 
 
 # ---------- 지점별 기온 ----------
 
-TEMP = [LAST, "그대로"]
+MIXED = "세 예보 섞기"
+MIXED_LAST = "세 예보를 섞고 최근 오차만큼 고치기"
+TEMP = [LAST, "그대로", MIXED_LAST, MIXED]
+TEMP_BASE = {LAST: "그대로", MIXED_LAST: MIXED}  # 고치는 방법 → 무엇의 지난 오차로 고치나
+TEMP_FIRST = MIXED_LAST  # 2026-12-30부터. 그 전은 최근 오차만큼 고치기
 FAR = 4  # 며칠 뒤까지 온전히 고치나. 2026년으로 재면 이레 뒤에는 고쳐도 나아지지 않아 그 뒤는 절반만 고친다
 
 
-def temp_shift(folder: Path, day, actual: pd.Series) -> pd.Series | float:
-    """지점마다 요즘 예상이 실제보다 낮거나 높았던 만큼(°C). folder의 지난 「그대로」와 actual((날짜, 지점) → 기온)로 구한다."""
+def temp_shift(folder: Path, day, actual: pd.Series, base: str = "그대로") -> pd.Series | float:
+    """지점마다 요즘 예상이 실제보다 낮거나 높았던 만큼(°C). folder의 지난 base와 actual((날짜, 지점) → 기온)로 구한다."""
     rows = {}
     for path in sorted(folder.glob("20*.csv"))[-60:]:
         d = pd.Timestamp(path.stem)
         if d < pd.Timestamp(day):
-            g = pd.read_csv(path, index_col=0)["그대로"]
+            g = pd.read_csv(path, index_col=0)
+            if base not in g:  # 다른 예보를 못 받은 날
+                continue
+            g = g[base]
             rows[d] = actual.reindex([(d, s) for s in g.index]).set_axis(g.index) - g
     return shift(pd.DataFrame(rows).T, 5, .65)
 
 
 def begin_temp(folder: Path) -> None:
-    """처음 돌릴 때, 다시 계산해 둔 지난 세 주의 예측(learn_temp.csv)을 넣는다. 첫날부터 빗나간 만큼을 알 수 있게."""
+    """다시 계산해 둔 지난 넉 달의 예측(learn_past.py)을 한 번 넣는다. 이미 낸 예측은 그대로 두고, 그때 없던 방법의 칸만 더한다."""
     import learn
     past = pd.read_csv(Path(__file__).with_name("learn_temp.csv"))
-    learn.save_state(folder, learn.start(TEMP[0]) | {"되짚음": past["날짜"].max()})
+    state, last = learn.load_state(folder, TEMP_FIRST), past["날짜"].max()
+    if (state.get("되짚음") or "") >= last:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
     for day, t in past.groupby("날짜"):
-        t.drop(columns="날짜").to_csv(folder / f"{day}.csv", index=False, encoding="utf-8")
+        t, path = t.drop(columns="날짜").set_index("지점"), folder / f"{day}.csv"
+        if path.exists():
+            old = pd.read_csv(path, index_col="지점")
+            t = old.join(t[[c for c in t if c not in old]])
+        t.to_csv(path, index_label="지점", encoding="utf-8")
+    if not state["기록"]:
+        state["지금"] = TEMP_FIRST
+    learn.save_state(folder, state | {"되짚음": last})
 
 
 def temp(plain: pd.DataFrame, way: str, more) -> pd.DataFrame:
     """plain(날짜 × 지점, 오늘부터 이레)을 way로 고친 것."""
-    if way == "그대로" or isinstance(more, float):
+    if way not in TEMP_BASE or isinstance(more, float):
         return plain
     out = plain.copy()
     for i, d in enumerate(plain.index):

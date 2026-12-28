@@ -107,6 +107,21 @@ class OutlookTest(unittest.TestCase):
         self.assertEqual(near.index[0], pd.Timestamp("2027-01-01"))
         self.assertGreaterEqual(wide.iloc[1]["서울"], wide.iloc[0]["서울"])
 
+    def test_mixed_forecast_is_used_for_the_country(self):
+        """다른 예보를 섞은 날에만 지점별 예상의 평균을 전국 값으로 쓰고, 폭도 그 방법의 것을 쓴다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "forecast"
+            (folder / "spots").mkdir(parents=True)
+            gfs("2026-12-30", [9.0]).to_csv(folder / "gfs.csv")
+            pd.DataFrame({"서울": [2.0, 3.0], "부산": [4.0, 5.0]}, index=pd.date_range("2026-12-30", periods=2, name="날짜")).to_csv(folder / "spots" / "2026-12-30.csv")
+            before, wide = outlook.latest(tmp), spots_ahead.latest(tmp)[1]
+            pd.DataFrame({"날짜": ["2026-12-30"], "방법": ["세 예보를 섞고 최근 오차만큼 고치기"]}).to_csv(folder / "spots" / "ways.csv", index=False)
+            after, narrow = outlook.latest(tmp), spots_ahead.latest(tmp)[1]
+        self.assertEqual(len(before), 1)
+        self.assertEqual(after["기온"].tolist(), [3.0, 4.0])
+        self.assertFalse(after["폭"].isna().any())
+        self.assertLess(narrow.iloc[0].mean(), wide.iloc[0].mean())
+
     def test_demand_question_is_not_taken(self):
         d = full()
         self.assertNotIn("기온", web.reply("내일 전기 얼마나 쓸까?", d, TODAY)["답"])

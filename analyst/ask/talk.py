@@ -119,7 +119,7 @@ def outlook(question, data, today):
             text += " 그 뒤는 아직 예상이 없습니다."
     chart = {"꼴": "선", "제목": f"{place} 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "점선": True, "y": [round(float(x), 1) for x in t["기온"]]}]}
     return _ok(lead + text, f"기온 예상 {a}" + (f"~{b}" if b != a else ""), ["어제 날씨 어땠어?", "내일 전기 얼마나 쓸까?"], 그래프=[chart] if len(t) > 2 else [],
-               메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
+               메모=["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값"])
 
 
 def edges(question, asked, d, place, lead, a, b):

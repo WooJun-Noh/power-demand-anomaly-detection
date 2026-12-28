@@ -56,6 +56,12 @@ def fixed(grid, fix):
     return pd.DataFrame({s: grid[r["격자"].split()].mean(axis=1) + r[MONTHS].astype(float).to_numpy()[grid.index.month - 1] for s, r in fix.iterrows()}, index=grid.index)
 
 
+def is_mixed(root, day):
+    """day에 낸 예상이 다른 예보를 섞은 것인가. main()이 ways.csv에 남긴 방법으로 안다."""
+    path = Path(root) / "forecast" / "spots" / "ways.csv"
+    return path.exists() and pd.read_csv(path, index_col="날짜")["방법"].get(day, "").startswith("세 예보")
+
+
 def latest(root):
     """(날짜 × 지점의 기온, 같은 모양의 폭). 폭은 2025년에 열에 아홉이 들어온 차이. 받아 둔 예보가 없으면 빈 표 둘."""
     files = sorted((Path(root) / "forecast" / "spots").glob("20*.csv"))
@@ -65,6 +71,9 @@ def latest(root):
     ahead = (t.index - pd.Timestamp(files[-1].stem)).days + 1
     times = pd.read_csv(WIDTH, index_col="며칠 뒤")["하루 뒤의 몇 배"].reindex(ahead).to_numpy()
     base = pd.read_csv(FIX, index_col="지점")["폭"].reindex(t.columns).to_numpy()
+    if is_mixed(root, files[-1].stem):
+        times = pd.read_csv(HERE / "mix_score.csv", index_col="며칠 뒤")["평균 폭의 배"].reindex(ahead).to_numpy()
+        base = pd.read_csv(HERE / "mix_width.csv", index_col="지점")["평균"].reindex(t.columns).to_numpy()
     return t, pd.DataFrame(np.outer(times, base).round(1), index=t.index, columns=t.columns)
 
 
@@ -103,12 +112,18 @@ def tune(path):
 
 
 def actual(store):
-    """(날짜, 지점 이름) → 하루 평균기온."""
+    """(날짜, 지점 이름) → 하루 평균기온. 매일 모은 값이 먼저고, 없는 날은 뒤늦게 받아 둔 시간 자료(history/)의 최근 두 해로 채운다."""
     sys.path.insert(0, str(HERE.parent))
     from analyst import store as collected
     t = collected.load_spots(store)["기온"].dropna()
     names = pd.read_csv(NAMES, dtype=str).set_index("stnId")["stnNm"]
-    return t.set_axis(pd.MultiIndex.from_arrays([t.index.get_level_values(0), t.index.get_level_values(1).map(names)]))
+    t = t.set_axis(pd.MultiIndex.from_arrays([t.index.get_level_values(0), t.index.get_level_values(1).map(names)]))
+    files = sorted((Path(store) / "history").glob("asos_*_기온.csv.gz"))[-2:]
+    if not files:
+        return t
+    hours = pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in files]).rename(columns=names)
+    old = hours.resample("D").mean().where(hours.resample("D").count() == 24).stack()
+    return pd.concat([t, old[~old.index.isin(t.index)]]).sort_index()
 
 
 def main():
@@ -127,13 +142,27 @@ def main():
     import learn
     import learn_ways
     ways, real = args.store / "learn" / "기온", actual(args.store)
-    if not ways.exists():
-        learn_ways.begin_temp(ways)
-    way = learn.turn(ways, real, 50, day, learn_ways.TEMP[0])
-    plain, more = fixed(grid, pd.read_csv(FIX, index_col="지점")), learn_ways.temp_shift(ways, day, real)
-    pd.DataFrame({w: learn_ways.temp(plain, w, more).iloc[0] for w in learn_ways.TEMP}).round(2).to_csv(ways / path.name, index_label="지점", encoding="utf-8")
+    learn_ways.begin_temp(ways)
+    way = learn.turn(ways, real, 50, day, learn_ways.TEMP_FIRST)
+    made = {"그대로": fixed(grid, pd.read_csv(FIX, index_col="지점"))}
+    try:  # 다른 예보 둘을 섞은 것. 못 받은 날은 섞지 않은 방법들만 남긴다
+        import sky_mix
+        import spots_sky
+        run = day - pd.Timedelta(days=1)
+        first = spots_sky.look(spots_sky.download([(run, a) for a in DAYS]))
+        made[learn_ways.MIXED] = sky_mix.mean_temp(first, sky_mix.download(run), grid.index, sky_mix.load_fit()[0])[list(made["그대로"])]
+    except (OSError, StopIteration, KeyError) as e:
+        print(f"다른 예보를 섞지 못함: {e!r}")
+        way = {learn_ways.MIXED: "그대로", learn_ways.MIXED_LAST: learn_ways.LAST}.get(way, way)
+    for w, base in learn_ways.TEMP_BASE.items():
+        if base in made:
+            made[w] = learn_ways.temp(made[base], w, learn_ways.temp_shift(ways, day, real, base))
+    pd.DataFrame({w: made[w].iloc[0] for w in learn_ways.TEMP if w in made}).round(2).to_csv(ways / path.name, index_label="지점", encoding="utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
-    learn_ways.temp(plain, way, more).round(1).to_csv(path, index_label="날짜", encoding="utf-8")
+    made[way].round(1).to_csv(path, index_label="날짜", encoding="utf-8")
+    log = path.with_name("ways.csv")
+    old = pd.read_csv(log, index_col="날짜")["방법"].to_dict() if log.exists() else {}
+    pd.Series(old | {path.stem: way}, name="방법").to_csv(log, index_label="날짜", encoding="utf-8")
     print(f"지점별 기온 예상: {path.name} · {way}")
 
 

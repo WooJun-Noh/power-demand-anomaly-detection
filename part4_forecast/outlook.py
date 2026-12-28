@@ -1,6 +1,7 @@
 """오늘부터 엿새 뒤까지의 전국 평균기온 예상. week_ahead.py가 받아 둔 날씨 예보(미국 해양대기청 GFS)를 읽어 기상청 97개 지점 평균에 맞춘다.
 
 예보는 12개 도시 평균이라 97개 지점 평균과 조금 다르다. 다른 만큼을 달마다 더해 고친다(outlook_fix.csv, 2025년으로 구함).
+2026-12-30부터는 다른 예보 둘을 섞은 지점별 예상(spots_ahead.py)이 있으면 그 평균을 대신 쓴다.
 첫 화면과 질문 기능도 쓰므로 학습 도구를 불러오지 않는다.
 
     python part4_forecast/outlook.py later.csv    # 고칠 값과 폭을 다시 구함. later.csv는 날짜 · a(며칠 뒤) · mean(예보 기온)
@@ -36,9 +37,14 @@ def latest(root):
     rows = near[near.index == made]
     if files and pd.Timestamp(files[-1].stem) == made:
         rows = pd.concat([rows, pd.read_csv(files[-1], index_col="날짜", parse_dates=True)])
-    t = fixed(mean_temp(rows)).dropna()
+    t, width = fixed(mean_temp(rows)).dropna(), pd.read_csv(WIDTH, index_col="며칠 뒤")["폭"]
+    from part4_forecast import spots_ahead
+    spots = folder / "spots" / f"{made:%Y-%m-%d}.csv"
+    if spots.exists() and spots_ahead.is_mixed(root, spots.stem):  # 다른 예보를 섞은 지점별 예상이 있으면 그 평균이 더 잘 맞는다
+        t = pd.read_csv(spots, index_col="날짜", parse_dates=True).mean(axis=1)
+        width = pd.read_csv(HERE / "mix_score.csv", index_col="며칠 뒤")["전국 폭"].round(1)
     ahead = (t.index - made).days + 1
-    return pd.DataFrame({"기온": t.round(1), "폭": pd.read_csv(WIDTH, index_col="며칠 뒤")["폭"].reindex(ahead).to_numpy()}, index=t.index)
+    return pd.DataFrame({"기온": t.round(1), "폭": width.reindex(ahead).to_numpy()}, index=t.index)
 
 
 def tune(path):

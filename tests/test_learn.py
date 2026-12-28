@@ -86,16 +86,28 @@ class Learn(unittest.TestCase):
             self.assertTrue(np.allclose(e["하루"], .1))
             self.assertEqual(learn_ways.level(e), 0.0)  # 이레가 안 되면 고치지 않는다
 
-    def test_temperature_starts_with_past_three_weeks(self):
+    def test_temperature_starts_with_past_months(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "learn" / "기온"
+            folder.mkdir(parents=True)
+            pd.DataFrame({learn_ways.LAST: 1.5, "그대로": 1.0}, index=pd.Index(["서울"], name="지점")).to_csv(folder / "2026-12-28.csv")
+            learn.save_state(folder, learn.start(learn_ways.LAST) | {"되짚음": "2026-12-27"})
             learn_ways.begin_temp(folder)
+            live = pd.read_csv(folder / "2026-12-28.csv", index_col=0)
+            self.assertEqual(live.loc["서울", [learn_ways.LAST, "그대로"]].tolist(), [1.5, 1.0])  # 그날 미리 낸 값은 그대로
+            self.assertEqual(set(live), set(learn_ways.TEMP))
+            (folder / "2026-12-28.csv").unlink()
+            learn_ways.begin_temp(folder)
+            self.assertFalse((folder / "2026-12-28.csv").exists())  # 한 번만 넣음
             plain = pd.concat({pd.Timestamp(f.stem): pd.read_csv(f, index_col=0)["그대로"] for f in folder.glob("20*.csv")})
             more = learn_ways.temp_shift(folder, "2026-12-28", plain + 1)  # 모든 지점에서 1도씩 낮게 예상했다면
             self.assertEqual(len(more), 97)
             self.assertTrue(np.allclose(more, .65))
-            self.assertEqual(learn.turn(folder, plain + 1, 50, "2026-12-28", "그대로"), learn_ways.LAST)
-            self.assertEqual(learn.summary(tmp, "2026-12-28")["기온"]["되짚은 날"], 21)
+            self.assertEqual(learn.turn(folder, plain + 1, 50, "2026-12-28", "그대로"), learn_ways.MIXED_LAST)
+            self.assertEqual(learn.summary(tmp, "2026-12-28")["기온"]["되짚은 날"], 118)
+            for f in folder.glob("20*.csv"):  # 다른 예보를 못 받은 날은 건너뛴다
+                pd.read_csv(f, index_col=0)[["그대로"]].to_csv(f)
+            self.assertEqual(learn_ways.temp_shift(folder, "2026-12-28", plain + 1, learn_ways.MIXED), 0.0)
 
     def test_each_fix_uses_its_own_errors(self):
         """「신경망만 쓰고 고치기」는 신경망의 지난 오차로, 「고치기」는 두 모델 평균의 지난 오차로 고친다."""
