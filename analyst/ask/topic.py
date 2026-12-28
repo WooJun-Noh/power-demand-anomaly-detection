@@ -199,6 +199,20 @@ def cars(q, data):
     return a
 
 
+def charger_town(q, data, again):
+    """「광교에 빈 충전기 있어?」. 충전기 주소에는 행정동 이름이 없으므로, 못 찾으면 그 동네가 있는 도시 이름을 붙여 다시 찾는다."""
+    if not re.search(CHARGE, q) or data.town is None or data.live is None:
+        return None
+    if "찾지 못했습니다" not in (r := again(q))["답"] or r["됨"]:
+        return None
+    got = data.town.find(q)[0]
+    if isinstance(got, str) or len(got) != 1 or len(got[0]) != 1 or got[0][0][0] != "동":
+        return None
+    name = max((k for k in data.town.at if k in q), key=len)
+    r = again(f"{data.town.t.loc[min(got[0][0][1]), '시군구'].split()[0]} {re.sub(rf'{name}[가-힣]*', name, q)}")
+    return r if r["됨"] else None
+
+
 def crowded(q, data):
     """서울 밖이 지금 붐비는지. 실시간 인구는 서울에만 있다."""
     if not re.search(rf"{BUSY}|{CALM}", q) or not re.search(NOW, q) or re.search(rf"살아|사는|살고|거주|주민|인구|집값|전세|아파트|{CHARGE}|주차|출국|공항|도서관|열람실|자전거|따릉이|민원|주민\s*센터|전기|전력|도로|교통|버스|비행기|{SHOP}", q):
@@ -302,7 +316,7 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
     bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = " ".join(bare.split()) or q
-    r = (sun.reply(bare, today, data.town) or idea(q, data.money or {}) or facts.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or weather(bare, data, again) or swap(bare, again))
+    r = (sun.reply(bare, today, data.town) or idea(q, data.money or {}) or facts.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or weather(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != q else None

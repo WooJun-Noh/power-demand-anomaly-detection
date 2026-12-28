@@ -601,7 +601,7 @@ def one(town, level, rows, what, q):
 
 def several(town, cands, what):
     """「중앙동 인구」처럼 같은 이름이 여러 곳일 때."""
-    kind, name, cols, _ = what
+    kind, name, cols, note = what
     v = [(town.label(*c), town.total(c[1], cols), c[1]) for c in cands]
     late = [k for k, x, _ in v if x is None]
     v = [(k, town.total(rs, ["인구"]) - x if name == "여자" else x) for k, x, rs in v if x is not None]
@@ -611,6 +611,7 @@ def several(town, cands, what):
     u = COUNTED[kind]
     text = (f"이름이 같은 곳이 {len(cands)}곳 있습니다. {name if name != '직장인' else '일하는 사람'}{'은' if kind == '일자리' or (ord(name[-1]) - 0xAC00) % 28 else '는'} " + ", ".join(f"{k} {x:,.0f}{u}" for k, x in v[:5])
             + (" 순입니다. " if len(v) > 5 else "입니다. ") + f"시나 구 이름을 함께 적으면 더 자세히 답합니다. {when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'}입니다.")
+    text += f" {note}" if note else ""  # 치킨집만 센 것이 아니라 간이 음식점을 모두 센 것이면 여기서도 밝힌다
     if late:
         text += f" {late[0]}은 최근에 나뉘어 이 자료에 아직 따로 나오지 않습니다."
     return _out(text, "이름이 같은 곳", _table(["곳", name], [(k, f"{x:,.0f}{u}") for k, x in v]), [], [kind])

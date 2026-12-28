@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from analyst.ask import aside, fuel, town, words
+from analyst.ask import aside, fuel, topic, town, words
 from tests.test_town import fake as towns
 
 NO = {"됨": False, "답": "모릅니다."}
@@ -45,6 +45,14 @@ class AsideTest(unittest.TestCase):
             a = self.answer(q, {"속초 내일 추워?"})
             self.assertTrue(a["답"].startswith("바닷가만 따로 본 날씨는 없어"), q)
         self.assertEqual(self.answer("여수 밤바다 추울까", {"여수 밤 추울까"})["됨"], True)
+
+    def test_charger_by_the_city(self):
+        """충전기 주소에 없는 동네 이름이면 도시 이름을 붙여 다시 찾는다."""
+        data = SimpleNamespace(town=self.data.town, live=object())
+        again = lambda q: {"됨": True, "답": q} if q == "연수구 송도 빈 충전기 있나" else {"됨": False, "답": "「송도에」는 찾지 못했습니다."}  # noqa: E731
+        self.assertTrue(topic.charger_town("송도에 빈 충전기 있나", data, again)["됨"])
+        self.assertIsNone(topic.charger_town("없는곳에 빈 충전기 있나", data, again))
+        self.assertIsNone(topic.charger_town("송도에 사람 많아?", data, again))
 
     def test_city_is_not_stock(self):
         self.assertEqual(words.typo("전주가 군산보다 인구 많아?"), "전주는 군산보다 인구 많아?")
