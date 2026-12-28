@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "all · realty · market · probe(지역 코드 확인)"
+        description: "all · realty · market · probe(모든 지역 코드 확인)"
         required: true
         default: "all"
       limit:
