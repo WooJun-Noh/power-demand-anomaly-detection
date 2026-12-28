@@ -4,6 +4,7 @@
 - 기온: 지점마다 가장 비슷하게 움직인 격자 셋의 평균에, 계절과 그날의 예보(평균 · 최저 · 최고기온, 강수)로 구한 고칠 값을 더한다(sky_temps.csv).
 - 비: 지점 둘레 격자의 예보 강수로 「하루 0.1mm 이상 올」 확률을 낸다. 며칠 뒤인가와 하루의 어느 때인가마다 따로 맞춘 로지스틱 회귀다(sky_rain.csv).
 - 양: 예보 강수가 그만했던 날들 가운데 실제로 비가 온 날의 양 20~80% 자리(sky_mm.csv).
+2026-12-30부터는 다른 예보 둘을 더 섞는다(sky_mix.py). 못 받은 날에는 여기서 낸 값을 그대로 남긴다.
 질문 화면도 latest()가 내는 값을 쓰므로 eccodes는 예보를 받을 때만 불러온다.
 
     python part4_forecast/spots_sky.py --store store [--date 2026-12-28]
@@ -223,7 +224,7 @@ def fit(v, ahead, days, real, use):
 def read_grab(folder):
     """--grab이 남긴 파일들 → (격자 값, 며칠 뒤, 날짜)."""
     x, ahead, days = [], [], []
-    for f in sorted(Path(folder).glob("*.npz")):
+    for f in sorted([*Path(folder).glob("near_*.npz"), *Path(folder).glob("far_*.npz")]):
         z = np.load(f)
         for i, a in enumerate(z["leads"]):
             x.append(z["x"][:, i])
@@ -319,7 +320,14 @@ def main():
     if path.exists():
         return print(f"이미 있음: {path.name}")
     run = day - pd.Timedelta(days=1)
-    t = predict(look(download([(run, a) for a in DAYS])), list(DAYS), pd.DatetimeIndex([run + pd.Timedelta(days=a) for a in DAYS]), load_fit())
+    first, days = look(download([(run, a) for a in DAYS])), pd.DatetimeIndex([run + pd.Timedelta(days=a) for a in DAYS])
+    t = predict(first, list(DAYS), days, load_fit())
+    try:  # 다른 예보 둘을 섞는다. 못 받은 날은 이 예보만으로 낸 값을 쓴다
+        import sky_mix
+        t = sky_mix.mix(t, first, sky_mix.download(run), days, sky_mix.load_fit())
+        print("유럽 예보와 미국 평균 예보를 섞음")
+    except (OSError, StopIteration, KeyError) as e:
+        print(f"다른 예보를 섞지 못함: {e!r}")
     path.parent.mkdir(parents=True, exist_ok=True)
     t.round({k: 0 if k in ("비", *PARTS) else 1 for k in COLUMNS}).to_csv(path, encoding="utf-8")
     print(f"비와 최저 · 최고기온 예상: {path.name}")

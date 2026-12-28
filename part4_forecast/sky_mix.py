@@ -1,0 +1,266 @@
+"""지역별 최저 · 최고기온과 비 확률에 다른 예보 둘을 섞는다. spots_sky.py가 GFS로 낸 값을 받아 고친다.
+
+- 유럽: 유럽중기예보센터(ECMWF)의 공개 예보. 전날 9시(KST)에 시작한 것. CC BY 4.0이라 화면에 출처를 적는다
+- 미국 평균: 미국 해양대기청이 시작값을 조금씩 바꿔 낸 31개 예보의 평균(GEFS). 전날 15시(KST)에 시작한 것
+기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률을 다시 맞춘다.
+둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다.
+
+    python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --step 3 --out 폴더   # 지난 예보 받기(여섯 달에 2분쯤)
+    python part4_forecast/sky_mix.py --tune 폴더 --real store/history                   # 고칠 값과 점수를 다시 구한다.
+                                                                                        # 폴더에는 spots_sky.py --grab이 받은 것도 있어야 한다
+"""
+
+import argparse
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import spots_sky as sky  # noqa: E402
+from spots_ahead import GRID, LATS, LONS  # noqa: E402
+
+TEMPS, RAIN, WIDTH, SCORE = (HERE / f"mix_{k}.csv" for k in ("temps", "rain", "width", "score"))
+GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5/geavg.t06z.pgrb2a.0p50.f{h:03d}"
+EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/oper/{d:%Y%m%d}000000-{h}h-oper-fc"
+GROUPS = {"1~3": (1, 2, 3), "4~5": (4, 5), "6~7": (6, 7)}  # 며칠 뒤. 유럽 예보는 144시간 뒤부터 6시간 간격이라 엿새 뒤부터는 따로 맞춘다
+KEYS = ("최저", "최고")
+
+
+# ---------- 예보 받기 ----------
+
+def read(message):
+    """GRIB 조각 하나 → GRID 순서의 값. 0.25°와 0.5° 격자를 모두 읽는다."""
+    import eccodes
+    g = eccodes.codes_new_from_message(message)
+    try:
+        get = lambda k: eccodes.codes_get(g, k)  # noqa: E731
+        top, left, step = get("latitudeOfFirstGridPointInDegrees"), get("longitudeOfFirstGridPointInDegrees"), get("iDirectionIncrementInDegrees")
+        v = eccodes.codes_get_values(g).reshape(get("Nj"), get("Ni"))
+    finally:
+        eccodes.codes_release(g)
+    return v[np.ix_(np.round((top - LATS) / step).astype(int), np.round((LONS - left) % 360 / step).astype(int))].ravel()
+
+
+def gefs(run, ahead):
+    """(14, 격자): 0시부터 세 시간마다의 기온 여덟, 최고, 최저, 여섯 시간마다의 강수 넷."""
+    import fetch_gfs
+    t, ends, fell = {}, {"TMAX": [], "TMIN": []}, {}
+    for h in sky.HOURS:
+        url = GEFS.format(d=run, h=h + 24 * (ahead - 1))
+        lines = fetch_gfs.get(url + ".idx").decode().splitlines()
+
+        def field(key):
+            i = next(i for i, x in enumerate(lines) if key in x)
+            return read(fetch_gfs.get(url, int(lines[i].split(":")[1]), int(lines[i + 1].split(":")[1]) - 1))
+        t[h], fell[h] = field(":TMP:2 m") - 273.15, field(":APCP:")
+        if h in sky.ENDS:
+            for k in ends:
+                ends[k].append(field(f":{k}:2 m") - 273.15)
+    t = [t[h] for h in sky.HOURS[:8]]
+    # 강수는 6의 배수 시각에는 지난 여섯 시간, 그 사이 시각에는 지난 세 시간의 양이다
+    three = {h: fell[h] - (fell[h - 3] if h % 6 == 0 else 0) for h in sky.HOURS[1:]}
+    return np.array([*t, np.max(t + ends["TMAX"], axis=0), np.min(t + ends["TMIN"], axis=0),
+                     *(np.maximum(three[h - 3] + three[h], 0) for h in sky.HOURS[2::2])], "f4")
+
+
+def euro(run, ahead):
+    """gefs()와 같은 모양. 최고 · 최저는 세 시간마다의 기온에서 고른다."""
+    import fetch_gfs
+    hours = [h + 24 * (ahead - 1) for h in range(15, 40, 3)]
+    there = lambda h: h <= 144 or h % 6 == 0  # noqa: E731
+    got = {}
+    for h in sorted({x for h in hours for x in ([h] if there(h) else [h - 3, h + 3])}):
+        url = EURO.format(d=run, h=h)
+        for line in fetch_gfs.get(url + ".index").decode().splitlines():
+            m = json.loads(line)
+            if m["param"] in ("2t", "tp"):
+                got[h, m["param"]] = read(fetch_gfs.get(url + ".grib2", m["_offset"], m["_offset"] + m["_length"] - 1))
+    at = lambda h, k: got[h, k] if there(h) else (got[h - 3, k] + got[h + 3, k]) / 2  # noqa: E731
+    t = [at(h, "2t") - 273.15 for h in hours[:8]]
+    fell = [at(h, "tp") * 1000 for h in hours[::2]]
+    return np.array([*t, np.max(t, axis=0), np.min(t, axis=0), *(np.maximum(b - a, 0) for a, b in zip(fell, fell[1:]))], "f4")
+
+
+SOURCES = {"유럽": euro, "미국 평균": gefs}
+
+
+def look(x):
+    """(일, 14, 격자) → spots_sky.look()과 같은 이름의 값."""
+    return {"평균": x[:, :8].mean(axis=1), "최고": x[:, 8], "최저": x[:, 9], "비": x[:, 10:]}
+
+
+def download(run):
+    """run일에 시작한 두 예보의 하루 ~ 이레 뒤. 하나라도 못 받으면 멈춘다."""
+    with ThreadPoolExecutor(14) as ex:
+        got = {k: [ex.submit(f, run, a) for a in sky.DAYS] for k, f in SOURCES.items()}
+        return {k: look(np.array([g.result() for g in v])) for k, v in got.items()}
+
+
+# ---------- 섞기 ----------
+
+def load_fit():
+    width = pd.read_csv(WIDTH, index_col="지점")
+    width.attrs["배"] = pd.read_csv(SCORE, index_col="며칠 뒤")[[f"{k} 폭의 배" for k in KEYS]].set_axis(KEYS, axis=1)
+    return pd.read_csv(TEMPS, index_col=["예보", "값", "며칠 뒤", "지점"]).sort_index(), pd.read_csv(RAIN, index_col=["며칠 뒤", "때"]), width
+
+
+def rain_cells():
+    """비를 볼 격자. GFS로 고른 자리를 세 예보에 함께 쓴다."""
+    c = pd.read_csv(sky.TEMPS, index_col=["값", "지점"])["격자"].loc["비"]
+    return {s: [int(x) for x in v.split()] for s, v in c.items()}
+
+
+def one_temp(v, key, days, r):
+    near = [int(c) for c in r["격자"].split()]
+    return sky.at(v[key], near) + r["더할 값"] + sky.temp_hints(v, key, near, days) @ r.filter(like="재료").to_numpy(float)
+
+
+def rain_hints(views, key, near, days):
+    return np.concatenate([sky.rain_hints(sky.columns(v)[key], near, days) for v in views], axis=1)
+
+
+def mix(plain, first, more, days, fit):
+    """plain: spots_sky.predict()가 GFS로 낸 (날짜, 지점) 표, first: 그때 쓴 GFS 값, more: download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
+    temps, rain, width = fit
+    out, group = plain.copy(), [g for a in sky.DAYS for g, days_ in GROUPS.items() if a in days_]
+    views = [*more.values(), first]
+    for s, near in rain_cells().items():
+        on = pd.MultiIndex.from_product([days, [s]])
+        for key in KEYS:
+            each = [plain.loc[on, key].to_numpy()]
+            for name, v in more.items():
+                each.append(np.array([one_temp({k: x[[i]] for k, x in v.items()}, key, days[[i]], temps.loc[(name, key, g, s)])[0] for i, g in enumerate(group)]))
+            out.loc[on, key] = np.mean(each, axis=0)
+            out.loc[on, key + "폭"] = width.at[s, key] * width.attrs["배"][key].reindex(sky.DAYS).to_numpy()
+        for key in ("비", *sky.PARTS):
+            w = rain.loc[[(a, key) for a in sky.DAYS]].to_numpy()
+            out.loc[on, key] = 100 / (1 + np.exp(-(w[:, 0] + (rain_hints(views, key, near, days) * w[:, 1:]).sum(axis=1))))
+    return tidy(out)
+
+
+def tidy(t):
+    """하루 확률은 그 안의 어느 때보다 낮지 않게, 최저는 최고보다 높지 않게."""
+    t["비"] = t[["비", *sky.PARTS]].max(axis=1)
+    low, high = t[["최저", "최고"]].min(axis=1), t[["최저", "최고"]].max(axis=1)
+    return t.assign(최저=low, 최고=high)
+
+
+# ---------- 고칠 값 구하기 ----------
+
+def grab(first, last, step, folder):
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    runs = pd.date_range(first, last, freq=f"{step}D")
+    for name, f in SOURCES.items():
+        with ThreadPoolExecutor(40) as ex:
+            x = np.array(list(ex.map(lambda j: f(*j), [(d, a) for d in runs for a in sky.DAYS])))
+        np.savez_compressed(Path(folder) / f"{'ec' if f is euro else 'ge'}_{first}_{step}.npz", x=x.reshape(len(runs), len(sky.DAYS), 14, len(GRID)), runs=runs.strftime("%Y-%m-%d").to_numpy().astype(str))
+        print(f"{name}: {len(runs)}일", flush=True)
+
+
+def read_grab(folder, name):
+    """→ (격자 값, 며칠 뒤, 날짜). 빈 날은 뺀다."""
+    x, ahead, days = [], [], []
+    for f in sorted(Path(folder).glob("ec_*.npz" if name == "유럽" else "ge_*.npz")):
+        z = np.load(f)
+        x.append(z["x"].reshape(-1, 14, len(GRID)))
+        ahead += list(sky.DAYS) * len(z["runs"])
+        days += [pd.Timestamp(str(d)) + pd.Timedelta(days=a) for d in z["runs"] for a in sky.DAYS]
+    x, ahead, days = np.concatenate(x), np.array(ahead), pd.DatetimeIndex(days)
+    ok = ~np.isnan(x).any(axis=(1, 2))
+    return look(x[ok]), ahead[ok], days[ok]
+
+
+def fit_temp(job):
+    """지점 하나 · 값 하나. → (한 해씩 빼고 맞혀 본 값, 모두로 구한 고칠 값)."""
+    name, key, s, v, ahead, days, y = job
+    seen, guess, rows = ~np.isnan(y), [], {}
+    for year in [*sorted(set(days.year)), None]:
+        use = seen & (days.year != year) if year else seen
+        near = sky.best(y[use & (ahead <= 2), None] - v[key][use & (ahead <= 2)], days[use & (ahead <= 2)])
+        h, g = sky.temp_hints(v, key, near, days), sky.at(v[key], near)
+        for group, members in GROUPS.items():
+            # 하루 앞의 예보도 함께 배워 자료를 늘린다. 엿새 뒤부터는 간격이 달라 유럽 예보는 그 묶음만 쓴다
+            wide = members if members[0] in (1, 6) else (members[0] - 1, *members)
+            on = use & np.isin(ahead, wide)
+            a, w = sky.ridge(h[on], (y - g)[on], 10.0)
+            if year:
+                t = (days.year == year) & np.isin(ahead, members)
+                guess.append(pd.Series(a + g[t] + h[t] @ w, pd.MultiIndex.from_arrays([ahead[t], days[t]])))
+            else:
+                rows[name, key, group, s] = {"격자": " ".join(map(str, near)), "더할 값": a} | {f"재료{i}": x for i, x in enumerate(w)}
+    return name, key, s, pd.concat(guess), rows
+
+
+def fit_rain(job):
+    """며칠 뒤 하나 · 때 하나. → (한 해씩 빼고 맞혀 본 확률, 모두로 구한 계수)."""
+    a, key, x, y, year = job
+    seen, p = ~np.isnan(y), np.full(len(y), np.nan)
+    for out in sorted(set(year)):
+        w = sky.logistic(x[seen & (year != out)], (y[seen & (year != out)] >= sky.WET).astype(float))
+        p[year == out] = 100 / (1 + np.exp(-(w[0] + x[year == out] @ w[1:])))
+    return a, key, p, sky.logistic(x[seen], (y[seen] >= sky.WET).astype(float))
+
+
+def tune(folder, real_folder):
+    real = sky.read_real(real_folder)
+    first, ahead1, days1 = sky.read_grab(folder)
+    plain = sky.score(first, ahead1, days1, real)  # GFS만으로 한 해씩 빼고 맞혀 본 값
+    more = {k: read_grab(folder, k) for k in SOURCES}
+    guess, rows = {}, {}
+    with ProcessPoolExecutor() as pool:
+        jobs = ((name, key, s, v, a, d, real[key][s].reindex(d).to_numpy()) for name, (v, a, d) in more.items() for key in KEYS for s in real["비"])
+        for name, key, s, g, r in pool.map(fit_temp, jobs):
+            guess.setdefault(key, {})[name, s] = g
+            rows |= r
+        out = []
+        cells, rain = rain_cells(), {}
+        place = [{(a, d): i for i, (a, d) in enumerate(zip(aa, dd))} for _, aa, dd in [*more.values(), (first, ahead1, days1)]]
+        for a in sky.DAYS:
+            days = pd.DatetimeIndex(sorted({d for x, d in place[0] if x == a and all((a, d) in p for p in place)}))
+            days = days[days.isin(real["비"].index)]
+            views = [{k: x[[p[a, d] for d in days]] for k, x in v.items()} for (v, *_), p in zip([*more.values(), (first,)], place)]
+            on = pd.MultiIndex.from_product([list(cells), days], names=["지점", "날짜"])
+            t = plain.loc[a].swaplevel().reindex(on).copy()
+            t["GFS 최저"], t["GFS 최고"], t["GFS 비"] = t["최저"], t["최고"], t["비"]
+            for key in KEYS:
+                g = pd.DataFrame(guess[key]).loc[a].reindex(days)
+                t[key] = np.mean([t[key].to_numpy()] + [g[name][list(cells)].to_numpy().T.ravel() for name in SOURCES], axis=0)
+            jobs = [(a, key, np.concatenate([rain_hints(views, key, near, days) for near in cells.values()]), t[f"실제 {key}"].to_numpy(), np.tile(days.year, len(cells))) for key in ("비", *sky.PARTS)]
+            for _, key, p, w in pool.map(fit_rain, jobs):
+                t[key], rain[a, key] = p, w
+            out.append(pd.concat({a: tidy(t)}, names=["며칠 뒤"]))
+    d = pd.concat(out)
+    score = sky.table(d)
+    before = sky.table(d.assign(최저=d["GFS 최저"], 최고=d["GFS 최고"], 비=d["GFS 비"]))
+    for k in ("최저 평균 차이", "최고 평균 차이", "맞힌 비율", "확률 점수"):
+        score[f"GFS만 {k}"] = before[k]
+    score.round(3).astype({"수": int}).to_csv(SCORE, encoding="utf-8")
+    pd.DataFrame(rows).T.rename_axis(["예보", "값", "며칠 뒤", "지점"]).infer_objects().round(4).to_csv(TEMPS, encoding="utf-8")
+    pd.DataFrame(rain).T.rename_axis(["며칠 뒤", "때"]).round(4).to_csv(RAIN, encoding="utf-8")
+    near = d.loc[1]
+    pd.DataFrame({k: (near[k] - near[f"실제 {k}"]).abs().groupby(level="지점").quantile(.9) for k in KEYS}).round(2).to_csv(WIDTH, encoding="utf-8")
+    print(score.round(3).T.to_string())
+    return d
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--grab", nargs=2, metavar=("첫날", "마지막_날"), help="지난 예보를 받을 기간(예보를 시작한 날)")
+    ap.add_argument("--step", type=int, default=1, help="며칠에 한 번 받을지")
+    ap.add_argument("--out", help="--grab이 쓸 폴더")
+    ap.add_argument("--tune", help="--grab으로 받은 폴더")
+    ap.add_argument("--real", help="asos_history.py가 받아 둔 폴더")
+    args = ap.parse_args()
+    if args.grab:
+        grab(*args.grab, args.step, args.out)
+    elif args.tune:
+        tune(args.tune, args.real)
+
+
+if __name__ == "__main__":
+    main()
