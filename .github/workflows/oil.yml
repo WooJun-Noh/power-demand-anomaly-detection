@@ -1,38 +1,68 @@
+# 기름값(한국석유공사 오피넷)을 하루 한 번 받아 data 브랜치 ask/oil.json에 낸다(oil/build.py, 질문 화면이 읽음).
+# 하루 300번까지만 부를 수 있어 그날 이미 했으면 바로 끝낸다. 손으로 돌릴 때는 확인하지 않으므로 limit을 남은 횟수에 맞출 것.
+# GitHub 예약은 빠지는 날이 있어, 12분마다 도는 collect가 끝날 때마다 오전 9시(KST)가 지났는지 본다(money.yml과 같은 방식).
+
 name: oil
+
 on:
+  schedule:
+    - cron: "17 0 * * *"  # 09:17 KST
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
   push:
-    branches: [claude/project-thread-ecjcog]
+    branches: [claude/project-thread-ecjcog]  # 시험
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "부를 최대 횟수(하루 한도 300)"
+        required: false
+        default: "285"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oil
+  cancel-in-progress: false
+
 jobs:
-  probe:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env: { OPINET_KEY: "${{ secrets.OPINET_KEY }}" }
+    timeout-minutes: 45
     steps:
-      - run: |
-          cat > p.py <<'P'
-          import os, json, urllib.request, urllib.parse
-          k = os.environ["OPINET_KEY"]
-          print("열쇠 길이", len(k), "앞뒤 빈칸", k != k.strip())
-          k = k.strip()
-          def g(path, name="code", n=500, **a):
-              u = f"https://www.opinet.co.kr/api/{path}.do?" + urllib.parse.urlencode({"out": "json", name: k, **a})
-              try:
-                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
-                      t = r.read().decode("utf-8", "replace"); s = r.status
-              except Exception as e:
-                  t, s = "", f"{type(e).__name__} {getattr(e, 'code', '')} {getattr(e, 'reason', '')}"
-              t = t.replace(k, "***")
-              try: c = len(json.loads(t)["RESULT"]["OIL"])
-              except Exception as e: c = f"꼴 다름 {type(e).__name__}"
-              print("==", path, name, a, s, len(t), "줄", c); print(" ".join(t.split())[:n]); return t
-          def names(t): return " ".join(x["AREA_CD"] + x["AREA_NM"] for x in json.loads(t)["RESULT"]["OIL"])
-          t = g("areaCode", n=0); print(names(t))
-          for x in json.loads(t)["RESULT"]["OIL"]: print(names(g("areaCode", area=x["AREA_CD"], n=0)))
-          g("avgSigunPrice", sido="15", n=900); g("avgSidoPrice", n=500)
-          g("lowTop10", prodcd="B027", area="1504", cnt="20", n=1500)
-          g("lowTop10", area="1504", cnt="20", n=300)
-          g("avgRecentPrice", n=700); g("avgRecentPrice", date="20261128", n=700); g("avgRecentPrice", date="20230110", n=400)
-          g("dateAvgRecentPrice", date="20261128", n=700)
-          g("areaAvgRecentPrice", area="15", date="20261128", n=400)
-          P
-          python3 p.py
+      - uses: actions/checkout@v4
+
+      - name: 때가 됐는지, 오늘 이미 했는지 확인
+        id: today
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:ask/oil.json > old.json 2>/dev/null || rm -f old.json
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && { [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ] || grep -q "\"부른 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; }; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 받아서 줄이기
+        if: steps.today.outputs.done != 'true'
+        env:
+          OPINET_KEY: ${{ secrets.OPINET_KEY }}
+          LIMIT: ${{ inputs.limit }}
+        run: python3 -m oil.build --old old.json --out oil.json --limit "${LIMIT:-235}"
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('oil.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../oil.json ask/oil.json && git add ask/oil.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "oil: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
