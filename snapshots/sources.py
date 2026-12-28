@@ -272,7 +272,7 @@ SOURCES = [
            simple("B551178/airport-congestion/v1", {"type": "JSON"}, 100)),
     Source("airport_parking", "전국 공항 주차장 실시간", "한국공항공사", FREE, D % 15158681, 18,
            simple("B551178/parking-realtime-status/info", {"type": "JSON"}, 100)),
-    # 영업 시간이 아니면 404와 빈 목록을 준다. 토요일 밤에만 불러 봐 영업 중 응답은 아직 못 봤다(2026-12-26)
+    # 영업 시간이 아니면 404와 빈 목록을 준다. 영업 중에는 568곳(2026-12-28 월요일 오전)
     Source("bank_queue", "기업은행 전 영업점 창구별 대기 손님", "중소기업은행", FREE, D % 15125567, 9, bank_queue, may_be_empty=True),
     # 아래 셋은 지자체 코드 없이 부르면 전국이 온다. 값을 보내지 않게 된 곳은 옛 줄이 남으니 totDt를 볼 것
     Source("office_queue", "전국 민원실 창구별 대기", "행정안전부 · 한국지역정보개발원", FREE, D % 15156872, 9,
