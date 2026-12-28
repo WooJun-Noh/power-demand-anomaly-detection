@@ -34,7 +34,9 @@ def sheet(t):
     dust = lambda n: {"측정소": 2, "해": {y: [n - i, 5, 20.0, 40.0, 360] for i, y in enumerate(YEARS)}}  # noqa: E731
     air = {k: dust(20 + i) for i, k in enumerate(sorted({k.split()[0] for k in ks} | {"서울", "부산", "충북"}))} | {"인천 부평구": dust(31), "인천 연수구": dust(28)}
     spots = {f"{r['시도']}|{r['시군구']}|{r['동']}": [126.7 + i / 50, 37.45] for i, r in t.t[t.t["동"].fillna("") != ""].iterrows()}
-    return {"미세먼지": {"해": YEARS, "곳": air}, "면적": {"판": "면적_20251231", "곳": {k: 10.0 + i for i, k in enumerate(ks)}},
+    months = {k: {y: [[9 - m if m < 6 else m - 6, 20.0] for m in range(12)] for y in YEARS} for k in air if " " not in k}
+    months["부산"] = {y: [[20 if m == 2 else 0, 30.0] for m in range(12)] for y in YEARS}
+    return {"미세먼지": {"해": YEARS, "곳": air, "달": months}, "면적": {"판": "면적_20251231", "곳": {k: 10.0 + i for i, k in enumerate(ks)}},
             "범죄": {"판": "범죄_20251231", "칸": ["모두", "강력범죄", "절도범죄", "폭력범죄", "지능범죄", "교통범죄"], "곳": {k: [int(people[k] / 50) + 100 * i, 1, 30 + i, 5, 6, 7] for i, k in enumerate(ks)}},
             "응급실": {"판": "응급_20251231", "곳": [["부평큰병원", "권역응급의료센터", "부평구", 126.7, 37.45]]}, "동": {"판": "상가_20260930", "곳": spots},
             "전기차": {"판": "전기차_20251231", "곳": {k: 1000 + i for i, k in enumerate(ks)}},
@@ -73,7 +75,18 @@ class AnswerTest(unittest.TestCase):
     def test_air(self):
         self.check(True, ("부평구 미세먼지 어때?", "심한 날은 줄었습니다. 「나쁨」인 날이 2020~2022년에는 한 해 평균 30일, 2023~2025년에는 27일"), ("2023년 부평구 미세먼지 나쁨 며칠?", "「나쁨」인 날은 28일"),
                    ("미세먼지가 가장 심한 시도는?", "가장 많았던 곳은"), ("송도 미세먼지 심해?", "인천 연수구 값으로 답합니다"))
-        self.check(False, ("오늘 미세먼지 어때?", "지금이나 앞으로의"), ("2012년 미세먼지", "2012년 미세먼지 자료는 없습니다"), ("미세먼지 제일 심한 달은?", "달이나 계절로는"), ("지난주 수요랑 미세먼지 관계", "「미세먼지」"))
+        self.check(False, ("오늘 미세먼지 어때?", "지금이나 앞으로의"), ("2012년 미세먼지", "2012년 미세먼지 자료는 없습니다"), ("2025년 3월 5일 미세먼지", "하루하루의 값은 없습니다"), ("2025년 겨울 미세먼지", "2026년 미세먼지 값이 아직"), ("지난달 미세먼지", "지금이나 앞으로의"), ("지난주 수요랑 미세먼지 관계", "「미세먼지」"))
+
+    def test_air_months(self):
+        self.check(True, ("미세먼지 제일 심한 달은?", "가장 많은 달은 1월입니다. 한 해 평균 9일"), ("인천 미세먼지 언제 제일 심해?", "인천에서 초미세먼지가 「나쁨」인 날이 가장 많은 달은 1월"), ("미세먼지 가장 적은 달", "가장 적은 달은 7월"),
+                   ("작년 봄에 미세먼지 어땠어", "2025년 봄 서울에서 초미세먼지가 「나쁨」인 날은 18일"), ("2024년 겨울 미세먼지", "「나쁨」인 날은 22일"), ("부평구 3월 미세먼지", "인천 전체로 답합니다. 인천에서 3월에"),
+                   ("봄에 미세먼지가 가장 심한 지역은?", "가장 많은 시도는 부산입니다"), ("미세먼지 심한 계절", "가장 많은 계절은 겨울"), ("서울 미세먼지 심한 해가 언제야", "가장 많았던 해는"))
+        old = json.loads(self.data.live.get(facts.SHEET)) if isinstance(self.data.live.get(facts.SHEET), str) else dict(self.data.live.get(facts.SHEET))
+        air = {k: v for k, v in old["미세먼지"].items() if k != "달"}
+        self.assertIn("달이나 계절로는", facts.air("미세먼지 제일 심한 달은?", self.data.town, {"미세먼지": air}, TODAY)["답"])
+
+    def test_cars_said_apart(self):
+        self.check(True, ("전기자동차 부평구에 몇 대나 있어", "등록되어 있습니다"), ("전기차 인천에 몇 대 있어?", "인천에 등록된 전기차는"))
 
     def test_air_two_years(self):
         self.check(True, ("작년이랑 재작년 서울 미세먼지 비교", "보다 1일 적습니다"), ("재작년 부평구 미세먼지", "2024년 인천 부평구에서"))
@@ -157,6 +170,8 @@ class BuildTest(unittest.TestCase):
         got = build.air(pd.DataFrame(rows, columns=["시도", "도시", "군구", "측정소코드", "날", "a", "an", "b", "bn"]))
         self.assertEqual([got["곳"]["서울 중구"]["해"][y][0] for y in YEARS], [31] * 6)
         self.assertEqual(got["곳"]["서울"]["측정소"], 1)
+        self.assertEqual([x[0] for x in got["달"]["서울"]["2024"]], [31] + [0] * 11)
+        self.assertEqual(got["달"]["서울"]["2025"][0], [31, 50.0])
 
 
 class SaveTest(unittest.TestCase):
@@ -165,7 +180,7 @@ class SaveTest(unittest.TestCase):
         seen = []
         with tempfile.TemporaryDirectory() as d:
             out, old = Path(d) / "out.json", Path(d) / "old.json"
-            old.write_text(json.dumps({"나": {"판": "나_1", "값": 1}, "미세먼지": {"판": "먼지_20251231"}}), encoding="utf-8")
+            old.write_text(json.dumps({"나": {"판": "나_1", "값": 1}, "미세먼지": {"판": "먼지_20251231", "달": {}}}), encoding="utf-8")
 
             def get(pk, uddi, path):
                 seen.append(out.exists())

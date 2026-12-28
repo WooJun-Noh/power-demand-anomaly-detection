@@ -91,7 +91,7 @@ def _two(question, plan, data, today):
     s1, s2, only = pair(g.sum(axis=1), *new, *old)
     if len(s1) < 24 or len(s2) < 24:
         a, b = new if len(s1) < 24 else old
-        return {"됨": False, "답": f"{a}~{b}의 발전원 자료가 빠져 있어 두 기간을 견주지 못합니다."}
+        return {"됨": False, "답": f"{a}~{b}의 발전원 자료가 빠져 있어 두 기간을 비교하지 못합니다."}
     if "양수" in question and not _said(question):  # 물을 끌어올릴 때 쓰는 전기가 더 많아 평균이 0보다 작다. 몇 % 늘었는지로 말할 수 없다
         return None
     season = 60 < (new[0] - old[0]).days % 365.25 < 305 and (new[1] - new[0]).days < 200  # 봄과 겨울처럼 철이 다르면 늘었다 · 줄었다고 하지 않는다
@@ -126,7 +126,7 @@ def _two(question, plan, data, today):
                 out.append(f"{k} 발전량은 {amount.format(when[0] + '평균 ', when[1])} 전체에서 차지하는 비중은 {share.format(*bare)}")
         text = " ".join(out)
     if only:
-        text += f" {only} 견주었습니다."
+        text += f" {only} 비교했습니다."
     if any(k == "태양광" for k, _ in said):
         text += " 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
     show = lines if said else sorted(lines, key=lambda r: -r[2])

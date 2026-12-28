@@ -76,20 +76,130 @@ AIR_CREDIT = "국립환경과학원 대기오염도 확정자료(공공데이터
 AIR_ASKS = ["인천에서 미세먼지가 심한 날이 예전보다 늘었어?", "미세먼지가 가장 심한 시도는?", "부평구 미세먼지 어때?"]
 
 
+SEASON = {"봄": (3, 4, 5), "여름": (6, 7, 8), "가을": (9, 10, 11), "겨울": (12, 1, 2)}
+MONTHLY = r"(?:어느|몇|무슨|심한|나쁜|많은|적은|좋은|깨끗한|맑은)\s*(?:달(?!라)|월|계절|철|시기|때)|\d\s*월|봄|여름|가을|겨울|[달월]별|계절"
+
+
+def _days(v):
+    """한 해 평균 일수. 「7일」 「0.3일」."""
+    return f"{v:.1f}".removesuffix(".0") + "일"
+
+
+def air_months(q, town, d, said):
+    """「미세먼지 제일 심한 달은?」 「작년 봄 미세먼지 어땠어?」. 달마다의 값은 시도까지만 있다."""
+    if not d.get("달"):  # 달마다 나누기 전에 낸 표
+        return _no(f"미세먼지는 한 해 단위로만 답할 수 있고, 달이나 계절로는 나눠 보지 못합니다. {d['해'][0]}년부터 {d['해'][-1]}년까지 있습니다.") | {"예시": AIR_ASKS}
+    ys, note = d["해"], "초미세먼지가 하루 평균 35㎍/㎥를 넘은 날을 「나쁨」으로 셌습니다."
+    span = f"{ys[0]}~{ys[-1]}년"
+    if re.search(r"\d\s*월\s*\d+\s*일", q):
+        return _no("미세먼지는 달마다 며칠이나 심했는지까지만 답할 수 있고, 하루하루의 값은 없습니다.") | {"예시": ["미세먼지가 가장 심한 달은?", *AIR_ASKS[:2]]}
+    where = asked(town, q) if town else []
+    if where is None:
+        return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": AIR_ASKS}
+    seasons = [s for s in SEASON if s in q]
+    months = [m for s in seasons for m in SEASON[s]]
+    if m := re.search(r"(\d{1,2})\s*월?\s*(?:~|-|부터|에서)\s*(\d{1,2})\s*월", q):
+        months = list(range(int(m[1]), int(m[2]) + 1))
+    elif not months:
+        months = [int(m) for m in re.findall(r"(?<!\d)(\d{1,2})\s*월", q)]
+    if any(not 1 <= m <= 12 for m in months):
+        return _no("몇 월인지 알아듣지 못했습니다. 1월부터 12월까지로 적어 주세요.")
+    # 겨울은 12월부터 이듬해 2월까지라, 한 해를 말했으면 이듬해 값이 있어야 한다
+    turn = seasons == ["겨울"]
+    front = ""
+    if turn and said and str(int(said[0]) + 1) not in ys:
+        return _no(f"{said[0]}년 겨울은 이듬해 2월까지인데, {int(said[0]) + 1}년 미세먼지 값이 아직 확정되지 않았습니다. {int(ys[-1]) - 1}년 겨울까지 답할 수 있습니다.") | {"예시": [f"{int(ys[-1]) - 1}년 겨울 미세먼지 어땠어?", "미세먼지가 가장 심한 달은?"]}
+
+    def total(key, year, ms):
+        """그해 그달들의 나쁨 일수. 빠진 달이 있으면 None."""
+        got = [d["달"][key][str(int(year) + (turn and bool(said) and m < 3))][m - 1] for m in ms]
+        return None if any(x is None for x in got) else sum(x[0] for x in got)
+
+    def usual(key, ms):
+        v = [x for x in (None if turn and said and str(int(y) + 1) not in ys else total(key, y, ms) for y in ys) if x is not None]
+        return sum(v) / len(v) if v else None
+
+    label = "·".join(seasons) or (f"{months[0]}월" if len(months) == 1 else f"{months[0]}~{months[-1]}월" if months and months == list(range(months[0], months[-1] + 1)) else "·".join(f"{m}월" for m in months))
+    if months and re.search(TOP, q) and re.search(r"지역|곳|시도|도시|어디|동네", q) and not where:
+        v = {k: total(k, said[0], months) if said else usual(k, months) for k in d["달"]}
+        good = bool(re.search(LESS, q)) and not re.search(r"심한|나쁜|많은", q)
+        rows = sorted(((k, x) for k, x in v.items() if x is not None), key=lambda r: r[1], reverse=not good)
+        when_ = f"{said[0]}년 {label}" if said else label
+        text = (f"{when_}에 초미세먼지가 「나쁨」인 날이 가장 {'적은' if good else '많은'} 시도는 {rows[0][0]}입니다. {'' if said else '한 해 평균 '}{_days(rows[0][1])}이고, 그다음은 {', '.join(f'{k}({_days(x)})' for k, x in rows[1:4])}입니다. "
+                f"시도 {len(rows)}곳을 비교했습니다{'' if said else f'({span} 평균)'}. {note}")
+        return out(text, f"{when_} 시도별 초미세먼지 「나쁨」 일수", AIR_CREDIT, _table(["시도", "나쁨"], [(k, _days(x)) for k, x in rows]), [_bar(f"{when_} 초미세먼지 「나쁨」 일수", "일", [(k, round(x, 1)) for k, x in rows[:12]])], ["미세먼지가 가장 심한 달은?"])
+    key = name = "서울"
+    if where and where[0][1] != "나라":
+        key = town.t.loc[min(where[0][2]), "시도"]
+        name = key
+        if where[0][1] != "시도":
+            front = f"달마다의 미세먼지는 시도까지만 나눠 두어 {key} 전체로 답합니다. "
+    elif "서울" not in q:
+        front = "지역 이름이 없어 서울 값으로 답합니다. "
+    if key not in d["달"]:
+        return _no(f"{name}에는 여섯 해를 모두 잰 측정소가 없습니다.") | {"예시": AIR_ASKS}
+    if said and not months:
+        by = {m: total(key, said[0], [m]) for m in range(1, 13)}
+    else:
+        by = {m: usual(key, [m]) for m in range(1, 13)}
+    by = {m: x for m, x in by.items() if x is not None}
+    of = f"{said[0]}년" if said else span
+    lines = _table(["달", "나쁨"], [(f"{m}월", _days(x)) for m, x in by.items()])
+    if months:
+        base = usual(key, months)
+        four = {s: usual(key, ms) for s, ms in SEASON.items()} if seasons and not said else {}
+        if said and (now := total(key, said[0], months)) is not None:
+            gap = now - base
+            when_ = f"{said[0]}년 {label}"
+            text = (f"{when_} {name}에서 초미세먼지가 「나쁨」인 날은 {now}일입니다. " + (f"{span}의 {label} 평균인 {_days(base)}" + ("과 비슷합니다. " if abs(gap) < 1 else f"보다 {_days(abs(gap))} {'많' if gap > 0 else '적'}습니다. ")))
+            each = [(y, total(key, y, months)) for y in ys if not turn or str(int(y) + 1) in ys]
+            each = [(y, x) for y, x in each if x is not None]
+            lines = _table(["해", "나쁨"], [(f"{y}년", f"{x}일") for y, x in each])
+            charts = [_bar(f"{name} 해마다 {label}의 초미세먼지 「나쁨」 일수", "일", [(f"{y}년", x) for y, x in each])]
+        elif base is None or said:
+            return _no(f"{name}의 {label} 미세먼지 값이 모자라 답하지 못합니다.")
+        elif seasons:
+            order = sorted(four.items(), key=lambda r: -r[1])
+            mine = " ".join(f"{s}에 한 해 평균 {_days(four[s])}," for s in seasons).rstrip(",")
+            text = (f"{name}에서 초미세먼지가 「나쁨」인 날은 {mine}입니다. "
+                    f"계절로 나누면 {', '.join(f'{s}({_days(x)})' for s, x in order)} 순으로 많습니다. {span}을 평균했습니다. ")
+            text += "겨울은 12월과 1~2월입니다. "
+            charts = [_bar(f"{name} 계절마다 초미세먼지 「나쁨」 일수", "일", [(s, round(x, 1)) for s, x in four.items()])]
+        else:
+            top = max(by, key=by.get)
+            text = f"{name}에서 {label}에 초미세먼지가 「나쁨」인 날은 한 해 평균 {_days(base)}입니다. " + (f"가장 심한 달은 {top}월({_days(by[top])})입니다. " if [top] != months else "열두 달 가운데 가장 많습니다. ") + f"{span}을 평균했습니다. "
+            charts = [_bar(f"{name} 달마다 초미세먼지 「나쁨」 일수", "일", [(f"{m}월", round(x, 1)) for m, x in by.items()])]
+    elif re.search(r"계절|철", q):
+        four = {s: usual(key, ms) if not said else sum(by.get(m, 0) for m in ms) for s, ms in SEASON.items()}
+        good = bool(re.search(LESS, q)) and not re.search(r"심한|나쁜|많은", q)
+        order = sorted(four.items(), key=lambda r: r[1], reverse=not good)
+        text = (f"{name}에서 초미세먼지가 「나쁨」인 날이 가장 {'적은' if good else '많은'} 계절은 {order[0][0]}입니다. {'' if said else '한 해 평균 '}{_days(order[0][1])}이고, "
+                f"그다음은 {', '.join(f'{s}({_days(x)})' for s, x in order[1:])}입니다. {of + ' 값입니다' if said else span + '을 평균했습니다'}. 겨울은 12월과 1~2월입니다. ")
+        charts = [_bar(f"{name} 계절마다 초미세먼지 「나쁨」 일수", "일", [(s, round(x, 1)) for s, x in four.items()])]
+    else:
+        good = bool(re.search(LESS, q)) and not re.search(r"심[한하해했]|나[쁜빠빴]|많[은이았]", q)
+        order = sorted(by.items(), key=lambda r: r[1], reverse=not good)
+        end, tie = order[-1], [m for m, x in sorted(by.items()) if x == order[-1][1]]
+        text = (f"{name}에서 초미세먼지가 「나쁨」인 날이 가장 {'적은' if good else '많은'} 달은 {order[0][0]}월입니다. {'' if said else '한 해 평균 '}{_days(order[0][1])}이고, "
+                f"그다음은 {', '.join(f'{m}월({_days(x)})' for m, x in order[1:4])}입니다. 가장 {'많은' if good else '적은'} 달은 {', '.join(f'{m}월' for m in tie)}({_days(end[1])})입니다. {of + ' 값입니다' if said else span + '을 평균했습니다'}. ")
+        charts = [_bar(f"{name} 달마다 초미세먼지 「나쁨」 일수", "일", [(f"{m}월", round(x, 1)) for m, x in by.items()])]
+    return out(front + text + note, f"{name} 달마다 미세먼지", AIR_CREDIT, lines, charts, ["미세먼지가 가장 심한 시도는?", "봄에 미세먼지가 가장 심한 지역은?"])
+
+
 def air(q, town, sheet, today):
     d = sheet.get("미세먼지")
     if not d:
         return _no(WAIT)
     ys, at = d["해"], d["곳"]
     last = ys[-1]
-    if re.search(r"지금|오늘|내일|모레|이번\s*주|실시간|어제|마스크", q):
+    if re.search(r"지금|오늘|내일|모레|이번\s*[주달]|지난\s*[주달]|저번\s*[주달]|실시간|어제|마스크", q):
         return _no(f"지금이나 앞으로의 미세먼지는 답하지 못합니다. {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
-    if re.search(r"(?:어느|몇|무슨|심한|많은|좋은)\s*(?:달|월|계절)|\d\s*월|봄|여름|가을|겨울|[달월]별", q):
-        return _no(f"미세먼지는 한 해 단위로만 답할 수 있고, 달이나 계절로는 나눠 보지 못합니다. {ys[0]}년부터 {last}년까지 있습니다.") | {"예시": AIR_ASKS}
     said = [y for y in re.findall(r"(20\d\d)\s*년", q)] + ([str(today.year - 2)] if "재작년" in q else []) + ([str(today.year - 1)] if re.search(r"(?<!재)작년|지난해", q) else []) + ([str(today.year)] if re.search(r"올해", q) else [])
     if any(y not in ys for y in said):
         bad = next(y for y in said if y not in ys)
         return _no(f"{bad}년 미세먼지 자료는 없습니다. 확정된 값이 {ys[0]}년부터 {last}년까지 있습니다.") | {"예시": AIR_ASKS}
+    if re.search(MONTHLY, q) or "언제" in q and not re.search(r"언제\s*(?:부터|까지)|(?:[한은쁜던]|어느|무슨)\s*해(?=[가는은\s?]|$)|년도|연도", q):
+        return air_months(q, town, d, said)
     y = said[0] if said else last
     coarse = not re.search(r"초미세", q)
     note = "초미세먼지가 하루 평균 35㎍/㎥를 넘은 날을 「나쁨」으로 셌습니다. "
@@ -332,7 +442,7 @@ def emergency(q, town, sheet):
 
 # ── 전기차 ──
 
-CAR = r"전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|많|수\b)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
+CAR = r"전기\s*차(?![^?]*충전)[^?]*(?:몇\s*대|얼마나\s*(?:있|등록|많))|전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|많|수\b)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
 CAR_CREDIT = "한국교통안전공단 시군구별 전기차 등록대수"
 
 

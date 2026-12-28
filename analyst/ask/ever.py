@@ -16,6 +16,7 @@ OVER, UNDER = r"넘|이상|위로|돌파|찍", r"아래|밑|이하|미만|떨어
 PRICE = r"SMP|smp|도매가격|(?:전기|전력)\s*(?:값|가격)"
 WON = r"(\d[\d,]*(?:\.\d+)?)\s*원"
 POWER = r"(\d[\d,]*(?:\.\d+)?)\s*(만\s*(?:MW|메가와트)?|MW|메가와트|GW|기가와트)"
+MINUS = r"(?:마이너스|음수)\S*(?:\s*(?:된|였던|이었던|나온|간|떨어진))?\s*(?:적|때|날)"
 CREDIT = "출처: 한국전력거래소"
 
 
@@ -222,6 +223,8 @@ def reply(question, data, today):
         return None
     if re.search(DEGREE, q):
         return degrees(q, data, today)
+    if re.search(PRICE, q):  # 「마이너스 된 적 있어?」
+        q = re.sub(MINUS, "0원이었던 적", q)
     won, mw = re.search(WON, q), re.search(POWER, q)
     fuels = sorted((m.start(), k) for k, (pat, _) in FUEL.items() for m in [re.search(pat, q)] if m)
     under, over = re.search(UNDER, q), re.search(OVER, q)
@@ -267,7 +270,9 @@ def reply(question, data, today):
         text = f"{span}에 {what} {state} 적은 없습니다. {end} 자료가 있는 {len(x):,}시간을 모두 살펴봤습니다."
     else:
         text = f"{what} {state} 적이 있습니다. {span}에 {_count(hit, len(x))}" + ("" if n == 0 and hit.sum() > 1 else f" {end}")
-    return {"됨": True, "답": text, "읽은 뜻": f"{what[:-1]} {state} 때 찾기, {span}", "메모": [CREDIT], "줄": [], "그래프": _years(hit) if hit.any() else [],
+    if re.search(MINUS, question):
+        text = (f"도매가격(SMP)이 0원 아래로 내려간 적은 {'있습니다' if x.min() < 0 else '없습니다'}. " + end + " " if x.min() < 0 or not hit.any() else "도매가격(SMP)이 0원 아래로 내려간 적은 없고, 0원까지는 내려갔습니다. ") + (text.replace("도매가격(SMP)이 0원이었던 적이 있습니다. ", "0원이었던 때는 ") if hit.any() else "")
+    return {"됨": True, "답": text.strip(), "읽은 뜻": f"{what[:-1]} {state} 때 찾기, {span}", "메모": [CREDIT], "줄": [], "그래프": _years(hit) if hit.any() else [],
             "예시": ["내일 도매가격 예측은?" if won else "작년에 전기 제일 많이 쓴 날은?"]}
 
 
