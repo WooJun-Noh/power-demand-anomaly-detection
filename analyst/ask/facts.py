@@ -314,6 +314,9 @@ def emergency(q, town, sheet):
             text = f"인천의 응급실은 {len(inside)}곳입니다. 가장 큰 권역응급의료센터는 {', '.join(h[0] for h in inside if h[1].startswith('권역'))}입니다. "
         else:
             text = f"{name}에 있는 응급실은 {len(inside)}곳입니다. {', '.join(f'{h[0]}({h[1]})' for h in inside)}입니다. " if inside else f"{name} 안에는 응급실이 없습니다. 가장 가까운 곳은 {rows[0][3]}입니다. "
+        if re.search(r"자리|병상|빈|지금|여유|붐|기다|대기", q):
+            text = f"응급실에 지금 빈자리가 있는지는 자료에 없습니다. 119에 전화하시면 바로 갈 수 있는 응급실을 알려 줍니다. {text}"
+            note = note.split(" 급할 때는")[0]
         return out(text + note, f"{name} 응급실", credit, _table(["병원", "등급", "구"], [(h[0], h[1], h[2]) for h in inside]), [], ER_ASKS[:1])
     isle = [r for r in rows if r[0] == "옹진군"]
     v = [r for r in rows if r[0] != "옹진군"] or rows
@@ -393,7 +396,7 @@ def cars(q, town, sheet, files):
 
 # ── 환율 ──
 
-WON = r"환율|원\s*[/·]?\s*달러|달러\s*(?:값|가격|얼마|시세)"
+WON = r"환율|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:값|가격|얼마|시세|환전)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
 WON_CREDIT = "한국무역보험공사 시장평균환율(공공데이터포털)"
 
 
@@ -434,12 +437,19 @@ def won(q, sheet, market, today):
     y = re.search(r"(20\d\d)\s*년", q)
     y = int(y[1]) if y else today.year - 1 if re.search(r"작년|지난해", q) else None
     if y is None and re.search(r"지금|오늘|요즘|현재|올해|내일|최근", q) or y and (y > last.year or y < s.index[0].year):
+        if y is None and not re.search(r"내일", q):  # 지금 값은 없지만 마지막 값은 있다
+            return _no(f"지금 환율은 자료에 없습니다. {end}마지막 값은 {last.year}년 {last.month}월 마지막 날의 1달러에 {s.iloc[-1]:,.1f}원입니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
         return _no(f"{end}{'그 뒤의 환율은' if not y or y > last.year else '그해의 환율은'} 자료에 없어 답하지 못합니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
     v = s[s.index.year == y] if y else s
     what = f"{y}년" if y else f"{s.index[0].year}년부터 {last.year}년까지"
     move = v.iloc[-1] - (s[v.index[0] - 1] if v.index[0] - 1 in s.index else v.iloc[0])
     text = (f"{what} 원/달러 환율은 {abs(move):,.0f}원 {'올랐습니다' if move > 0 else '내렸습니다'}. {'그해' if y else f'{last.year}년'} 마지막 날은 1달러에 {v.iloc[-1]:,.1f}원입니다. 달마다 마지막 날로 보면 가장 높았던 때는 {v.idxmax().year}년 {v.idxmax().month}월({v.max():,.1f}원), "
             f"가장 낮았던 때는 {v.idxmin().year}년 {v.idxmin().month}월({v.min():,.1f}원)입니다. {end}")
+    if re.search(TOP + r"|최고|최저", q) and re.search(r"비[싸쌌싼]|높|최고|(?<!비)[싸쌌싼]|낮|최저", q):  # 언제였는지를 물었다
+        low = bool(re.search(r"(?<!비)[싸쌌싼]|낮|최저", q))
+        t, x = (v.idxmin(), v.idxmax()) if low else (v.idxmax(), v.idxmin())
+        text = (f"{what} 달러가 가장 {'쌌던' if low else '비쌌던'} 때는 {t.year}년 {t.month}월입니다. 1달러에 {v[t]:,.1f}원이었습니다. 달마다 마지막 날의 값만 비교했습니다. "
+                f"가장 {'비쌌던' if low else '쌌던'} 때는 {x.year}년 {x.month}월({v[x]:,.1f}원)입니다. {end}")
     return out(text.strip(), f"{what} 원/달러 환율", WON_CREDIT, [], [line | {"x": [f"{m}-01" for m in v.index], "값": [{"이름": "원/달러", "y": [float(x) for x in v]}]}], ["코스피가 급락했을 때 환율은 어땠어?"])
 
 

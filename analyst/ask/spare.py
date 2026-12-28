@@ -385,7 +385,7 @@ def departure(q, files, now):
     rest = re.sub(TERM, " ", q)
     m = re.search(r"([1-9])\s*번?\s*출국장|출국장\s*([1-9])\s*번", rest)
     want = int(m[1] or m[2]) if m else None
-    left = unread(re.sub(rf"{ICN}|{GATE}", " ", rest), rf"{WAIT}|{SEAT}|{TALK}|공항|인천|국제선|번|얼마\w*|걸\w*|분|심사|통과\w*|들어\w*|가는데|빨\w*|빠른|짧\w*|긴")
+    left = unread(re.sub(rf"{ICN}|{GATE}", " ", rest), rf"{WAIT}|{SEAT}|{TALK}|공항|인천|국제선|번|얼마\w*|걸\w*|분|심사|통과\w*|들어\w*|가는데|빨\w*|빠른|짧\w*|길\w*|긴")
     front, stamp = lead(left) + ("" if icn else "공항 이름이 없어 인천공항으로 답합니다. ") + late(t, now, 45), f"({clock(t, now)} 기준)"
     rows = [r for r in d["곳"] if (not term or r[0] == term) and (not want or r[1] == want)]
     if not rows:

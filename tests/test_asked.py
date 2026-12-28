@@ -676,6 +676,26 @@ class AskedTest(unittest.TestCase):
         self.assertIn("가장 많이 쓴 달은", self.answer("아파트 관리사무소인데 전기 많이 쓰는 달이 언제야")["한줄"])
         self.assertIn("지금 이 시각의 날씨는 자료에 없어", self.answer("지금 밖에 추워", day)["알림"])
 
+    def test_this_week_is_compared_with_the_same_days(self):
+        """이번 주는 아직 안 끝났다. 평일 며칠을 주말까지 든 지난주 전체와 견주면 늘 더 쓴 것으로 나온다."""
+        plan = lambda q, day: planner.RulePlanner().plan(q, self.data, day)["분석"][0]  # noqa: E731
+        for q in ("이번 주 전기 지난주보다 많이 썼어?", "이번 주랑 지난주 전기 비교", "지난주보다 전기 많이 썼어?"):
+            st = plan(q, date(2026, 12, 23))
+            self.assertEqual((st["시작"], st["끝"], st["비교_시작"], st["비교_끝"]), ("2026-12-21", "2026-12-23", "2026-12-14", "2026-12-16"), q)
+        monday = self.answer("이번 주 전기 지난주보다 많이 썼어?", date(2026, 12, 21))
+        self.assertIn("지난주 월요일과 비교해 답합니다", monday["알림"])
+        a = self.answer("이번 주 날씨 지난주보다 추워?", date(2026, 12, 26))
+        self.assertRegex(a["한줄"], "12월 21일~12월 25일은 12월 1[45]일~12월 18일")  # 두 쪽 모두 잰 날까지만
+
+    def test_going_home_and_this_morning(self):
+        day = date(2026, 12, 26)
+        self.assertTrue(self.answer("퇴근하고 집에 가는데 오늘 저녁 비 와?", day)["됨"])
+        self.assertIn("전국", self.answer("출근하는데 오늘 추워?", day)["한줄"])  # 「하는데」를 「…하는 곳」으로 읽지 않는다
+        self.assertIn("최저기온", self.answer("오늘 새벽에 몇 도까지 떨어졌어", day)["한줄"])
+        for q in ("서울에서 대구까지 얼마나 걸려", "인천에서 부산까지 거리"):
+            self.assertIn("거리, 걸리는 시간은 자료에 없습니다", self.answer(q)["답"])
+        self.assertTrue(self.answer("1월부터 3월까지 전기 얼마나 썼어")["됨"])
+
     def test_thirty_pyeong_is_84(self):
         nation = {"인천": NATION["인천"] | {"84㎡(만원)": 49500}}
         for q in ("송도 34평 시세", "송도 30평대 아파트 얼마"):
