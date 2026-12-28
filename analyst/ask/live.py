@@ -385,7 +385,7 @@ def load_spots(files, st, zss):
             return None
         i = 0
         for s in got:
-            out.append([zs, *s, st["상태"][zs][i:i + len(s[5])]])
+            out.append([zs, s[0].lstrip("_ "), *s[1:], st["상태"][zs][i:i + len(s[5])]])  # 「_형지글로벌…」처럼 밑줄이 붙어 오는 이름이 있다
             i += len(s[5])
     return out
 

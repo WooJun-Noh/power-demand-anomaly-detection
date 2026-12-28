@@ -405,7 +405,7 @@ class AskedTest(unittest.TestCase):
         self.assertTrue(say("코스피 1만 돌파한 적 있어?").startswith("코스피가 10,000을 넘은 적은 없습니다."))
         self.assertTrue(say("코스닥 3000 아래로 떨어진 적 있어?").startswith("코스닥이 3,000보다 낮았던 적은 없습니다."))
         self.assertTrue(say("코스피 6000 넘을까?").startswith(money.NOT_AHEAD))
-        self.assertIn("종목별 주가나", say("비트코인 1억 원 넘은 적 있어?"))
+        self.assertIn("가상자산의 값은 모으지 않습니다", say("비트코인 1억 원 넘은 적 있어?"))
 
     def test_price_of_a_past_year_and_lease_rank(self):
         n = json.loads(json.dumps(NATION))

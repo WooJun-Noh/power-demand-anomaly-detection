@@ -1126,8 +1126,10 @@ def week(name, x, q, today):
 
 def _stock(q, m, today=None):
     one = re.search(r"(\w+?)(?:의|은|는|이|가)?\s*(?:주가|주식)", q)
-    if (one and not re.fullmatch(GENERAL, one[1])) or re.search(r"종목|미국|일본|중국|나스닥|S&P|비트코인|코인", q):
-        return _no("주식은 코스피, 코스닥, 코스피 200 지수만 있습니다. 종목별 주가나 무엇을 살지는 답하지 않습니다.")
+    if (one and not re.fullmatch(GENERAL, one[1])) or re.search(r"종목|미국|일본|중국|나스닥|S&P|비트코인|이더리움|코인", q):
+        if re.search(r"비트코인|이더리움|코인", q):
+            return _no("비트코인 같은 가상자산의 값은 모으지 않습니다. 코스피와 코스닥, 큰 회사의 주가, 환율은 물어보실 수 있습니다.") | {"예시": ["코스피 요즘 어때?", "삼성전자 주가 얼마야?", "오늘 환율 얼마야?"]}
+        return _no("주가지수는 코스피, 코스닥, 코스피 200만 있고, 회사 주가는 큰 회사 몇 곳만 있습니다. 무엇을 살지는 답하지 않습니다.")
     ahead = NOT_AHEAD if re.search(AHEAD, re.sub(r"이번\s*주(?=.*[았었랐렸])", " ", q)) else ""  # 「이번 주에 올랐어?」는 지난 일이다
     name = "코스닥" if "코스닥" in q and "코스피" not in q else "코스피"
     x = m["지수"][name]

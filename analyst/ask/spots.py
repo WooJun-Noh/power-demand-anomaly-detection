@@ -178,7 +178,7 @@ def rank(question, d, when, wet):
     unit = "cm" if snow else "mm" if wet else "°C"
     if v.empty or wet and v.iloc[0] <= 0:
         return f"{when}는 {'눈이 쌓인' if snow else '비나 눈이 온'} 곳이 없었습니다.", None
-    what = "눈이 가장 깊이 쌓인" if snow else "비나 눈이 가장 많이 온" if wet else f"{'하루 ' + col + '기온으로 ' if col != '기온' else ''}가장 {'추웠던' if cold else warm(v.iloc[0])}"
+    what = "눈이 가장 깊이 쌓인" if snow else "비나 눈이 가장 많이 온" if wet else f"{'하루 ' + col + '기온으로 ' if col != '기온' else '평균기온으로 ' if d.index.get_level_values(0).nunique() > 31 else ''}가장 {'추웠던' if cold else warm(v.iloc[0])}"
     text = (f"{when} {what} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}{unit})입니다. 그다음은 "
             + ", ".join(f"{short(k)}({x:.1f}{unit})" for k, x in v.iloc[1:5].items() if not wet or x > 0) + " 순입니다. "
             + (f"눈이 쌓여 있던 지점은 모두 {len(v)}곳입니다." if snow else f"기상청 지점 {len(v)}곳을 비교했습니다.")).replace(" 그다음은  순입니다.", "")

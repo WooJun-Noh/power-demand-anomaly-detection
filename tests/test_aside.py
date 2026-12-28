@@ -62,6 +62,26 @@ class AsideTest(unittest.TestCase):
         for q in ("한전주가 어때", "삼성전자 주가 어때", "주가 많이 올랐어?"):
             self.assertEqual(words.typo(q), q)
 
+    def test_soldier_son_and_heating_bill(self):
+        self.assertEqual(self.answer("군대 간 아들 송도에 있는데 내일 추워?", {"송도 내일 추워?"})["답"], "송도 내일 추워?")
+        r = self.answer("가스비 많이 나오겠네 이번 주 계속 추워?", {"이번 주 계속 추워?"})
+        self.assertEqual(r["답"], "가스비나 난방비는 자료에 없어 날씨로만 답합니다. 이번 주 계속 추워?")
+        self.assertIn("난방비는 자료에 없습니다", self.answer("난방비 많이 나올까", set())["답"])
+
+    def test_always_hot_place_is_a_whole_year(self):
+        """한겨울에 「제일 더운 도시」를 물으면 어제가 아니라 지난 한 해로 답한다. 때를 말했으면 그대로 둔다."""
+        q = "우리나라에서 제일 더운 도시 어디야"
+        self.assertTrue(self.answer(q, {q, f"작년에 {q}"})["답"].startswith("때를 말하지 않아 2025년 한 해로 답합니다. 작년에"))
+        self.assertIn("작년에 비 가장 많이 온 곳은", self.answer("비 많이 오는 지역", {"작년에 비 가장 많이 온 곳은 어디야?"})["답"])
+        for q in ("어제 전국에서 제일 추운 곳", "제일 추운 곳은 어디야?", "이번 주 제일 추운 지역"):
+            self.assertEqual(self.answer(q, {q})["답"], q)
+
+    def test_spoken_endings_and_new_year(self):
+        self.assertEqual(words.typo("계양구 집값 요즘 어떰"), "계양구 집값 요즘 어때")
+        self.assertEqual(words.typo("제일 추운 데가 어디임?"), "제일 추운 곳이 어디야?")
+        self.assertEqual(words.this_new_year("이번 주 금요일 새해인데 전기 덜 쓰나"), "새해 첫날 전기 덜 쓰나")
+        self.assertEqual(words.this_new_year("금요일에 부산 추워?"), "금요일에 부산 추워?")
+
     def test_these_days_needs_the_whole_month(self):
         """쌓인 발전원 자료가 며칠뿐이면 「요즘」도 지난 자료를 이어 붙인다."""
         t = pd.DataFrame({"원자력": 1.0}, index=pd.date_range("2026-11-20", "2026-12-27 23:00", freq="h"))

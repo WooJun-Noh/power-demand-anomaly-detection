@@ -251,6 +251,13 @@ def passed(q, s, kind, m):
     return _out(text, f"{kind} 값이 {won(n)} {word} 날", [], [line(s, [kind], min(v))])
 
 
+def beyond(q, r, v, name, kind, m):
+    """「휘발유 1600원 넘어?」. 지금 평균값이 그 값을 넘는지를 먼저 말한다."""
+    n, low = int(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어|안", m[2]))
+    word = "과 같습니다" if v == n else "을 넘습니다" if v > n else "보다 쌉니다" if low else "을 넘지 않습니다"
+    return r | {"답": f"{name} 주유소의 {kind} 평균은 1리터에 {won(v)}으로 {won(n)}{word}. " + re.sub(r"^[^.]*입니다\. ", "", r["답"]), "읽은 뜻": f"{name}의 {kind} 값과 {won(n)}"}
+
+
 def ranked(q, s, town, p, kind, unit):
     """기름값이 싸거나 비싼 시도, 시군구."""
     i, low = KINDS.index(kind), not re.search(HIGH, q)
@@ -333,8 +340,14 @@ def reply(q, data, today):
     if re.search(r"내일|모레|앞으로|다음\s*(?:주|달)|내년|전망|예측|(?:오를|내릴|떨어질|비싸질|싸질)까|언제\s*(?:내리|내려|떨어|오르)", q):
         r = now_price(q, s, town, [], kinds, today)
         return _no(f"기름값이 앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. {r['답']}") | {k: r[k] for k in ("줄", "그래프", "예시")}
-    if (m := re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)) and re.search(r"적|언제|때|날|있", q):
+    m = re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)
+    if m and re.search(r"적|언제|때|날|있", q):
         return passed(q, s, kinds[0], m)
+    if m and len(places) < 2 and not shop and not back(today, q.replace(m[0], " "), date.fromisoformat(list(s["나라"])[-1])):
+        p = places[0] if places and places[0][1] != "동" else ("전국", "나라", frozenset())
+        r, (v, _) = now_price(q, s, town, places[:1], kinds[:1], today), average(s, town, p, KINDS.index(kinds[0]))
+        if r["됨"] and v and not (places and places[0][1] == "동"):
+            return beyond(q, r, round(v), p[0], kinds[0], m)
     if (m := re.search(r"(\d+)\s*만\s*원", q)) and re.search(r"몇|얼마", q):
         p = places[0] if places and places[0][1] != "동" else ("전국", "나라", frozenset())
         v = [(k, average(s, town, p, KINDS.index(k))[0]) for k in kinds]

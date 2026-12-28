@@ -180,7 +180,7 @@ ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 �
 def reply(question, data, today, now=None):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
-    question = words.coming_day(words.bare_day(words.last_day(words.typo(ALIAS.get(question.rstrip("?!. "), question))), today), today)
+    question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.typo(ALIAS.get(question.rstrip("?!. "), question)))), today), today)
     now = now or now_kst()
     return aside.answer(question, data, lambda q: reply(q, data, today, now), lambda q: _topic(q, data, today, now), today)
 
