@@ -27,11 +27,12 @@ def week_frame(first="2026-12-27", days=6):
 
 class TableTest(unittest.TestCase):
     def test_no_future_demand(self):
+        import sun_hints
         import week_ahead
         rng = np.random.default_rng(0)
         idx = pd.date_range("2025-03-01", "2025-05-31 23:00", freq="h")
         x = pd.Series(rng.normal(60000, 5000, len(idx)), idx)
-        cols = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"]
+        cols = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"] + sun_hints.COLUMNS
         days = pd.date_range("2025-03-01", "2025-05-31")
         gfs = pd.DataFrame(rng.normal(10, 3, (len(days), len(cols))), days, cols)
         target = pd.Timestamp("2025-05-20")
@@ -42,8 +43,35 @@ class TableTest(unittest.TestCase):
             near[known + pd.Timedelta(days=1):] = 99.0
             one, two = (week_ahead.make_table(v, gfs, n, a).loc["2025-05-20"].drop(columns="수요") for v, n in ((x, gfs), (y, near)))
             self.assertFalse(one.isna().any().any(), a)
+            self.assertLessEqual(set(sun_hints.HINTS), set(one))
             pd.testing.assert_frame_equal(one, two)
             self.assertEqual(one["어제 같은 시각"].iloc[5], x[known + pd.Timedelta(hours=5)])
+
+    def test_falls_back_without_sun(self):
+        """습도와 햇빛 예보를 하루라도 못 받으면 전 방법으로 낸다."""
+        from unittest import mock
+
+        import sun_hints
+        import week_ahead
+        day = pd.Timestamp("2025-05-20")
+        idx = pd.date_range("2025-03-01", day - pd.Timedelta(hours=1), freq="h")
+        x = pd.Series(60000 + idx.hour * 100.0, idx)
+        days = pd.date_range("2025-03-01", day)
+        base = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"]
+        gfs = pd.DataFrame(10.0, days, base + sun_hints.COLUMNS)
+        used = []
+
+        def mix(jobs, ways):
+            used.append(ways[0])
+            return [rows["지난주 같은 시각"] for _, rows in jobs]
+        with mock.patch.object(week_ahead, "mix", mix):
+            full = {a: dict.fromkeys(gfs, 10.0) for a in week_ahead.DAYS}
+            week, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01, "전 방법": .02})
+            self.assertEqual((len(week), way, week["모델"].iloc[0]), (144, "새 방법", 60600))
+            full[4] = dict.fromkeys(base, 10.0)
+            week, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01, "전 방법": .02})
+            self.assertEqual((way, week["모델"].iloc[0]), ("전 방법", 61200))
+        self.assertEqual(used, ["새 방법", "전 방법"])
 
 
 class ReadTest(unittest.TestCase):

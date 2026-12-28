@@ -27,23 +27,46 @@ SULTRY = 68  # 불쾌지수가 이보다 높은 만큼을 냉방 힌트로 준�
 HOURS = range(0, 24, 3)
 
 
+def fields(run, hour, more=0) -> dict:
+    """예보 파일 하나의 이슬점과 햇빛. more를 주면 그만큼(시간) 더 뒤의 같은 시각을 본다."""
+    import fetch_gfs
+    url = fetch_gfs.URL.format(d=run, h=hour + more)
+    lines, out = fetch_gfs.get(url + ".idx").decode().splitlines(), {}
+    for key, names, less in ((":DPT:2 m above ground:", DEW, 273.15), (":DSWRF:surface:", SUN, 0)):
+        if hour in names:
+            i = next(i for i, line in enumerate(lines) if key in line)
+            end = int(lines[i + 1].split(":")[1]) - 1 if i + 1 < len(lines) else ""
+            out[names[hour]] = round(fetch_gfs.city_mean(fetch_gfs.get(url, int(lines[i].split(":")[1]), end)) - less, 2)
+    return out
+
+
 def one_day(day) -> dict:
     import eccodes
-    import fetch_gfs
     row = {"날짜": f"{day:%Y-%m-%d}"}
     try:
         for hour in DEW.keys() | SUN.keys():
-            url = fetch_gfs.URL.format(d=day - pd.Timedelta(days=1), h=hour)
-            lines = fetch_gfs.get(url + ".idx").decode().splitlines()
-            for key, names, less in ((":DPT:2 m above ground:", DEW, 273.15), (":DSWRF:surface:", SUN, 0)):
-                if hour in names:
-                    i = next(i for i, line in enumerate(lines) if key in line)
-                    end = int(lines[i + 1].split(":")[1]) - 1 if i + 1 < len(lines) else ""
-                    row[names[hour]] = round(fetch_gfs.city_mean(fetch_gfs.get(url, int(lines[i].split(":")[1]), end)) - less, 2)
+            row.update(fields(day - pd.Timedelta(days=1), hour))
     except (OSError, StopIteration, eccodes.CodesInternalError) as e:
         print(f"{day:%Y-%m-%d} 건너뜀: {e!r}", file=sys.stderr)
         return {}
     return row
+
+
+def later(run, days) -> dict:
+    """run일 15시에 시작한 예보로 본 며칠 뒤의 이슬점과 햇빛. {며칠 뒤: COLUMNS의 값}. 하나라도 못 받으면 빈 것."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import eccodes
+    jobs = [(a, h) for a in days for h in DEW.keys() | SUN.keys()]
+    out = {a: {} for a in days}
+    try:
+        with ThreadPoolExecutor(16) as pool:
+            for (a, _), row in zip(jobs, pool.map(lambda j: fields(run, j[1], 24 * (j[0] - 1)), jobs)):
+                out[a].update(row)
+    except (OSError, StopIteration, eccodes.CodesInternalError) as e:
+        print(f"며칠 뒤의 습도와 햇빛 예보를 못 받음: {e!r}", file=sys.stderr)
+        return {}
+    return out
 
 
 def fetch(first, last, path) -> None:
@@ -58,15 +81,8 @@ def load(new: Path | None = None) -> pd.DataFrame:
     return t[~t.index.duplicated(keep="last")].sort_index()
 
 
-def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame) -> pd.DataFrame:
-    """시각마다의 HINTS. gfs는 fetch_gfs의 기온과 COLUMNS가 함께 있는 하루 한 줄의 표(날짜가 이어져 있어야 한다)."""
-    day = index.normalize()
-    daily = lambda s: s.reindex(day).to_numpy()  # noqa: E731
-
-    def hourly(t):  # 날짜 × 24시각 → index 순서의 값
-        row = t.index.get_indexer(day)
-        return np.where(row >= 0, t.to_numpy()[row, index.hour], np.nan)
-
+def _shapes(gfs: pd.DataFrame) -> dict:
+    """하루 한 줄의 예보에서 날짜 × 24시각의 표를 만든다."""
     three = lambda name: gfs[[f"{name}_{h:02d}" for h in HOURS]].set_axis(HOURS, axis=1)  # noqa: E731
     joined = lambda t: t.reindex(columns=range(24)).interpolate(axis=1).where(t.notna().all(axis=1))  # noqa: E731
     s = {h: gfs[f"햇빛_{h:02d}"] for h in (6, 9, 12, 15, 18, 21)}
@@ -78,12 +94,29 @@ def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame) -> pd.DataFrame:
     temp, dew = three("기온"), three("이슬점")
     wet = np.clip(np.exp(17.27 * dew / (237.7 + dew) - 17.27 * temp / (237.7 + temp)), 0, 1)  # 상대습도
     sultry = (1.8 * temp - .55 * (1 - wet) * (1.8 * temp - 26) + 32 - SULTRY).clip(lower=0)
+    return {"step": step, "smooth": smooth, "noon": s[15], "dew": joined(dew), "dew_day": dew.mean(axis=1, skipna=False),
+            "sultry": joined(sultry), "sultry_day": sultry.mean(axis=1, skipna=False)}
+
+
+def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame, near: pd.DataFrame | None = None, ahead: int = 1) -> pd.DataFrame:
+    """시각마다의 HINTS. gfs는 fetch_gfs의 기온과 COLUMNS가 함께 있는 하루 한 줄의 표(날짜가 이어져 있어야 한다).
+    며칠 뒤를 예측할 때는 near에 지난날의 하루 뒤 예보를 따로 주고, 「어제」 자리에는 ahead일 전을 쓴다."""
+    day = index.normalize()
+    daily = lambda s: s.reindex(day).to_numpy()  # noqa: E731
+
+    def hourly(t):  # 날짜 × 24시각 → index 순서의 값
+        row = t.index.get_indexer(day)
+        return np.where(row >= 0, t.to_numpy()[row, index.hour], np.nan)
+
+    now = _shapes(gfs)
+    old = now if near is None else _shapes(near)
+    past = lambda name, days: old[name].shift(days).reindex(gfs.index)  # noqa: E731
     return pd.DataFrame({
-        "햇빛 시각": hourly(step), "햇빛 이은": hourly(smooth), "햇빛 이은 - 어제": hourly(smooth - smooth.shift(1)),
-        "햇빛 이은 - 지난주": hourly(smooth - smooth.shift(7)), "햇빛 하루 - 어제": daily(s[15] - s[15].shift(1)),
-        "이슬점": hourly(joined(dew)), "이슬점 하루": daily(dew.mean(axis=1, skipna=False)),
-        "이슬점 하루 - 지난주": daily((dew - dew.shift(7)).mean(axis=1, skipna=False)),
-        "불쾌 넘침": hourly(joined(sultry)), "불쾌 넘침 어제": daily(sultry.mean(axis=1, skipna=False).shift(1)),
+        "햇빛 시각": hourly(now["step"]), "햇빛 이은": hourly(now["smooth"]), "햇빛 이은 - 어제": hourly(now["smooth"] - past("smooth", ahead)),
+        "햇빛 이은 - 지난주": hourly(now["smooth"] - past("smooth", 7)), "햇빛 하루 - 어제": daily(now["noon"] - past("noon", ahead)),
+        "이슬점": hourly(now["dew"]), "이슬점 하루": daily(now["dew_day"]),
+        "이슬점 하루 - 지난주": daily(now["dew_day"] - past("dew_day", 7)),
+        "불쾌 넘침": hourly(now["sultry"]), "불쾌 넘침 어제": daily(past("sultry_day", ahead)),
         "흐른 날": (day - pd.Timestamp("2022-01-01")).days / 365.25}, index=index)[HINTS]
 
 
@@ -101,7 +134,7 @@ def _part(job):
 
 
 def walk(edges=None) -> pd.DataFrame:
-    """edges의 구간마다 그 앞 자료로 배워 예측하고 최근 오차만큼 고친 것(매일 쓰는 방법과 같음). 열: 예측 · 실제.
+    """edges의 구간마다 그 앞 자료로 배워 예측하고 최근 오차만큼 고친 것(매일 쓰는 방법과 같음). 열: 예측 · 고치기 전 · 실제.
     범위(error_range.py)와 낮 고침(update_today.py)을 이것으로 정한다."""
     import os
     from concurrent.futures import ProcessPoolExecutor
@@ -117,7 +150,7 @@ def walk(edges=None) -> pd.DataFrame:
     day = guess.index.normalize()
     missed = (real.groupby(day).sum() / guess.groupby(day).sum() - 1).to_frame("하루")
     more = {d: 1 + learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index}
-    return pd.DataFrame({"예측": guess * day.map(more), "실제": real})
+    return pd.DataFrame({"예측": guess * day.map(more), "고치기 전": guess, "실제": real})
 
 
 if __name__ == "__main__":
