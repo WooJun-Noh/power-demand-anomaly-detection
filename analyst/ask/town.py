@@ -78,6 +78,7 @@ MANY = r"많|최대|최고|높|1위|일등|큰"
 FEW = r"적은|적어|적을|적게|최소|최저|낮|작은"
 GREW = r"늘었|늘고|늘어|늘은|증가|불어"
 SHRANK = r"줄었|줄고|줄어|줄은|(?<![가-힣])준(?=\s*(?:도시|곳|데|동네|지역|시|군|구|동|읍|면))|감소|빠졌|빠진|떠난"
+KEPT = r"(?<![가-힣])안\s*(줄|늘)(?:어든|어난|은|었\S*|어들\S*|어나\S*|고)?|(줄|늘)(?:어들|어나)?지\s*(?:는|도)?\s*(?:않|안)\S*"  # 「인구 줄지 않은 군」
 CHANGE = rf"{GREW}|{SHRANK}|변화|변했|변동|추이|추세|달라졌"
 AHEAD = r"앞으로|내년|미래|전망|예측|예상|[을를]까\?*$|늘어날|줄어들까|다음\s*(?:달|해)"
 
@@ -378,20 +379,20 @@ def without(town, q):
     return frozenset().union(*(c[1] for c in out)), _and([town.label(*c) for c in out]), " ".join(said[:n] + [q[m.end():].strip(" ,")])
 
 
-def rank(town, level, rows, q, what, cut=frozenset(), gone=""):
-    """줄 세우기. cut은 뺄 줄들, gone은 그 이름."""
+def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
+    """줄 세우기. cut은 뺄 줄들, gone은 그 이름. kept는 「줄지 않은」의 「줄」이나 「늘지 않은」의 「늘」."""
     kind, name, cols, note = what
     where = town.label(level, rows)
     if cut & rows:
         rows, where = rows - cut, f"{gone.replace(where + ' ', '')}{'을' if (ord(gone[-1]) - 0xAC00) % 28 else '를'} 뺀 {where}"
-    said = re.search(r"시도|(?:어느|무슨|어떤)\s*도(?=[가는이\s?]|$)", q) and "시도" or re.search(r"시군구|도시|(?:어느|무슨|어떤|[은는한])\s*(?:구|시|군)(?=[가는은이의를에\s?.!]|$)|구별|시별", q) and "시군구"
-    if said == "시군구" and re.search(r"도시|(?:어느|무슨|어떤|[은는한])\s*시(?=[가는은이의를\s?.!]|$)|시별", q) and len(groups(town, rows, "도시")) > 1:
+    said = re.search(r"시도|(?:어느|무슨|어떤)\s*도(?=[가는이\s?]|$)", q) and "시도" or re.search(r"시군구|도시|(?:어느|무슨|어떤|[은는한난든준])\s*(?:구|시|군)(?=[가는은이의를에\s?.!]|$)|구별|시별", q) and "시군구"
+    if said == "시군구" and re.search(r"도시|(?:어느|무슨|어떤|[은는한난든준])\s*시(?=[가는은이의를\s?.!]|$)|시별", q) and len(groups(town, rows, "도시")) > 1:
         said = "도시"
     unit = said if said and not (said == "시도" and level != "나라") and level in ("나라", "시도") else "동"
     if re.search(r"지역", q) and level == "나라":
         unit = "시군구"
     # 「군」이나 「구」만 물었으면 시는 빼고 줄 세운다. 「인구가 가장 많은 군」에 남양주시를 답하면 틀린 답이다
-    only = unit == "시군구" and (m := re.search(r"(?:어느|무슨|어떤|[은는])\s*([구군])(?=[가는은이의를에\s?.!]|$)", q)) and not re.search(r"시군구|구나\s*군|군이나\s*구", q) and m[1]
+    only = unit == "시군구" and (m := re.search(r"(?:어느|무슨|어떤|[은는난든준])\s*([구군])(?=[가는은이의를에\s?.!]|$)", q)) and not re.search(r"시군구|구나\s*군|군이나\s*구", q) and m[1]
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
     ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구)|늙은", q)
     vals = {}
@@ -427,7 +428,10 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone=""):
                f"{'사람이' if name == '인구' else '일하는 사람이' if kind == '일자리' else _ga(name)} 가장 {'적은' if down else '많은'}" if kind != "인구" or name != "인구" else
                f"사람이 가장 {'적게' if down else '많이'} 사는")
     text = f"{where}에서 {subject} {eun(thing)} {v[0][0]}({show(v[0][1])})입니다."
-    if len(v) > 2:
+    if grew and kept:
+        many = sum((x >= 0) if kept == "줄" else (x <= 0) for x in vals.values())
+        text = f"{where}에서 1년 사이 인구가 {'줄' if kept == '줄' else '늘'}지 않은 {eun(thing)} {len(vals):,}곳 가운데 {many:,}곳입니다. " + (f"가장 많이 {'늘어난' if kept == '줄' else '준'} 곳은 {v[0][0]}({show(v[0][1])})입니다." if many else "모두 " + ("줄었습니다." if kept == "줄" else "늘었습니다."))
+    if len(v) > 2 and not (kept and not many):
         text += " 그다음은 " + ", ".join(f"{k}({show(x)})" for k, x in v[1:4]) + "입니다."
     text += f" {thing.replace('시군구', '시와 군, 구').replace('동네', '읍, 면, 동')} {len(v):,}곳을 비교했습니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})."
     if len(all_) > len(v) and not only:
@@ -542,6 +546,8 @@ def _plain(question, town):
     q = re.sub(r"고령\s*(?:인구|층|자|화)", "노인 인구", question.strip())  # 「고령인구」를 경북 고령군으로 읽지 않게
     if re.search(OTHER, q):
         return None
+    kept = m[1] or m[2] if (m := re.search(KEPT, q)) else ""
+    q = re.sub(KEPT, "늘어난" if kept == "줄" else "줄어든", q)
     whats = ask_what(q)
     why = next(((m[0], say) for pat, say in NOT if (m := re.search(pat, q))), None)
     about = re.search(ABOUT, q)
@@ -594,7 +600,7 @@ def _plain(question, town):
     elif about and said and (not whats or whats[0][1] == "가게" and "상권" in q):
         a, extra = summary(town, *where), []
     elif ranked and whats and where[0] != "동":
-        a, extra = rank(town, *where, q, whats[0], cut, gone), whats[1:]
+        a, extra = rank(town, *where, q, whats[0], cut, gone, kept), whats[1:]
     else:
         if whats and whats[0][1] == "인구" and (over := passed(town, *where, q)):
             front += over

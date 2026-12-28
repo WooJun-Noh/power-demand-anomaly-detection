@@ -503,6 +503,12 @@ def emergency(q, town, sheet, opened):
         return _no("어느 동네의 응급실인지 알 수 없습니다. 시나 구, 동 이름을 넣어 물어보세요. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다.") | {"예시": ER_ASKS}
     name, level, rs = where[0] if where else ("전국", "나라", frozenset(town.t.index))
     main = [h for h in e["곳"] if h[1] != SMALL]
+    if len(where) > 1 and not ranked and all(w[1] != "동" for w in where):  # 「부산이랑 대구 응급실 어디가 많아」
+        many = sorted(((w, sum(h[2] in set(keys(town)[sorted(r)]) for h in main)) for w, _, r in where[:6]), key=lambda x: -x[1])
+        day = pd.Timestamp(e["날"])
+        first = [w for w, n in many if n == many[0][1]]
+        text = (f"응급실은 {first[0]}에 가장 많습니다. " if len(first) == 1 and len(many) > 2 else f"응급실은 {first[0]}에 더 많습니다. " if len(first) == 1 else "응급실은 ") + ", ".join(f"{w} {n}곳" for w, n in many) + ("으로 같습니다. " if len(first) == len(many) else "입니다. ")
+        return out(text + f"사람이 많은 곳일수록 많게 나오는 수입니다. {day.year}년 {day.month}월 {day.day}일에 응급의료기관으로 올라 있는 곳만 셌습니다.", f"{', '.join(w for w, _ in many)}의 응급실 수", "국립중앙의료원 전국 응급의료기관 정보", _table(["곳", "응급실"], [(w, f"{n}곳") for w, n in many]), [], ER_ASKS[:1])
     if few and level in ("나라", "시도"):
         return most_rooms(main, name, set(keys(town)[sorted(rs)]), few[1] in ("적은", None), few[2] or few[4], e["날"])
     d = dongs(town, rs, c["곳"])
@@ -554,7 +560,7 @@ def emergency(q, town, sheet, opened):
 
 # ── 전기차 ──
 
-CAR = r"전기\s*차(?![^?]*충전)[^?]*(?:몇\s*대|얼마나\s*(?:있|등록|많))|전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|많|수\b)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
+CAR = r"전기\s*차(?![^?]*충전)[^?]*(?:몇\s*대|얼마나\s*(?:있|등록|많))|전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|많|수\b|어디\S*\s*(?:더\s*)?많)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
 CAR_CREDIT = "한국교통안전공단 시군구별 전기차 등록대수"
 
 
@@ -602,16 +608,21 @@ def cars(q, town, sheet, files):
                 + "그 뒤로 전기차가 늘어 지금은 충전기 한 대에 달린 차가 더 많을 수 있습니다. 누구나 쓸 수 있는 충전기만 셌고 아파트 안과 직원 전용은 뺐습니다. 그래서 아파트가 많은 곳은 실제보다 모자라 보일 수 있습니다.")
         return out(text, "충전기 한 대에 전기차 수", f"{CAR_CREDIT}, {CENTER}", _table(["곳", "한 대에 전기차", "전기차", "충전기"], [(name(k), f"{x['대']:.1f}대", f"{x['차']:,.0f}대", f"{x['충전기']:,.0f}대") for k, x in d.head(30).iterrows()]),
                    [_bar("충전기 한 대에 전기차 수, 많은 곳부터", "대", [(k.split()[-1], round(x, 1)) for k, x in d["대"].head(10).items()])], ["인구에 비해 충전기가 부족한 지역은?"])
-    if where and not side:
+    if where and (not side or len(where) > 1):  # 「서울이랑 제주 전기차 어디가 많아」
         at = [(w[0], w[1], list(dict.fromkeys(keys(town)[sorted(w[2])]))) for w in where[:4]]
         front = "전기차 등록 대수는 구와 시까지만 있어 그곳 전체로 답합니다. " if any(a[1] == "동" for a in at) else ""
         rows = [(show(k[0]) if len(k) == 1 else w, sum(n.get(x, 0) for x in k)) for w, _, k in at]
         return out(front + "전기차는 " + ", ".join(f"{k}에 {v:,.0f}대" for k, v in rows) + " 등록되어 있습니다. " + f"전국은 {n.sum():,.0f}대입니다. " + note, "전기차 등록 대수", CAR_CREDIT, [], [], ["전기차 등록 대수에 비해 충전기가 부족한 시군구는?"])
+    wide = not side and re.search(r"시도|광역시|(?:어느|어떤|무슨|[은는한])\s*도(?=[은는이가을의\s?.!]|$)", q)
+    if wide:  # 「제일 많은 시도」에 시군구를 답하지 않는다
+        pick = pick.groupby(lambda k: k.split()[0]).sum()
+        pick = pick[pick.index.isin(["부산", "대구", "인천", "대전", "울산"])] if wide[0] == "광역시" else pick
+        name, lead = (lambda k: "전남과 광주" if k == "전남광주" else k), f"전국의 {'광역시' if wide[0] == '광역시' else '시도'} 가운데 "
     unit = re.search(r"(?:어느|어떤|무슨|[은는한])\s*([구군])(?=[은는이가을의\s?.!]|$)", q)
     if unit and re.search(TOP, q) and (few := pick[pick.index.str.endswith(unit[1])]).size > 2:  # 「제일 많은 구」에 시를 답하지 않는다
         pick, lead = few, lead or f"전국의 {unit[1]} 가운데 "
     v = pick.sort_values(ascending=False)
-    text = (f"{lead or '전국에서 '}전기차가 가장 많은 곳은 {name(v.index[0])}이고, {v.iloc[0]:,.0f}대입니다. " if re.search(WHERE, q) else f"{where[0][0] if side else '전국'}에 등록된 전기차는 {v.sum():,.0f}대입니다. 가장 많은 곳은 {name(v.index[0])}({v.iloc[0]:,.0f}대)입니다. ")
+    text = (f"{lead or '전국에서 '}전기차가 가장 많은 곳은 {name(v.index[0])}이고, {v.iloc[0]:,.0f}대입니다. " if wide or re.search(WHERE, q) else f"{where[0][0] if side else '전국'}에 등록된 전기차는 {v.sum():,.0f}대입니다. 가장 많은 곳은 {name(v.index[0])}({v.iloc[0]:,.0f}대)입니다. ")
     text += f"그다음은 {', '.join(f'{name(k)}({x:,.0f}대)' for k, x in v.iloc[1:4].items())}입니다. " + note
     return out(text, "전기차 등록 대수", CAR_CREDIT, _table(["곳", "전기차"], [(name(k), f"{x:,.0f}대") for k, x in v.head(30).items()]), [_bar("전기차 등록 대수", "대", [(k.split()[-1], int(x)) for k, x in v.head(10).items()])], ["전기차 등록 대수에 비해 충전기가 부족한 시군구는?"])
 
@@ -891,9 +902,29 @@ def power_stock(data, d):
                [{"꼴": "점", "제목": "전력수요가 는 폭과 한국전력 주가(코스피와의 차이)", "단위": "%p", "x단위": "%", "x": [round(v, 1) for v in d2["수요"]], "값": [{"이름": "한 달", "y": [round(v, 1) for v in d2["주가"]]}], "이름표": [f"{t.year}년 {t.month}월" for t in d2.index]}], ["한국전력 주가 어때?", "전력수요가 늘면 도매가격도 올라?"])
 
 
+CASH = r"(?<![\d.,])(\d[\d,]*)\s*(만|천|백)?\s*(달러|불|엔|유로|위안)(?!\s*(?:이상|넘|짜리\s*집))"
+
+
+def cash(q, fresh):
+    """「100달러면 한국 돈으로 얼마」. 가장 최근 매매기준율을 곱한다."""
+    m = re.search(CASH, q)
+    if not m or not fresh or not re.search(r"얼마|몇\s*원|원화|한국\s*돈|우리\s*돈|한화|환전", q) or re.search(r"\d\s*원|주가|주식|유가|배럴|요금|월급|연봉", q):
+        return None
+    coin, unit = {"불": "달러"}.get(m[3], m[3]), 100 if m[3] == "엔" else 1
+    days = [d for d in sorted(fresh["날"]) if coin in fresh["날"][d]]
+    if not days:
+        return None
+    n, x, t = int(m[1].replace(",", "")) * {"만": 10_000, "천": 1000, "백": 100}.get(m[2], 1), fresh["날"][days[-1]][coin], pd.Timestamp(days[-1])
+    won_, rate = n * x / unit, f"{x:,.2f}".rstrip("0").rstrip(".")
+    return out(f"{n:,}{coin}{'은' if coin in ('엔', '위안') else '는'} {won_:,.{0 if won_ >= 1000 else 1}f}원입니다. {t.month}월 {t.day}일 환율({unit}{coin}에 {rate}원)로 계산했습니다. 은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다.",
+               f"{n:,}{coin}을 원화로".replace("달러을", "달러를").replace("유로을", "유로를"), EXIM_CREDIT, [], [], ["오늘 환율 얼마야?", "엔화 환율은?"])
+
+
 def reply(q, data, today):
     if data.live is None:
         return None
+    if re.search(CASH, q) and (a := cash(q, (data.live.get(OPEN) or {}).get("환율"))):
+        return a
     town, power = data.town, re.search(r"전력\s*수요|전력|전기\s*(?:수요|사용)|SMP|smp|도매", re.sub(r"한국전력(?:공사)?", "", q))
     home = re.search(r"집값|아파트|전세|월세|부동산|매매", q)
     if re.search(r"(?:발전|전력|에너지)\s*(?:회사|기업|주|사)|전력주|한국전력|한전", q) and re.search(r"주가|주식|수익", q) and power and re.search(r"수요|사용", q):

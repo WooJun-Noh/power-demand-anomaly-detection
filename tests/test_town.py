@@ -119,6 +119,14 @@ class TownTest(unittest.TestCase):
         self.assertNotIn("평택시", r["답"])
         self.assertIn("평택시", self.answer("인구가 제일 많은 시군구는?")["답"])
 
+    def test_grew_and_did_not_shrink(self):
+        a = self.answer("인천에서 인구 늘어난 구 어디야")["답"]
+        self.assertIn("1년 사이 인구가 가장 많이 늘어난 구는 연수구(4,000명 늘어남)", a)
+        for q in ("인천에서 인구 줄지 않은 구 어디 있어", "인천에서 인구 안 줄어든 구"):
+            self.assertIn("1년 사이 인구가 줄지 않은 구는 3곳 가운데 1곳입니다. 가장 많이 늘어난 곳은 연수구", self.answer(q)["답"], q)
+        self.assertIn("늘지 않은 구는 3곳 가운데 2곳입니다. 가장 많이 준 곳은 부평구", self.answer("인천에서 인구 늘지 않은 구")["답"])
+        self.assertIn("1,000명(2.5%) 줄었습니다", self.answer("부평구 인구 줄지 않았어?")["답"])
+
     def test_more_than_a_number(self):
         self.assertTrue(self.answer("평택시 인구 5만 넘어?")["한줄"].endswith("평택시 인구는 5만 명이 넘습니다."))
         self.assertTrue(self.answer("평택시 인구 100만 넘어?")["한줄"].endswith("평택시 인구는 100만 명을 넘지 않습니다."))

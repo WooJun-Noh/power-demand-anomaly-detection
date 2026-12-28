@@ -106,6 +106,7 @@ class TopicTest(unittest.TestCase):
 
     def test_power_and_price(self):
         self.check(True, ("이번 겨울 전력수요 제일 높을 때가 언제쯤일까?", "겨울"))
+        self.check(True, ("이번 겨울 최대수요 기록 깰까", "기록을 깰지는 아직 예측하지 못합니다"), ("올겨울 최대수요 몇 MW까지 갈까", "겨울 최고는"))
         d = copy.copy(self.data)
         t = pd.date_range("2025-11-01", "2026-11-30 23:00", freq="h")
         d.smp = pd.DataFrame({"SMP": 100.0 + 30 * (t.month == 8) + 10 * (t.month == 9), "예측수요": 61000.0}, index=t)

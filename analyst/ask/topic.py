@@ -152,13 +152,16 @@ def power(q, data, today):
     season = re.search(r"(?:이번|올|올해)\s*(겨울|여름)", q)
     if season and re.search(r"수요|사용|전기|전력", q) and re.search(r"언제|시기|때", q) and re.search(r"높|많|최대|피크|최고", q) and re.search(r"예상|예측|전망|[을일]까|높을|많을|될|쓸|언제쯤", q):
         return mix.peak_season(data, today, season[1] == "여름")
+    if re.search(r"최대|최고|피크|역대", q) and re.search(r"수요|사용량|전기|전력|부하", q) and not re.search(price, q) and re.search(
+            r"기록\S*\s*(?:또\s*|다시\s*)?(?:깰|깨질|깨지|넘을|넘길|갱신[할될하되]|경신[할될하되]|세울|나올)|(?:몇|얼마)\S*\s*(?:MW|메가\S*|만)?\s*(?:까지|정도)?\s*(?:갈까|오를까|올라갈까)", q) and not re.search(r"오늘|내일|모레|이번\s*주|다음\s*주|주말|\d", q):
+        return mix.peak_season(data, today, "여름" in q or not season and "겨울" not in q and 4 <= today.month <= 9, True)
     return None
 
 
 def places(q, data):
     """동네 자료를 엮는 질문."""
     town = data.town
-    if town is None or re.search(r"폐업|망[한했하해]|문\s*닫|집값|전세|아파트|(?:개업|창업)\S*\s*(?:많|수|건수)|늘었|늘어|줄었|줄어|충전|SMP|전력|코스피|코스닥", q):
+    if town is None or re.search(r"폐업|망[한했하해]|문\s*닫|집값|전세|아파트|(?:개업|창업)\S*\s*(?:많|수|건수)|늘었|늘어|줄었|줄어|[줄늘]지|안\s*[줄늘]|충전|SMP|전력|코스피|코스닥", q):
         return None
     if re.search(r"은퇴|노후|퇴직|부모님|정년", q) and re.search(rf"{PLACE}|살기|이사|추천", q):
         at, tell = area(town, q)
