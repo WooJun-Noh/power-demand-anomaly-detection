@@ -634,6 +634,17 @@ def won(q, sheet, market, today, fresh=None):
         return _no("환율은 달러와 엔, 유로, 위안만 있습니다.") | {"예시": ["오늘 환율 얼마야?", "엔화 환율은?"]}
     coin, unit = next((n, u) for pat, n, u in COINS if re.search(pat, q) or not pat) if not re.search(r"코스피|코스닥|증시", q) else ("달러", 1)
     more = (sheet.get("환율") or {}).get("달") if coin == "달러" else None
+    if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로", q):
+        this = pd.Timestamp(today).to_period("M")
+        if than := re.search(r"(작년|지난해|전년|(?:1|일)\s*년\s*전|지난\s*달|저번\s*달|(?:한|1)\s*달\s*전)\s*(?:이맘때|이때|같은\s*(?:달|때))?\s*(?:보다|대비|에\s*비해|이랑|하고|과|와)", q):
+            s = won_months(fresh, coin, more)
+            t = this - (1 if "달" in than[1] else 12)
+            if t in s.index and s.index[-1] > t:
+                a = won_now("환율", fresh["날"], s, coin, unit, today)
+                gap = s.iloc[-1] - s[t]
+                rest = a["답"] if t.month != 12 else re.sub(r"지난해 마지막 날\([\d,.]+원\)보다는 .*?습니다\. ", "", a["답"])  # 같은 비교를 두 번 말하지 않는다
+                return a | {"답": f"{coin} 환율은 {t.year}년 {t.month}월 마지막 날({s[t]:,.1f}원)보다 {abs(gap):,.1f}원({abs(gap / s[t]) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다. " + rest}
+        q = re.sub(r"(?:지난|저번)\s*달", f"{(this - 1).year}년 {(this - 1).month}월", q)
     if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로|전망|예측|[을를오내릴]까|\d[\d,]{2,}\s*원", q) and (re.search(r"지금|오늘|현재|어제|\d\s*일(?![가-힣])", q) or not re.search(r"년|월|올해|요즘|최근|언제|때|제일|가장|최고|최저|[랐렸올내]|추이|추세|변화|흐름|높|낮|비[싸쌌]", q)):
         return won_now(q, fresh["날"], won_months(fresh, coin, more), coin, unit, today)
     if not fresh and coin != "달러":
