@@ -17,7 +17,7 @@ CREDIT = "한국석유공사 오피넷"
 WAIT = "기름값 자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
 KINDS = ["휘발유", "경유", "등유", "LPG", "고급휘발유"]
 SAID = [("고급휘발유", r"고급\s*(?:휘발유|유)|고급유"), ("경유", r"(?<![가-힣])경유(?!지)|디젤"), ("등유", r"등유"), ("LPG", r"(?i:lpg)|엘피지|부탄"), ("휘발유", r"휘발유|가솔린")]
-OIL = r"휘발유|가솔린|(?<![가-힣])경유(?!지)|기름\s*값|기름\s*(?:가격|시세|얼마)|주유비|유류비|(?:등유|(?i:lpg)|엘피지)\s*(?:값|가격|얼마|시세|요즘|제일|가장|싼|비싼)|(?<![가-힣])기름\s*(?:(?:제일|가장|좀)\s*)*(?:싼|싸|비싼|비싸|넣)"
+OIL = r"휘발유|가솔린|디젤(?!\s*(?:차|엔진))|(?<![가-힣])기름\s*(?:을\s*)?\d+\s*만\s*원|(?<![가-힣])경유(?!지)|기름\s*값|기름\s*(?:가격|시세|얼마)|주유비|유류비|(?:등유|(?i:lpg)|엘피지)\s*(?:값|가격|얼마|시세|요즘|제일|가장|싼|비싼)|(?<![가-힣])기름\s*(?:(?:제일|가장|좀)\s*)*(?:싼|싸|비싼|비싸|넣)"
 CHEAP_SHOP = r"(?:싼|저렴한|비싼|싸게\s*파는)\s*(?:데|곳|집)?\s*주유소|주유소\S*\s*(?:[가-힣]+\s+)?(?:(?:제일|가장|어디가|어디|중에|중에서|요즘)\s*)*(?:싼|싸|저렴|비싼|비싸|가격|얼마)|주유소\s*(?:추천|어디)|주유소[^?]*(?:싼|싸|저렴|비싸)"
 OTHER = r"전기|전력|수요|SMP|smp|도매|집값|아파트|코스피|주가|관계|상관|인구|날씨|기온|환율|몇\s*(?:곳|개)|많은|발전|연비|유류세|세금"
 STOP = r"주유소|주유|어디\S*\s*(?:서|에서)?\s*(?:넣|채우)"
@@ -237,6 +237,20 @@ def peak(q, s, kind, today):
     return _out(text, f"{_ga(kind)} 가장 {'쌌던' if low else '비쌌던'} 날", [], [line(s, [kind], min(v))])
 
 
+def passed(q, s, kind, m):
+    """「휘발유 1900원 넘은 적 있어?」. 이어서 받아 둔 기간 안에서만 본다."""
+    i, first = KINDS.index(kind), solid(s)
+    v = {d: x[i] for d, x in s["나라"].items() if d >= first and x[i]}
+    n, low = int(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어|안", m[2]))
+    hit = [d for d, x in v.items() if (x < n if low else x > n)]
+    full = lambda x: f"{x[:4]}년 {md(x)}"  # noqa: E731
+    top = (min if low else max)(v, key=v.get)
+    word = "아래로 내려간" if low else "넘은"
+    text = (f"전국 평균으로 보면 {kind} 값이 {won(n)}{'' if low else '을'} {word} 날은 {f'{len(hit)}일 있습니다. 마지막은 {full(hit[-1])}입니다' if hit else '없습니다'}. 가장 {'낮' if low else '높'}았던 날은 {full(top)}({won(v[top])})입니다. "
+            f"{full(min(v))}부터 {full(max(v))}까지의 값에서 찾았습니다.")
+    return _out(text, f"{kind} 값이 {won(n)} {word} 날", [], [line(s, [kind], min(v))])
+
+
 def ranked(q, s, town, p, kind, unit):
     """기름값이 싸거나 비싼 시도, 시군구."""
     i, low = KINDS.index(kind), not re.search(HIGH, q)
@@ -319,6 +333,13 @@ def reply(q, data, today):
     if re.search(r"내일|모레|앞으로|다음\s*(?:주|달)|내년|전망|예측|(?:오를|내릴|떨어질|비싸질|싸질)까|언제\s*(?:내리|내려|떨어|오르)", q):
         r = now_price(q, s, town, [], kinds, today)
         return _no(f"기름값이 앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. {r['답']}") | {k: r[k] for k in ("줄", "그래프", "예시")}
+    if (m := re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)) and re.search(r"적|언제|때|날|있", q):
+        return passed(q, s, kinds[0], m)
+    if (m := re.search(r"(\d+)\s*만\s*원", q)) and re.search(r"몇|얼마", q):
+        p = places[0] if places and places[0][1] != "동" else ("전국", "나라", frozenset())
+        v = [(k, average(s, town, p, KINDS.index(k))[0]) for k in kinds]
+        if all(x for _, x in v):
+            return _out(f"{int(m[1])}만 원이면 {', '.join(f'{k} 약 {int(m[1]) * 10000 / x:.1f}리터' for k, x in v)}를 넣을 수 있습니다. {p[0]} 평균값({', '.join(f'{k} {won(x)}' for k, x in v)})으로 계산했습니다. {md(list(s['나라'])[-1])}에 받은 값입니다.", f"{m[1]}만 원으로 넣을 수 있는 기름")
     when = back(today, q, date.fromisoformat(list(s["나라"])[-1]))
     mine = re.search(r"(?:우리|내|이)\s*(?:동네|지역|집)|근처|가까운|주변", q) and not places
     unit = "" if mine else "시도" if re.search(r"시도|(?:어느|무슨|어떤)\s*(?:시도|도)(?=[\s가이은는?]|$)", q) else "시군구" if re.search(r"지역|동네|시군구|도시|(?:어느|무슨|어떤|[싼])\s*[구시군](?=[\s가이은는?]|$)|구별", q) else ""
@@ -345,4 +366,7 @@ def reply(q, data, today):
             r = now_price(q, s, town, [], kinds, today)
             return _no(f"어느 지역인지 적어 주시면 그곳에서 가장 싼 주유소를 찾아 드립니다. 「부평구에서 제일 싼 주유소」처럼 물어봐 주세요. {r['답']}") | {"예시": ASKS}
         return cheapest(q, s, town, places[0], kind)
-    return now_price(q, s, town, places, kinds, today)
+    r = now_price(q, s, town, places, kinds, today)
+    if r["됨"] and re.search(r"(?<![가-힣])왜|이유|원인|때문", q):
+        return r | {"됨": False, "답": f"기름값이 왜 움직였는지는 이 자료로 알 수 없습니다. {r['답']}"}
+    return r
