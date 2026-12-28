@@ -62,7 +62,7 @@ def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) 
     t["연중 며칠째"] = t.index.dayofyear
     t = holiday_hints.add(t, x, ahead)
     if set(sun_hints.COLUMNS) <= set(own):
-        t = t.join(sun_hints.hints(t.index, own, near, ahead))
+        t = t.join(sun_hints.hints(t.index, own, x, near, ahead))
     return t
 
 
