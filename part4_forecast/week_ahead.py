@@ -149,7 +149,7 @@ def check(path) -> None:
     valid, other = (top.loc[span] for span in spans)
     width = valid.groupby("며칠 뒤")["최대 폭(%)"].quantile(0.9)
     inside = other["최대 폭(%)"] <= width.reindex(other.index.get_level_values("며칠 뒤")).to_numpy()
-    print(f"안 본 2026년에 그날 최대가 범위에 든 비율 {inside.mean():.1%}")
+    print(f"확인 기간(2026-01 ~ 08, 여러 번 봄)에 그날 최대가 범위에 든 비율 {inside.mean():.1%}")
     score = d[d["기간"] == list(spans)[0]].groupby("며칠 뒤")["오차율(%)"].mean()
     pd.DataFrame({"오차율(%)": score, "최대 폭(%)": width}).round(2).to_csv(week_top.FILE, encoding="utf-8")
 
