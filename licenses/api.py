@@ -7,6 +7,7 @@ import datetime as dt
 import threading
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 from snapshots.sources import PORTAL, find, get, parse, rows_of
@@ -58,16 +59,19 @@ def page(kind, key, budget, number, params):
         for wait in (*WAITS, 0):
             budget.take()
             try:
-                return get(url, timeout=60, retries=1)
-            except RuntimeError as err:
-                last = err
+                resp = parse(get(url, timeout=60, retries=1))
+                if find(resp, "resultCode") is None:  # 200으로 오지만 알맹이가 없는 응답
+                    raise RuntimeError("결과 코드가 없는 응답")
+                return resp
+            except (RuntimeError, ValueError, ET.ParseError) as err:
+                last = err if isinstance(err, RuntimeError) else RuntimeError(f"읽을 수 없는 응답 {type(err).__name__}")
                 if "LIMITED" in str(err) or "초과" in str(err):
                     raise Spent from None
                 time.sleep(wait)
         raise last
 
     q = urllib.parse.urlencode({"serviceKey": key, "pageNo": number, "numOfRows": SIZE, "returnType": "json", **params})
-    resp = parse(fetch(f"{PORTAL}1741000/{KINDS[kind][0]}?{q}"))
+    resp = fetch(f"{PORTAL}1741000/{KINDS[kind][0]}?{q}")
     code = str(find(resp, "resultCode"))
     if code not in ("0", "00", "000"):
         if code == "22":

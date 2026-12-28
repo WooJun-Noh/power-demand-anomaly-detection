@@ -24,11 +24,12 @@ class Health(unittest.TestCase):
         self.assertEqual(self.bad(ends=NOW + timedelta(days=60)), set())
 
     def test_wake_only_when_old_and_idle(self):
-        run = lambda ago, status="completed": {"status": status, "created_at": (NOW - timedelta(hours=ago)).isoformat()}
+        run = lambda ago, status="completed", end="success": {"status": status, "conclusion": end, "created_at": (NOW - timedelta(hours=ago)).isoformat()}
         self.assertTrue(wake.due([], 6, NOW))
         self.assertTrue(wake.due([run(7), run(20)], 6, NOW))
         self.assertFalse(wake.due([run(5)], 6, NOW))
         self.assertFalse(wake.due([run(7, "queued")], 6, NOW))
+        self.assertTrue(wake.due([run(2, end="failure")], 6, NOW))
 
     def test_expiry(self):
         self.assertEqual(health.expiry("HTTP/2 200\nGithub-Authentication-Token-Expiration: 2027-12-26 08:00:00 UTC\n").year, 2027)

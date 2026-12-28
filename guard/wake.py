@@ -21,6 +21,8 @@ def due(runs, hours, now):
     """runs는 최근 것부터. 도는 중이거나 기다리는 실행이 있으면 깨우지 않는다."""
     if any(r["status"] != "completed" for r in runs):
         return False
+    if runs and runs[0]["conclusion"] == "failure":  # 포털에 안 닿는 기계에 걸린 때가 많아 새 기계로 일찍 다시 한다
+        hours = 1
     return not runs or now - datetime.fromisoformat(runs[0]["created_at"].replace("Z", "+00:00")) >= timedelta(hours=hours)
 
 
