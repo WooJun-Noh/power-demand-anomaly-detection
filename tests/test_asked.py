@@ -806,6 +806,27 @@ class AskedTest(unittest.TestCase):
         r = topic.swap("내일 장사 잘될까 비 와?", lambda x: {"됨": True, "답": x, "알림": ""})
         self.assertEqual(r["답"], "장사가 어떨지는 이 자료로 알 수 없어 날씨로만 답합니다. 내일 비 와?")
 
+    def test_day_without_month(self):
+        """달을 말하지 않은 날짜는 앞일이면 엿새 안의 그 날, 지난 일이면 가장 최근의 그 날이다."""
+        day = date(2026, 12, 28)
+        for q, a in (("31일 저녁에 서울 눈 와?", "12월 31일 저녁에 서울 눈 와?"), ("31일 전기 얼마나 쓸까", "12월 31일 전기 얼마나 쓸까"), ("2일에 부산 추워?", "1월 2일에 부산 추워?"),
+                     ("25일 전기 얼마나 썼어", "12월 25일 전기 얼마나 썼어")):
+            self.assertEqual(words.bare_day(q, day), a)
+        for q in ("12일 동안 전기 얼마나 썼어", "폭염 30일 넘었어?", "3일 전 날씨 어땠어", "3일 전에 비 왔어?", "3일 예측", "12월 25일 전기", "15일에 서울 추워?", "25일부터 28일까지 전기 얼마나 썼어"):
+            self.assertEqual(words.bare_day(q, day), q)
+
+    def test_dong_split_into_ga(self):
+        n = json.loads(json.dumps(NATION))
+        dong = lambda name, many: DONG | {"구": "성동구", "동": name, "거래": many, "㎡당(만원)": 2601, "1년(%)": 7.5, "전세가율(%)": 44}  # noqa: E731
+        n["서울"] = NATION["인천"] | {"지역": "서울", "구": [GU | {"구": "성동구", "㎡당(만원)": 2385, "1년(%)": 10.8, "전세 1년(%)": 3.0, "전세가율(%)": 45}], "동": [dong("성수동2가", 71), dong("성수동1가", 85)]}
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        self.assertTrue(say("성수동 집값").startswith("성수동은 1가·2가로 나뉘어 있어, 거래가 가장 많은 성수동1가로 답합니다. 성동구 성수동1가"))
+        self.assertTrue(say("성수동2가 집값").startswith("성동구 성수동2가"))
+
+    def test_month_of_last_year_alone(self):
+        q = words._than_last_year("작년 11월이랑 비교하면 전기 더 썼어?", date(2026, 12, 25), date(2026, 12, 25))
+        self.assertTrue(q.startswith("2026-11-01 ~ 2026-11-30 비교 2025-11-01 ~ 2025-11-30"), q)
+
 
 def Places():
     """시군구 셋만 있는 동네 자료."""

@@ -24,10 +24,13 @@ def seaside(q, ask):
 ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
 WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|친구|"
        r"신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
-       r"전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
+       r"전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|해돋이|일출|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
 
 
 ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오른|올랐|내리|내린|내렸|미국|일본|중국|유럽|해외|외국(?!인)"  # 이런 말이 든 것은 제 사정이 아니라 물음의 한쪽이다(「사람 많이 사는데 병원 적은 동네」)
+
+
+WHEN = r"새해\s*첫\s*날|신정|오늘|내일|모레|글피|크리스마스|(?:이번|다음)\s*주(?:\s*말)?|주말|(?:다음\s*주\s*)?[월화수목금토일]요일"
 
 
 def alone(q, data, ask):
@@ -35,11 +38,12 @@ def alone(q, data, ask):
     m = ASIDE.match(q)
     if not m or re.search(rf"\d|{ASKED}", m["말"]) or data.town is None:
         return None
-    words_ = m["말"].split()
+    when = re.search(WHEN, m["말"]) if not re.search(WHEN, m["뒤"]) else None  # 「새해 첫날 강릉 가는데 추울까」의 새해 첫날은 남긴다
+    words_ = (m["말"].replace(when[0], " ") if when else m["말"]).split()
     at = [next((w[:n] for n in range(len(w), 1, -1) if w[:n] in data.town.at and re.fullmatch(r"(?:에서|에|의|은|는|이|가|인데|으로|로)?", w[n:])), "") for w in words_]
     near = [a for a in at if a]
     other = [w for w, a in zip(words_, at) if not a and not re.fullmatch(rf"(?:{WHO}|{PART}|인데|는데|은데|던데|이라서?|라서|니까|하|시)+", w)]
-    r = ask(" ".join([*(a for a in near if a not in m["뒤"]), m["뒤"]]))
+    r = ask(" ".join([*([when[0]] if when else []), *(a for a in near if a not in m["뒤"]), m["뒤"]]))
     if not r["됨"]:
         return None
     front = lead([m["말"]]) if other else ""

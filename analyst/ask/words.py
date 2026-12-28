@@ -101,9 +101,30 @@ def spell(q):
     return q
 
 
+LONG = r"동안|연속|이내|넘|이상|이하|정도|평균|내내|(?:간|전|뒤|후|치|만|째)(?=에|부터|보다|까지|과|의|은|이|\s|[?.!]|$)"
+
+
+def bare_day(q, today):
+    """달을 말하지 않은 「31일에 눈 와?」 「25일 전기 얼마나 썼어」. 지난 일은 가장 최근의 그 날, 앞일은 엿새 안의 그 날로 읽는다."""
+    m = re.search(rf"(?<![\d월년])(?<!월 )([12]\d|3[01]|[1-9])일(?=에|은|날|\s|[?.!]|$)(?!\s*(?:{LONG}))", q)
+    if not m or len(re.findall(r"\d\s*일", q)) > 1 or re.search(r"\d\s*월|이번\s*달|지난\s*달|매[달월]|최근|지난|앞으로", q):
+        return q
+    old = re.search(r"[썼왔았었였겼쳤렸]", q)
+    near = [today + timedelta(days=n) for n in (range(0, -31, -1) if old else range(0, 7))]
+    day = next((d for d in near if d.day == int(m[1])), None)
+    if day is None or not old and day.day < 7 and re.search(r"예측|예보|전망", q):  # 「3일 예측」은 사흘 치일 수 있다
+        return q
+    return f"{q[:m.start()]}{day.month}월 {day.day}일{q[m.end():]}"
+
+
 def _than_last_year(q, last, today):
     """「작년보다 많이 써?」처럼 언제를 견줄지 말하지 않았으면 최근 4주와 요일을 맞춘 한 해 전(364일)으로."""
     from .planner import GEN, SCAN, YEARLY, _periods
+    month = re.search(r"(?:작년|지난해)\s*(1[0-2]|[1-9])월\s*(?:보다|대비|에?\s*비해서?|(?:과|와|이랑|랑|하고)\s*비교(?:해서|하면|해)?)", q)
+    if month and int(month[1]) <= last.month and not SCAN.search(q.replace(month[0], " ")) and not re.search(rf"{GEN}|{YEARLY}|올해|금년|이번", q):  # 「작년 11월이랑 비교하면」의 이쪽은 올해 11월이다
+        a = date(last.year, int(month[1]), 1)
+        b = min((pd.Timestamp(a) + pd.offsets.MonthEnd(0)).date(), last)
+        return f"{_span(a, b)} 비교 {_span(_back(a, 1), _back(b, 1))} {q.replace(month[0], ' ')}"
     priced = re.search(r"SMP|smp|가격|단가|비싸|비싼|비쌌|싼|쌌|싸", q)
     rest = re.sub(r"(?:작년|지난해)\s*(?:보다|대비|에?\s*비해서?|(?:과|와|이랑|랑|하고)?\s*비교(?:해서|하면|해)?)", " ", q)
     if rest == q or re.search(rf"{GEN}|{YEARLY}|날씨|기온|온도|[추더][위워운웠울]|춥|덥", q) or priced and re.search(r"올해|금년", q):
