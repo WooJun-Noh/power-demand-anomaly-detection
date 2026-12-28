@@ -600,10 +600,6 @@ class AskedTest(unittest.TestCase):
         for q in ("올해 지나면 뭐가 달라져", "해마다 수요가 늘고 있어?", "어느 해가 제일 더웠어", "해가 바뀌면 집값 오를까", "작년 한 해 전기 제일 많이 쓴 날", "추운 날 해가 지면 전기 더 써?"):
             self.assertIsNone(sun.reply(q, TODAY), q)
 
-    def test_petrol_price_is_not_a_count_of_stations(self):
-        for q in ("인천에서 제일 싼 주유소", "휘발유 가격 얼마야", "주유소 어디가 싸", "요즘 기름값 어때"):
-            self.assertIn("기름값 자료는 아직 없습니다", self.answer(q)["답"], q)
-
     def test_two_past_years(self):
         """「재작년보다 작년이」를 올해와 작년의 요즘 두 주로 답하지 않는다."""
         days = pd.date_range("2024-01-01", "2026-12-25")

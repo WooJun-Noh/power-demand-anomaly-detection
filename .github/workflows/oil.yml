@@ -1,0 +1,66 @@
+# 기름값(한국석유공사 오피넷)을 하루 한 번 받아 data 브랜치 ask/oil.json에 낸다(oil/build.py, 질문 화면이 읽음).
+# 하루 300번까지만 부를 수 있어 그날 이미 했으면 바로 끝낸다. 손으로 돌릴 때는 확인하지 않으므로 limit을 남은 횟수에 맞출 것.
+# GitHub 예약은 빠지는 날이 있어, 12분마다 도는 collect가 끝날 때마다 오전 9시(KST)가 지났는지 본다(money.yml과 같은 방식).
+
+name: oil
+
+on:
+  schedule:
+    - cron: "17 0 * * *"  # 09:17 KST
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "부를 최대 횟수(하루 한도 300)"
+        required: false
+        default: "285"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oil
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 때가 됐는지, 오늘 이미 했는지 확인
+        id: today
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:ask/oil.json > old.json 2>/dev/null || rm -f old.json
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && { [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ] || grep -q "\"부른 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; }; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 받아서 줄이기
+        if: steps.today.outputs.done != 'true'
+        env:
+          OPINET_KEY: ${{ secrets.OPINET_KEY }}
+          LIMIT: ${{ inputs.limit }}
+        run: python3 -m oil.build --old old.json --out oil.json --limit "${LIMIT:-285}"
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('oil.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../oil.json ask/oil.json && git add ask/oil.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "oil: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
