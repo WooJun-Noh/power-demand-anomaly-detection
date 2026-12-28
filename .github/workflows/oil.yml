@@ -1,0 +1,38 @@
+name: oil
+on:
+  push:
+    branches: [claude/project-thread-ecjcog]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { OPINET_KEY: "${{ secrets.OPINET_KEY }}" }
+    steps:
+      - run: |
+          cat > p.py <<'P'
+          import os, json, urllib.request, urllib.parse
+          k = os.environ["OPINET_KEY"]
+          print("열쇠 길이", len(k), "앞뒤 빈칸", k != k.strip())
+          k = k.strip()
+          def g(path, name="certkey", n=500, **a):
+              u = f"https://www.opinet.co.kr/api/{path}.do?" + urllib.parse.urlencode({"out": "json", name: k, **a})
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                      t = r.read().decode("utf-8", "replace"); s = r.status
+              except Exception as e:
+                  t, s = "", f"{type(e).__name__} {getattr(e, 'code', '')} {getattr(e, 'reason', '')}"
+              t = t.replace(k, "***")
+              try: c = len(json.loads(t)["RESULT"]["OIL"])
+              except Exception as e: c = f"꼴 다름 {type(e).__name__}"
+              print("==", path, name, a, s, len(t), "줄", c); print(" ".join(t.split())[:n]); return t
+          t = g("avgAllPrice")
+          if '"PRICE"' not in t: g("avgAllPrice", "code")
+          g("areaCode", n=1500); g("areaCode", area="15", n=3000)
+          g("avgSigunPrice", sido="15", n=900); g("avgSidoPrice", n=500)
+          g("lowTop10", prodcd="B027", area="1504", cnt="20", n=1500)
+          g("lowTop10", area="1504", cnt="20", n=300)
+          g("avgRecentPrice", n=700); g("avgRecentPrice", date="20261128", n=700); g("avgRecentPrice", date="20230110", n=400)
+          g("areaAvgRecentPrice", area="15", date="20261128", n=400)
+          g("avgLastWeek", n=400)
+          P
+          python3 p.py
