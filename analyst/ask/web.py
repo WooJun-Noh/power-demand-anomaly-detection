@@ -11,8 +11,8 @@ from datetime import date, timedelta
 import pandas as pd
 
 from ..sources.base import now_kst
+from . import aside, words
 from . import data as data_mod
-from . import words
 from .analyses import _slice, pair, run, workdays
 from .easy import finish
 from .ever import reply as ever_reply
@@ -182,6 +182,10 @@ def reply(question, data, today, now=None):
     question = " ".join(question.split())[:200]
     question = words.typo(ALIAS.get(question.rstrip("?!. "), question))
     now = now or now_kst()
+    return aside.answer(question, data, lambda q: reply(q, data, today, now), lambda q: _topic(q, data, today, now))
+
+
+def _topic(question, data, today, now):
     r = topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
     if r is None or "한줄" in r:
         return r or _reply(question, data, today, now)
