@@ -170,6 +170,28 @@ def lunch(q, data, today):
     return _out(text, f"평일 12시와 앞뒤 시간 비교, {span}", chart, ["퇴근 시간에 전기 많이 써?", "전기 제일 많이 쓰는 요일은?"])
 
 
+def cheaper(q, data, today):
+    """「새벽에 전기 도매가격 더 싸?」. 때를 말하지 않은 하루의 한때를, 한 해의 나머지 시간과 비교한다. 가장 싼 때를 물은 것은 다른 규칙이 답한다."""
+    from .analyses import asked_hour, asked_part
+    part = asked_part(q)
+    if not part or not re.search(PRICE, q) or not re.search(r"싸|싼|비싸|비싼|저렴|높|낮", q) or re.search(rf"제일|가장|최[고대저소]|몇\s*시|얼마|요일|주말|평일|휴일|{PAST}", q) or asked_hour(q) is not None:
+        return None
+    x, span = _year(data.smp["SMP"].dropna(), q, today)
+    if x is None:
+        return None
+    name, lo, hi = part
+    mine = (x.index.hour >= lo) & (x.index.hour <= hi)
+    if not mine.any() or mine.all():
+        return None
+    a, b, by = float(x[mine].mean()), float(x[~mine].mean()), x.groupby(x.index.hour).mean()
+    gap = (a / b - 1) * 100
+    head = f"{name}의 도매가격(SMP)은 " + ("나머지 시간과 거의 같습니다. " if abs(gap) < 1 else f"나머지 시간보다 평균 {abs(a - b):.1f}원/kWh({abs(gap):.1f}%) {'비쌉니다' if gap > 0 else '쌉니다'}. ")
+    text = (f"{head}평균은 {name}이 {a:.1f}원/kWh, 나머지 시간이 {b:.1f}원/kWh입니다. 하루 가운데 가장 싼 때는 평균 {by.min():.1f}원/kWh인 {by.idxmin()}시이고, 가장 비싼 때는 {by.max():.1f}원/kWh인 {by.idxmax()}시입니다. "
+            f"{name}은 {lo}시부터 {hi}시까지로 봤고, {span}의 자료로 계산했습니다. 전기를 사고파는 도매가격이라, 집이나 가게에서 내는 전기요금과는 다릅니다.")
+    chart = {"꼴": "선", "제목": "시간대별 평균 도매가격", "단위": "원/kWh", "x": [f"{h}시" for h in by.index], "값": [{"이름": "평균", "y": [round(float(v), 1) for v in by]}]}
+    return _out(text, f"{name}과 나머지 시간의 평균 도매가격, {span}", chart, ["내일 도매가격 예측은?", "전기 가격 제일 싼 시간"])
+
+
 MANY = dict(enumerate("영 한 두 세 네 다섯 여섯 일곱 여덟 아홉".split()))
 
 
@@ -205,4 +227,4 @@ def reply(q, data, today):
         return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
-    return two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)
+    return two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or cheaper(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)

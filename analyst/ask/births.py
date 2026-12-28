@@ -118,7 +118,7 @@ def ranking(d, kind, q, year):
     what, when = NAME[kind], f"{y}년" if len(y) == 4 else y
     text = (f"{when}에 {i(what)} 가장 {('낮은' if low else '높은') if kind == '합계출산율' else ('적은' if low else '많은')} 시도는 {rows[0][0]}({show(kind, rows[0][1])})입니다. 그다음은 {', '.join(f'{k}({show(kind, x)})' for k, x in rows[1:4])}이고, 가장 {('높은' if low else '낮은') if kind == '합계출산율' else ('많은' if low else '적은')} 곳은 {rows[-1][0]}({show(kind, rows[-1][1])})입니다. ")
     text += f"전국은 {show(kind, d['해'][kind]['전국'][y])}입니다. {TFR}" if kind == "합계출산율" else "사람이 많이 사는 곳일수록 많게 나오는 수이고, 인구에 비해 많은지는 이 순서로 알 수 없습니다. "
-    if re.search(r"시군구|동네|(?:어느|무슨|어떤)\s*(?:구|동|군)", q):
+    if re.search(r"시군구|동네|(?:어느|무슨|어떤|[은는한른던])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q):
         text = "시와 군, 구까지 나눈 값은 없어 시도로 답합니다. " + text
     return out(text, f"{when} 시도별 {what}", _table(["시도", what], [(k, show(kind, x)) for k, x in rows]), [_bar(f"{when} 시도별 {what}", UNIT[kind], [(k, x) for k, x in rows])], ["출산율이 어떻게 변했어?", "인천 출산율은?"])
 

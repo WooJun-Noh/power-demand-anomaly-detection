@@ -1054,6 +1054,23 @@ class NightAskedTest(unittest.TestCase):
         n["인천"]["동"].append(DONG | {"구": "부평구", "동": "마정동", "㎡당(만원)": 500, "1년(%)": 1.0, "전세가율(%)": 60})
         self.assertNotIn("「얼」", money.reply("부평 아파트 얼마정도 해", {"nation": n})["답"])
 
+    def test_part_of_day_price(self):
+        """「새벽에 더 싸?」에 새벽의 값만 늘어놓지 않고 나머지 시간과 비교한다."""
+        x = pd.Series(120.0, index=pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h"))
+        x[x.index.hour < 6] = 90.0
+        d = SimpleNamespace(smp={"SMP": x}, demand=x)
+        a = habit.reply("야간 근무인데 새벽에 전기 쓰면 도매가격 더 싸?", d, date(2026, 12, 29))["답"]
+        self.assertTrue(a.startswith("새벽의 도매가격(SMP)은 나머지 시간보다 평균 30.0원/kWh(25.0%) 쌉니다."), a)
+        for q in ("새벽에 도매가격 제일 싼 시간", "어제 새벽 도매가격 비쌌어?", "내일 새벽 도매가격 싸?"):
+            self.assertIsNone(habit.reply(q, d, date(2026, 12, 29)), q)
+
+    def test_frost(self):
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        self.assertEqual(aside.freeze("이번 주에 서리 내릴까", ask)["답"], "서리나 동파를 알리는 예보는 자료에 없어 최저기온으로 답합니다. 이번 주에 최저기온은?")
+        self.assertTrue(aside.freeze("수도관 얼까", ask)["답"].endswith("이번 주 최저기온은?"))
+        for q in ("부평 아파트 얼마야", "전기 얼마나 써", "어제 서리 내렸어?", "비율이 얼마지"):
+            self.assertIsNone(aside.freeze(q, ask), q)
+
     def test_rain_compared(self):
         self.assertIn("비 온 비교", talk.rain_last("작년 12월이랑 올해 12월 비 비교"))
 

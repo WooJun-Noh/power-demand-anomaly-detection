@@ -1,10 +1,10 @@
 """비공개 표에서 질문 화면에 내보낼 것만 골라 작은 파일 하나로 만든다. places.yml이 data 브랜치 ask/places.json에 둔다.
 
-    python -m places.open --root tables --out places.json [--homes homes]
+    python -m places.open --root tables --out places.json [--homes homes] [--rooms rooms]
 
 누구나 볼 수 있는 파일이다. 내보내는 것은 동네마다의 인구(성별 · 나이), 가게 수(업종별), 일자리 수(국민연금 가입자)뿐이다
 [우준 결정 2026-12-27]. 새로 생기거나 빠진 가게, 보험료, 입사 · 퇴사, 이음표, 카페 분석은 넣지 않는다. 더 넣으려면 먼저 묻는다.
---homes를 주면 이미 공개된 아파트 실거래가를 같은 동으로 묶어 「집값」에 함께 넣는다(homes.py).
+--homes를 주면 이미 공개된 아파트 실거래가를 같은 동으로 묶어 「집값」에, --rooms를 주면 오피스텔과 빌라의 전월세를 「방」에 함께 넣는다(homes.py, rooms.py).
 """
 
 import argparse
@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import homes as homes_mod
+from . import rooms as rooms_mod
 from .tables import AGES
 
 OLD = AGES[:8] + ["80세이상"]  # 80대부터는 하나로
@@ -87,7 +88,7 @@ def tidy(name):
     return re.sub(r"제(?=\d)", "", name).replace(".", "·")
 
 
-def build(root, homes=None, today=None):
+def build(root, homes=None, today=None, rooms=None):
     pop, store, job = (files(root, n) for n in ("population", "stores", "work"))
     month = max(pop)
     ago = f"{int(month[:4]) - 1}{month[4:]}"
@@ -148,11 +149,12 @@ def build(root, homes=None, today=None):
     raw = {"달": {"인구": month, "앞인구": ago if ago in tables else "", "가게": max(store), "일자리": max(job)},
            "시군구": [[a, b.strip()] for a, b in where], "칸": ["인구", "남자", *OLD, "앞인구", "가게", *BIG, *MID, "일자리"],
            "못견줌": [i for i, b in enumerate(out["bad"]) if b], "동": rows}
-    if homes:  # 이음표도 상가 목록에서 나와, 가게가 옛 동으로 잡힌 동은 집값도 나눌 수 없다
-        row_of = {c: i for i, c in enumerate(out.index) if c not in late_all}
-        now_code = lambda c: home.get(to.get(c, c), to.get(c, c))  # noqa: E731
-        if got := homes_mod.build(root, homes, today, now_code, row_of):
-            raw["집값"] = got
+    # 이음표도 상가 목록에서 나와, 가게가 옛 동으로 잡힌 동은 집값과 월세도 나눌 수 없다
+    row_of = {c: i for i, c in enumerate(out.index) if c not in late_all}
+    now_code = lambda c: home.get(to.get(c, c), to.get(c, c))  # noqa: E731
+    for name, mod, folder in (("집값", homes_mod, homes), ("방", rooms_mod, rooms)):
+        if folder and (got := mod.build(root, folder, today, now_code, row_of)):
+            raw[name] = got
     return raw
 
 
@@ -161,11 +163,12 @@ def main(argv=None):
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--homes", type=Path, help="아파트 실거래가 폴더. <시도 코드>/마다 릴리스 realty-data의 묶음을 푼 것")
+    p.add_argument("--rooms", type=Path, help="오피스텔 · 빌라 전월세 폴더. <이름>/마다 릴리스 rent-data의 묶음을 푼 것")
     a = p.parse_args(argv)
     if not all(files(a.root, n) for n in ("population", "stores", "work")):
         print("표가 아직 모자람")
         return 0
-    d = build(a.root, a.homes, dt.datetime.now(dt.timezone(dt.timedelta(hours=9))))
+    d = build(a.root, a.homes, dt.datetime.now(dt.timezone(dt.timedelta(hours=9))), a.rooms)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     print(f"내보낼 동네 표: {len(d['동']):,}줄, {a.out.stat().st_size / 1024:.0f}KB")

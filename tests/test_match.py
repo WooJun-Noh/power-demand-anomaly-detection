@@ -10,7 +10,7 @@ import pandas as pd
 
 from analyst.ask import match, town, web
 from part5_money.realty_fetch import COLS, FIRST, months
-from places import homes, open as opened, tables
+from places import homes, open as opened, rooms, tables
 from tests.test_ask_page import TODAY, full
 
 NOW = datetime(2026, 12, 27)
@@ -25,7 +25,8 @@ def made(n=30):
         rows.append([0 if i < n else 1, f"가{i + 1}동" if i < n else "나동", *v.values()])
     home = [[i, 100, 300 + 10 * i, 20000 + 1000 * i, 15000 + 1000 * i, [2.0, -1.0, .5][i % 3], 3.0, 70.0, 40 + i] for i in range(n - 2)]
     return {"달": {"인구": "2026-11", "앞인구": "2025-11", "가게": "2026-09", "일자리": "2026-11"}, "시군구": [["인천광역시", "부평구"], ["서울특별시", "중구"]],
-            "칸": col, "못견줌": [], "동": rows, "집값": {"시도": {"인천": {"이어짐(%)": 95.0, "마지막 거래": "2026-12-24"}}, "칸": homes.COLS, "동": home}}
+            "칸": col, "못견줌": [], "동": rows, "집값": {"시도": {"인천": {"이어짐(%)": 95.0, "마지막 거래": "2026-12-24"}}, "칸": homes.COLS, "동": home},
+            "방": {"시도": {"인천": {"이어짐(%)": 95.0}, "서울": {"이어짐(%)": 96.0}}, "칸": rooms.COLS, "동": [[i, 30 + i, 500, 5000 + 100 * i] for i in range(n - 1)] + [[n, 70, 1000, 20000]]}}
 
 
 class MatchTest(unittest.TestCase):
@@ -83,10 +84,25 @@ class MatchTest(unittest.TestCase):
         self.assertIn("인천으로 답합니다", self.ask("젊은 사람 많고 전세 비싼 동네")["알림"])
 
     def test_monthly_rent(self):
-        r = self.ask("편의점 많고 월세 싼 동네")
-        self.assertIn("월세는 작은 아파트의 값으로 답합니다", r["알림"])
-        self.assertIn("작은 아파트 월세가 인천 중간값(54만 원)보다 싼", r["답"] + self.ask("카페 적고 월세 싼 동네")["답"])
-        self.assertIn("작은 아파트 월세가 50만 원 이하인", self.ask("월세 50만 원 이하이고 젊은 사람 많은 동네")["답"])
+        """월세는 오피스텔과 빌라의 값이고, 아파트라고 말했을 때만 작은 아파트의 값이다."""
+        r = self.ask("카페 적고 월세 싼 동네")
+        self.assertIn("월세가 인천 중간값(44만 원)보다 싼", r["답"])
+        self.assertIn("오피스텔과 빌라에서", r["답"])
+        for q in ("월세 50만 원 이하이고 젊은 사람 많은 동네", "월세 50 이하이고 젊은 사람 많은 동네", "50만원 이하 월세이고 젊은 사람 많은 동네"):
+            self.assertIn("월세가 50만 원 이하이고 20~30대 비율이", self.ask(q)["답"], q)
+        self.assertIn("작은 아파트 월세가 인천 중간값(54만 원)보다 싼", self.ask("카페 적고 아파트 월세 싼 동네")["답"])
+        self.assertIn("오피스텔과 빌라 전세금이 6,000만 원 이하인", self.ask("카페 적고 빌라 전세 6천만 원 이하인 동네")["답"])
+        self.assertIn("오피스텔과 빌라 전세금이 6,000만 원 이하인", self.ask("카페 적고 빌라 전세 6,000만원 이하인 동네")["답"])
+        self.assertIn("월세가 40만 원에서 49만 원 사이인", self.ask("카페 많고 월세 40만원대인 동네")["답"])
+        self.assertIn("사고파는 값은 없습니다", self.ask("빌라 싸고 젊은 사람 많은 동네")["답"])
+
+    def test_rent_where_home_prices_are_missing(self):
+        """서울은 아파트값이 없어도 월세만 있으면 답하고, 집값까지 물으면 못 한다고 한다."""
+        raw = made()
+        self.assertNotIn("아직 인천뿐", match.reply("서울에서 월세 싸고 젊은 사람 많은 동네", town.Town(raw))["답"])
+        self.assertIn("아직 인천뿐", match.reply("서울에서 월세 싸고 집값 싼 동네", town.Town(raw))["답"])
+        del raw["방"]
+        self.assertIn("아직 받지 못했습니다", match.reply("월세 싸고 젊은 사람 많은 동네", town.Town(raw))["답"])
 
     def test_leaves_one_condition_and_other_questions_alone(self):
         for q in ("젊은 사람이 가장 많은 동네는?", "3억으로 살 수 있는 동네", "인천에서 집값이 제일 많이 오른 동은?", "부평구랑 연수구 인구 비교", "많이 오른 동 집값이 계속 올라?", "추운 날 전기를 더 써?",
@@ -160,6 +176,25 @@ class HomesTest(unittest.TestCase):
         self.book["sale/36110"].remove("202611")
         (self.root / "homes/36/months.json").write_text(json.dumps(self.book))
         self.assertIsNone(self.build())
+
+
+class RoomsTest(unittest.TestCase):
+    def test_rents_go_to_the_right_dong(self):
+        """번지로 행정동을 찾고, 갱신 계약 · 보증금이 큰 계약 · 큰 집은 월세에 넣지 않는다. 덜 받은 시도는 내지 않는다."""
+        HomesTest.setUp(self)
+        store = self.root / "rooms" / "36"
+        store.mkdir(parents=True)
+        row = lambda won, jibun="10", m2="30", deposit="500", again="신규": {"ym": "202611", "umdNm": "가람동", "jibun": jibun, "offiNm": "가", "mhouseNm": "가", "excluUseAr": m2, "monthlyRent": str(won), "deposit": deposit, "contractType": again}  # noqa: E731
+        rows = [row(40 + i) for i in range(11)] + [row(300, again="갱신")] * 9 + [row(300, deposit="9,000")] * 9 + [row(300, m2="60")] * 9 + [row(90, jibun="20")] * 10
+        for kind in ("offi", "villa"):
+            pd.DataFrame(rows if kind == "offi" else rows[:0], columns=list(rows[0])).to_csv(store / f"{kind}_36110.csv.gz", index=False)
+        book = {f"{k}/36110": months("202501", "202612") for k in ("오피스텔", "빌라")}
+        (store / "months.json").write_text(json.dumps(book))
+        build = lambda: rooms.build(self.root, self.root / "rooms", NOW, lambda c: c, {"36110510": 7, "36110520": 9})  # noqa: E731
+        self.assertEqual(build(), {"시도": {"세종": {"이어짐(%)": 100.0}}, "칸": rooms.COLS, "동": [[7, 45, 500, None], [9, 90, 500, None]]})
+        book["빌라/36110"].remove("202610")
+        (store / "months.json").write_text(json.dumps(book))
+        self.assertIsNone(build())
 
 
 if __name__ == "__main__":
