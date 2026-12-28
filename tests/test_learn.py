@@ -176,14 +176,18 @@ class Learn(unittest.TestCase):
         g = pd.DataFrame(20.0, days, [f"기온_{h:02d}" for h in range(0, 24, 3)] + sun_hints.COLUMNS)
         g[["햇빛_06", "햇빛_21"]], g["햇빛_12"], g["햇빛_15"] = 0.0, 600.0, 400.0  # 오전에 맑고 오후에 흐린 날
         index = pd.date_range(days[0], periods=240, freq="h")
-        h = sun_hints.hints(index, g)
+        x = pd.Series(60000.0 + 100 * index.hour + 1000 * (index.normalize() - days[0]).days, index)  # 하루에 1,000MW씩 오르는 수요
+        h = sun_hints.hints(index, g, x)
         self.assertEqual(list(h), sun_hints.HINTS)
         self.assertEqual(h.at[pd.Timestamp("2026-06-09 10:00"), "햇빛 시각"], 600)
         self.assertEqual(h.at[pd.Timestamp("2026-06-09 13:00"), "햇빛 시각"], 200)
-        self.assertFalse(h["2026-06-08":].isna().any(axis=None))
-        later = g.copy()
+        self.assertEqual(h.at[pd.Timestamp("2026-06-10 10:00"), "어제 밤 - 지난주 밤"], 7000)
+        self.assertEqual(h.at[pd.Timestamp("2026-06-10 10:00"), "어제 밤 이음"], 7000 - 6000)  # 지난주 + 7,000과 어제의 차이
+        self.assertFalse(h["2026-06-09":].isna().any(axis=None))
+        later, y = g.copy(), x.copy()
         later.loc["2026-06-10"] += 9
-        pd.testing.assert_frame_equal(h[:"2026-06-09"], sun_hints.hints(index, later)[:"2026-06-09"])
+        y["2026-06-09":] += 5000  # 9일의 힌트는 9일의 수요를 모른다
+        pd.testing.assert_frame_equal(h[:"2026-06-09"], sun_hints.hints(index, later, y)[:"2026-06-09"])
 
     def test_price_starts_with_new_way_unless_it_has_moved(self):
         with tempfile.TemporaryDirectory() as tmp:

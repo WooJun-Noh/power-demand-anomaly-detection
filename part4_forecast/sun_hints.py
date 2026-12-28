@@ -1,8 +1,11 @@
-"""수요 예측에 더하는 힌트: 세 시간마다의 햇빛, 습도, 자료가 시작된 뒤 흐른 날. learn_ways.py의 새 방법만 쓴다.
+"""수요 예측에 더하는 힌트: 세 시간마다의 햇빛, 습도, 자료가 시작된 뒤 흐른 날, 어젯밤 수요. learn_ways.py의 새 방법만 쓴다.
 
 지붕 태양광이 만든 전기는 전력거래소의 수요에 잡히지 않는다. 그래서 햇빛이 센 시각일수록 수요가 줄고, 해마다 태양광이 늘어
 그 폭도 커진다. 9~15시 햇빛 평균 하나로는 오전과 오후에 구름이 다르게 끼는 날을 구별하지 못해, 세 시간마다의 햇빛을 준다.
 습도는 여름에 냉방을 더 쓰게 한다.
+
+남은 오차의 4분의 3은 하루 전체가 높거나 낮게 나온 몫이었다. 자정에 아는 가장 새로운 값인 어젯밤 수요가 지난주보다
+얼마나 높은지를 따로 주어, 그 높이를 어제 하루 평균보다 먼저 알아채게 한다.
 
 예보는 fetch_gfs.py와 같은 것(전날 15시에 시작, 12개 도시 평균)이다. 이슬점과 햇빛만 더 받아 따로 쌓는다.
 
@@ -22,7 +25,8 @@ DEW = {9 + h: f"이슬점_{h:02d}" for h in range(0, 24, 3)}
 SUN = {9 + h: f"햇빛_{h:02d}" for h in (6, 9, 12, 15, 18, 21)}
 COLUMNS = [*DEW.values(), *SUN.values()]
 HINTS = ["햇빛 시각", "햇빛 이은", "햇빛 이은 - 어제", "햇빛 이은 - 지난주", "햇빛 하루 - 어제",
-         "이슬점", "이슬점 하루", "이슬점 하루 - 지난주", "불쾌 넘침", "불쾌 넘침 어제", "흐른 날"]
+         "이슬점", "이슬점 하루", "이슬점 하루 - 지난주", "불쾌 넘침", "불쾌 넘침 어제", "흐른 날",
+         "어제 밤 - 지난주 밤", "어제 밤 - 그제 밤", "어제 저녁 - 지난주 저녁", "어제 23시 - 22시", "어제 밤 이음"]
 SULTRY = 68  # 불쾌지수가 이보다 높은 만큼을 냉방 힌트로 준다
 HOURS = range(0, 24, 3)
 
@@ -98,8 +102,8 @@ def _shapes(gfs: pd.DataFrame) -> dict:
             "sultry": joined(sultry), "sultry_day": sultry.mean(axis=1, skipna=False)}
 
 
-def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame, near: pd.DataFrame | None = None, ahead: int = 1) -> pd.DataFrame:
-    """시각마다의 HINTS. gfs는 fetch_gfs의 기온과 COLUMNS가 함께 있는 하루 한 줄의 표(날짜가 이어져 있어야 한다).
+def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame, x: pd.Series, near: pd.DataFrame | None = None, ahead: int = 1) -> pd.DataFrame:
+    """시각마다의 HINTS. x는 수요, gfs는 fetch_gfs의 기온과 COLUMNS가 함께 있는 하루 한 줄의 표(날짜가 이어져 있어야 한다).
     며칠 뒤를 예측할 때는 near에 지난날의 하루 뒤 예보를 따로 주고, 「어제」 자리에는 ahead일 전을 쓴다."""
     day = index.normalize()
     daily = lambda s: s.reindex(day).to_numpy()  # noqa: E731
@@ -111,21 +115,29 @@ def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame, near: pd.DataFrame | None 
     now = _shapes(gfs)
     old = now if near is None else _shapes(near)
     past = lambda name, days: old[name].shift(days).reindex(gfs.index)  # noqa: E731
+    by_day = x.groupby([x.index.normalize(), x.index.hour]).first().unstack().reindex(columns=range(24)).asfreq("D")
+    night, evening = by_day[[21, 22, 23]].mean(axis=1, skipna=False), by_day[[18, 19, 20]].mean(axis=1, skipna=False)
+    rise = night - night.shift(7)
     return pd.DataFrame({
         "햇빛 시각": hourly(now["step"]), "햇빛 이은": hourly(now["smooth"]), "햇빛 이은 - 어제": hourly(now["smooth"] - past("smooth", ahead)),
         "햇빛 이은 - 지난주": hourly(now["smooth"] - past("smooth", 7)), "햇빛 하루 - 어제": daily(now["noon"] - past("noon", ahead)),
         "이슬점": hourly(now["dew"]), "이슬점 하루": daily(now["dew_day"]),
         "이슬점 하루 - 지난주": daily(now["dew_day"] - past("dew_day", 7)),
         "불쾌 넘침": hourly(now["sultry"]), "불쾌 넘침 어제": daily(past("sultry_day", ahead)),
-        "흐른 날": (day - pd.Timestamp("2022-01-01")).days / 365.25}, index=index)[HINTS]
+        "흐른 날": (day - pd.Timestamp("2022-01-01")).days / 365.25,
+        "어제 밤 - 지난주 밤": daily(rise.shift(ahead)), "어제 밤 - 그제 밤": daily((night - night.shift(1)).shift(ahead)),
+        "어제 저녁 - 지난주 저녁": daily((evening - evening.shift(7)).shift(ahead)), "어제 23시 - 22시": daily((by_day[23] - by_day[22]).shift(ahead)),
+        # 지난주 같은 요일의 수요를 어젯밤만큼 올리거나 내린 것이 어제 같은 시각보다 얼마나 높은가
+        "어제 밤 이음": hourly(by_day.shift(7).add(rise.shift(ahead), axis=0) - by_day.shift(ahead))}, index=index)[HINTS]
 
 
 def load_table() -> pd.DataFrame:
     """neural.load_table()에 이 힌트를 더한 표(2022년부터). 연간 파일만 쓴다."""
     import neural
     t = neural.load_table()
+    x = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")]).asfreq("h")
     gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D")
-    return t.join(hints(t.index, gfs.join(load()))).dropna(subset=HINTS)
+    return t.join(hints(t.index, gfs.join(load()), x)).dropna(subset=HINTS)
 
 
 def _part(job):

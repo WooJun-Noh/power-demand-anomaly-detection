@@ -68,7 +68,7 @@ def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
     table = holiday_hints.add(table, x)
     base = list(table)
     if set(sun_hints.COLUMNS) <= set(gfs):
-        more = sun_hints.hints(table.index, gfs)
+        more = sun_hints.hints(table.index, gfs, x)
         if more[day:].notna().all(axis=None):  # 오늘 것을 못 받았으면 이 힌트를 쓰는 방법을 뺀다
             table = table.join(more)
     today = table.loc[day:]
