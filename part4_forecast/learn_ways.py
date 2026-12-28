@@ -25,6 +25,9 @@ NET = "신경망만"
 NET_LAST = "신경망만 쓰고 최근 오차만큼 고치기"
 NET_MIX = "신경망 둘을 섞고 최근 오차만큼 고치기"  # 하나는 난방 · 냉방이 필요한 온도를 힌트로 더 받는다
 STALE = "새로 배우지 않기"
+SUN = "햇빛과 습도까지 배우기"  # NET_MIX의 두 신경망에 sun_hints.py의 힌트를 더 준다
+SUN_LAST = "햇빛과 습도까지 배우고 최근 오차만큼 고치기"
+SUN_NETS = ["신경망(햇빛)", "신경망(햇빛, 추위 · 더위)"]
 
 
 # ---------- 최근 오차만큼 고치기 ----------
@@ -34,7 +37,10 @@ def recent_error(folder: Path, base: str, day, actual: pd.Series, days: int = 60
     rows = {}
     for path in sorted(folder.glob("20*.csv"))[-days:]:
         if pd.Timestamp(path.stem) < pd.Timestamp(day):
-            p = pd.read_csv(path, index_col=0, parse_dates=True)[base]
+            p = pd.read_csv(path, index_col=0, parse_dates=True)
+            if base not in p:  # 그 방법을 쓸 수 없던 날
+                continue
+            p = p[base]
             real = actual.reindex(p.index).dropna()
             if len(real) >= 20 and p[real.index].sum() > 0:
                 rows[pd.Timestamp(path.stem)] = real.sum() / p[real.index].sum() - 1
@@ -60,20 +66,25 @@ def level(errors: pd.DataFrame) -> float:
 
 # ---------- 수요 ----------
 
-DEMAND = ["두 모델 평균", NET, "최근 1년 반만 배우기", LAST, STALE, NET_LAST, NET_MIX]
-FIXED = {LAST: "두 모델 평균", NET_LAST: NET, NET_MIX: NET}  # 고치는 방법 → 무엇의 지난 오차로 고치나
-DEMAND_FIRST = NET_MIX  # 처음에 쓰는 방법. 고른 까닭은 README의 「예측이 스스로 배우기」
+DEMAND = ["두 모델 평균", NET, "최근 1년 반만 배우기", LAST, STALE, NET_LAST, NET_MIX, SUN, SUN_LAST]
+FIXED = {LAST: "두 모델 평균", NET_LAST: NET, NET_MIX: NET, SUN_LAST: SUN}  # 고치는 방법 → 무엇의 지난 오차로 고치나
+DEMAND_FIRST = SUN_LAST  # 2026-12-30부터. 그 전은 NET_MIX. 처음에 쓰는 방법. 고른 까닭은 README의 「예측이 스스로 배우기」
 
 
 def _demand_part(job) -> pd.Series:
     import holiday_hints
     import neural
+    import sun_hints
     from threadpoolctl import threadpool_limits
     kind, past, today = job
+    if kind in SUN_NETS:
+        past = past.dropna(subset=sun_hints.HINTS)
+    else:  # 다른 방법은 이 힌트를 모르는 채로 겨룬다
+        past, today = (t.drop(columns=sun_hints.HINTS, errors="ignore") for t in (past, today))
     with threadpool_limits(1):  # 여러 방법을 나란히 학습시키므로 하나는 한 갈래만 쓴다
         if kind == "나무":
             return holiday_hints.fit_predict(past, today)
-        return neural.fit_predict(past, today, degrees=kind == "신경망(추위 · 더위)")
+        return neural.fit_predict(past, today, degrees="추위" in kind)
 
 
 def demand_errors(folder: Path, day, actual: pd.Series) -> dict:
@@ -85,7 +96,9 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     """past로 배워 today의 24시간을 방법마다 예측한다. errors는 demand_errors()의 결과."""
     day = today.index[0]
     rows = {"모두": past, "최근": past[past.index >= day - pd.DateOffset(months=18)], "처음": past[past.index < FROZEN]}
-    need = {("모두", "신경망")}
+    need = {("모두", "신경망")} if set(ways) & {NET, NET_LAST, NET_MIX, "두 모델 평균", LAST} else set()
+    if set(ways) & {SUN, SUN_LAST}:
+        need |= {("모두", k) for k in SUN_NETS}
     if set(ways) & {"두 모델 평균", LAST}:
         need.add(("모두", "나무"))
     if NET_MIX in ways:
@@ -96,26 +109,37 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     need = sorted(need)
     with ProcessPoolExecutor(min(len(need), os.cpu_count())) as pool:
         got = dict(zip(need, pool.map(_demand_part, [(k, rows[r], today) for r, k in need])))
+    sun = lambda: sum(got["모두", k] for k in SUN_NETS) / 2  # noqa: E731
     both = lambda r: (got[r, "나무"] + got[r, "신경망"]) / 2  # noqa: E731
     make = {"두 모델 평균": lambda: both("모두"), NET: lambda: got["모두", "신경망"], "최근 1년 반만 배우기": lambda: both("최근"),
             STALE: lambda: both("처음"), LAST: lambda: both("모두") * (1 + level(errors[LAST])),
             NET_LAST: lambda: got["모두", "신경망"] * (1 + level(errors[NET_LAST])),
+            SUN: sun, SUN_LAST: lambda: sun() * (1 + level(errors[SUN_LAST])),
             NET_MIX: lambda: (got["모두", "신경망"] + got["모두", "신경망(추위 · 더위)"]) / 2 * (1 + level(errors[NET_MIX]))}
     return pd.DataFrame({w: make[w]() for w in ways})
 
 
+def possible(today: pd.DataFrame, way: str) -> str:
+    """햇빛과 습도 예보를 못 받은 날에는 그것 없이 배우는 방법으로 바꾼다."""
+    import sun_hints
+    return NET_MIX if way in (SUN, SUN_LAST) and not set(sun_hints.HINTS) <= set(today) else way
+
+
 def begin(folder: Path, first: str, past: Path) -> None:
-    """다시 계산해 둔 지난 넉 달의 예측(learn_past.py)을 한 번 넣고, 시작 방법을 정한다. 그날 미리 내 둔 예측이 있으면 그것을 그대로 둔다."""
+    """다시 계산해 둔 지난 넉 달의 예측(learn_past.py)을 한 번 넣고, 시작 방법을 정한다. 그날 미리 내 둔 예측은 그대로 두고,
+    그때 없던 방법의 칸만 더한다."""
     import learn
     state = learn.load_state(folder, first)
-    if state.get("되짚음"):
-        return
     past = pd.read_csv(past, index_col="시각", parse_dates=True)
+    if (state.get("되짚음") or "") >= f"{past.index[-1]:%Y-%m-%d}":
+        return
     folder.mkdir(parents=True, exist_ok=True)
     for day, t in past.groupby(past.index.normalize()):
         path = folder / f"{day:%Y-%m-%d}.csv"
-        if not path.exists():
-            t.to_csv(path, index_label="시각", encoding="utf-8")
+        if path.exists():
+            old = pd.read_csv(path, index_col="시각", parse_dates=True)
+            t = old.join(t[[c for c in t if c not in old]])
+        t.to_csv(path, index_label="시각", encoding="utf-8")
     if not state["기록"]:  # 아직 스스로 바꾼 적이 없으면 시작 방법을 새로 고른 것으로 한다
         state["지금"] = first
     learn.save_state(folder, state | {"되짚음": f"{past.index[-1]:%Y-%m-%d}"})
@@ -219,7 +243,8 @@ def shadow(root: Path, what: str, day: pd.Timestamp) -> pd.DataFrame:
         recent = collected.load_demand(root)
         x, gfs = live.known(recent, root / "forecast" / "gfs.csv")
         past, today = live.rows(x, gfs, day)
-        out = demand(past, today, DEMAND, demand_errors(folder, day, x))
+        ways = [w for w in DEMAND if possible(today, w) == w]
+        out = demand(past, today, ways, demand_errors(folder, day, x))
         n = len(past)
     else:
         import price_live

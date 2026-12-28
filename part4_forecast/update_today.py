@@ -3,7 +3,7 @@
 자정에 낸 예측(live.py)은 그날 실제 값을 모른다. 낮까지 예측보다 5% 더 썼다면 저녁도 얼마쯤은 더 쓸 것이다.
 「얼마쯤」을 지난 예측의 오차에서 배운다. 마지막 값이 h시일 때 남은 시각마다 선형 회귀 하나씩을 쓴다.
 - 힌트 셋: 마지막 시간의 오차율, 최근 세 시간의 평균, 오늘 지금까지의 평균
-- 배운 자료: 모델이 배우지 않은 기간을 예측했을 때의 오차(5단계 검증, 2024-01 ~ 2025-10)
+- 배운 자료: 모델이 배우지 않은 기간을 예측했을 때의 오차(매일 쓰는 방법, sun_hints.walk(), 2024-01 ~ 2025-10)
 - 계수와 열에 아홉이 들어오는 폭은 update_today.csv에 있다. 자정 예측 파일은 고치지 않는다
 
     python part4_forecast/update_today.py    # 검증 · 시험하고 계수를 다시 구함, 약 2분 반
@@ -77,17 +77,18 @@ def errors(guess: pd.DataFrame, rate: pd.DataFrame, coef: pd.DataFrame, last: in
 
 def main():
     sys.path.insert(0, str(Path(__file__).parent))
-    import neural
+    import error_range
+    import sun_hints
     import train
-    table = neural.load_table()
-    g = neural.walk(table)["평균(5단계)"]
+    t = pd.concat([sun_hints.walk(), sun_hints.walk(error_range.TEST)])
+    g = t["예측"]
     by_day = lambda s: s.groupby([s.index.normalize(), s.index.hour]).first().unstack()  # noqa: E731
-    guess, rate = by_day(g), by_day(table["수요"].reindex(g.index) / g - 1)
+    guess, rate = by_day(g), by_day(t["실제"] / g - 1)
     full = rate.notna().all(axis=1)
     guess, rate = guess[full], rate[full]
     day = rate.index
 
-    folds = [("2025-01-01", "2025-07-01"), ("2025-07-01", "2025-11-01"), ("2025-11-01", "2026-01-01")]
+    folds = [("2025-01-01", "2025-07-01"), ("2025-07-01", "2025-11-01"), ("2026-01-01", "2026-08-29")]
     print("남은 시각의 평균 절대 오차(MW): 그대로 → 고침")
     for a, b in folds:
         part = (day >= a) & (day < b)
@@ -99,7 +100,7 @@ def main():
             lo, hi = train.gain_range((old - new).to_numpy())
             print(f"  {last + 1:2}시에 고침: {old.mean():5,.0f} → {new.mean():5,.0f}  줄어듦 95% {lo:,.0f} ~ {hi:,.0f}, 나아진 날 {(new < old).mean():.0%}")
 
-    known = day < folds[-1][0]
+    known = day < "2025-11-01"
     coef = fit(rate[known])
     # 폭은 분기 하나를 빼고 배운 계수로 그 분기를 고쳤을 때의 오차율에서 구한다
     quarter = day[known].to_period("Q")
@@ -112,7 +113,7 @@ def main():
             add = correction(r.iloc[:, :last + 1], c)
             off.append(((1 + r.iloc[:, last + 1:]) / (1 + add) - 1).abs())
         coef.loc[last, "폭(%)"] = (pd.concat(off).quantile(INSIDE) * 100).to_numpy()
-        test = rate[~known]
+        test = rate[day >= folds[-1][0]]
         e = ((1 + test.iloc[:, last + 1:]) / (1 + correction(test.iloc[:, :last + 1], coef)) - 1).abs()
         inside.append((e <= coef.loc[last, "폭(%)"] / 100).to_numpy().mean())
     print(f"\n시험 기간에 범위 안에 든 비율: 평균 {np.mean(inside):.1%}")

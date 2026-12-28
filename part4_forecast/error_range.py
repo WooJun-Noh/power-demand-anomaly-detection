@@ -1,6 +1,6 @@
 """예측이 빗나갈 수 있는 범위를 정한다: 지난 예측 열에 아홉이 들어온 폭.
 
-모델이 배우지 않은 기간을 예측했을 때(5단계 검증, 2024-01 ~ 2025-10)의 오차율을 모아, 시각마다 열에 아홉이
+모델이 배우지 않은 기간을 예측했을 때(매일 쓰는 방법, sun_hints.walk(), 2024-01 ~ 2025-10)의 오차율을 모아, 시각마다 열에 아홉이
 들어오는 폭(%)을 구한다. 공휴일은 날이 적어 시각을 나누지 않고 한 폭을 쓴다. live.py가 error_range.csv를 읽어
 예측에 곱한다.
 
@@ -17,6 +17,7 @@ import holiday_hints
 
 FILE = Path(__file__).with_name("error_range.csv")
 INSIDE = 0.9
+TEST = ["2026-01-01", "2026-04-01", "2026-07-01", "2026-08-29"]
 HOLIDAY = "공휴일"
 
 
@@ -47,18 +48,15 @@ def load() -> pd.Series:
 
 
 def main():
-    import neural
-    table = neural.load_table()
-    guess = neural.walk(table)["평균(5단계)"]
-    rate = (table["수요"].reindex(guess.index) - guess).abs() / guess
-    known, test = rate[:"2025-10-31"], rate["2025-11-01":]
+    import sun_hints
+    known, test = ((g["실제"] - g["예측"]).abs().div(g["예측"]).dropna() for g in (sun_hints.walk(), sun_hints.walk(TEST)))
 
     quarter = known.index.to_period("Q")
     inside = pd.concat([known[quarter == q] <= spread(known.index[quarter == q], fit(known[quarter != q]))
                         for q in quarter.unique()]).sort_index()
     width = fit(known)
     inside_test = test <= spread(test.index, width)
-    for name, i in (("검증(뺀 분기로 잼)", inside), ("시험 2025-11 ~ 12", inside_test)):
+    for name, i in (("검증(뺀 분기로 잼)", inside), ("고를 때 안 본 2026-01 ~ 08", inside_test)):
         off = is_holiday(i.index)
         print(f"{name}: 범위 안에 든 시간 {i.mean():.1%}, 공휴일만 {i[off].mean():.1%}({off.sum() // 24}일)")
     (width * 100).round(2).rename("폭(%)").to_csv(FILE, index_label="시각", encoding="utf-8")
