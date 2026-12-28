@@ -38,8 +38,8 @@ def clothes(q, today, ask):
 
 ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
 WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|여자|남자|친구|"
-       r"신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
-       r"전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|해돋이|일출|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
+       r"군대|신병|훈련병|신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
+       r"간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|해돋이|일출|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
 
 
 ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오른|올랐|내리|내린|내렸|미국|일본|중국|유럽|해외|외국(?!인)"  # 이런 말이 든 것은 제 사정이 아니라 물음의 한쪽이다(「사람 많이 사는데 병원 적은 동네」)
@@ -61,13 +61,44 @@ def alone(q, data, ask):
     r = ask(" ".join([*([when[0]] if when else []), *(a for a in near if a not in m["뒤"]), m["뒤"]]))
     if not r["됨"]:
         return None
-    front = lead([" ".join(words_)]) if other else ""
+    front = lead([" ".join(w for w, a in zip(words_, at) if not a)]) if other else ""
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if front else r
+
+
+HEATING = r"(?:도시\s*)?(?:가스|난방|보일러)\s*(?:비|요금|값)(?:가|는|은|도|이|를|을)?"
+
+
+def heating(q, ask):
+    """「가스비 많이 나오겠네 이번 주 계속 추워?」. 난방비 자료는 없으므로 추위만 답하고 밝힌다."""
+    if not re.search(HEATING, q) or re.search(r"전기|전력|수요(?!일)|발전", q):
+        return None
+    rest = " ".join(re.sub(rf"{HEATING}(?:\s*(?:또|많이|더|얼마나|엄청|덜|적게|좀))*(?:\s*(?:나[오올왔]|걱정|들|올[라랐]|무섭|아끼|줄)\S*)?(?:\s*(?:것|거|수)\s*\S+)?", " ", q).split())
+    if re.search(SKY, rest) and (r := ask(rest))["됨"]:
+        front = "가스비나 난방비는 자료에 없어 날씨로만 답합니다. "
+        return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
+    return {"됨": False, "답": "가스비나 난방비는 자료에 없습니다. 앞으로 얼마나 추울지는 답할 수 있습니다.", "예시": ["이번 주 추워?", "이번 겨울 작년보다 추워?"]}
+
+
+HABIT = r"(?:더운|추운|따뜻한|따듯한|시원한|(?:비|눈)(?:가|이)?\s*(?:많이\s*)?(?:제일|가장)?\s*(?:많이\s*)?오는)\s*(?:곳|도시|지역|지방|데|동네|고장)"
+
+
+def usually(q, today, ask):
+    """「우리나라에서 제일 더운 도시 어디야」. 때를 말하지 않고 늘 그런 곳을 물으면 한겨울 하루가 아니라 지난 한 해로 답한다."""
+    if not re.search(HABIT, q) or not re.search(r"제일|가장|젤|많이\s*오는", q) or not re.search(r"우리\s*나라|한국|대한민국|전국|도시|지방|지역", q):
+        return None
+    if re.search(rf"{WHEN}|지금|현재|요즘|요새|어제|그제|지난|저번|이번|올해|작년|재작년|최근|\d|봄|여름|가을|겨울|밤|새벽|아침|낮|저녁|집값|전세|월세|인구|가게|전기", q):
+        return None
+    wet = re.search(r"(비|눈)(?:가|이)?\s*(?:(?:제일|가장|많이)\s*)*오는", q)
+    r = ask(f"작년에 {wet[1]} 가장 많이 온 곳은 어디야?" if wet else f"작년에 {q}")
+    if wet and not r["됨"]:  # 쌓인 눈은 지난해 자료가 없다. 오늘 눈이 올지로 답하지 않고 그렇다고 말한다
+        return r
+    front = f"때를 말하지 않아 {today.year - 1}년 한 해로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
 def answer(q, data, ask, plain, today):
     """plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
-    if r := seaside(q, ask) or clothes(q, today, ask):
+    if r := seaside(q, ask) or clothes(q, today, ask) or usually(q, today, ask):
         return r
     if "시골" in q and (r := ask(re.sub(r"시골\s*(?:동네|마을)?", "동네", q)))["됨"]:
         front = "시골인지를 가른 자료는 없어 모든 읍, 면, 동에서 찾았습니다. "
@@ -75,5 +106,5 @@ def answer(q, data, ask, plain, today):
     r, m = plain(q), ASIDE.match(q)
     lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
     if not m or r["됨"] and not any(w in m["말"] for w in lost):
-        return r
-    return alone(q, data, ask) or r
+        return r if r["됨"] else heating(q, ask) or r
+    return alone(q, data, ask) or (None if r["됨"] else heating(q, ask)) or r

@@ -116,7 +116,7 @@ class AnswerTest(unittest.TestCase):
 
     def test_won_today(self):
         self.check(True, ("달러 환율 작년보다 올랐어?", "달러 환율은 2025년 12월 마지막 날(1,300.0원)보다 37.6원(2.9%) 올랐습니다. "), ("환율 지난달보다 내렸어?", "2026년 11월 마지막 날(1,311.0원)보다"), ("지난달 환율", "2026년 11월 마지막 날의 환율은"))
-        self.check(True, ("환율 얼마야?", "12월 23일 환율은 1달러에 1,337.6원입니다. 바로 앞 날(12월 22일)보다 0.4원 올랐습니다"), ("엔화 환율", "100엔에 827.6원"), ("올해 환율 어땠어?", "2026년 원/달러 환율은 38원 올랐습니다"), ("2026년 3월 환율", "1달러에 1,303.0원"))
+        self.check(True, ("달러 지금 얼마예요", "1달러에 1,337.6원"), ("환율 얼마야?", "12월 23일 환율은 1달러에 1,337.6원입니다. 바로 앞 날(12월 22일)보다 0.4원 올랐습니다"), ("엔화 환율", "100엔에 827.6원"), ("올해 환율 어땠어?", "2026년 원/달러 환율은 38원 올랐습니다"), ("2026년 3월 환율", "1달러에 1,303.0원"))
         self.check(False, ("내일 환율 오를까?", "앞으로의 환율은"), ("파운드 환율", "달러와 엔, 유로, 위안만"))
 
 
@@ -175,6 +175,16 @@ class CollectTest(unittest.TestCase):
             self.assertTrue(small.complete(store, {"28237": "부평구"}, today))
             self.assertEqual(left["빌라"], 1000 - 24)
             s = small.summary(store, {"28237": "부평구"}, today)
+        lost = set()
+
+        def shaky(url, p):  # 달마다 처음 한 번은 연결이 끊긴다
+            if (url, p["DEAL_YMD"]) not in lost:
+                lost.add((url, p["DEAL_YMD"]))
+                raise OSError("끊김")
+            return get(url, p)
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(small.update(Path(d), {"28237": "부평구"}, "k", today, dict.fromkeys(small.URL, 1000), shaky), [])
+            self.assertTrue(small.complete(Path(d), {"28237": "부평구"}, today))
         self.assertEqual(s["동"]["부평구"]["부평동"]["오피스텔 작은"], [39, 50, 1000, 13, 8000])
         self.assertEqual(s["모두"]["모두 작은"][0], 78)
 

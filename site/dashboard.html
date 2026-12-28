@@ -429,7 +429,7 @@ function dayTable() {
   $("dayPanel").hidden = false;
   const an = judgedDays() ? "num" : "num opt";  // 판정한 날이 없으면 「이상 시간」도 뒤로 미룬다
   $("dayTable").innerHTML = `<thead><tr><th>날짜</th><th class="num">최대(MW)</th><th class="num opt">최소(MW)</th><th class="num opt">평균(MW)</th><th class="num opt">받은 시간</th><th class="${an}">이상 시간</th><th class="opt">판정</th><th>보고서</th></tr></thead><tbody>`
-    + DATA["날"].slice().reverse().map(d => `<tr><td class="day">${dayLabel(d["날짜"])}${d["공휴일"] ? ` <span class="tag">${esc(d["공휴일"].replace("기독탄신일", "크리스마스"))}</span>` : ""}</td>`
+    + DATA["날"].slice().reverse().map(d => `<tr><td class="day">${dayLabel(d["날짜"])}${d["자료"] < 24 && d["날짜"] === DATA["날"][DATA["날"].length - 1]["날짜"] ? ` <span class="tag">${d["자료"]}시간 치</span>` : ""}${d["공휴일"] ? ` <span class="tag">${esc(d["공휴일"].replace("기독탄신일", "크리스마스"))}</span>` : ""}</td>`
       + `<td class="num">${fmt(d["최대"])}</td><td class="num opt">${fmt(d["최소"])}</td><td class="num opt">${fmt(d["평균"])}</td>`
       + `<td class="num opt">${d["자료"]}/24</td><td class="${an}">${d["판정불가"] === 24 ? "–" : d["이상"]}</td>`
       + `<td class="opt">${d["판정불가"] === 24 ? "판정 불가" : esc(d["판정"])}</td>`

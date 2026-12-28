@@ -92,7 +92,7 @@
   <nav aria-label="화면"><a href="./" aria-current="page">묻기</a><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav></div></header>
 <section class="top"><div>
   <h1>무엇이 궁금하세요?</h1>
-  <p>전기, 집값, 동네, 주가, 날씨와 지금 붐비는 곳을 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
+  <p>전기, 집값, 동네, 주가, 날씨, 기름값과 지금 붐비는 곳을 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
   <form id="form" action="site/ask.html" method="get">
     <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
     <button type="submit">묻기</button>
@@ -113,7 +113,7 @@
   <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 동안 전기를 얼마나 썼는지, 평소와 달랐던 때는 언제인지, 예측은 맞았는지 볼 수 있습니다.</span></a>
   <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 전기 사용량 파일을 넣으면 평소와 달랐던 때와 더 싼 요금제를 찾아 줍니다.</span></a>
 
-  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소), 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도. 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
+  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보(한국거래소), 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 국립환경과학원 대기질, 국가데이터처 인구동향, 국립중앙의료원 응급의료기관 정보. 전력수요와 도매가격 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
 </main>
 <script src="site/motion.js"></script>
 <script src="site/answer.js"></script>
@@ -152,10 +152,10 @@ function asks(topic) {
   $("asks").innerHTML = Ask.ASKS[topic].map(q => `<details class="q"><summary>${esc(q)}</summary><div></div></details>`).join("");
   const all = [...$("asks").children], more = document.createElement("button");
   let open = false;
-  const four = () => {  // 넷만 먼저 보이고, 나머지는 「더 보기」를 누르면 나온다
+  const four = () => {  // 넷만 먼저 보이고, 나머지는 「더 보기」를 누르면 나온다. 남는 것이 하나뿐이면 다 보인다
     const on = all.filter(d => d.isConnected);
-    on.forEach((d, i) => { d.hidden = !open && i > 3; });
-    more.hidden = open || on.length < 5;
+    on.forEach((d, i) => { d.hidden = !open && i > 3 && on.length > 5; });
+    more.hidden = open || on.length < 6;
     more.textContent = `질문 ${on.length - 4}개 더 보기`;
   };
   more.type = "button";
@@ -392,7 +392,7 @@ function liveCards({ 서울: s, 충전기: c, 주차장: p, 도서관: b, 민원
     const top = s["붐비는 곳"], n = Object.fromEntries(s.단계);
     card({ title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `약 ${num(top[0][2])}명이 있습니다. 그다음은 ${top[1][0]}, ${top[2][0]}입니다.`,
       notes: [`${clock(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], top.map(r => [r[0], r[1], `${num(r[2])}명`])) });
-    card({ title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.`,
+    card({ title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: n.붐빔 + n["약간 붐빔"] ? `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.` : "지금 붐비는 곳은 없습니다.",
       notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", `${clock(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
   }
   if (c) card({ title: "전국의 빈 전기차 충전기", big: `${num(c.합[0])}대`, line: `${num(c.합[1])}대는 충전 중이고, ${num(c.합[2])}대는 고장이거나 상태를 알 수 없습니다.`,
@@ -410,13 +410,14 @@ function liveCards({ 서울: s, 충전기: c, 주차장: p, 도서관: b, 민원
     notes: ["번호표를 뽑고 기다리는 사람 수입니다.", none.length && busy.length ? `${none.join(", ")}에는 지금 기다리는 사람이 없습니다.` : "", `${clock(o.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 민원실 이용 현황 실시간 정보`], body: table(["곳", "기다리는 사람"], (busy.length ? busy : o.곳).map(r => [r[0], `${num(r[1])}명`])) });
 }
 
+const AHEAD_FROM = "출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값";  // analyst/ask/sky.py의 CREDIT와 같아야 한다
 function weatherCards(w) {
   const [d, t, sun] = w.날[w.날.length - 1], gap = w.작년 == null ? null : t - w.작년, cold = w.날.reduce((m, r) => r[1] < m[1] ? r : m);
   const from = kst(new Date()), ahead = (w.예상 || []).filter(r => r[0] >= from), next = ahead.find(r => r[0] > from);
   if (next) {
     const base = ahead[0][0] === from ? ahead[0] : null, up = base && next[1] - base[1];
     card({ title: "내일 전국 평균기온 예상", big: `${num(next[1], 1)}°C`, line: base ? (Math.abs(up) < .5 ? `오늘(${num(base[1], 1)}°C)과 비슷합니다.` : `오늘(${num(base[1], 1)}°C)보다 ${num(Math.abs(up), 1)}°C ${up > 0 ? "높습니다" : "낮습니다"}.`) : "",
-      notes: [`지난해 자료로 시험했을 때 내일 예상은 열에 아홉이 ${num(next[2], 1)}°C 넘게 빗나가지 않았습니다. 먼 날일수록 잘 맞지 않습니다.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      notes: [`지난해 자료로 시험했을 때 내일 예상은 열에 아홉이 ${num(next[2], 1)}°C 넘게 빗나가지 않았습니다. 먼 날일수록 잘 맞지 않습니다.`, AHEAD_FROM],
       body: table(["날", "평균기온 예상"], ahead.map(r => [short(r[0]), `${num(r[1], 1)}°C`])) });
   }
   const [skies, ...later] = (w.하늘 || []).filter(r => r[0] > from);
@@ -425,18 +426,18 @@ function weatherCards(w) {
     const top = [...rows].sort((a, b) => b[1][2] - a[1][2])[0], low = [...rows].sort((a, b) => a[1][0] - b[1][0])[0], high = [...rows].sort((a, b) => b[1][1] - a[1][1])[0];
     const dry = top[1][2] < 5 && later.length;  // 내일이 모두 5% 아래면 「<5%」만 마흔 칸이 된다. 그 뒤의 날을 보인다
     card({ title: "내일 비나 눈", big: share >= .7 ? "대부분 지역에 옴" : share >= .3 ? "곳곳에 옴" : wet ? "일부 지역에만 옴" : "대부분 지역에 안 옴", line: top[1][2] < 5 ? "여덟 도시 모두 올 확률이 5%가 안 됩니다." : `여덟 도시 가운데 ${top[0]}에 올 확률이 가장 높습니다(${pct(top[1][2])}).`,
-      notes: [`${wet ? `전국 지점 ${all}곳 가운데 ${wet}곳에서 확률이 절반을 넘습니다. ` : ""}지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다. 다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.`, dry ? "아래는 그 뒤의 날마다 여덟 도시 가운데 올 확률이 가장 높은 곳입니다." : "", "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      notes: [`${wet ? `전국 지점 ${all}곳 가운데 ${wet}곳에서 확률이 절반을 넘습니다. ` : ""}지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다. 다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.`, dry ? "아래는 그 뒤의 날마다 여덟 도시 가운데 올 확률이 가장 높은 곳입니다." : "", AHEAD_FROM],
       body: dry ? table(["날", "확률이 가장 높은 곳", "확률"], later.map(([d, , , c]) => { const [n, v] = Object.entries(c).sort((a, b) => b[1][2] - a[1][2])[0]; return [short(d), v[2] < 5 ? "–" : n, pct(v[2])]; }))
         : table(["도시", "하루", "새벽", "오전", "오후", "밤"], rows.map(([n, v]) => [n, ...v.slice(2).map(p => p < 5 ? "<5%" : pct(p).replace(" 이상", "+"))])) });
     card({ title: "내일 최저 · 최고기온 예상", big: `${low[0]} ${num(low[1][0], 1)}°C`, line: `여덟 도시 가운데 ${ga(low[0])} 가장 춥게 시작하고, 낮에는 ${ga(high[0])} ${num(high[1][1], 1)}°C까지 올라 가장 높습니다.`,
-      notes: ["다른 시와 군은 「내일 강릉 최저기온」처럼 물어보세요. 얼마나 빗나갈 수 있는지도 함께 알려 드립니다.", "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      notes: ["다른 시와 군은 「내일 강릉 최저기온」처럼 물어보세요. 얼마나 빗나갈 수 있는지도 함께 알려 드립니다.", AHEAD_FROM],
       body: table(["도시", "최저", "최고"], [...rows].sort((a, b) => a[1][0] - b[1][0]).map(([n, v]) => [n, `${num(v[0], 1)}°C`, `${num(v[1], 1)}°C`])) });
   }
   const spot = (w.지역 || []).find(r => r[0] > from);
   if (spot && !skies) {
     const at = Object.entries(spot[1]).sort((a, b) => a[1][0] - b[1][0]), low = at[0], high = at[at.length - 1];
     card({ title: "내일 지역별 평균기온 예상", big: `${low[0]} ${num(low[1][0], 1)}°C`, line: `여덟 도시 가운데 ${ga(low[0])} 가장 낮고, ${ga(high[0])} ${num(high[1][0], 1)}°C로 가장 높습니다.`,
-      notes: ["하루 평균기온이라 낮 기온보다 낮습니다. ±는 지난해 자료로 시험했을 때 열에 아홉이 들어온 폭입니다. 다른 시와 군은 「내일 강릉 추워?」처럼 물어보세요.", "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      notes: ["하루 평균기온이라 낮 기온보다 낮습니다. ±는 지난해 자료로 시험했을 때 열에 아홉이 들어온 폭입니다. 다른 시와 군은 「내일 강릉 추워?」처럼 물어보세요.", AHEAD_FROM],
       body: table(["도시", "평균기온 예상", "빗나가는 폭"], at.map(([n, [t, wide]]) => [n, `${num(t, 1)}°C`, `±${num(wide, 1)}°C`])) });
   }
   card({ title: `${dayName(d)} 전국 평균기온`, big: `${num(t, 1)}°C`, line: sun == null ? "" : `햇빛이 난 시간은 ${num(sun, 1)}시간입니다.`,

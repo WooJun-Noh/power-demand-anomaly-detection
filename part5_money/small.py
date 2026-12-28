@@ -59,7 +59,7 @@ def update(store, codes, key, today, left, get=http_get, until=None):
         for code in codes:
             have = set(done.get(f"{kind}/{code}", []))
             want = [m for m in reversed(months(FIRST, now)) if m not in have or m in recent]
-            fresh, stop = {}, []
+            fresh, fails, stop = {}, {}, []
 
             def one(m):
                 if stop or left[kind] <= 0 or (until and time.monotonic() > until):
@@ -68,13 +68,18 @@ def update(store, codes, key, today, left, get=http_get, until=None):
                 try:
                     fresh[m], pages = month(kind, code, m, key, get)
                     left[kind] -= pages - 1
+                    fails.pop(m, None)
                 except Refused as e:
                     stop.append(str(e))
                 except Exception as e:  # noqa: BLE001 — 한 달이 실패해도 나머지는 받는다. 다음 실행이 채운다
-                    failed.append(f"{kind} {code} {m}: {e}")
+                    fails[m] = f"{kind} {code} {m}: {e}"
 
             with ThreadPoolExecutor(6) as ex:
                 list(ex.map(one, want))
+            if fails and not stop:  # 포털이 이따금 연결을 끊는다. 한 달만 비어도 그 시도 전체가 하루 밀리므로 한 번 더 받는다
+                with ThreadPoolExecutor(2) as ex:
+                    list(ex.map(one, sorted(fails)))
+            failed += fails.values()
             if fresh:
                 path = store / f"{FILE[kind]}_{code}.csv.gz"
                 old = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame(columns=["ym"])

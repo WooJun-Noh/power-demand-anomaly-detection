@@ -4,10 +4,10 @@ import copy
 import json
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from analyst.ask import live, oil, town, web
+from analyst.ask import live, oil, ready, town, web
 from oil import build
 from tests.test_ask_page import TODAY, full
 from tests.test_town import fake
@@ -147,6 +147,20 @@ class AnswerTest(unittest.TestCase):
                    ("11월 휘발유 얼마였어", "11월에 휘발유는 전국 평균 1리터에 1,900원"), ("부평구 기름값 지난달보다 내렸어?", "지난 값은 없어 전국 평균으로"), ("휘발유 제일 비쌌던 때 언제야", "2026년 10월 1일부터"))
         self.check(False, ("2022년 휘발유 얼마였어", "아직 자료에 없습니다"), ("내일 기름값 오를까", "알 수 없습니다"), ("기름값 왜 내렸어", "왜 움직였는지는"))
         self.check(True, ("휘발유 1850원 넘은 적 있어?", "61일 있습니다. 마지막은 2026년 11월 30일"), ("휘발유 2000원 넘은 적 있어?", "날은 없습니다"), ("기름 5만원 넣으면 몇 리터야", "휘발유 약 27.8리터"), ("디젤 가격", "경유는 평균 1리터에 1,790원"))
+
+    def test_is_it_over_that_price(self):
+        """「2000원」을 2000년으로 읽지 않고, 넘는지를 먼저 말한다."""
+        self.check(True, ("휘발유 1600원 넘어?", "평균은 1리터에 1,800원으로 1,600원을 넘습니다"), ("휘발유 2000원 넘어?", "2,000원을 넘지 않습니다"), ("휘발유 1900원 아래야?", "1,900원보다 쌉니다"),
+                   ("휘발유 1800원 넘어?", "1,800원과 같습니다"), ("부평구 휘발유 2000원 넘어?", "부평구 주유소의 휘발유 평균은"))
+
+    def test_shown_answer_is_made_ahead_from_the_folder(self):
+        """첫 화면의 예시 질문은 data 브랜치를 받아 둔 폴더의 파일을 읽어 미리 셈한다."""
+        q = "부평구에서 제일 싼 주유소는?"
+        with tempfile.TemporaryDirectory() as d:
+            for text, want in (("", False), (json.dumps(self.sheet), True)):
+                (Path(d) / oil.SHEET).parent.mkdir(exist_ok=True)
+                (Path(d) / oil.SHEET).write_text(text, encoding="utf-8")
+                self.assertEqual(ready.build(copy.copy(self.data), datetime(TODAY.year, TODAY.month, TODAY.day, 12), d)["답"][q]["됨"], want)
 
     def test_other_questions_are_left_alone(self):
         for q in ("부평구에 주유소 몇 곳 있어?", "주유소가 제일 많은 동네", "석유 발전 비중", "경유지 추천", "기름값이랑 전력수요 관계", "유가 어때", "인천에서 제일 싼 동네"):
