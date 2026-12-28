@@ -132,6 +132,9 @@ def place(q, r):
         if len(name) > 1 and re.search(r"(?<![가-힣])" + name, q) or (
                 re.fullmatch(r"[가-힣]{2,}동", name) and len(name) > 2 and re.search(r"(?<![가-힣])" + name[:-1] + (r"역" if name[:-1] in gus else r"(?![가-힣]*[구시군])"), q)):
             return "동", d
+    for d in sorted(r["동"], key=lambda d: (not beside(q, d), -(d.get("거래") or 0))):  # 「성수동」은 성수동1가와 2가로 나뉘어 있다. 거래가 많은 쪽으로
+        if (m := re.fullmatch(r"([가-힣]+동)\d가", d["동"])) and re.search(rf"(?<![가-힣]){m[1]}(?!\s*\d)", q):
+            return "동", d
     for g in r["구"]:
         s = short(g["구"])
         if g["구"] in q or re.search(r"(?<![가-힣])" + g["구"].split()[-1], q) or (len(s) > 1 and re.search(r"(?<![가-힣])" + s + r"(?!동)", q)):
@@ -308,6 +311,10 @@ def namesakes(q, nation, town=None):
     if r is None or len(places(q, r)) > 1:
         return ""
     kind, p = place(q, r)
+    if kind == "동" and p["동"] not in q and re.search(r"동\d가$", p["동"]):
+        base = p["동"][:-2]
+        if sum(re.fullmatch(rf"{base}\d가", d["동"]) is not None and d["구"] == p["구"] for d in r["동"]) > 1:
+            return f"{base}은 {'·'.join(sorted(d['동'][-2:] for d in r['동'] if re.fullmatch(rf'{base}\d가', d['동']) and d['구'] == p['구']))}로 나뉘어 있어, 거래가 가장 많은 {p['동']}로 답합니다. "
     if kind != "동" or beside(q, p):
         return ""
     said = any(re.search(x, q) for x in SIDO.values())
@@ -326,7 +333,7 @@ def names(nation):
     out = {n for p in SIDO.values() for n in p.split("|")} | {"경상도", "전라도", "충청도", "경기도", "강원도", "제주도", "특별시", "광역시", "전국", "수도권"}
     for r in nation.values():
         for n in [g["구"] for g in r["구"]] + [d["동"] for d in r["동"]]:
-            out |= {n, *n.split(), short(n)}
+            out |= {n, *n.split(), short(n), re.sub(r"(?<=동)\d가$", "", n)}
     return {n for n in out if len(n) > 1}
 
 
