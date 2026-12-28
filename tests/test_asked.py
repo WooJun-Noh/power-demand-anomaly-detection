@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from analyst.ask import ahead, analyses, aside, data, ever, facts, live, money, past, planner, spots, sun, topic, town, web, words
+from analyst.ask import ahead, analyses, aside, data, ever, facts, habit, live, money, past, planner, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -951,6 +951,111 @@ class ComingDayTest(unittest.TestCase):
         say = lambda q: facts.won(q, sheet, {}, date(2026, 12, 28))["답"]  # noqa: E731
         self.assertIn("1,500원을 넘은 적은 없습니다. 가장 높았던 때는 2025년 10월(1,470.0원)", say("환율 1500원 넘은 적 있어?"))
         self.assertIn("1,400원을 넘은 적은 4번 있습니다. 처음은 2025년 9월, 마지막은 2025년 12월", say("환율 1400원 넘은 적 있어?"))
+
+
+class NightAskedTest(unittest.TestCase):
+    """12/29 새벽에 물은 것. 신촌 · 이대 앞 월세에 인천 값을, 재생에너지 비중에 유연탄 비중을 답하던 것."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = full()
+
+    def answer(self, q, today=TODAY, **k):
+        return web.reply(q, replace(self.data, **k), today)
+
+    def seoul(self):
+        n = json.loads(json.dumps(NATION))
+        gu = lambda name, rent: GU | {"구": name, "㎡당(만원)": 1500, "1년(%)": 10.0, "전세 1년(%)": 3.0, "전세가율(%)": 50, money.RENT: rent}  # noqa: E731
+        dong = lambda g, name, many, rent: DONG | {"구": g, "동": name, "거래": many, "㎡당(만원)": 1500, "1년(%)": 9.0, "전세가율(%)": 50, money.RENT: rent}  # noqa: E731
+        n["서울"] = NATION["인천"] | {"지역": "서울", "구": [gu("서대문구", 90), gu("마포구", 110), gu("노원구", 45), gu("동작구", 80)],
+                                 "동": [dong("서대문구", "대현동", 80, 110), dong("마포구", "노고산동", 40, 100), dong("마포구", "서교동", 60, 120), dong("동작구", "사당동", 200, 58), dong("노원구", "월계동", 90, 30)]}
+        return n
+
+    def test_places_known_by_station_or_school(self):
+        n = self.seoul()
+        say = lambda q: money.reply(q, {"nation": n})  # noqa: E731
+        self.assertTrue(say("신촌 집값")["답"].startswith("신촌은 서대문구 대현동, 마포구 노고산동에 걸쳐 있어, 거래가 가장 많은 서대문구 대현동으로 답합니다."), say("신촌 집값")["답"])
+        for q in ("이대 앞 집값", "이대역 집값", "홍대입구역 집값", "홍대 근처 집값"):
+            self.assertRegex(say(q)["답"], r"^(이대 앞은|이대역은|홍대는) (서대문구 대현동으로|마포구 서교동으로) 답합니다\. ", q)
+        self.assertNotIn("대현동", say("이대로 가면 집값 오를까")["답"])
+        self.assertNotIn("대현동", say("부산 신촌 집값")["답"])
+        for q, a in (("한양대 앞 아파트 전세", "「한양대」가 어느 동네인지"), ("백석역 집값", "「백석역」이 어느 동네인지")):
+            r = money.home(q, n, Places())
+            self.assertFalse(r["됨"], q)
+            self.assertIn(a, r["답"])
+        for q in ("지하철역 근처 전세 싼 동네", "해당 지역 집값"):
+            self.assertNotIn("어느 동네인지", money.home(q, n, Places())["답"], q)
+
+    def test_rent_by_gu(self):
+        n = self.seoul()
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        for q in ("서울에서 월세 제일 싼 구 어디야", "서울 월세 가장 싼 시 어디"):
+            self.assertIn("가장 싼 구는 노원구(월 45만 원)입니다", say(q), q)
+        self.assertIn("가장 비싼 구는 마포구(월 110만 원)", say("서울 월세 제일 비싼 구"))
+        self.assertIn("말씀하신 50만 원보다 8만 원 비쌉니다", say("사당동 월세 50만원 이하"))
+        self.assertIn("말씀하신 60만 원을 넘지 않습니다", say("사당동 월세 60만원 이하"))
+
+    def test_renewables(self):
+        a = self.answer("재생에너지 비중 얼마나 돼")["답"]
+        self.assertIn("신재생은", a)
+        self.assertIn("신재생에는 태양광이 들어 있지 않습니다", a)
+        self.assertNotIn("유연탄", a)
+        a = self.answer("태양광이랑 풍력 합치면 몇 프로야")["답"]
+        self.assertIn("풍력이 들어 있는 「신재생」으로 답합니다", a)
+        self.assertRegex(a, r"합치면 전체 발전량의 [\d.]+%")
+
+    def test_before_the_morning_data(self):
+        """새벽에는 어제 발전량과 오늘 가격이 아직 없다. 못 한다고만 하지 않고 가장 가까운 값으로 답하고 밝힌다."""
+        last = self.data.gen.dropna().index.max().date()
+        a = self.answer("어제 원전 비중", last + timedelta(days=2))
+        self.assertTrue(a["됨"], a["답"])
+        self.assertIn("어제 발전량은 아직 들어오지 않아 가장 최근 날로 답합니다", a["알림"])
+        self.assertIn(f"{last.month}월 {last.day}일", a["답"])
+        self.assertFalse(self.answer("어제랑 오늘 원전 비중 비교", last + timedelta(days=2))["됨"])
+        day = date(2026, 12, 27)
+        smp = self.data.smp
+        a = self.answer("오늘 도매가격 제일 비싼 시간", day, smp=smp[smp.index < pd.Timestamp(day)])
+        self.assertIn("오늘 가격은 아직 들어오지 않아 우리 모델의 예측으로 답합니다", a["알림"])
+        self.assertIn("예측했습니다", a["답"])
+
+    def test_mountains(self):
+        asked = []
+        ask = lambda x: asked.append(" ".join(x.split())) or {"됨": True, "답": "0.", "알림": "", "본문": []}  # noqa: E731
+        a = topic.mountain("한라산 눈 왔어?", ask)
+        self.assertTrue(a["답"].startswith("한라산 위에서 잰 값은 없어 가까운 제주의 값으로 답합니다. "))
+        topic.mountain("북한산 등산 가는데 내일 눈 와?", ask)
+        self.assertEqual(asked, ["제주 눈 왔어?", "서울 내일 눈 와?"])
+        self.assertIsNone(topic.mountain("관악산 근처 아파트 집값 비교", ask))
+
+    def test_bigger_means_people(self):
+        ask = lambda x: {"됨": True, "답": x, "알림": ""}  # noqa: E731
+        d = SimpleNamespace(town=SimpleNamespace(at={"광주": 1, "대전": 1}))
+        self.assertEqual(topic.bigger("광주가 대전보다 커?", d, ask)["답"], "어느 쪽이 큰지는 사는 사람 수로 답합니다. 광주이랑 대전 인구 비교")
+        self.assertIsNone(topic.bigger("원전이 석탄보다 커?", d, ask))
+
+    def test_company_beside_the_index(self):
+        d = {"날": "2026-12-23", "출처": "", "종목": {"삼성전자": ["005930", 100, 1e6, 1.0, 2.0, 50.0, 60.0], "카카오": ["035720", 100, 1e5, 1.0, 2.0, -30.0, 6.0], "NAVER": ["035420", 100, 1e5, 1.0, 2.0, -10.0, 6.0]}}
+        m = {"지수": {"코스피": {"날": "2026-12-23", "1달(%)": 3.0, "3달(%)": 4.0, "1년(%)": 70.0, "3년(%)": 80.0}}}
+        a = facts.beside_index("삼성전자랑 코스피 중에 뭐가 더 많이 올랐어", d, m)["답"]
+        self.assertTrue(a.startswith("1년 사이 코스피가 더 많이 올랐습니다. 코스피는 +70.0%, 삼성전자는 +50.0%입니다."), a)
+        a = facts.stock("카카오랑 네이버 중에 뭐가 더 떨어졌어", d)["답"]
+        self.assertTrue(a.startswith("1년 사이 더 많이 떨어진 종목은 카카오입니다."), a)
+
+    def test_year_end(self):
+        x = pd.Series(70000.0, index=pd.date_range("2021-12-01", "2026-12-27 23:00", freq="h"))
+        x[(x.index.month == 12) & (x.index.day >= 29) & (x.index.year != 2021)] = 63000.0
+        a = habit.year_end("연말에 전기 왜 이렇게 적게 써", SimpleNamespace(demand=x), date(2026, 12, 28))["답"]
+        self.assertIn("덜 쓴 해가 다섯 해 가운데 네 해였습니다", a)
+        self.assertIn("2025년에는 12월 29~31일의 평일에 평균 63,000MW를 써서 1~24일의 평일(70,000MW)보다 10.0% 적었습니다", a)
+        self.assertIsNone(habit.year_end("올해 연말 전기 예측", SimpleNamespace(demand=x), date(2026, 12, 28)))
+
+    def test_names_inside_other_words(self):
+        n = json.loads(json.dumps(NATION))
+        n["인천"]["동"].append(DONG | {"구": "부평구", "동": "마정동", "㎡당(만원)": 500, "1년(%)": 1.0, "전세가율(%)": 60})
+        self.assertNotIn("「얼」", money.reply("부평 아파트 얼마정도 해", {"nation": n})["답"])
+
+    def test_rain_compared(self):
+        self.assertIn("비 온 비교", talk.rain_last("작년 12월이랑 올해 12월 비 비교"))
 
 
 def Places():

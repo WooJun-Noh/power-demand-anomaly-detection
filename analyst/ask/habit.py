@@ -170,7 +170,39 @@ def lunch(q, data, today):
     return _out(text, f"평일 12시와 앞뒤 시간 비교, {span}", chart, ["퇴근 시간에 전기 많이 써?", "전기 제일 많이 쓰는 요일은?"])
 
 
+MANY = dict(enumerate("영 한 두 세 네 다섯 여섯 일곱 여덟 아홉".split()))
+
+
+def year_end(q, data, today):
+    """「연말에 전기 왜 적게 써?」. 해마다 12월 29~31일의 평일을 그해 12월 1~24일의 평일과 비교한다."""
+    if not re.search(r"연말", q) or not re.search(rf"{POWER}", q) or not re.search(r"왜|적게|덜|줄|더\s|많이|늘", q) or re.search(rf"{PRICE}|예측|예상|내일|모레|요금|\d", q):
+        return None
+    x = data.demand.dropna()
+    d = x.groupby(x.index.normalize()).agg(["mean", "count"])
+    d = d[(d["count"] == 24) & workdays(d.index) & (d.index.month == 12)]["mean"]
+    rows = []
+    for y, s in d.groupby(d.index.year):
+        a, b = s[s.index.day <= 24], s[s.index.day >= 29]
+        if len(a) >= 10 and len(b) and s.index[-1].date() < today and (y < today.year or today.day == 31):
+            rows.append((y, float(a.mean()), float(b.mean()), (b.mean() / a.mean() - 1) * 100))
+    if len(rows) < 3:
+        return None
+    rows, less = rows[-9:], [r for r in rows[-9:] if r[3] < 0]
+    if not less:
+        return None
+    y, a, b, gap = rows[-1]
+    text = (f"크리스마스가 지난 연말 평일에는 12월의 다른 평일보다 전기를 덜 쓴 해가 {MANY[len(rows)]} 해 가운데 {MANY[len(less)]} 해였습니다. "
+            f"{y}년에는 12월 29~31일의 평일에 평균 {b:,.0f}MW를 써서 1~24일의 평일({a:,.0f}MW)보다 {abs(gap):.1f}% {'적었' if gap < 0 else '많았'}습니다. "
+            f"해마다의 차이는 {', '.join(f'{r[0]}년 {r[3]:+.1f}%' for r in rows)}입니다. "
+            + ("연말에 쉬거나 문을 닫는 공장과 사무실이 많아서일 수 있지만, 이 자료로 까닭을 확인할 수는 없습니다. " if len(less) * 2 > len(rows) else "까닭은 이 자료로 알 수 없습니다. ")
+            + "추운 해에는 난방 때문에 오히려 늘기도 합니다. 연말 평일은 한 해에 며칠뿐이라 그해 추위에 따라 값이 크게 달라집니다.")
+    chart = {"꼴": "막대", "제목": "연말 평일과 12월 1~24일 평일의 차이", "단위": "%", "x": [f"{r[0]}년" for r in rows], "값": [{"이름": "차이", "y": [round(r[3], 1) for r in rows]}]}
+    return _out(text, f"연말 평일과 12월의 다른 평일 비교, {rows[0][0]}~{y}년", chart, ["내일 전기 얼마나 쓸까?", "주말에 전기 덜 써?"])
+
+
 def reply(q, data, today):
+    if a := year_end(q, data, today):
+        return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
     return two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)

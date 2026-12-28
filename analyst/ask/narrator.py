@@ -305,14 +305,21 @@ def direct(question, st, f):
     if st["종류"] == "발전원" and most and "태양광 최대" in f and re.search(r"태양광", question) and re.search(r"언제|시간|몇\s*시|때|날", question) and re.search(r"많|높|최대|최고", question):
         return f"{span} 태양광은 {_when(st, f['태양광 최대 시각'])}에 {f['태양광 최대']:,}MW로 가장 많이 나왔습니다. " + "".join(f"{'하루' if st['시작'] == st['끝'] else '이 기간'} 평균은 {r['평균']:,}MW이고, 전체 발전량의 {r['비중']:.1f}%입니다." for r in f["발전원"] if r["이름"] == "태양광")
     if st["종류"] == "발전원" and not most:
-        two = versus(question, span, f)
+        add = re.search(r"합치|합쳐|합하|합계|더하면", question)
+        two = "" if add else versus(question, span, f)
         if two:
             return two
         said = re.sub(r"원전", "원자력", re.sub(r"(?<!유연)석탄", "유연탄 국내탄", re.sub(r"LNG", "가스", question)))
         rows = [r for r in f["발전원"] if r["이름"] in said]
+        if add and len(rows) > 1:
+            return (f"{span} {', '.join(r['이름'] for r in rows)}을 합치면 전체 발전량의 {sum(r['비중'] for r in rows):.1f}%({sum(r['평균'] for r in rows):,}MW)입니다. ".replace("가스을", "가스를").replace("유류을", "유류를").replace("양수을", "양수를")
+                    + ", ".join(f"{r['이름']} {r['비중']:.1f}%({r['평균']:,}MW)" for r in rows) + f"이고, 전체는 평균 {f['합계 평균']:,}MW입니다.")
         if rows:
             s = f"{span} 발전량에서 " + ", ".join(f"{r['이름']}은 {r['비중']:.1f}%({r['평균']:,}MW)".replace("가스은", "가스는").replace("유류은", "유류는").replace("양수은", "양수는") for r in rows)
             s += f"입니다. 전체는 평균 {f['합계 평균']:,}MW입니다."
+            if "신재생" in said and (sun := next((r for r in f["발전원"] if r["이름"] == "태양광"), None)):  # 이 자료의 신재생에는 태양광이 들어 있지 않다
+                new = next(r for r in rows if r["이름"] == "신재생")
+                s += f" 이 자료의 신재생에는 태양광이 들어 있지 않습니다. " + ("" if sun in rows else f"태양광은 {sun['비중']:.1f}%입니다. ") + f"둘을 합치면 {new['비중'] + sun['비중']:.1f}%입니다."
             if "태양광" in said and "태양광 최대" in f:
                 s += f" 태양광은 {_when(st, f['태양광 최대 시각'])}에 {f['태양광 최대']:,}MW로 가장 많았습니다."
             return s

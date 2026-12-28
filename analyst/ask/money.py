@@ -225,18 +225,30 @@ def renamed(q, nation):
 
 
 NICK = {"광교": ("이의동", "하동", "원천동"), "위례": ("창곡동", "학암동", "장지동"), "미사": ("망월동", "풍산동", "선동"), "운정": ("동패동", "목동동", "야당동", "와동동", "다율동"),
-        "한강신도시": ("장기동", "운양동", "구래동", "마산동")}  # 신도시 이름과 그곳에 걸친 동. 거래가 많은 동부터
-NICK_GU = {"광교": ("수원 영통구",), "위례": ("송파구", "성남 수정구", "하남시"), "미사": ("하남시",), "운정": ("파주시",), "한강신도시": ("김포시",)}
+        "한강신도시": ("장기동", "운양동", "구래동", "마산동"),
+        "신촌": ("대현동", "노고산동"), "이화여대": ("대현동",), "이대역": ("대현동",), "이대 앞": ("대현동",), "이대앞": ("대현동",), "홍대": ("서교동", "상수동"), "건대": ("자양동", "화양동"), "대학로": ("명륜2가",), "왕십리": ("행당동", "하왕십리동"), "서울대입구": ("봉천동",), "성신여대": ("돈암동",),
+        "연신내": ("불광동", "갈현동", "대조동"), "은평뉴타운": ("진관동",), "고속터미널": ("반포동", "잠원동"), "고터": ("반포동", "잠원동"), "구로디지털단지": ("구로동",), "가산디지털단지": ("가산동",),
+        "마곡나루": ("마곡동",), "수유리": ("수유동",), "강남역": ("역삼동",), "동인천": ("송현동",), "뚝섬": ("성수동1가",)}  # 신도시나 역, 대학 둘레를 부르는 이름과 그곳에 걸친 동. 거래가 많은 동부터
+NICK_GU = {"광교": ("수원 영통구",), "위례": ("송파구", "성남 수정구", "하남시"), "미사": ("하남시",), "운정": ("파주시",), "한강신도시": ("김포시",),
+           "신촌": ("서대문구", "마포구"), "이화여대": ("서대문구",), "이대역": ("서대문구",), "이대 앞": ("서대문구",), "이대앞": ("서대문구",), "홍대": ("마포구",), "건대": ("광진구",), "대학로": ("종로구",), "왕십리": ("성동구",), "서울대입구": ("관악구",), "성신여대": ("성북구",),
+           "연신내": ("은평구",), "은평뉴타운": ("은평구",), "고속터미널": ("서초구",), "고터": ("서초구",), "구로디지털단지": ("구로구",), "가산디지털단지": ("금천구",),
+           "마곡나루": ("강서구",), "수유리": ("강북구",), "강남역": ("강남구",), "동인천": ("제물포구",), "뚝섬": ("성동구",)}
 
 
 def nicknamed(q, nation):
-    """신도시 이름을 그곳에서 거래가 가장 많은 동으로 바꾼다. (고친 질문, 답에 앞세울 말)."""
+    """신도시나 역 둘레를 부르는 이름을 그곳에서 거래가 가장 많은 동으로 바꾼다. (고친 질문, 답에 앞세울 말)."""
+    said = sidos_in(q.replace("서울대입구", ""))
     for name, dongs in NICK.items():
         if re.search(rf"(?<![가-힣]){name}(?!동|대교|강변)", q):
+            if said and not any(d["동"] in dongs and d["구"] in NICK_GU[name] for k in said for d in nation.get(k, {}).get("동", [])):  # 「부산 신촌」은 서울이 아니다
+                continue
             ds = sorted((d for r in nation.values() for d in r["동"] if d["동"] in dongs and d["구"] in NICK_GU[name]), key=lambda d: -d["거래"])
             if ds:
                 top = f"{ds[0]['구']} {ds[0]['동']}"
-                return re.sub(rf"{name}(?:신도시)?", top, q, count=1), f"{_un(name)} {', '.join(d['구'] + ' ' + d['동'] if len({x['구'] for x in ds}) > 1 else d['동'] for d in ds)}에 걸쳐 있어, 거래가 가장 많은 {_ro(top)} 답합니다. "
+                to = re.sub(rf"{name}(?:신도시|입구역|입구|역)?(?:\s*(?:근처|주변|인근|쪽|앞))?", top, q, count=1)
+                if len(ds) == 1:
+                    return to, f"{_un(name)} {_ro(top)} 답합니다. "
+                return to, f"{_un(name)} {', '.join(d['구'] + ' ' + d['동'] if len({x['구'] for x in ds}) > 1 else d['동'] for d in ds)}에 걸쳐 있어, 거래가 가장 많은 {_ro(top)} 답합니다. "
     return q, ""
 
 
@@ -389,6 +401,12 @@ def elsewhere(q, nation, town):
         if level in ("시군구", "동") and typed and not sidos & set(nation):
             name = town.label(level, rows) if len(cands) == 1 else f"{', '.join(sorted(sidos))}에 있는 {town.label(level, rows, True)}"
             return f"{name} 집값 자료는 아직 모으지 못했습니다. 지금은 {', '.join(nation)} 집값을 볼 수 있고, 나머지 지역도 날마다 차례로 더하고 있습니다."
+        if level == "동" and typed and not ours and len(cands) == 1:  # 「명동 집값」에 인천 값을 내밀지 않는다
+            gu = str(town.t.at[min(rows), "시군구"])
+            return f"{town.label(level, rows)}은 최근 1년 아파트 거래가 적어 값을 계산해 두지 않았습니다. {gu} 전체로는 답할 수 있습니다. 예: 「{next(iter(sidos))} {gu} 집값」"
+    station = re.search(r"(?<![가-힣])([가-힣]{2,7}(?:역|대학교|대)(?=\s*(?:근처|주변|인근|부근|둘레|앞|쪽))|[가-힣]{2,7}역)(?=\s|$|[에은이가의을,?])", q)
+    if not ours and not got and station and not re.search(r"(?:지|구|전|권|광|무|영|세|내|통|하철|전철|기차)역$|역세권", station[1]):
+        return f"「{station[1]}」{'이' if (ord(station[1][-1]) - 0xAC00) % 28 else '가'} 어느 동네인지 찾지 못했습니다. 구나 동 이름으로 물어보세요. 예: 「부평동 집값」"
     return ""
 
 
@@ -430,6 +448,7 @@ def home(q, nation, town=None):
     if (nick := nicknamed(q, nation))[1]:
         a = home(nick[0], nation, town)
         return a | {"답": nick[1] + a["답"]} if a["됨"] else a
+    q = re.sub(r"(?<=[가-힣]{2})신도시", "", q)  # 「검단신도시」는 검단으로
     if why := elsewhere(q, nation, town):
         if not (m := re.search(r"(?<![가-힣])(?:서구|동구)(?=[은는이가의에\s?]|$)", q)) or not renamed(f"{HERE} {q}", nation)[1]:
             return _no(why)
@@ -444,6 +463,8 @@ def home(q, nation, town=None):
     near = f"{station[1]}역 둘레만 따로 계산한 값은 없어 {station[1]}동으로 답합니다. " if station and a["됨"] and f" {station[1]}동" in a["답"] and "역" in left else ""
     if station and a["됨"] and not near and f"{station[1]}시" in a["답"] and "역" in left:
         near = f"{station[1]}역 둘레만 따로 계산한 값은 없어 {station[1]}시로 답합니다. "
+    if station and a["됨"] and not near and f"{station[1]}구" in a["답"] and "역" in left:
+        near = f"{station[1]}역 둘레만 따로 계산한 값은 없어 {station[1]}구로 답합니다. "
     if near:
         left = [w for w in left if not re.fullmatch(r"역|근처|주변|둘레|인근|앞", w)]
     if a["됨"] and re.search(r"평당|한\s*평", q) and "1㎡" in a["답"]:
@@ -606,9 +627,16 @@ def rented(r, q, kind, p, where, inside):
             return _out(f"{where}에서 작은 아파트의 월세 중간값은 한 달에 " + ", ".join(f"{g['구'].split()[-1]} {g[RENT]:,}만 원" for g in gus) + f"입니다. {SMALL}", f"{where} 작은 아파트 월세", _table(["구", "월세 중간값"], [(g["구"], f"{g[RENT]:,}만 원") for g in gus]), [], "집")
         if not x.get(RENT):
             return _no(f"{x.get('동', where)}에는 새로 맺은 월세 계약이 모자라 중간값을 내지 못합니다.")
-        return _out(f"{where if kind != '동' else p['구'] + ' ' + p['동']}에서 작은 아파트의 월세는 중간값이 한 달 {x[RENT]:,}만 원입니다. {SMALL}", f"{where} 작은 아파트 월세",
+        more = f"말씀하신 {int(top[1]):,}만 원{'보다 ' + format(x[RENT] - int(top[1]), ',') + '만 원 비쌉니다' if x[RENT] > int(top[1]) else '을 넘지 않습니다'}. " if top else ""
+        return _out(f"{where if kind != '동' else p['구'] + ' ' + p['동']}에서 작은 아파트의 월세는 중간값이 한 달 {x[RENT]:,}만 원입니다. {more}{SMALL}", f"{where} 작은 아파트 월세",
                     _table(["동", "월세 중간값"], [(f"{d['구']} {d['동']}", f"{d[RENT]:,}만 원") for d in sorted((d for d in inside if d.get(RENT)), key=lambda d: d[RENT])]), [], "집")
-    ds = sorted((d for d in inside if d.get(RENT)), key=lambda d: d[RENT], reverse=bool(re.search(f"{DEAR}|높", q)))
+    gu = (kind != "구" or p.get("안")) and re.search(r"(?:어느|무슨|어떤|[은는한싼린른진])\s*(?:구|시|군|도시|시군구)(?=[은는이가을를\s?.!]|$)|구별", q)  # 「월세 제일 싼 구」
+    rows = [g for g in r["구"] if kind != "구" or g["구"] in p["안"]] if gu else inside
+    ds = sorted((d for d in rows if d.get(RENT)), key=lambda d: d[RENT], reverse=bool(re.search(f"{DEAR}|높", q)))
+    if gu and len(ds) > 1 and not top:
+        dear, name = re.search(f"{DEAR}|높", q), lambda d: f"{d['구']}(월 {d[RENT]:,}만 원)"  # noqa: E731
+        return _out(f"{where}에서 작은 아파트의 월세가 가장 {'비싼' if dear else '싼'} {gu_word(r)}는 {name(ds[0])}입니다. 그다음은 {', '.join(map(name, ds[1:4]))}입니다. 가장 {'싼' if dear else '비싼'} 곳은 {name(ds[-1])}입니다. {SMALL}", f"{where} 구별 작은 아파트 월세",
+                    _table(["구", "월세 중간값"], [(d["구"], f"{d[RENT]:,}만 원") for d in ds]), [_bar("작은 아파트 월세 중간값", "만 원", [(d["구"].split()[-1], d[RENT]) for d in ds[:12]])], "집")
     if len(ds) < 2:
         return _no(f"{where}에서는 새로 맺은 월세 계약이 모자라 동끼리 비교하지 못합니다.")
     name = lambda d: f"{d['구']} {d['동']}(월 {d[RENT]:,}만 원)"  # noqa: E731

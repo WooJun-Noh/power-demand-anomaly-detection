@@ -7,7 +7,7 @@
 
 import re
 
-from .money import _bar, _no, _table
+from .money import _bar, _no, _table, nicknamed
 from .town import eun
 
 SHEET = "ask/rent.json"
@@ -80,6 +80,7 @@ def reply(q, data, today):
     sheet = data.live.get(SHEET)
     if not sheet or not sheet.get("시도"):
         return None
+    q, nick = nicknamed(q, (data.money or {}).get("nation") or {})  # 「신촌 원룸」
     at = where(q, sheet, data.town)
     if at is None:
         return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ASKS}
@@ -99,6 +100,7 @@ def reply(q, data, today):
     note = (f"{area} {what}의 최근 1년 계약을 모아 가운데 있는 값(중간값)을 냈습니다. " + ("" if lease else "보증금이 5,000만 원 이하인 계약만 썼습니다. ") + "계약을 갱신한 것과, 월세가 아주 싼 공공임대로 보이는 건물은 뺐습니다. "
             + ("다가구주택이나 단독주택의 원룸은 자료에 없습니다. " if re.search(r"원룸|자취|투룸", q) or not re.search(KIND, q) else ""))
     front = f"{pay.split()[0]}가 올랐는지 내렸는지는 계산해 두지 않아 지금 값으로 답합니다. " if re.search(r"올랐|오른|올라|내렸|내린|떨어|비싸졌|싸졌|변화|추이", q) else ""
+    front = nick + front
     n = 4 if lease else 1
     top = re.search(r"(\d{2,3})\s*만", q) if not lease else None
     if re.search(RANK, q) or top or not side:

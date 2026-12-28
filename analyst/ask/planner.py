@@ -409,7 +409,7 @@ class RulePlanner:
             season = (date(y, 6, 1), date(y, 8, 31)) if m[1] else (date(y, 1, 1), _month_range(y, 2)[1])
             ps = [season] if len(_weekdays(data, *season)) >= 10 else ps
         (a, b) = ps[0]
-        if kind == "요약" and a == b == today and re.search(r"쓸(?!모)", q) and len(data.model) and data.model.index.max().date() == today:
+        if kind == "요약" and a == b == today and re.search(r"쓸(?!모)|예상", q) and len(data.model) and data.model.index.max().date() == today:
             kind = "예측"
         if kind == "요약" and "내일" in q:
             kind = "예측"
@@ -417,9 +417,14 @@ class RulePlanner:
             a = b = data.model.index.max().date()
         elif kind == "예측" and not found and len(data.model) and not re.search(SCORE, q):
             a = b = data.model.index.max().date()
-        if kind == "발전원" and a == b == today and not _has(s, a, b) and len(s):  # 발전원은 다음 날 아침에 들어온다
-            a = b = s.index.max().date()
         early = "전기요금 자료는 없어 발전소가 전기를 파는 도매가격으로 답합니다. " if re.search(words.WHEN_GOOD, question) else ""
+        if kind == "발전원" and a == b and today - timedelta(days=1) <= a <= today and not _has(s, a, b) and len(s):  # 발전원은 다음 날 아침에 들어온다
+            near, a = "오늘" if a == today else "어제", s.index.max().date()
+            b = a
+            early += f"{near} 발전량은 아직 들어오지 않아 가장 최근 날로 답합니다. "
+        if kind == "가격" and len(ps) == 1 and a == b == today and not _has(s, a, b) and _has(data.price_model.dropna(), a, b):  # 오늘 가격은 날이 밝아야 들어온다
+            kind = "가격예측"
+            early += "오늘 가격은 아직 들어오지 않아 우리 모델의 예측으로 답합니다. "
         if kind == "가격예측" and "내일" in q and a == b == today + timedelta(days=1) and data.price_model.index.max().date() == today:
             a = b = today  # 내일 가격 예측은 오늘 오전에 나온다. 그 전에는 오늘 것을 보인다
             early = "내일 가격 예측은 아직 없습니다. 하루 전 오전에 나오니, 그때까지는 오늘 예측을 보여 드립니다. "
