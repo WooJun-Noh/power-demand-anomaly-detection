@@ -55,12 +55,12 @@ def average(s, town, p, i):
     name, level, rows = p
     day, side = list(s["시도"].items())[-1] if s.get("시도") else ("", {})
     if level == "나라":
-        return list(s["나라"].values())[-1][i], ""
+        return round(list(s["나라"].values())[-1][i] or 0) or None, ""
     if level == "시도" and name in side and rows == frozenset(town.t.index[town.t["시도"] == name]):
-        return side[name][i], ""
+        return round(side[name][i] or 0) or None, ""
     ks = keys(town, rows)
     v = [s["시군구"][k]["값"][i] for k in ks if k in s["시군구"] and s["시군구"][k]["값"][i]]
-    return (sum(v) / len(v), f"{name} 값은 시군구 {len(v)}곳 평균값을 다시 평균한 것입니다. " if len(v) > 1 else "") if v else (None, "")
+    return (round(sum(v) / len(v)), f"{name} 값은 시군구 {len(v)}곳 평균값을 다시 평균한 것입니다. " if len(v) > 1 else "") if v else (None, "")
 
 
 def shops(s, town, p, kind):
@@ -89,7 +89,7 @@ def cheapest(q, s, town, p, kind):
         near = [x for x in got if any(x[3].startswith(w) for w in stems)]
         if near:
             got = near
-            front = f"{gu}에서 {eun(kind).removesuffix('은').removesuffix('는')} 값이 싼 스무 곳 가운데 {name.split()[-1]}에 있는 주유소로 답합니다. "
+            front = f"{gu}에서 {kind} 값이 싼 스무 곳 가운데 {name.split()[-1]}에 있는 주유소로 답합니다. "
         else:
             front = f"{name.split()[-1]}에는 {gu}에서 {kind} 값이 싼 스무 곳에 드는 주유소가 없어 {gu} 전체로 답합니다. "
         name = name if near else gu
@@ -100,20 +100,23 @@ def cheapest(q, s, town, p, kind):
         wide = sorted(([*x[:4], f"{d} {x[4]}", s["경유"][d]["날"]] for d in sides if d in s["경유"] for x in s["경유"][d]["곳"]), key=lambda x: (x[0], x[1]))
         if not wide:
             return _no(WAIT)
-        front = f"{eun(name)} {'·'.join(sorted(sides))}에서 경유가 싼 스무 곳에 드는 주유소가 없습니다. {f'{name} 경유 평균은 1리터에 {won(mean)}입니다. ' if mean else ''}{'·'.join(sorted(sides))} 전체로 답합니다. "
+        front = f"경유는 시도마다 싼 스무 곳만 받는데 {name}에는 거기 드는 주유소가 없어{f'(평균 {won(mean)})' if mean else ''} {'·'.join(sorted(sides))} 전체로 답합니다. "
         got, name, p = wide, "·".join(sorted(sides)), ("·".join(sorted(sides)), "시도", frozenset(town.t.index[town.t["시도"].isin(sides)]))
     if not got:
-        return _no(f"{name}의 싼 주유소는 아직 받지 못했습니다. 하루에 받을 수 있는 양이 정해져 있어 내일 들어옵니다.") | {"예시": ASKS}
+        return _no(f"{name}의 싼 주유소는 아직 받지 못했습니다. 하루에 받을 수 있는 양이 정해져 있어 다음 날 오전에 받습니다.") | {"예시": ASKS}
     best = [x for x in got if x[0] == got[0][0]]
     mean, _ = average(s, town, p, i)
     many = len({x[4] for x in got}) > 1
-    where = lambda x: f"{x[4].split(' ', 1)[1]} {x[1]}" if many else x[1]  # noqa: E731
-    first = "과 ".join([where(best[0])]) if len(best) == 1 else f"{', '.join(where(x) for x in best[:2])}{f' 등 {len(best)}곳' if len(best) > 2 else ' 두 곳'}"
+    area = lambda x: x[4] if len({y[4].split()[0] for y in got}) > 1 else x[4].split(" ", 1)[1]  # noqa: E731
+    where = lambda x: f"{area(x)}의 {x[1]}" if many else x[1]  # noqa: E731
+    first = where(best[0]) if len(best) == 1 else f"{', '.join(where(x) for x in best[:2])}{f' 등 {len(best)}곳' if len(best) > 2 else ' 두 곳'}"
     text = f"{front}{name}에서 {_ga(kind)} 가장 싼 주유소는 {first}입니다. 1리터에 {won(best[0][0])}"
     base = "전국" if p[1] == "나라" else p[0]
     text += f"으로 {base} 평균({won(mean)})보다 {won(mean - best[0][0])} 쌉니다. " if mean and mean - best[0][0] >= .5 else "입니다. "
+    lack = [k for k in (keys(town, rows) if p[1] != "나라" else s["시군구"]) if k not in s["휘발유"]] if kind == "휘발유" else []
+    text += f"{', '.join(lack) if len(lack) < 3 else f'시군구 {len(lack)}곳'}의 주유소는 아직 받지 못해 빠져 있습니다. " if lack else ""
     text += f"{md(min(x[5] for x in got[:10]))}에 받은 값이라, 가시기 전에 오피넷에서 지금 가격을 확인해 보세요."
-    lines = _table(["주유소", kind, "주소"], [(x[1], won(x[0]), f"{x[4].split(' ', 1)[1]} {x[2]}" if many else x[2]) for x in got[:10]])
+    lines = _table(["주유소", kind, "주소"], [(x[1], won(x[0]), f"{area(x)} {x[2]}" if many else x[2]) for x in got[:10]])
     return _out(text, f"{name}에서 {kind} 값이 싼 주유소", lines, asks=[f"{p[0]} 기름값 평균은?" if p[1] != "나라" else ASKS[1], ASKS[2]])
 
 
@@ -136,10 +139,10 @@ def back(today, q, last):
         return (f"{y}년 {n}월", month(y, n)) if 1 <= n <= 12 else None
     if m := re.search(r"(\d+|한|두|세|석|네|넉|여섯)\s*(?:달|개월)\s*전", q):
         n = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "여섯": 6}.get(m[1]) or int(m[1])
-        return f"{n}달 전", one(before(n))
+        return "한 달 전" if n == 1 else f"{n}달 전", one(before(n))
     if m := re.search(r"(\d+|한|일|두|이)\s*(?:주일?|주)\s*전", q):
         n = {"한": 1, "일": 1, "두": 2, "이": 2}.get(m[1]) or int(m[1])
-        return f"{n}주 전", one(last - timedelta(days=7 * n))
+        return "한 주 전" if n == 1 else f"{n}주 전", one(last - timedelta(days=7 * n))
     if re.search(r"어제", q):
         return "어제", one(today - timedelta(days=1))
     if re.search(r"지난\s*주|저번\s*주", q):
@@ -150,7 +153,11 @@ def back(today, q, last):
         return "지난달", month(end.year, end.month)
     if m := re.search(r"(\d+|일|한)\s*(?:년|해)\s*전", q):
         n = {"일": 1, "한": 1}.get(m[1]) or int(m[1])
-        return f"{n}년 전", one(before(12 * n))
+        return "1년 전" if n == 1 else f"{n}년 전", one(before(12 * n))
+    if re.search(r"(?:작년|지난해)\s*(?:이맘때|이때|오늘|보다|에\s*비해|(?:이랑|랑|하고|과|와)\s)", q):  # 한 해 평균이 아니라 꼭 한 해 전과 비교한다
+        return "1년 전", one(before(12))
+    if re.search(r"올해", q) and re.search(r"올랐|내렸|변|올라|내려|떨어|싸졌", q):
+        return "올해 초", [str(date(today.year, 1, d)) for d in range(1, 8)]
     if m := re.search(r"(20\d\d)\s*년?(?:도)?|(재작년)|(작년|지난해)", q):
         y = int(m[1]) if m[1] else today.year - (2 if m[2] else 1)
         return f"{y}년", [str(date(y, 1, 1) + timedelta(days=i)) for i in range(366) if (date(y, 1, 1) + timedelta(days=i)).year == y]
@@ -160,7 +167,7 @@ def back(today, q, last):
 def mean(s, days, i, need=.8):
     """그날들의 전국 평균. 받아 둔 날이 모자라면 None."""
     v = [s["나라"][d][i] for d in days if d in s["나라"] and s["나라"][d][i]]
-    return sum(v) / len(v) if v and len(v) >= len(days) * need else None
+    return round(sum(v) / len(v)) if v and len(v) >= len(days) * need else None
 
 
 def line(s, kinds, since=""):
@@ -189,7 +196,7 @@ def then(q, s, kinds, when, where, today):
     short = label.endswith("월") and days and len(days) < 28 or label == f"{today.year}년"
     for k in kinds:
         i = KINDS.index(k)
-        old, now = mean(s, days, i), s["나라"][last][i]
+        old, now = mean(s, days, i), round(s["나라"][last][i])
         if old is None:
             first = solid(s)
             return _no(f"{label}의 기름값은 아직 자료에 없습니다. 끊기지 않고 이어진 값은 {first[:4]}년 {md(first)}부터 있습니다. 지난 값은 날마다 조금씩 거슬러 채우고 있습니다.") | {"예시": ASKS}
@@ -243,7 +250,7 @@ def ranked(q, s, town, p, kind, unit):
     rows.sort(key=lambda r: r[1], reverse=not low)
     where = f"{p[0]}에서 " if p else ""
     far = rows[-1]
-    text = (f"{where}{eun(kind).removesuffix('은').removesuffix('는')} 평균값이 가장 {'싼' if low else '비싼'} {'시도' if unit == '시도' else '곳'}은 {rows[0][0]}입니다. 1리터에 {won(rows[0][1])}이고, "
+    text = (f"{where}{kind} 평균값이 가장 {'싼' if low else '비싼'} {'시도' if unit == '시도' else '곳'}은 {rows[0][0]}입니다. 1리터에 {won(rows[0][1])}이고, "
             f"그다음은 {', '.join(f'{k}({won(v)})' for k, v in rows[1:4])}입니다. 가장 {'비싼' if low else '싼'} 곳은 {far[0]}({won(far[1])})입니다. "
             f"{'시도' if unit == '시도' else '시군구'} {len(rows)}곳의 주유소 평균값을 비교했습니다({md(list(s['시도'])[-1])}).").replace("시도은", "시도는")
     best = rows[0][0] if not p else f"{p[0]} {rows[0][0]}"
@@ -251,6 +258,7 @@ def ranked(q, s, town, p, kind, unit):
 
 
 def now_price(q, s, town, places, kinds, today):
+    said = [k for k in kinds if any(k == n and re.search(pat, q) for n, pat in SAID)] if len(kinds) > 1 else []
     last = list(s["나라"])[-1]
     week = str(date.fromisoformat(last) - timedelta(days=7))
     if len(places) > 1:
@@ -260,7 +268,7 @@ def now_price(q, s, town, places, kinds, today):
             return _no(WAIT)
         rows = sorted(got, key=lambda g: g[1])
         diff = rows[-1][1] - rows[0][1]
-        text = (f"{eun(rows[0][0])} {rows[-1][0]}보다 {eun(kinds[0]).removesuffix('은').removesuffix('는')} 값이 1리터에 {won(diff)} 쌉니다. " if diff >= .5 else f"{kinds[0]} 값이 거의 같습니다. ") + ", ".join(f"{n} {won(v)}" for n, v, _ in rows) + f"입니다. {''.join(x[2] for x in rows)}주유소 평균값이고 {md(last)}에 받았습니다."
+        text = (f"{eun(rows[0][0])} {rows[-1][0]}보다 {kinds[0]} 값이 1리터에 {won(diff)} 쌉니다. " if diff >= .5 else f"{kinds[0]} 값이 거의 같습니다. ") + ", ".join(f"{n} {won(v)}" for n, v, _ in rows) + f"입니다. {''.join(x[2] for x in rows)}주유소 평균값이고 {md(last)}에 받았습니다."
         table = _table(["지역", *KINDS[:2]], [(p[0], *(won(average(s, town, p, j)[0] or 0) for j in (0, 1))) for p in places])
         return _out(text, f"{'과 '.join([places[0][0]])} 등의 기름값 비교", table, [_bar(f"{kinds[0]} 평균값", "원", [(n, round(v)) for n, v, _ in rows])], [f"{rows[0][0]}에서 제일 싼 주유소는?", ASKS[2]])
     p = places[0] if places else ("전국", "나라", frozenset())
@@ -272,15 +280,18 @@ def now_price(q, s, town, places, kinds, today):
     have = [g for g in got if g[1]]
     if not have:
         return _no(f"{p[0]}의 {kinds[0]} 평균값은 자료에 없습니다.") | {"예시": ASKS}
-    nation = s["나라"][last]
-    text = f"{front}{p[0] if p[1] != '나라' else '전국'} 주유소의 {eun(have[0][0])} 평균 1리터에 {won(have[0][1])}입니다. " + (f"{eun(have[1][0])} {won(have[1][1])}입니다. " if len(have) > 1 else "") + have[0][2]
+    nation = [v and round(v) for v in s["나라"][last]]
+    text = f"{front}{p[0] if p[1] != '나라' else '전국'} 주유소의 {eun(have[0][0])} 평균 1리터에 {won(have[0][1])}{f', {eun(have[1][0])} {won(have[1][1])}' if len(have) > 1 else ''}입니다. " + have[0][2]
+    if len(said) > 1:  # 「경유가 휘발유보다 비싸?」
+        a, b = have[0], have[1]
+        text = f"{front}{eun(a[0])} {b[0]}보다 1리터에 {gap(a[1] - b[1]) or '비슷합니다. 차이가 1원이 안 됩'}. ".replace("안 됩.", "안 됩니다.") + text[len(front):]
     i = KINDS.index(have[0][0])
     if p[1] != "나라":
         far = gap(have[0][1] - nation[i])
         text += f"{eun(have[0][0])} 전국 평균({won(nation[i])}){f'보다 {far}' if far else '과 같습니다'}. "
     elif week in s["나라"]:
-        d = nation[i] - s["나라"][week][i]
-        text += f"{eun(have[0][0])} 한 주 전보다 {f'{abs(d):,.0f}원 ' + ('올랐습니다' if d > 0 else '내렸습니다') if abs(d) >= 1 else '거의 그대로입니다'}. " if abs(d) >= 1 else f"{eun(have[0][0])} 한 주 전과 거의 같습니다. "
+        d = nation[i] - round(s["나라"][week][i])
+        text += f"{eun(have[0][0])} 한 주 전보다 {abs(d):,}원 {'올랐습니다' if d > 0 else '내렸습니다'}. " if d else f"{eun(have[0][0])} 한 주 전과 거의 같습니다. "
     text += f"{md(last)}에 받은 값입니다."
     table = _table(["기름", p[0]] + (["전국"] if p[1] != "나라" else []), [(k, won(v)) + ((won(nation[KINDS.index(k)]),) if p[1] != "나라" else ()) for k, v in ((k, average(s, town, p, j)[0]) for j, k in enumerate(KINDS)) if v])
     charts = [line(s, kinds, max(solid(s), str(today - timedelta(days=60))))] if p[1] == "나라" else []
@@ -301,19 +312,21 @@ def reply(q, data, today):
     places = asked(town, q)
     if places is None:
         return _no("같은 이름의 지역이 여러 도시에 있습니다. 「인천 부평구」처럼 도시 이름을 함께 적어 주세요.") | {"예시": ASKS}
-    said = [k for k, pat in SAID if re.search(pat, q.replace("고급휘발유", "고급유"))]
+    where = {k: m.start() for k, pat in SAID if (m := re.search(pat, re.sub(r"고급\s*휘발유", "고급유", q)))}
+    said = sorted(where, key=where.get)
     kinds = said or KINDS[:2]
     shop = bool(re.search(STOP, q))
     if re.search(r"내일|모레|앞으로|다음\s*(?:주|달)|내년|전망|예측|(?:오를|내릴|떨어질|비싸질|싸질)까|언제\s*(?:내리|내려|떨어|오르)", q):
         r = now_price(q, s, town, [], kinds, today)
         return _no(f"기름값이 앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. {r['답']}") | {k: r[k] for k in ("줄", "그래프", "예시")}
     when = back(today, q, date.fromisoformat(list(s["나라"])[-1]))
-    unit = "시도" if re.search(r"시도|(?:어느|무슨|어떤)\s*(?:시도|도)(?=[\s가이은는?]|$)", q) else "시군구" if re.search(r"지역|동네|시군구|도시|(?:어느|무슨|어떤|[싼])\s*[구시군](?=[\s가이은는?]|$)|구별", q) else ""
+    mine = re.search(r"(?:우리|내|이)\s*(?:동네|지역|집)|근처|가까운|주변", q) and not places
+    unit = "" if mine else "시도" if re.search(r"시도|(?:어느|무슨|어떤)\s*(?:시도|도)(?=[\s가이은는?]|$)", q) else "시군구" if re.search(r"지역|동네|시군구|도시|(?:어느|무슨|어떤|[싼])\s*[구시군](?=[\s가이은는?]|$)|구별", q) else ""
     if re.search(r"언제|때|날|적", q) and re.search(TOP + r"|제일", q) and re.search(f"{LOW}|{HIGH}", q) and not shop:
         return peak(q, s, kinds[0], today)
     if when and not (shop and re.search(LOW, q)):
         return then(q, s, kinds, when, places[0][0] if places and places[0][1] != "나라" else "", today)
-    if re.search(HIGH, q) and shop and not unit and re.search(TOP, q) and len(places) < 2:
+    if re.search(HIGH, q) and shop and not unit and len(places) < 2:
         r = now_price(q, s, town, places, kinds, today)
         return _no(f"비싼 주유소는 자료에 없고, 싼 주유소와 평균값만 있습니다. {r['답']}") | {k: r[k] for k in ("줄", "그래프", "예시") if k in r}
     if unit and re.search(f"{LOW}|{HIGH}", q) and not (places and places[0][1] in ("시군구", "동")) and not (shop and re.search(r"주유소\s*(?:어디|있|는|가|\?|$)", q) and re.search(r"싼|저렴한", q) and places):
@@ -321,7 +334,7 @@ def reply(q, data, today):
             return r
     if len(places) > 1 and not (shop and re.search(TOP, q) and not re.search(r"중에|보다|비교|더", q)):
         return now_price(q, s, town, places, kinds, today)
-    if (shop or re.search(r"(?:싼|저렴한|싸게|싸)\s*(?:데|곳|집|파는|넣)|어디", q)) and not re.search(r"평균", q):
+    if (shop or mine or re.search(r"(?:싼|저렴한|싸게|싸)\s*(?:데|곳|집|파는|넣)|어디", q)) and not re.search(r"평균", q):
         kind = kinds[0]
         if kind not in ("휘발유", "경유"):
             r = now_price(q, s, town, places, [kind], today)

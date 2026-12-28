@@ -10,8 +10,6 @@ on:
   workflow_run:
     workflows: [collect]
     types: [completed]
-  push:
-    branches: [claude/project-thread-ecjcog]  # 시험
   workflow_dispatch:
     inputs:
       limit:
@@ -38,7 +36,7 @@ jobs:
         run: |
           git fetch -q --depth 1 origin data
           git show FETCH_HEAD:ask/oil.json > old.json 2>/dev/null || rm -f old.json
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && { [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ] || grep -q "\"부른 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; }; then
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && { [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ] || grep -q "\"부른 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; }; then
             echo "done=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -47,7 +45,7 @@ jobs:
         env:
           OPINET_KEY: ${{ secrets.OPINET_KEY }}
           LIMIT: ${{ inputs.limit }}
-        run: python3 -m oil.build --old old.json --out oil.json --limit "${LIMIT:-235}"
+        run: python3 -m oil.build --old old.json --out oil.json --limit "${LIMIT:-285}"
 
       - name: data 브랜치에 올리기
         if: always() && hashFiles('oil.json') != ''

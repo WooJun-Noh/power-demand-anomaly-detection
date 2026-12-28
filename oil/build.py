@@ -10,6 +10,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -71,6 +72,8 @@ def station(r, gu):
     short = lambda a: " ".join(w for i, w in enumerate((a or "").split()) if not (i < 1 or i == 1 and w == gu))  # noqa: E731
     road, lot = short(r.get("NEW_ADR")), short(r.get("VAN_ADR"))
     dong = next((w for w in lot.split() if w[-1] in "동읍면가리" and not w[0].isdigit()), "")
+    if not dong and (m := re.search(r"\(([가-힣\d]+동)\b", road)):  # 지번 주소가 없는 곳
+        dong = m[1]
     return [int(float(r["PRICE"])), " ".join(r["OS_NM"].split()), road or lot, dong]
 
 

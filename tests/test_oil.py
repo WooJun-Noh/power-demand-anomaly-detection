@@ -2,15 +2,15 @@
 
 import copy
 import json
-import re
+import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
 from analyst.ask import live, oil, town, web
 from oil import build
-from tests.test_ask_page import TODAY
-from tests.test_topic import TopicTest
+from tests.test_ask_page import TODAY, full
+from tests.test_town import fake
 
 SIDES = ["서울", "경기", "강원", "충북", "충남", "전북", "경북", "경남", "부산", "제주", "대구", "인천", "대전", "울산", "세종", "전남광주"]
 
@@ -55,7 +55,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(out["나라"]["2026-12-29"], [1800, 1801, 1802, 1803, 1804])
         self.assertGreater(len(out["나라"]), 7 * 150)
         long, *_ = self.run_once(limit=500)
-        self.assertEqual(min(long["나라"]), "2021-01-01" if "2021-01-01" in long["나라"] else "")
+        self.assertEqual(min(long["나라"]), "2020-12-29")  # 2021년 첫 주가 걸친 데까지
         self.assertNotIn("비밀", json.dumps(out))
 
     def test_never_calls_more_than_allowed(self):
@@ -85,3 +85,79 @@ class BuildTest(unittest.TestCase):
         api = build.Opinet("비밀", 5, lambda *a: "<html>", rest=0)
         self.assertIsNone(api.rows("avgSidoPrice"))
         self.assertEqual(api.used, 2)
+
+
+def sheet(t):
+    """동네 표에 있는 시군구마다 지어낸 값."""
+    ks = sorted(oil.keys(t, t.t.index))
+    days = [str(date(2026, 10, 1) + timedelta(days=i)) for i in range((TODAY - date(2026, 10, 1)).days + 1)]
+    v = lambda x: [x, x - 10, x - 300, x - 600, x + 400]  # noqa: E731
+    return {
+        "나라": {**{str(TODAY.replace(year=TODAY.year - 1) + timedelta(days=i)): v(1700) for i in range(-6, 1)}, **{d: v(1900 if d < "2026-12" else 1800) for d in days}},
+        "시도": {str(TODAY): {k: v(1790 + n) for n, k in enumerate(sorted({k.split()[0] for k in ks}))}},
+        "시군구": {k: {"날": str(TODAY), "값": v(1770 + n)} for n, k in enumerate(ks)},
+        "휘발유": {k: {"날": str(TODAY), "곳": [[1700 + n, f"{k.split()[1]}주유소", "큰길 1", "송도동"], [1750 + n, "둘째주유소", "큰길 2", "부평동"]]} for n, k in enumerate(ks)},
+        "경유": {"인천": {"날": str(TODAY), "곳": [[1690, "연수경유", "큰길 3", "송도동", "연수구"]]}},
+        "빈 주": [],
+    }
+
+
+class AnswerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as d:
+            raw = json.loads(json.dumps(fake(d), allow_nan=False))
+        cls.data = full()
+        cls.data.town = town.Town(raw)
+        cls.data.live = live.Files()
+        cls.sheet = sheet(cls.data.town)
+        cls.data.live.put(oil.SHEET, json.dumps(cls.sheet))
+
+    def ask(self, q, data=None):
+        return web.reply(q, data or self.data, TODAY)
+
+    def check(self, done, *pairs):
+        for q, want in pairs:
+            r = self.ask(q)
+            self.assertEqual(r["됨"], done, (q, r["답"]))
+            self.assertIn(want, r["답"], q)
+
+    def test_cheapest(self):
+        self.check(True, ("부평구에서 제일 싼 주유소는?", "가장 싼 주유소는 부평구주유소입니다"), ("인천에서 제일 싼 주유소", "인천에서 휘발유가 가장 싼 주유소는"), ("송도 싼 주유소", "스무 곳 가운데"),
+                   ("연수구 경유 싼 주유소", "연수경유"), ("부평구 경유 제일 싼 주유소", "인천 전체로 답합니다"), ("차에 기름 넣어야 되는데 부평구 어디가 싸?", "부평구주유소"), ("부평구 LPG 싼 주유소", "평균값으로 답합니다"))
+        self.assertIn("오피넷", self.ask("부평구에서 제일 싼 주유소는?")["출처"])
+        self.check(False, ("주유소 어디가 싸", "어느 지역인지"), ("우리 동네 싼 주유소", "어느 지역인지"), ("부평구 비싼 주유소", "비싼 주유소는 자료에 없고"))
+
+    def test_missing_towns_are_told(self):
+        d, s = copy.copy(self.data), copy.deepcopy(self.sheet)
+        s["휘발유"].pop("인천 부평구")
+        d.live = live.Files()
+        d.live.put(oil.SHEET, json.dumps(s))
+        self.assertIn("인천 부평구의 주유소는 아직 받지 못해", self.ask("인천에서 제일 싼 주유소", d)["답"])
+        r = self.ask("부평구 싼 주유소", d)
+        self.assertFalse(r["됨"])
+        self.assertIn("아직 받지 못했습니다", r["답"])
+
+    def test_average(self):
+        self.check(True, ("휘발유 요즘 얼마야?", "평균 1리터에 1,800원"), ("요즘 기름값 어때", "경유는 1,790원"), ("부평구 기름값", "전국 평균(1,800원)"), ("경유가 휘발유보다 비싸?", "경유는 휘발유보다 1리터에 10원 쌉니다"),
+                   ("부평구랑 연수구 기름값 어디가 싸?", "쌉니다"), ("인천에서 기름값 제일 싼 구는?", "인천에서 휘발유 평균값이 가장 싼 곳은"), ("기름값 제일 비싼 시도는?", "가장 비싼 시도는"))
+
+    def test_then(self):
+        self.check(True, ("기름값 지난달보다 내렸어?", "지난달 평균보다 1리터에 100원 내렸습니다"), ("작년보다 기름값 올랐어?", "1년 전보다 1리터에 100원 올랐습니다"), ("한 달 전보다 경유 올랐어?", "경유는 한 달 전보다"),
+                   ("11월 휘발유 얼마였어", "11월에 휘발유는 전국 평균 1리터에 1,900원"), ("부평구 기름값 지난달보다 내렸어?", "지난 값은 없어 전국 평균으로"), ("휘발유 제일 비쌌던 때 언제야", "2026년 10월 1일부터"))
+        self.check(False, ("2022년 휘발유 얼마였어", "아직 자료에 없습니다"), ("내일 기름값 오를까", "알 수 없습니다"))
+
+    def test_other_questions_are_left_alone(self):
+        for q in ("부평구에 주유소 몇 곳 있어?", "주유소가 제일 많은 동네", "석유 발전 비중", "경유지 추천", "기름값이랑 전력수요 관계", "유가 어때", "인천에서 제일 싼 동네"):
+            self.assertIsNone(oil.reply(q, self.data, TODAY), q)
+
+    def test_without_the_file_it_says_so(self):
+        d = copy.copy(self.data)
+        d.live = live.Files()
+        d.live.put(oil.SHEET, "")
+        self.assertIn("받지 못했습니다", self.ask("휘발유 얼마야", d)["답"])
+
+    def test_offered_questions_and_page(self):
+        for q in oil.ASKS:
+            self.assertTrue(self.ask(q)["됨"], q)
+        self.assertIn('"analyst/ask/oil.py"', Path("site/worker.js").read_text(encoding="utf-8"))
