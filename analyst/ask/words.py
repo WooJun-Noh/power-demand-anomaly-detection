@@ -4,6 +4,7 @@
 """
 
 import re
+from calendar import monthrange
 from datetime import date, timedelta
 
 import holidays
@@ -103,6 +104,12 @@ def spell(q):
 
 
 LONG = r"동안|연속|이내|넘|이상|이하|정도|평균|내내|(?:간|전|뒤|후|치|만|째)(?=에|부터|보다|까지|과|의|은|이|\s|[?.!]|$)"
+
+
+def last_day(q):
+    """「12월 마지막 날」 「올해 마지막 날」을 날짜로."""
+    q = re.sub(r"(?<!\d)(1[0-2]|[1-9])월\s*(?:의\s*)?(?:마지막\s*날|말일)", lambda m: f"{m[1]}월 {monthrange(2027, int(m[1]))[1]}일", q)
+    return re.sub(r"(?<=[년해])(?:의)?\s*마지막\s*날", " 12월 31일", q)
 
 
 def bare_day(q, today):

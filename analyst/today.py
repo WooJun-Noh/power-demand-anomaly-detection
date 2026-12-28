@@ -111,17 +111,19 @@ def week(root, now):
 
 
 def money(root):
-    """part5_money가 낸 요약에서 첫 화면에 실을 값만: 인천 집값(구 · 많이 오른 동)과 코스피 · 코스닥. 없는 것은 None.
-    흐름은 최근 스물네 점(집값은 분기마다, 주가는 달마다)."""
+    """part5_money가 낸 요약에서 첫 화면에 실을 값만: 시도마다의 집값(구 · 많이 오른 동)과 코스피 · 코스닥. 없는 것은 None.
+    인천을 먼저 보이고 나머지 시도는 「다른 곳」에 둔다. 흐름은 최근 스물네 점(집값은 분기마다, 주가는 달마다)."""
     folder = Path(root) / "dashboard"
     read = lambda name: json.loads((folder / name).read_text(encoding="utf-8")) if (folder / name).exists() else {}  # noqa: E731
-    home, index = read("nation.json").get("인천"), read("market.json").get("지수")
+    nation, index = read("nation.json"), read("market.json").get("지수")
     trend = lambda s: [s[m] for m in sorted(s or {})[-24:]]  # noqa: E731
     top = lambda rows: sorted((r for r in rows or [] if r["1년(%)"] is not None), key=lambda r: -r["1년(%)"])  # noqa: E731
-    return {"집값": home and {k: home.get(k) for k in ("마지막 거래", "3달(%)", "1년(%)", "5년(%)")} | {
-                "흐름": trend(home.get("지수")),
-                "구": [[g["구"], g["1년(%)"], g["전세 1년(%)"], g["전세가율(%)"]] for g in top(home.get("구"))],
-                "동": [[f"{r['구']} {r['동']}", r["1년(%)"], r["거래"]] for r in top(home.get("동"))[:5]]},
+    keys = ("마지막 거래", "3달(%)", "1년(%)", "5년(%)", "전세 1년(%)", "84㎡(만원)", "전세 84㎡(만원)")
+    home = lambda h: {k: h.get(k) for k in keys} | {  # noqa: E731
+        "흐름": trend(h.get("지수")),
+        "구": [[g["구"], g["1년(%)"], g["전세 1년(%)"], g["전세가율(%)"]] for g in top(h.get("구"))],
+        "동": [[f"{r['구']} {r['동']}", r["1년(%)"], r["거래"]] for r in top(h.get("동"))[:5]]}
+    return {"집값": home(nation["인천"]) | {"다른 곳": {k: home(h) for k, h in nation.items() if k != "인천"}} if "인천" in nation else None,
             "주가": index and {n: {k: index[n].get(k) for k in ("날", "종가", "하루(%)", "1달(%)", "3달(%)", "1년(%)", "1년 최고", "최고에서(%)")}
                              | {"흐름": trend(index[n].get("달마다"))} for n in ("코스피", "코스닥") if n in index}}
 

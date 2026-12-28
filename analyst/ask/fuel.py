@@ -121,8 +121,8 @@ def _two(question, plan, data, today):
         for k, v1, p1, v2, p2 in lines:
             if season:
                 more, high = ("많습니다" if v1 > v2 else "적습니다"), ("높습니다" if p1 > p2 else "낮습니다")
-                out.append(f"{k} 발전량은 {name[0]} 평균 {v2:,.0f}MW, {name[1]} 평균 {v1:,.0f}MW로 뒤 기간이 {abs(v1 / v2 - 1) * 100 if v2 else 0:.1f}% {more}. "
-                           f"전체에서 차지하는 비중은 {p2:.1f}%와 {p1:.1f}%로 뒤 기간이 {abs(round(p1, 1) - round(p2, 1)):.1f}%포인트 {high}.")
+                out.append(f"{k} 발전량은 {name[0]} 평균 {v2:,.0f}MW였고, {name[1]}에는 평균 {v1:,.0f}MW로 {abs(v1 / v2 - 1) * 100 if v2 else 0:.1f}% {more}. "
+                           f"전체에서 차지하는 비중은 {p2:.1f}%였고, {name[1]}에는 {p1:.1f}%로 {abs(round(p1, 1) - round(p2, 1)):.1f}%포인트 {high}.")
                 continue
             share = f"{{}}{p2:.1f}%에서 {{}}{p1:.1f}%로 {_point(p1, p2)}."
             amount = f"{{}}{v2:,.0f}MW에서 {{}}{v1:,.0f}MW로 {_change(v1, v2)}." if v2 >= 1 else ""  # 양수처럼 0이거나 음수면 몇 %인지 말할 수 없다

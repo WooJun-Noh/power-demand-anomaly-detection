@@ -20,7 +20,7 @@ class FuelTest(unittest.TestCase):
         self.assertTrue(r["한줄"].startswith("원자력 비중은 2025년 32.8%에서 2026년 30.8%로 2.0%포인트 낮아졌습니다"), r["한줄"])
         self.assertIn("2025년 11월", self.answer("올해 11월 가스 발전량이 작년보다 늘었어?")["한줄"])
         self.assertIn("가장 크게 달라진 발전원은 석탄", self.answer("작년과 올해 발전원 비교")["한줄"])
-        self.assertIn("뒤 기간이", self.answer("작년 봄 태양광이 작년 여름보다 많아?")["한줄"])  # 철이 다르면 늘었다고 하지 않는다
+        self.assertRegex(self.answer("작년 봄 태양광이 작년 여름보다 많아?")["한줄"], r"에는 평균 [\d,]+MW로 [\d.]+% (많|적)습니다")  # 철이 다르면 늘었다고 하지 않는다
 
     def test_years_and_peak(self):
         self.assertIn("2024년 평균 1,261MW에서 2026년", self.answer("태양광 해마다 늘고 있어?")["한줄"])

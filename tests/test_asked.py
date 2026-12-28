@@ -37,6 +37,13 @@ class AskedTest(unittest.TestCase):
     def answer(self, q, today=TODAY):
         return web.reply(q, self.data, today)
 
+    def test_last_day_and_whole_city_lease(self):
+        self.assertEqual([words.last_day(q) for q in ("12월 마지막날 밤에 추울까", "작년 마지막 날 환율", "4월 말일", "자료 마지막 날이 언제야")],
+                         ["12월 31일 밤에 추울까", "작년 12월 31일 환율", "4월 30일", "자료 마지막 날이 언제야"])
+        say = lambda n: money.reply("인천 전세 작년보다 올랐어?", {"nation": n})["답"]  # noqa: E731
+        self.assertIn("1년 사이 모든 구에서 올랐습니다. 부평구가", say(NATION))
+        self.assertIn("1년 사이 6.3% 올랐습니다. 구별로 보면 부평구가", say({"인천": NATION["인천"] | {"전세 1년(%)": 6.3}}))
+
     def test_asks_if_it_learns(self):
         for q in ("너 학습하고 있어?", "AI가 스스로 학습하고 있어?", "매일 배우고 있니"):
             self.assertIn("날마다 스스로 배웁니다", self.answer(q)["답"], q)

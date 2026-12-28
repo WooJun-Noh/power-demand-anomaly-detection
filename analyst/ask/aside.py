@@ -61,7 +61,7 @@ def alone(q, data, ask):
     r = ask(" ".join([*([when[0]] if when else []), *(a for a in near if a not in m["뒤"]), m["뒤"]]))
     if not r["됨"]:
         return None
-    front = lead([m["말"]]) if other else ""
+    front = lead([" ".join(words_)]) if other else ""
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if front else r
 
 

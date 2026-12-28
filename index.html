@@ -37,6 +37,9 @@
   #mine > article { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 8px 0 16px; scroll-margin-top: 12px; }
   #mine h2 { position: relative; z-index: 1; font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; color: var(--sub); }
   main > h2 { font-size: 1.4rem; letter-spacing: -.03em; margin: 40px 0 4px; }
+  .pick { display: flex; gap: 8px; overflow-x: auto; padding: 24px 2px 8px; }  /* 시도가 늘면 옆으로 민다 */
+  .pick button { flex: none; font: inherit; font-size: var(--note); color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 22px; padding: 0 16px; min-height: 44px; cursor: pointer; }
+  .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
   .part { font-size: 1.2rem; letter-spacing: -.02em; margin: 32px 0 4px; }
   .say { font-weight: 700; line-height: 1.55; }
   .bad { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--series-2); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
@@ -68,6 +71,8 @@
   th, td { text-align: right; }
   th:first-child, td:first-child { text-align: left; }
   .day td:first-child { white-space: normal; word-break: keep-all; }  /* 이름이 길면 줄을 바꿔 옆 칸의 숫자가 잘리지 않게 */
+  .day td:first-child { overflow-wrap: normal; }
+  .day th { white-space: normal; word-break: keep-all; vertical-align: bottom; }
   .day td.date { white-space: nowrap; }
   .span { width: 40%; min-width: 60px; padding: 8px 0 8px 8px; }
   .span svg { display: block; width: 100%; max-width: 160px; height: 14px; margin-left: auto; }
@@ -321,13 +326,43 @@ const day = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()], short = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${wd(d)})`;
 const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${/^\d+\/\d+\(.\)$/.test(c) ? ' class="date"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
+const eok = v => [v >= 1e4 && `${num(Math.floor(v / 1e4))}억`, v % 1e4 && `${num(v % 1e4)}만`].filter(Boolean).join(" ") + " 원";
+let homeAt = "인천";  // 집값에서 보고 있는 시도
+const homes = h => ({ 인천: h, ...h["다른 곳"] });
+/* 시도끼리 비교한 카드를 먼저, 그 아래에 고른 시도의 카드를 둔다 */
 function homeCards(h) {
-  const gu = h.구 || [], dong = h.동 || [];
-  if (h["1년(%)"] != null) card({ title: "인천 아파트값", big: `1년 사이 ${ended(h["1년(%)"])}`, line: h["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(h["3달(%)"])}.`,
-    notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, "같은 단지, 같은 면적끼리 비교한 값입니다. 출처: 국토교통부 실거래가"], mini: h.흐름 && { 값: h.흐름 } });
-  if (gu.length) card({ title: "1년 사이 가장 많이 오른 구", big: `${gu[0][0]} ${sign(gu[0][1])}`, line: `가장 ${gu[gu.length - 1][1] < 0 ? "많이 내린" : "적게 오른"} 구는 ${gu[gu.length - 1][0]}(${sign(gu[gu.length - 1][1])})입니다.`,
-    body: table(["구", "집값 1년", "전세 1년", "전세금/집값"], gu.map(g => [g[0], sign(g[1]), sign(g[2]), g[3] == null ? "–" : `${num(g[3])}%`])) });
-  if (dong.length) card({ title: "1년 사이 가장 많이 오른 동", big: `${dong[0][0]} ${sign(dong[0][1])}`, line: "거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다.",
+  const all = homes(h), names = Object.keys(all), P = "84㎡(만원)", L = "전세 84㎡(만원)";
+  const rows = names.filter(n => all[n][P]).sort((a, b) => all[b][P] - all[a][P]);
+  if (rows.length > 1) {
+    const [top, ...rest] = rows, low = rest[rest.length - 1], say = n => `${n} ${eok(all[n][P])}`;
+    card({ title: "84㎡(34평) 아파트 한 채 값", big: say(top), line: rest.length < 4 ? `${rest.map(say).join(", ")}입니다.` : `가장 싼 곳은 ${low}(${eok(all[low][P])})입니다.`,
+      notes: ["최근 1년 동안 실제로 거래된 전용면적 80~86㎡ 아파트의 중간값입니다. 출처: 국토교통부 실거래가"],
+      body: table(["곳", "매매(억 원)", "전세(억 원)", "집값 1년"], rows.map(n => [n, num(all[n][P] / 1e4, 2), all[n][L] ? num(all[n][L] / 1e4, 2) : "–", sign(all[n]["1년(%)"])])) });
+  }
+  if (names.length > 1) {
+    $("cards").insertAdjacentHTML("beforeend", `<div class="pick" role="group" aria-label="집값을 볼 곳">${names.map(n => `<button type="button" aria-pressed="${n === homeAt}">${esc(n)}</button>`).join("")}</div>`);
+    const pick = $("cards").lastElementChild;
+    pick.addEventListener("click", e => {
+      if (e.target.tagName !== "BUTTON" || e.target.textContent === homeAt) return;
+      homeAt = e.target.textContent;
+      for (const b of pick.children) b.setAttribute("aria-pressed", String(b === e.target));
+      while (pick.nextElementSibling) pick.nextElementSibling.remove();
+      homeOf(all[homeAt]);
+      $("status").textContent = NOW.집값(got)[1];
+      side = 0;
+      Motion.enter([...$("cards").children].slice([...$("cards").children].indexOf(pick) + 1));
+      sky("집값", got);
+    });
+  }
+  homeOf(all[homeAt]);
+}
+function homeOf(h) {
+  const gu = h.구 || [], dong = h.동 || [], unit = gu.some(g => /[시군]$/.test(g[0])) ? "시군구" : "구";
+  if (h["1년(%)"] != null) card({ title: `${homeAt} 아파트값`, big: `1년 사이 ${ended(h["1년(%)"])}`, line: h["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(h["3달(%)"])}.`,
+    notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, h["전세 1년(%)"] == null ? "" : `전세는 1년 사이 ${ended(h["전세 1년(%)"])}.`, "같은 단지, 같은 면적끼리 비교한 값입니다. 출처: 국토교통부 실거래가"], mini: h.흐름 && { 값: h.흐름 } });
+  if (gu.length) card({ title: `${homeAt}에서 1년 사이 가장 많이 오른 ${unit}`, big: `${gu[0][0]} ${sign(gu[0][1])}`, line: `가장 ${gu[gu.length - 1][1] < 0 ? "많이 내린" : "적게 오른"} ${unit}는 ${gu[gu.length - 1][0]}(${sign(gu[gu.length - 1][1])})입니다.`,
+    body: table([unit, "집값 1년", "전세 1년", "전세금/집값"], gu.map(g => [g[0], sign(g[1]), sign(g[2]), g[3] == null ? "–" : `${num(g[3])}%`])) });
+  if (dong.length) card({ title: `${homeAt}에서 1년 사이 가장 많이 오른 동`, big: `${dong[0][0]} ${sign(dong[0][1])}`, line: "거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다.",
     body: table(["동", "집값 1년", "1년 거래"], dong.map(r => [r[0], sign(r[1]), `${num(r[2])}건`])) });
 }
 
@@ -423,7 +458,7 @@ const NOW = {
     const at = Object.values(d.지금 || {}).map(r => r && r.때).filter(Boolean).sort(), from = at[0], to = at[at.length - 1];
     return from && ["지금은 이렇습니다", `${from.slice(0, 16) === to.slice(0, 16) ? clock(from) : `${clock(from)}에서 ${clock(to)} 사이`}에 받은 값입니다. 다른 곳은 「잠실 붐벼?」, 「수원에 빈 주차장 있어?」처럼 물어보세요.`, () => liveCards(d.지금)];
   },
-  "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `인천, ${day(d.집값["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
+  "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `${day(homes(d.집값)[homeAt]["마지막 거래"])} 거래까지. ${PAST}`, () => homeCards(d.집값)],
   "동네": d => d.동네 && ["요즘 동네는 이렇습니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => townCards(d.동네)],
   "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
   "날씨": d => d.날씨 && ["요즘 날씨는 이렇습니다", `지난 기록은 ${day(d.날씨.날[d.날씨.날.length - 1][0])}까지 있습니다.`, () => weatherCards(d.날씨)]
@@ -456,7 +491,10 @@ const SKY = {
     const s = d.지금 && d.지금.서울;
     return s && s.흐름.length > 2 && { 점: s.흐름.map((r, i) => [i, r[1]]), 별: 0, 글: `서울에서 붐비는 곳 ${s.흐름[0][1]}곳, 점선은 예상` };
   },
-  "집값": d => d.집값 && d.집값.흐름 && { 점: d.집값.흐름.map((v, i) => [i, v]), 글: `인천 아파트값, 최근 ${num(d.집값.흐름.length / 4)}년` },
+  "집값": d => {
+    const h = d.집값 && homes(d.집값)[homeAt];
+    return h && h.흐름 && { 점: h.흐름.map((v, i) => [i, v]), 글: `${homeAt} 아파트값, 최근 ${num(h.흐름.length / 4)}년` };
+  },
   "동네": d => d.동네 && { 점: d.동네.도시.flatMap((r, i) => [[i, r[1]], [i + .96, r[1]]]), 별: .48, 나란히: true, 글: `사람이 많이 사는 도시. ${d.동네.도시[0][0]} ${num(Math.round(d.동네.도시[0][1] / 1e4))}만 명` },
   "주가": d => d.주가 && d.주가.코스피 && d.주가.코스피.흐름 && { 점: d.주가.코스피.흐름.map((v, i) => [i, v]), 글: `코스피, 최근 ${num(d.주가.코스피.흐름.length / 12)}년. ${day(d.주가.코스피.날)} ${num(d.주가.코스피.종가, 2)}` },
   "날씨": d => {
