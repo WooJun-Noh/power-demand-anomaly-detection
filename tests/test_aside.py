@@ -49,10 +49,11 @@ class AsideTest(unittest.TestCase):
     def test_charger_by_the_city(self):
         """충전기 주소에 없는 동네 이름이면 도시 이름을 붙여 다시 찾는다."""
         data = SimpleNamespace(town=self.data.town, live=object())
-        again = lambda q: {"됨": True, "답": q} if q == "연수구 송도 빈 충전기 있나" else {"됨": False, "답": "「송도에」는 찾지 못했습니다."}  # noqa: E731
-        self.assertTrue(topic.charger_town("송도에 빈 충전기 있나", data, again)["됨"])
+        again = lambda q: {"됨": True, "답": q} if q == "서해구 청라 빈 충전기 있나" else {"됨": False, "답": "「청라에」는 찾지 못했습니다."}  # noqa: E731
+        self.assertTrue(topic.charger_town("청라에 빈 충전기 있나", data, again)["됨"])
+        self.assertIsNone(topic.charger_town("송도에 빈 충전기 있나", data, again))  # 인천과 포항, 두 곳
         self.assertIsNone(topic.charger_town("없는곳에 빈 충전기 있나", data, again))
-        self.assertIsNone(topic.charger_town("송도에 사람 많아?", data, again))
+        self.assertIsNone(topic.charger_town("청라에 사람 많아?", data, again))
 
     def test_city_is_not_stock(self):
         self.assertEqual(words.typo("전주가 군산보다 인구 많아?"), "전주는 군산보다 인구 많아?")
