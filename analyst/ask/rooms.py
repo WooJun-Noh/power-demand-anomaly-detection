@@ -110,7 +110,7 @@ def versus(sheet, places, kinds, one, size, what, pay, n, note, dear):
     rows = lambda key: sorted(((p, s) for p in places if (s := value(sheet, p, key)) and s[n]), key=lambda x: x[1][n], reverse=dear)  # noqa: E731
     v = rows(f"{one} {size}")
     lost = [names[p] for p in places if p not in dict(v)]
-    text = f"{', '.join(p[1] for p in split)}는 구마다의 값으로 비교합니다. " if split else ""
+    text = f"{', '.join(p[1] for p in split)}는 구마다의 값으로 비교했습니다. " if split else ""
     text += f"{', '.join(lost)}에는 최근 1년 동안 새로 맺은 {what} 계약이 모자라 값을 내지 못합니다. " if lost else ""
     if len(v) < 2:
         return _no(text) | {"예시": ASKS}
@@ -128,9 +128,10 @@ def versus(sheet, places, kinds, one, size, what, pay, n, note, dear):
         each = [f"{k}만 보면 {', '.join(f'{names[p]} {won(s[n])}' for p, s in r)}" for k in kinds if len(r := rows(f"{k} {size}")) > 1]
         head += f"{'이고, '.join(each)}입니다. " if len(each) == len(kinds) else ""
     if n == 1 and len({s[2] for _, s in v}) > 1:
-        head += f"보증금은 {', '.join(f'{names[p]} {won(s[2])}' for p, s in v)}으로 서로 달라, 월세와 함께 보셔야 합니다. "
+        low, high = min(s[2] for _, s in v), max(s[2] for _, s in v)
+        head += f"보증금은 {', '.join(f'{names[p]} {won(s[2])}' for p, s in v) + '으로 서로' if len(v) < 4 else f'{won(low)}에서 {won(high)}까지 곳마다'} 달라, 월세와 함께 보셔야 합니다. "
     lines = _table(["곳", "종류", "월세", "보증금", "월세 계약", "전세 보증금", "전세 계약"], [(names[p], k, won(s[1]) if s[1] else "-", won(s[2]) if s[2] else "-", f"{s[0]:,}건", won(s[4]) if s[4] else "-", f"{s[3]:,}건") for p in places for k in kinds if (s := value(sheet, p, f"{k} {size}"))])
-    return {"됨": True, "답": (text + head + note).strip(), "읽은 뜻": f"{', '.join(names.values())} {what} {pay} 비교", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(names[p].split()[-1], s[n]) for p, s in v])], "예시": ASKS[1:2]}
+    return {"됨": True, "답": (head + text + note).strip(), "읽은 뜻": f"{', '.join(names.values())} {what} {pay} 비교", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(names[p].split()[-1], s[n]) for p, s in v])], "예시": ASKS[1:2]}
 
 
 def reply(q, data, today):
