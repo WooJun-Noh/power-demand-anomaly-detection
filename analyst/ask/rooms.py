@@ -45,7 +45,7 @@ def where(q, sheet, town):
         if side == "전남광주":
             side = "광주" if (r["시군구"] or "") in ("동구", "서구", "남구", "북구", "광산구") else "전남"
         gu = plain(r["시군구"] or "") if c[0] != "시도" else ""
-        if c[0] == "시군구" and gu not in sheet["시도"].get(side, {}).get("구", {}):  # 「수원시」. 구마다 나뉜 도시
+        if c[0] == "시군구" and (town.t.loc[list(c[1]), "시군구"].nunique() > 1 or gu not in sheet["시도"].get(side, {}).get("구", {})):  # 「수원시」. 구마다 나뉜 도시
             gu = (r["시군구"] or "").split()[0]
         if c[0] == "동":
             gu = "" if len(cands) > 1 else gu
@@ -84,6 +84,8 @@ def reply(q, data, today):
     if at is None:
         return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ASKS}
     side, gu, dong = at
+    if not side and re.search(r"대(?:학교?)?\s*(?:근처|주변|앞|부근|쪽)|회사|(?:우리|내|제|저희)\s*(?:동네|집)|여기|이\s*(?:동네|근처)|근처|주변", q):
+        return _no("그 자리가 어느 동네인지는 알 수 없습니다. 동네나 구의 이름을 넣어 물어보세요.") | {"예시": ASKS}
     if side and side not in sheet["시도"]:
         return None
     lease = bool(re.search(r"전세", q)) and not re.search(r"월세", q)
@@ -129,6 +131,7 @@ def reply(q, data, today):
         got = [(g, s) for g, s in got if s and s[n]]
         if not got:
             return _no(f"{gu}에는 {what}의 새 계약이 모자라 중간값을 내지 못합니다.") | {"예시": ASKS}
+        got.sort(key=lambda r: r[1][n])
         text = f"{side} {gu}의 {what} {pay} 중간값은 {', '.join(f'{g.split()[-1]} {won(s[n])}' for g, s in got)}입니다. "
         return {"됨": True, "답": (front + text + note).strip(), "읽은 뜻": f"{gu} {what} {pay}", "메모": [f"출처: {CREDIT}"], "줄": _table(["구", pay, "계약"], [(g, won(s[n]), f"{s[3 if lease else 0]:,}건") for g, s in got]), "그래프": [], "예시": ASKS[1:]}
     v = x["동"].get(gu, {}).get(dong, {}) if dong else x["구"].get(gu, {}) if gu else x["모두"]

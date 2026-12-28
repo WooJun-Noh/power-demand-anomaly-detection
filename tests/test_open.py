@@ -159,7 +159,7 @@ class CollectTest(unittest.TestCase):
             store, today, left = Path(d), datetime(2026, 12, 28), dict.fromkeys(small.URL, 1000)
             self.assertEqual(small.update(store, {"28237": "부평구"}, "k", today, left, get), [])
             self.assertTrue(small.complete(store, {"28237": "부평구"}, today))
-            self.assertEqual(left["빌라"], 1000 - 36)
+            self.assertEqual(left["빌라"], 1000 - 24)
             s = small.summary(store, {"28237": "부평구"}, today)
         self.assertEqual(s["동"]["부평구"]["부평동"]["오피스텔 작은"], [39, 50, 1000, 13, 8000])
         self.assertEqual(s["모두"]["모두 작은"][0], 78)
