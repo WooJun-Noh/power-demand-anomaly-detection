@@ -56,7 +56,7 @@ def main():
                         for q in quarter.unique()]).sort_index()
     width = fit(known)
     inside_test = test <= spread(test.index, width)
-    for name, i in (("검증(뺀 분기로 잼)", inside), ("고를 때 안 본 2026-01 ~ 08", inside_test)):
+    for name, i in (("검증(뺀 분기로 잼)", inside), ("확인 기간 2026-01 ~ 08(여러 번 봄)", inside_test)):
         off = is_holiday(i.index)
         print(f"{name}: 범위 안에 든 시간 {i.mean():.1%}, 공휴일만 {i[off].mean():.1%}({off.sum() // 24}일)")
     (width * 100).round(2).rename("폭(%)").to_csv(FILE, index_label="시각", encoding="utf-8")
