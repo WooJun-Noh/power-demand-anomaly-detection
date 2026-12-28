@@ -19,8 +19,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyst.sources.base import service_key  # noqa: E402
 from part5_money import realty  # noqa: E402
-from part5_money.realty_fetch import DAILY, SPARE, complete, update  # noqa: E402
-from part5_money.regions import REGIONS  # noqa: E402
+from part5_money.realty_fetch import DAILY, SPARE, complete, read, update  # noqa: E402
+from part5_money.regions import REGIONS, store_name  # noqa: E402
 
 TAG = "realty-data"
 HOURS = 4.5  # 작업 하나의 최대 여섯 시간 안에 요약과 올리기까지 끝내려고
@@ -88,7 +88,7 @@ def main(argv=None):
         if (left["sale"] <= 0 and left["rent"] <= 0) or time.monotonic() > until:
             print(f"{sido}부터는 다음 실행에서(남은 요청 {left})")
             break
-        code, store = next(iter(codes))[:2], a.work / "store"
+        code, store = store_name(sido), a.work / "store"
         try:
             down(code, store)
             bad = update(store, codes, key, today, left=left, until=until)
@@ -102,6 +102,9 @@ def main(argv=None):
                     print(f"다음에 다시 받을 달: {sido} {b[:60]}")
             else:
                 failed += [f"{sido} {b}" for b in bad]
+            if (store / "months.json").exists() and not any(len(read(store, "rent", c)) or len(read(store, "sale", c)) for c in codes):
+                failed.append(f"{sido}: 거래가 한 건도 없음. 지역 코드가 바뀌었는지 볼 것")  # 행정구역이 바뀌면 옛 코드는 오류 없이 0건을 준다
+                continue
             if (store / "months.json").exists():
                 up(code, store)
             if not complete(store, codes, today):

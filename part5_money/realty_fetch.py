@@ -27,7 +27,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyst.sources.base import service_key  # noqa: E402
-from part5_money.regions import OLD_INCHEON, REGIONS  # noqa: E402
+from part5_money.regions import REGIONS  # noqa: E402
 
 BASE = "https://apis.data.go.kr/1613000/"
 URL = {"sale": BASE + "RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade",
@@ -201,21 +201,17 @@ def update(store, codes, key, today, get=http_get, left=None, workers=6, until=N
 
 
 def probe(key, get=http_get):
-    """옛 코드와 새 코드에 같은 달을 물어 건수를 견준다."""
-    for kind in ("sale", "rent"):
-        for ym in ("201503", "202506", "202608"):
-            for code, name in {**OLD_INCHEON, **REGIONS["인천"]}.items():
-                try:
-                    df = month(kind, code, ym, key, get)
-                    print(kind, ym, code, name, len(df), df["dong"].value_counts().head(4).to_dict(), flush=True)
-                    if len(df) and code == "28185":
-                        filled = {c: df[c][df[c].str.strip() != ""].head(1).tolist() for c in df}
-                        print(kind, ym, "칸:", filled, flush=True)
-                except Refused as e:
-                    print(kind, "거절:", e)
-                    break
-                except Exception as e:  # noqa: BLE001
-                    print(kind, ym, code, name, "실패", e)
+    """시군구마다 최근 한 달과 옛 한 달의 전월세 건수를 적는다. 두 달 다 0건이면 코드가 틀렸거나 바뀐 것이다."""
+    for sido, codes in REGIONS.items():
+        for code, name in codes.items():
+            try:
+                got = [month("rent", code, ym, key, get) for ym in ("202609", "201503")]
+                print(sido, code, name, *map(len, got), list(got[0]["dong"].value_counts().index[:3]), "" if any(map(len, got)) else "◀ 0건", flush=True)
+            except Refused as e:
+                print("거절:", e)
+                return
+            except Exception as e:  # noqa: BLE001
+                print(sido, code, name, "실패", e)
 
 
 def main(argv=None):
