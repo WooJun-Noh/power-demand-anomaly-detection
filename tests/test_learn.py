@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -106,6 +107,36 @@ class Learn(unittest.TestCase):
             e = learn_ways.demand_errors(Path(tmp), DAYS[8], real)
         self.assertAlmostEqual(learn_ways.level(e[learn_ways.LAST]), 0)
         self.assertAlmostEqual(learn_ways.level(e[learn_ways.NET_LAST]), .125)  # 25% 낮았으니 그 절반만 올린다
+        self.assertAlmostEqual(learn_ways.level(e[learn_ways.NET_MIX]), .125)
+
+    def test_cold_and_hot_hints(self):
+        """추위와 더위 힌트는 난방 · 냉방이 필요한 만큼의 온도이고, 달라고 할 때만 들어간다."""
+        import neural
+        t = pd.DataFrame(1.0, pd.date_range("2026-01-01", periods=3, freq="h"),
+                         [*neural.AS_RATIO, neural.UNIT, *neural.TEMPS, "요일", "휴일 종류", "시각"])
+        t["예보 기온"] = [-3.0, 15.0, 30.0]
+        x = neural.prepare(t, degrees=True)
+        self.assertEqual(x["예보 기온 추위"].tolist(), [15, 0, 0])
+        self.assertEqual(x["예보 기온 더위"].tolist(), [0, 0, 8])
+        self.assertEqual(neural.prepare(t).columns.tolist(), [c for c in x if not c.endswith((" 추위", " 더위"))])
+
+    def test_two_nets_are_averaged_then_fixed(self):
+        """두 신경망을 반씩 섞고 빗나간 만큼 고친다. 필요한 모델만 학습한다."""
+        t = pd.DataFrame({"수요": 0.0}, pd.date_range("2027-01-05", periods=24, freq="h"))
+        asked = []
+
+        class Pool:
+            def __init__(self, n): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def map(self, f, jobs):
+                asked.extend(k for k, *_ in jobs)
+                return [pd.Series(100.0 if k == "신경망" else 120.0, t.index) for k, *_ in jobs]
+        errors = {learn_ways.NET_MIX: pd.DataFrame({"하루": .1}, index=pd.date_range("2026-12-28", periods=8))}
+        with mock.patch.object(learn_ways, "ProcessPoolExecutor", Pool):
+            out = learn_ways.demand(t, t, [learn_ways.NET_MIX], errors)
+        self.assertEqual(sorted(asked), ["신경망", "신경망(추위 · 더위)"])
+        self.assertTrue(np.allclose(out[learn_ways.NET_MIX], 110 * 1.05))
 
     def test_demand_starts_with_past_months(self):
         with tempfile.TemporaryDirectory() as tmp:
