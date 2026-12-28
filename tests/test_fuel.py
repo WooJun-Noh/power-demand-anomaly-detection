@@ -26,6 +26,14 @@ class FuelTest(unittest.TestCase):
         self.assertIn("2024년 평균 1,261MW에서 2026년", self.answer("태양광 해마다 늘고 있어?")["한줄"])
         self.assertIn("2월 17일 12시", self.answer("올해 원전이 가장 적었던 때는?")["한줄"])
 
+    def test_which_month(self):
+        r = self.answer("태양광 제일 많이 나오는 달")
+        self.assertIn("태양광 발전량이 가장 많았던 달은 2026년 5월", r["답"])
+        self.assertIn("2025년 12월은 744시간 가운데 자료가 있는 489시간", r["답"])  # 덜 찬 달은 밝힌다
+        self.assertIn("2025년 2월", self.answer("작년에 원전 제일 많이 돌린 달")["답"])
+        self.assertTrue(self.answer("작년 6월 태양광 언제 제일 많았어")["한줄"].startswith("2025년 6월 태양광은 6월 5일 12시에"))
+        self.assertIn("원자력은 32.8%", self.answer("원전 비중 작년에 몇 프로였어")["한줄"])
+
     def test_which_year(self):
         self.assertIn("2024년", self.answer("재작년 원전이 제일 많았던 날은?")["한줄"])
         self.assertIn("2025년 평균 3,", self.answer("신재생 발전 작년보다 늘었나요")["한줄"])

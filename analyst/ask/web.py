@@ -217,7 +217,8 @@ def _power(question, data, today):
     wait = waiting(plan, data, today)
     if not steps:
         return {"됨": False, "답": human(wait.strip() or no_data(plan, data), today, bool(wait))}, []
-    question = words.spell(question)
+    asked, question = question, words.spell(question)
+    week = "" if today.weekday() or not re.search(r"(?:이번\s*주|금주)(?!\s*말|\s*[월화수목금토일]요일)", asked) or not any(st["시작"] == st["끝"] == today and st.get("비교_시작") == today - timedelta(days=7) for st in steps) else "이번 주는 오늘 시작해서 지난주 월요일과 비교해 답합니다. "
     sections = run(question, steps, data)
     read = []
     for st in steps:
@@ -226,7 +227,7 @@ def _power(question, data, today):
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
     charts = [c | {"제목": human(c["제목"], today), "값": [v | {"이름": human(v["이름"], today)} for v in c["값"]]} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": human(lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
+    return {"됨": any(f for _, f, _ in sections), "답": human(week + lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}, [st["종류"] for st in steps]
 
 

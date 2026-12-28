@@ -386,11 +386,16 @@ def colder(q, ps, w, today, place="전국"):
         return {"됨": False, "답": NO_WEEKEND}
     if len(ps) > 2 or not ps and not re.search(r"작년|지난해|20\d\d년", q):
         return {"됨": False, "답": "언제와 언제를 비교할지 알아듣지 못했습니다. 예: 「이번 겨울 작년보다 추워?」"}
+    last = w.index.max().date()
+    if len(ps) == 2 and ps[0][1] - ps[0][0] == ps[1][1] - ps[1][0] and last < max(p[1] for p in ps) <= today:  # 아직 안 끝난 이번 주. 두 쪽 모두 잰 날까지만 견준다
+        got = (last - max(p[0] for p in ps)).days
+        if got < 0:
+            return {"됨": False, "답": "그날의 날씨는 다음 날 오전에 들어와 아직 비교하지 못합니다. 앞으로의 기온은 「내일 추워?」처럼 물어보세요."}
+        ps = [(a, a + timedelta(days=got)) for a, _ in ps]
     if len(ps) == 2:
         one, two = (w[str(a):str(b)]["기온"] for a, b in ps)
         same = False
     else:
-        last = w.index.max().date()
         a, b = ps[0] if ps and (ps[0][1] - ps[0][0]).days < 200 else (date(today.year, 1, 1) if re.search(r"올해|금년", q) else last - timedelta(days=13), last)
         if a.year < today.year:
             gap = today.year - a.year if b.year > a.year else 1  # 겨울은 두 해에 걸친다. 지난 어느 겨울이든 올겨울과 견준다

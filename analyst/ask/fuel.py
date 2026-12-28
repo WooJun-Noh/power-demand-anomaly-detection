@@ -25,6 +25,7 @@ FAR = r"작년|지난해|재작년|올해|해마다|매년|20\d\d|년|보다"
 TREND = r"늘[고어었]|늘[었는]|줄[고어었]|줄[었는]|추세|추이|변화|변했|바뀌"
 AGO = r"(?:작년|지난해|전년)(?:의|에)?\s*(?:같은|이맘때|보다|대비|이랑|과|와|하고|비교|에?\s*비해)"
 MOST = r"(?:가장|제일|최고로|최대로?)\s*(?P<w>많|높|적|낮)\S*\s*(?P<d>날|때|시간|순간|언제)"
+MONTH = r"(?:가장|제일|최고로|최대로?)\s*(?P<w>많|높|적|낮)\S*\s*(?:(?:나오|나온|나왔|만드|만든|만들|생산|발전|돌리|돌린)\S*\s*)*(?:달|월|계절|철)(?![가-힣]{2})|(?:몇\s*월|(?:어느|무슨|어떤)\s*(?:달|계절|철)|언제)\S*\s*(?:(?:가장|제일)\s*)?(?P<w2>많|높|적|낮)\S*"
 CREDIT = "출처: 한국전력거래소"
 
 
@@ -184,6 +185,41 @@ def _most(question, data, today, m):
     return {"됨": True, "답": text, "읽은 뜻": f"{k} 발전량이 가장 {word} {m['d']}, {span}", "메모": [CREDIT], "줄": [], "그래프": [], "예시": [f"{k} 해마다 비교"]}
 
 
+def _month(question, data, today, m):
+    """발전원 하나가 가장 많은(적은) 달. 해를 말하지 않으면 최근 열두 달에서 찾는다."""
+    from .ever import _span
+    said = _said(question)
+    if len(said) != 1:
+        return None
+    g = data.gen.dropna(how="all")
+    q = words.plain(question, today, data.demand.dropna(), data.smp["SMP"].dropna())
+    if SCAN.search(q):
+        g, _ = _span(g, q, today)
+        if g is None or g.empty:
+            return None
+    (k, names), few = said[0], (m["w"] or m["w2"]) in "적낮"
+    s = g[names].sum(axis=1)
+    by = s.groupby(s.index.to_period("M")).agg(["mean", "count"])
+    by = by[(by["count"] >= .6 * by.index.days_in_month * 24) & (by.index < pd.Period(today, "M"))]  # 아직 안 끝난 달은 뺀다
+    by = by if SCAN.search(q) else by.tail(12)
+    part = [(p, int(n)) for p, n in by["count"].items() if n < .9 * p.days_in_month * 24]
+    by = by["mean"]
+    if len(by) < 3:
+        return None
+    v = by.sort_values(ascending=few)
+    say = lambda p: f"{p.year}년 {p.month}월"  # noqa: E731
+    more, less = ("적었던", "많았던") if few else ("많았던", "적었던")
+    text = (f"{say(by.index[0])}~{say(by.index[-1])} 가운데 {k} 발전량이 가장 {more} 달은 {say(v.index[0])}입니다. 평균 {v.iloc[0]:,.0f}MW가 나왔습니다. "
+            f"그다음은 {', '.join(f'{say(p)}({x:,.0f}MW)' for p, x in v.iloc[1:3].items())}입니다. 가장 {less} 달은 {say(v.index[-1])}({v.iloc[-1]:,.0f}MW)입니다.")
+    text += "".join(f" {say(p)}은 {p.days_in_month * 24}시간 가운데 자료가 있는 {n}시간으로 계산했습니다." for p, n in part)
+    if k == "태양광":
+        hour = s[s.index.to_period("M").isin(by.index)]
+        hour = hour.groupby(hour.index.hour).mean()
+        text += f" 하루 가운데서는 {hour.idxmax()}시에 가장 많이 나옵니다. 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"달마다 {k} 발전량", "메모": [CREDIT], "줄": ["| 달 | 평균 |", "| --- | --- |", *(f"| {say(p)} | {x:,.0f}MW |" for p, x in by.items())],
+            "그래프": _bars(f"달마다 평균 {k} 발전량", "MW", [f"{p.year}-{p.month:02d}" for p in by.index], [(k, [round(x) for x in by])]), "예시": [f"{k} 해마다 비교"]}
+
+
 def reply(question, data, today):
     """두 기간의 발전원을 견주거나 해마다의 발전원을 묻는 질문이면 답 dict, 아니면 None(발전원 하나의 기간 하나는 planner가 답한다)."""
     attach(question, data)
@@ -191,6 +227,8 @@ def reply(question, data, today):
         return None
     if m := re.search(MOST, question):
         return _most(question, data, today, m)
+    if (m := re.search(MONTH, question)) and not re.search(r"시간|몇\s*시|보다|비교|요일|며칠", question):
+        return _month(question, data, today, m)
     if re.search(YEARLY, words.plain(question, today, data.demand.dropna(), data.smp["SMP"].dropna())) or re.search(TREND, question) and not SCAN.search(words.spell(question)):
         return _yearly(question, data)
     plan = RulePlanner().plan(question, data, today)

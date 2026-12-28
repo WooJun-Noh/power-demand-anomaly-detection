@@ -298,6 +298,12 @@ def direct(question, st, f):
         g = f["우리 모델"]
         s = f"실제 값이 들어온 {g['채점 시간']}시간을 비교하면 우리 모델의 예측은 평균 {_mw(g['평균 절대 오차'])}({g['평균 절대 오차(%)']:.1f}%) 빗나갔습니다."
         return s + (" " + sentence(st, {k: v for k, v in f.items() if k != "우리 모델"}, []) if "평균 오차" in f else "")
+    if st["종류"] == "가격예측" and "채점" in f and re.search(r"오차|정확|맞|틀|빗나|잘\s*(?:돼|되)", question):  # 얼마나 맞는지를 물었으면 그것부터
+        whole = sentence(st, f, [])
+        score = f" 실제 가격이 나온 {f['채점']['시간']}시간을 비교하면 평균 {f['채점']['평균 절대 오차']:,}원/kWh 빗나갔습니다."
+        return f"실제 가격이 나온 {f['채점']['시간']}시간을 비교하면 우리 모델의 도매가격(SMP) 예측은 평균 {f['채점']['평균 절대 오차']:,}원/kWh 빗나갔습니다." + whole.split(score)[1] + " " + whole.split(score)[0]
+    if st["종류"] == "발전원" and most and "태양광 최대" in f and re.search(r"태양광", question) and re.search(r"언제|시간|몇\s*시|때|날", question) and re.search(r"많|높|최대|최고", question):
+        return f"{span} 태양광은 {_when(st, f['태양광 최대 시각'])}에 {f['태양광 최대']:,}MW로 가장 많이 나왔습니다. " + "".join(f"{'하루' if st['시작'] == st['끝'] else '이 기간'} 평균은 {r['평균']:,}MW이고, 전체 발전량의 {r['비중']:.1f}%입니다." for r in f["발전원"] if r["이름"] == "태양광")
     if st["종류"] == "발전원" and not most:
         two = versus(question, span, f)
         if two:
