@@ -144,6 +144,9 @@ class Learn(unittest.TestCase):
             learn.save_state(folder, learn.start(learn_ways.PRICE[0]))
             learn_ways.begin_price(folder)
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.PRICE_FIRST)
+            days = sorted(folder.glob("20*.csv"))
+            self.assertEqual(len(days), learn.WINDOW)
+            self.assertEqual(set(pd.read_csv(days[0], index_col=0)), set(learn_ways.PRICE) - {learn_ways.STALE})
             learn.save_state(folder, learn.start(learn_ways.PRICE[0]) | {"기록": [{"일": "되돌림"}]})
             learn_ways.begin_price(folder)
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.PRICE[0])  # 스스로 바꾼 것은 건드리지 않음
