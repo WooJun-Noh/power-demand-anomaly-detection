@@ -80,6 +80,8 @@ class Crowd(unittest.TestCase):
             files.put(k, "")
         top = live.board(files, T)["서울"]["붐비는 곳"]
         self.assertEqual(ask("지금 서울에서 제일 붐비는 곳은?")[0]["그래프"][0]["값"][0]["y"], [r[2] for r in top])
+        self.assertEqual(ask("지금 서울에서 제일 붐비는 곳은?")[0]["그래프"][0]["말"], [r[1] for r in top])
+        self.assertIn("지난 때에", say("크리스마스 때 명동 사람 얼마나 있었어"))
         line = ask("지금 홍대 붐벼?")[0]["그래프"][0]["값"][0]
         self.assertEqual(line["y"][0], 81000)
         self.assertTrue(line["점선"])

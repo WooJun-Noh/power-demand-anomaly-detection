@@ -102,7 +102,7 @@ def outlook(question, data, today):
             gap = v - known[base]
             text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
         past = real.get(pd.Timestamp(_last_year(day)))
-        text += f" 작년 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
+        text += f" {'작년' if day.year == today.year else '1년 전'} 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
         if len(e) and place != "전국":
             text += f" {sky.ga(sky.what(e) if e['비'].mean() >= 40 or sky.what(e) == '비' else '비나 눈')} 올 확률은 {sky.odds(e['비'].mean())}입니다."
         text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
@@ -397,6 +397,9 @@ def colder(q, ps, w, today, place="전국"):
         if got < 0:
             return {"됨": False, "답": "그날의 날씨는 다음 날 오전에 들어와 아직 비교하지 못합니다. 앞으로의 기온은 「내일 추워?」처럼 물어보세요."}
         ps = [(a, a + timedelta(days=got)) for a, _ in ps]
+    trim = len(ps) == 2 and ps[0][0].year != ps[1][0].year and (ps[0][0].month, ps[0][0].day) == (ps[1][0].month, ps[1][0].day) and max(p[1] for p in ps) > last >= max(p[0] for p in ps)
+    if trim:  # 「작년 12월이랑 올해 12월」. 아직 안 끝난 달은 두 해 모두 잰 날까지만 견준다
+        ps = [(a, _forward(last, a.year - max(p[0] for p in ps).year)) for a, _ in ps]
     if len(ps) == 2:
         one, two = (w[str(a):str(b)]["기온"] for a, b in ps)
         same = False
@@ -427,6 +430,8 @@ def colder(q, ps, w, today, place="전국"):
     text = f"{span(one)}{' ' + spots.un(re.sub(r'[(].*', '', place)) if place != '전국' else '은'} {then}{how}습니다. {place} 평균기온은 각각 {one.mean():.1f}°C와 {two.mean():.1f}°C입니다."
     if same and len(one) > 1:
         text += f" 두 해 모두 자료가 있는 {len(one)}일만 비교했습니다."
+    elif trim:
+        text += f" 올해는 {last.month}월 {last.day}일까지의 자료만 있어, 두 해 모두 그날까지만 비교했습니다."
     elif not same and max(len(one), len(two)) > 1:
         text += f" 자료가 있는 {len(one)}일과 {len(two)}일의 평균입니다."
     return _ok(text, f"날씨 비교 {span(one)}, {span(two)}", ["추운 날 전기를 더 써?"], 메모=["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점 평균"])

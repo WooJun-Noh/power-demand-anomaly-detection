@@ -42,6 +42,10 @@ def find(q, today):
     first = days[0] if days else today  # 「다음 주 월요일이랑 화요일」의 화요일은 그 월요일 뒤다
     put(rf"([{WD}])요일", lambda m: (first + timedelta(days=(WD.index(m[1]) - first.weekday() - 1) % 7 + 1),) * 2, soon or days)
     put(r"연말(?:연시)?(?:에는|에|까지|은|는)?", lambda m: plus(1, (today.replace(month=12, day=31) - today).days), today.month == 12 and not re.search(r"작년|지난|재작년|\d년|[썼왔았었였]", q))
+    new = today.replace(year=today.year + 1, month=1, day=1)  # 12월에 말하는 새해 첫날은 지난 1월 1일이 아니다
+    put(r"새해\s*전\s*날(?:에는|에|은|는)?", lambda m: (new - timedelta(days=1),) * 2, today.month == 12 and not re.search(r"작년|지난|\d년|[썼왔았었였]", q))
+    put(r"(?:(?:내년|다가오는|오는)\s*)?(?:신정|새해\s*첫\s*날|(?<![가-힣])새해(?!\s*전))(?:에는|에|은|는)?|내년\s*첫\s*날(?:에는|에|은|는)?", lambda m: (new, new),
+        today.month == 12 and (soon or (new - today).days <= 6) and not re.search(r"작년|지난|재작년|올해|금년|\d년|[썼왔았었였]|부터|까지", q))
     put(r"내일\s*모레|모레", lambda m: plus(2))
     put(r"글피", lambda m: plus(3))
     put(r"내일", lambda m: plus(1))
