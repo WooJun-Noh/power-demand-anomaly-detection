@@ -2,7 +2,7 @@
 
 1. 사는 사람이나 가게를 엮어야 하는 질문(경쟁이 덜한 곳, 은퇴하고 살 곳)을 mix.py의 계산으로 보낸다.
 2. 자료에 없는 말을 가까운 자료로 바꾸어 다시 묻고(신혼부부 → 30대), 바꿨다고 밝힌다.
-3. 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py가, 기름값은 oil.py가 답한다.
+3. 출산 · 혼인은 births.py, 대학은 college.py, 오피스텔 · 빌라 월세는 rooms.py, 기름값은 oil.py, 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py가 답한다.
 4. 자료가 아예 없는 것은 무엇이 없는지와, 대신 물어볼 만한 것을 말한다. 예로 든 질문은 실제로 답이 나와야 한다(tests/test_topic.py).
 
 맞는 질문이 아니면 None을 돌려준다.
@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import facts, mix, oil, sun
+from . import births, college, facts, mix, oil, rooms, sun
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
 from .money import _no
@@ -39,9 +39,8 @@ GOOD_DAY = (r"^(?!.*(?:지난|작년|재작년|어제|그제|[았었렸]))(.*?)(
 
 NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것, 눌러 볼 질문)
     (r"(?:전기|전력)(?:를|을|가|이)?\s*(?!차|자동차|충전|요금|도매)[^?]*(?:많이|적게|덜|더)\s*(?:쓰|쓴|썼|사용)[^?]*(?:지역|도시|동네|시도|시군구)|(?:어느|어떤|무슨)\s*(?:지역|도시|동네|시도|시군구)\S*\s*(?:전기|전력)(?!\s*(?:차|자동차))[^?]*(?:쓰|쓴|썼|써|사용)", "전기 자료는 전국을 합친 값뿐이라 어느 지역이 많이 쓰는지는 알 수 없습니다. 전국에서 언제 많이 쓰는지는 답할 수 있습니다.", ["어느 달에 전기를 가장 많이 써?", "오늘 전기 얼마나 쓰고 있어?"]),
-    (r"출산율|출생률|출생아|혼인|결혼\s*(?:건수|률)|이혼|사망률|기대\s*수명", "출산율과 혼인, 출생, 사망 자료는 없습니다. 지금 인구와 1년 사이의 변화, 나이별 인구는 답할 수 있습니다.", ["우리나라 인구 1년 사이 얼마나 줄었어?", "10세 미만 비율이 가장 높은 시군구는?"]),
     (r"예산|재정\s*자립|지방세|복지\s*(?:비|지출|시설|수준)", "구나 시의 예산 자료는 없습니다. 복지 수요를 가늠할 만한 나이별 인구는 답할 수 있습니다.", ["60세 이상 비율이 가장 높은 시군구는?", "부평구에 60세 이상 몇 명 살아?"]),
-    (r"취업률|졸업\s*(?:후|생)|진학률|등록금|입결|경쟁률", "대학별 취업률과 졸업 뒤의 진로 자료는 없습니다. 지역마다 일하는 사람이 얼마나 되는지는 답할 수 있습니다.", ["일자리가 가장 많은 시군구는?", "강남구에 일하는 사람이 몇 명이야?"]),
+    (r"졸업\s*(?:후|생)|진학률|등록금|입결|수능\s*(?:점수|등급)|취업률|경쟁률", "등록금과 입학 점수, 진학률 자료는 없습니다. 대학마다의 취업률과 경쟁률, 신입생 충원율, 중도탈락률은 답할 수 있습니다.", ["취업률이 가장 높은 대학은?", "인하대 취업률은?"]),
     (r"(?:에서|부터)\s*\S+까지\s*(?:거리|(?:차로|버스로|기차로|지하철로|KTX로|걸어서)?\s*(?:얼마나\s*(?:걸|멀)|몇\s*(?:시간|분|km|키로|킬로)|가는\s*(?:길|법|데)))|(?:에서|부터)\s*\S+까지\s*거리", "길 찾기와 거리, 걸리는 시간은 자료에 없습니다. 가실 곳의 날씨는 답할 수 있습니다.", ["주말에 비 와?", "내일 부산 추워?"]),
     (r"(?:첫\s*눈|(?<![가-힣])눈)(?:이|은)?\s*(?:(?:올해|이번\s*겨울에?|서울에?|마지막으로)\s*)*언제\s*(?:왔|내렸|온\s*(?:거|날))|언제\s*(?:첫\s*)?눈(?:이)?\s*(?:왔|내렸)", "눈만 따로 잰 자료는 없어 눈이 언제 왔는지는 알 수 없습니다. 비와 눈을 합쳐 언제 많이 왔는지와, 엿새 뒤까지 눈이 올지는 답할 수 있습니다.", ["이번 주에 눈 와?", "주말에 비 와?"]),
     (r"코로나(?=[^?]*(?:전기|전력|수요|SMP|smp|도매))|(?:전기|전력|수요|SMP|smp|도매)[^?]*코로나", "코로나19가 처음 번진 2020년의 전기 자료는 없습니다. 사용량은 2021년부터, 도매가격은 2022년부터 있어 그 뒤로 어떻게 변했는지만 답할 수 있습니다.", ["해마다 전기 사용량 늘었어?", "2022년과 2025년 도매가격 비교"]),
@@ -320,7 +319,7 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
     bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = " ".join(bare.split()) or q
-    r = (sun.reply(bare, today, data.town) or idea(q, data.money or {}) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or weather(bare, data, again) or swap(bare, again))
+    r = (sun.reply(bare, today, data.town) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or rooms.reply(bare, data, today) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or weather(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

@@ -1,0 +1,169 @@
+"""활용신청을 받아 여는 자료: 출산 · 혼인, 전국 응급실, 환율, 대학, 오피스텔 · 빌라 월세. 값은 지어냈다."""
+
+import json
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from analyst.ask import facts, live, rooms, town, web
+from facts import openapi
+from part5_money import small
+from part5_money.realty_fetch import Refused
+from tests.test_ask_money import money
+from tests.test_ask_page import TODAY, full
+from tests.test_facts import sheet
+from tests.test_live import T as NOW
+from tests.test_town import fake as towns
+
+SIDES = ["서울", "부산", "대구", "인천", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "경북", "경남", "제주"]
+
+
+def people():
+    years = [str(y) for y in range(2000, 2026)]
+    down = lambda top, step: {y: round(top - step * i, 3) for i, y in enumerate(years)}  # noqa: E731
+    yearly = {"합계출산율": {"전국": down(1.5, .03)} | {s: down(1.4 + i / 100, .03) for i, s in enumerate([*SIDES, "광주", "전남"])},
+              "출생아": {"전국": {y: 600_000 - 14_000 * i for i, y in enumerate(years)}, "인천": {y: 30_000 - 600 * i for i, y in enumerate(years)}},
+              "혼인": {"전국": {y: 300_000 - 3_000 * i for i, y in enumerate(years)}}, "이혼": {"전국": {y: 100_000 for y in years}}, "사망": {"전국": {y: 250_000 + 5_000 * i for i, y in enumerate(years)}},
+              "초혼 남": {"전국": down(34, 0)}, "초혼 여": {"전국": down(31.5, 0)}, "기대수명": {"전국": {y: 76 + .3 * i for i, y in enumerate(years)}}}
+    months = [f"{p.year}{p.month:02d}" for p in pd.period_range("2023-11", "2026-10", freq="M")]
+    monthly = {k: {s: {m: n * (11 if m[:4] == "2026" else 10) for m in months} for s, n in [("전국", 2000), *((s, 100 + i) for i, s in enumerate([*SIDES, "전남광주"]))]} for k in ("출생아", "혼인", "이혼", "사망")}
+    return {"해": yearly, "달": monthly}
+
+
+def schools():
+    rows = {"1": ["인하대학교", "대학", "인천", "사립", "본교", "대학교"], "2": ["서울대학교", "대학", "서울", "국립", "본교", "대학교"], "3": ["서울과학기술대학교", "대학", "서울", "국립", "본교", "대학교"],
+            "4": ["작은대학교", "대학", "인천", "사립", "본교", "대학교"], "5": ["인하공업전문대학", "전문대학", "인천", "사립", "본교", "전문대학"], "6": ["국립강원대학교", "대학", "강원", "국립", "본교", "대학교"], "7": ["국립강원대학교", "대학", "강원", "국립", "제2캠퍼스", "대학교"]}
+    job = {"1": [68.5, 2961, 2029], "2": [70.0, 2000, 1400], "3": [75.0, 2000, 1500], "4": [100.0, 10, 10], "5": [80.0, 1000, 800], "6": [60.0, 1000, 600], "7": [50.0, 400, 200]}
+    return {"해": 2025, "학교": rows, "값": {"취업률": job, "충원율": {k: [90.0 + int(k), 1000, 900 + 10 * int(k)] for k in rows}, "경쟁률": {k: [5.0 + int(k)] for k in rows}, "중도탈락률": {k: [int(k), 1000, 10 * int(k)] for k in rows}}}
+
+
+def rents():
+    v = lambda n: {"오피스텔 작은": [100, 50 + n, 1000, 60, 9000], "오피스텔 큰": [3, None, None, 2, None], "빌라 작은": [200, 40 + n, 500, 80, 8000], "빌라 큰": [50, 70, 2000, 90, 15000], "모두 작은": [300, 45 + n, 700, 140, 8500], "모두 큰": [53, 70, 2000, 92, 15000]}  # noqa: E731
+    return {"칸": small.COLS, "시도": {"인천": {"날": "2026-12-28", "모두": v(0), "구": {"부평구": v(5), "연수구": v(20)}, "동": {"부평구": {"부평동": v(6), "산곡동": v(-3)}, "연수구": {"송도동": v(30)}}}}}
+
+
+def opened():
+    won = {f"{p}": {"달러": 1300.0 + i, "엔": 900.0 + i} for i, p in enumerate(pd.period_range("2025-12", "2026-11", freq="M"))}
+    return {"인구동향": people(), "대학": schools(), "환율": {"달": won, "날": {"2026-12-22": {"달러": 1337.2, "엔": 827.0}, "2026-12-23": {"달러": 1337.6, "엔": 827.6}}},
+            "응급실": {"날": "2026-12-28", "곳": [["부평큰병원", "권역응급의료센터", "인천 부평구", "부평구", 126.7, 37.45], ["신고병원", "응급실운영신고기관", "인천 부평구", "부평구", 126.7, 37.45], ["먼병원", "지역응급의료기관", "서울 강남구", "강남구", 127.5, 37.45]]}}
+
+
+class AnswerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = full()
+        with tempfile.TemporaryDirectory() as d:
+            cls.data.town = town.Town(json.loads(json.dumps(towns(d))))
+        cls.data.money = money()
+        cls.data.live = live.Files()
+        for k, v in ((facts.SHEET, sheet(cls.data.town)), (facts.OPEN, opened()), (rooms.SHEET, rents())):
+            cls.data.live.put(k, json.dumps(v))
+        cls.real, web.now_kst = web.now_kst, lambda: NOW
+
+    @classmethod
+    def tearDownClass(cls):
+        web.now_kst = cls.real
+
+    def check(self, ok, *pairs):
+        for q, want in pairs:
+            r = web.reply(q, self.data, TODAY)
+            json.dumps(r, allow_nan=False)
+            self.assertEqual(r["됨"], ok, f"{q} → {r['답']}")
+            self.assertIn(want, r["답"], q)
+
+    def test_births(self):
+        self.check(True, ("출산율이 어떻게 변했어?", "2025년 합계출산율은 0.75명입니다. 2024년(0.78명)보다 0.03명 내렸습니다"), ("출산율이 가장 높은 시도는?", "가장 높은 시도는 전남"), ("출산율 가장 낮은 지역", "가장 낮은 시도는 서울"),
+                   ("부평구 출산율", "인천 전체로 답합니다. 2025년 인천의"), ("올해 혼인 건수 작년보다 늘었어?", "1월부터 10월까지 220,000건입니다. 지난해 같은 때(200,000건)보다 10.0% 늘었습니다"),
+                   ("10월에 아기 몇 명 태어났어?", "2026년 10월 태어난 아기는 22,000명"), ("출생아보다 사망자가 더 많아?", "사망자가 125,000명 더 많습니다"), ("평균 결혼 나이는?", "남자 34.0세, 여자 31.5세"),
+                   ("올해 출산율은?", "올해 출산율은 아직 나오지 않아"), ("광주 올해 출생아 수", "전남광주 전체로"), ("출산율이 가장 높았던 해는?", "합계출산율이 가장 높았던 해는 2000년"), ("왜 출산율이 낮아?", "이 자료로 알 수 없고"))
+        self.check(True, ("최근 10년간 우리나라 출산율과 혼인 건수가 어떻게 변했어?", "합계출산율은 2015년"), ("최근 10년간 우리나라 출산율과 혼인 건수가 어떻게 변했어?", "혼인은 2015년"), ("출산율 5년 동안 얼마나 변했어?", "합계출산율은 2020년"))
+        self.check(False, ("내년 출산율 예상", "앞으로의 값은"), ("1950년 출산율", "2000년부터 2025년까지"))
+
+    def test_other_questions_keep_their_answers(self):
+        for q in ("신혼부부 살기 좋은 동네", "부평구에 카페 몇 곳 있어?", "인천 집값", "우리나라 인구 1년 사이 얼마나 줄었어?"):
+            self.assertNotIn("KOSIS", str(web.reply(q, self.data, TODAY).get("메모")), q)
+
+    def test_emergency_outside_incheon(self):
+        self.check(True, ("부평구에 응급실 어디 있어?", "응급실은 1곳입니다. 부평큰병원(권역응급의료센터)"), ("부평구 응급실", "신고한 병원도 1곳"), ("강남구 응급실 어디 있어?", "먼병원"), ("인천에서 응급실이 먼 동네", "응급실이 가장 먼 동네는"))
+        self.check(False, ("내 주변 응급실", "어느 동네의 응급실인지"))
+
+    def test_college(self):
+        self.check(True, ("인하대 취업률은?", "인하대의 취업률은 68.5%입니다. 취업 대상자 2,961명 가운데 2,029명"), ("취업률이 가장 높은 대학은?", "서울과학기술대"), ("서울대 취업률", "서울대의 취업률은 70.0%"), ("전문대 취업률 순위", "인하공업전문대"),
+                   ("인하대랑 서울대 취업률 비교", "서울대가 더 높습니다"), ("강원대 취업률", "제2캠퍼스는 50.0%"), ("인하대 경쟁률", "6.0 대 1"), ("지역별 대학 취업률", "가장 높은 곳은"), ("신입생을 가장 못 채운 대학은?", "충원율이 가장 낮은"))
+        self.check(True, ("전국 대학 평균 취업률은?", "4년제 대학의 취업률은 모두 합쳐"), ("대학별 취업률과 졸업 후 진로 비교", "진학하거나 취업했는지는 자료에 없습니다"))
+        self.check(False, ("인하대 등록금 얼마야?", "등록금과 입학 점수"), ("없는대 취업률", "찾지 못했습니다"), ("대학 취업률 추이", "해마다 어떻게 변했는지는"), ("간호학과 취업률", "학과나 계열마다의 값은 없고"))
+
+    def test_rooms(self):
+        self.check(True, ("부평구 오피스텔 월세 얼마야?", "인천 부평구에서 오피스텔 월세는 55만 원(보증금 1,000만 원)입니다"), ("부평역 원룸 월세", "인천 부평구 부평동에서"), ("부평구 빌라 전세 얼마야?", "빌라 전세 보증금은 8,000만 원"), ("송도 오피스텔 월세", "연수구 송도동에서"),
+                   ("인천에서 원룸 월세가 가장 싼 동네는?", "부평구 산곡동(42만 원)"), ("인천 월세 50만 원 이하 원룸", "50만 원 이하인 동은 3곳 가운데 1곳"), ("부평구 자취방 월세", "단독주택의 원룸은 자료에 없습니다"))
+        self.assertNotIn("오피스텔", web.reply("부평구 아파트 전세", self.data, TODAY)["답"])
+
+    def test_won_today(self):
+        self.check(True, ("환율 얼마야?", "12월 23일 환율은 1달러에 1,337.6원입니다. 바로 앞 날(12월 22일)보다 0.4원 올랐습니다"), ("엔화 환율", "100엔에 827.6원"), ("올해 환율 어땠어?", "2026년 원/달러 환율은 38원 올랐습니다"), ("2026년 3월 환율", "1달러에 1,303.0원"))
+        self.check(False, ("내일 환율 오를까?", "앞으로의 환율은"), ("파운드 환율", "달러와 엔, 유로, 위안만"))
+
+
+class CollectTest(unittest.TestCase):
+    def test_kosis_reads_every_page(self):
+        rows = [{"itmNm": "전국", "prdDe": str(y), "val": f"{y},000"} for y in range(3)]
+        get = lambda url, p: json.dumps({"response": {"header": {"resultCode": "00"}, "body": {"totalCount": 3, "items": {"item": rows[(p["pageNo"] - 1) * 2:p["pageNo"] * 2]}}}})  # noqa: E731
+        self.assertEqual(openapi.kosis("k", 1, 9, get), {"전국": {"0": 0, "1": 1000, "2": 2000}})
+
+    def test_college_goes_on_after_the_daily_limit(self):
+        left = [4]
+        school = "".join(f"<item><schlId>{n}</schlId><schlKrnNm>가{n}대학교</schlKrnNm><schlDivCd>02</schlDivCd><schlDivNm>대학</schlDivNm><znNm>인천</znNm><estbDivNm>사립</estbDivNm><clgcpDivNm>본교</clgcpDivNm><schlKndNm>대학교</schlKndNm></item>" for n in range(3))
+        ok = "<response><header><resultCode>00</resultCode></header><body><items>{}</items></body></response>"
+
+        def get(url, p):
+            if url == openapi.SCHOOLS:
+                return ok.format(school)
+            left[0] -= 1
+            if left[0] < 0:
+                raise Refused("HTTP 429")
+            return ok.format("<item><indctVal1>200</indctVal1><indctVal2>50</indctVal2><indctVal3>100</indctVal3><indctVal4>" + ("50" if "Employment" in url else "25") + "</indctVal4></item>")
+
+        got, why = openapi.colleges("k", {}, get, workers=1)
+        self.assertTrue(got["덜"] and why)
+        self.assertEqual(got["값"]["취업률"]["0"], [50.0, 100, 50])
+        left[0] = 100
+        got, why = openapi.colleges("k", got, get, workers=1)
+        self.assertEqual((why, got.get("덜"), len(got["값"]["중도탈락률"])), ("", None, 3))
+
+    def test_won_keeps_what_it_got(self):
+        n = [0]
+
+        def get(key, day):
+            n[0] += 1
+            if n[0] > 12:
+                raise TimeoutError
+            return "[]" if day == "2026-12-25" else json.dumps([{"result": 1, "cur_unit": "USD", "deal_bas_r": "1,335.4"}])
+
+        got = {}
+        self.assertEqual(openapi.won("k", got, date(2026, 12, 28), get, rest=0), "TimeoutError")
+        self.assertEqual(got["날"]["2026-12-28"], {"달러": 1335.4})
+        self.assertNotIn("2026-12-25", got["날"])
+        self.assertIn("2026-11", got["달"])
+        with self.assertRaises(Refused):
+            openapi.won("k", {}, date(2026, 12, 28), lambda *_: '[{"result": 3}]', rest=0)
+
+    def test_small_rent(self):
+        """갱신 계약과 아주 싼 건물은 빼고, 보증금 5,000만 원이 넘는 월세는 월세에 넣지 않는다."""
+        def item(name, won, deposit, kind="신규", m2="30"):
+            return f"<item><umdNm>부평동</umdNm><jibun>1</jibun><offiNm>{name}</offiNm><mhouseNm>{name}</mhouseNm><excluUseAr>{m2}</excluUseAr><monthlyRent>{won}</monthlyRent><deposit>{deposit}</deposit><contractType>{kind}</contractType></item>"
+        body = "".join([item("가", 50, "1,000")] * 3 + [item("가", 10, "9,000"), item("가", 90, 500, "갱신"), item("공공", 5, 100), item("나", 0, "8,000")])
+        get = lambda url, p: f"<response><header><resultCode>000</resultCode></header><body><items>{body}</items><totalCount>7</totalCount></body></response>"  # noqa: E731
+        with tempfile.TemporaryDirectory() as d:
+            store, today, left = Path(d), datetime(2026, 12, 28), dict.fromkeys(small.URL, 1000)
+            self.assertEqual(small.update(store, {"28237": "부평구"}, "k", today, left, get), [])
+            self.assertTrue(small.complete(store, {"28237": "부평구"}, today))
+            self.assertEqual(left["빌라"], 1000 - 36)
+            s = small.summary(store, {"28237": "부평구"}, today)
+        self.assertEqual(s["동"]["부평구"]["부평동"]["오피스텔 작은"], [39, 50, 1000, 13, 8000])
+        self.assertEqual(s["모두"]["모두 작은"][0], 78)
+
+
+if __name__ == "__main__":
+    unittest.main()

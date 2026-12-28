@@ -22,6 +22,7 @@ from tests.test_town import fake as towns
 class TopicTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from tests.test_open import opened, rents  # noqa: PLC0415 — test_open도 이 파일의 값을 쓴다
         cls.data = full()
         with tempfile.TemporaryDirectory() as d:
             cls.data.town = town.Town(json.loads(json.dumps(towns(d))))
@@ -33,6 +34,8 @@ class TopicTest(unittest.TestCase):
             cls.data.live.put(k, "")
         cls.data.live.put("ask/facts.json", json.dumps(sheet(cls.data.town)))
         cls.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))
+        cls.data.live.put("ask/open.json", json.dumps(opened()))
+        cls.data.live.put("ask/rent.json", json.dumps(rents()))
         cls.real, web.now_kst = web.now_kst, lambda: NOW
 
     @classmethod
@@ -83,7 +86,7 @@ class TopicTest(unittest.TestCase):
         self.assertNotIn("관측 지점이 없어", self.ask("내일 서울 비 와?")["답"])
 
     def test_missing_data_is_named(self):
-        self.check(False, ("출산율이 어떻게 변했어?", "출산율과 혼인"), ("우리 구 복지 예산 적절해?", "예산 자료는 없습니다"), ("대학별 취업률 비교해 줘", "취업률"),
+        self.check(False, ("우리 구 복지 예산 적절해?", "예산 자료는 없습니다"), ("대학 등록금 비교해 줘", "등록금과 입학 점수"),
                    ("배당 많이 주는 회사", "배당과 실적 자료는 아직 없습니다"),
                    ("지금 송도에 사람 많이 몰려?", "실시간 인구는 서울시가"), ("지금 부평역 사람 많아?", "실시간 인구는 서울시가"))
 

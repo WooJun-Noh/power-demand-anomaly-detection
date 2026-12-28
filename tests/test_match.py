@@ -84,7 +84,7 @@ class MatchTest(unittest.TestCase):
 
     def test_monthly_rent(self):
         r = self.ask("편의점 많고 월세 싼 동네")
-        self.assertIn("원룸, 오피스텔, 빌라의 월세는 자료에 없어", r["알림"])
+        self.assertIn("월세는 작은 아파트의 값으로 답합니다", r["알림"])
         self.assertIn("작은 아파트 월세가 인천 중간값(54만 원)보다 싼", r["답"] + self.ask("카페 적고 월세 싼 동네")["답"])
         self.assertIn("작은 아파트 월세가 50만 원 이하인", self.ask("월세 50만 원 이하이고 젊은 사람 많은 동네")["답"])
 

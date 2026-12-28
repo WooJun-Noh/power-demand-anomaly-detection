@@ -1,12 +1,12 @@
-"""미세먼지 · 범죄 · 인구밀도 · 인천 응급실 · 전기차 등록 대수 · 환율 · 회사마다의 주가를 묻는 질문에 답한다.
+"""미세먼지 · 범죄 · 인구밀도 · 응급실 · 전기차 등록 대수 · 환율 · 회사마다의 주가를 묻는 질문에 답한다.
 
-숫자는 facts/build.py가 낸 ask/facts.json과 part5_money/stocks.py가 낸 dashboard/stocks.json에서만 가져온다. 물을 때 받는다(live.Missing).
+숫자는 facts/build.py가 낸 ask/facts.json, facts/openapi.py가 낸 ask/open.json, part5_money/stocks.py가 낸 dashboard/stocks.json에서만 가져온다. 물을 때 받는다(live.Missing).
 맞는 질문이 아니면 None을 돌려준다. 앞으로의 주가와, 어느 동네가 위험한지는 말하지 않는다.
 """
 
 import re
-from math import cos, hypot, radians
 
+import numpy as np
 import pandas as pd
 
 from .live import CENTER
@@ -14,7 +14,7 @@ from .money import _bar, _no, _table
 from .planner import PART
 from .town import CREDIT, eun, when
 
-SHEET, STOCKS = "ask/facts.json", "dashboard/stocks.json"
+SHEET, STOCKS, OPEN = "ask/facts.json", "dashboard/stocks.json", "ask/open.json"
 WAIT = "자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
 SIDO = {"전라남도": "전남광주", "광주광역시": "전남광주", "전남": "전남광주", "광주": "전남광주", "충청북도": "충북", "충청남도": "충남", "전라북도": "전북", "경상북도": "경북", "경상남도": "경남"}
 # 2026년 7월에 인천의 구가 바뀌었다. 옛 중구와 동구는 제물포구와 영종구로 섞여 나뉘어 하나로 묶는다
@@ -437,59 +437,85 @@ def density(q, town, sheet):
 EMERGENCY = r"응급실|응급\s*(?:의료|센터|병원)"
 FAR = 10  # km
 ER_ASKS = ["인천에서 응급실이 먼 동네는 어디야?", "부평구에 응급실 어디 있어?"]
+ISLE = ("옹진군", "신안군", "울릉군")  # 거의 섬으로만 된 군. 곧은 거리로는 뜻이 없어 줄 세울 때 뺀다
+SMALL = "응급실운영신고기관"  # 응급의료기관으로 지정받지 않고 응급실을 연다고 신고한 병원
 
 
 def km(a, b):
-    return hypot((a[0] - b[0]) * 111.32 * cos(radians((a[1] + b[1]) / 2)), (a[1] - b[1]) * 110.95)
+    return np.hypot((a[0] - b[0]) * 111.32 * np.cos(np.radians((a[1] + b[1]) / 2)), (a[1] - b[1]) * 110.95)
 
 
-def emergency(q, town, sheet):
-    e, c = sheet.get("응급실"), sheet.get("동")
+def dongs(town, rows, spots):
+    """동마다 사람이 모여 사는 자리(가게들의 한가운데)."""
+    bare = lambda s: re.sub(r"[^가-힣\d]", "", s)  # noqa: E731 — 가운뎃점이 자료마다 다르다
+    at = {}
+    for k, v in spots.items():
+        side, gu, dong = k.split("|")
+        side = SIDO.get(side) or SIDO.get(side[:2], side[:2])
+        at[side, "" if side == "세종" else bare(gu), bare(dong)] = v
+    t = town.t.loc[sorted(rows)]
+    t = t[t["동"].fillna("") != ""]
+    got = [at.get((r["시도"], bare(r["시군구"] or ""), bare(r["동"]))) for _, r in t.iterrows()]
+    return t.assign(경도=[g[0] if g else None for g in got], 위도=[g[1] if g else None for g in got]).dropna(subset=["경도"])
+
+
+def emergency(q, town, sheet, opened):
+    e, c = (opened or {}).get("응급실"), sheet.get("동")
     if not e or not c:
         return _no(WAIT)
     where = asked(town, q)
-    if where is None or not where or any(town.t.loc[min(w[2]), "시도"] != "인천" for w in where):
-        return _no("응급실 자료는 인천에만 있습니다. 인천의 구나 동 이름으로 물어보세요.") | {"예시": ER_ASKS}
-    name, level, rs = where[0]
-    y, m = year(e["판"])
-    bare = lambda s: re.sub(r"[^가-힣\d]", "", s)  # noqa: E731 — 가운뎃점이 자료마다 다르다
-    spot = {tuple(map(bare, k.split("|")[1:])): v for k, v in c["곳"].items() if k.startswith("인천")}
-    rows = []
-    for _, r in town.t.loc[sorted(rs)].iterrows():
-        at = spot.get((bare(r["시군구"]), bare(r["동"]))) if r["동"] else None
-        if at:
-            near = min(e["곳"], key=lambda h: km(at, h[3:]))
-            rows.append((r["시군구"], r["동"], km(at, near[3:]), near[0], int(r["인구"])))
-    if not rows:
+    if where is None:
+        return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ER_ASKS}
+    ranked = re.search(r"먼|멀|어려운|어렵|부족|없는|취약|이동|거리|얼마나\s*걸", q)
+    if not where and not ranked:
+        return _no("어느 동네의 응급실인지 알 수 없습니다. 시나 구, 동 이름을 넣어 물어보세요. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다.") | {"예시": ER_ASKS}
+    name, level, rs = where[0] if where else ("전국", "나라", frozenset(town.t.index))
+    main = [h for h in e["곳"] if h[1] != SMALL]
+    d = dongs(town, rs, c["곳"])
+    if d.empty:
         return _no("그 동네의 위치를 찾지 못했습니다. 구 이름으로 물어보세요.") | {"예시": ER_ASKS}
-    how = "동마다 가게들이 모인 한가운데에서 가장 가까운 응급실까지 지도 위의 곧은 거리로 쟀습니다. 도로나 버스로 가는 길은 이보다 멀고, 섬은 배편에 달려 있습니다. 부천이나 김포처럼 인천 밖에 있는 응급실은 넣지 못했습니다. "
-    note = f"응급실은 인천시의 {y}년 {m}월 응급의료기관 목록에 있는 {len(e['곳'])}곳입니다. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다."
-    credit = "인천광역시 응급의료기관 현황, 건강보험심사평가원 병원 목록, 소상공인시장진흥공단 상가(상권)정보"
-    rows.sort(key=lambda r: -r[2])
-    if level == "동" or not re.search(r"먼|멀|어려운|어렵|부족|없는|취약|이동|거리|가까운|얼마나\s*걸", q):
-        gu = {r[0] for r in rows}
-        inside = [h for h in e["곳"] if h[2] in gu]
+    far = km((d["경도"].to_numpy(float)[:, None], d["위도"].to_numpy(float)[:, None]), (np.array([h[4] for h in main]), np.array([h[5] for h in main])))
+    d = d.assign(거리=far.min(axis=1), 병원=[main[i][0] for i in far.argmin(axis=1)], 어디=[main[i][2] for i in far.argmin(axis=1)]).sort_values("거리", ascending=False)
+    how = "동마다 가게들이 모인 한가운데에서 가장 가까운 응급실까지 지도 위의 곧은 거리로 쟀습니다. 도로로 가는 길은 이보다 멀고, 섬은 배편에 달려 있습니다. "
+    day = pd.Timestamp(e["날"])
+    note = f"{day.year}년 {day.month}월 {day.day}일에 응급의료기관으로 올라 있는 곳만 셌습니다. "
+    call = "급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다."
+    credit = "국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가(상권)정보"
+    if level == "동" or not ranked:
+        spots = set(keys(town)[sorted(rs)])
+        gus = set(town.t.loc[sorted(rs), "시군구"].fillna("").str.split().str[0])
+        here = lambda h: h[2] in spots and (level != "시군구" or "·" not in h[2] or h[3] in gus)  # noqa: E731 — 인천의 묶은 구는 주소에 적힌 구로 다시 가른다
+        inside, minor = [h for h in main if here(h)], [h for h in e["곳"] if h[1] == SMALL and here(h)]
+        big = [h[0] for h in inside if h[1].startswith("권역응급")]
+        lines = _table(["병원", "등급", "곳"], [(h[0], h[1], h[3]) for h in inside + minor])
         if level == "동":
-            r = rows[0]
-            text = f"{name}에서 가장 가까운 응급실은 {r[3]}이고, 곧은 거리로 {r[2]:.1f}km입니다. " + how
-        elif level == "시도":
-            text = f"인천의 응급실은 {len(inside)}곳입니다. 가장 큰 권역응급의료센터는 {', '.join(h[0] for h in inside if h[1].startswith('권역'))}입니다. "
+            r = d.iloc[0]
+            text = f"{name}에서 가장 가까운 응급실은 {r['병원']}이고, 곧은 거리로 {r['거리']:.1f}km입니다. " + how
+        elif not inside:
+            r = d.iloc[-1]
+            text = f"{name} 안에는 응급의료기관이 없습니다. 가장 가까운 곳은 {show(r['어디'])}에 있는 {r['병원']}입니다. "
+        elif len(inside) > 6:
+            text = f"{name}의 응급실은 {len(inside)}곳입니다. " + (f"가장 큰 권역응급의료센터는 {', '.join(big[:8])}{' 등 ' + str(len(big)) + '곳' if len(big) > 8 else ''}입니다. " if big else "")
         else:
-            text = f"{name}에 있는 응급실은 {len(inside)}곳입니다. {', '.join(f'{h[0]}({h[1]})' for h in inside)}입니다. " if inside else f"{name} 안에는 응급실이 없습니다. 가장 가까운 곳은 {rows[0][3]}입니다. "
+            text = f"{name}에 있는 응급실은 {len(inside)}곳입니다. {', '.join(f'{h[0]}({h[1]})' for h in inside)}입니다. "
+        if minor and level != "동":
+            text += f"응급의료기관으로 지정받지 않고 응급실을 연다고 신고한 병원도 {len(minor)}곳 있습니다. "
         if re.search(r"자리|병상|빈|지금|여유|붐|기다|대기", q):
-            text = f"응급실에 지금 빈자리가 있는지는 자료에 없습니다. 119에 전화하시면 바로 갈 수 있는 응급실을 알려 줍니다. {text}"
-            note = note.split(" 급할 때는")[0]
-        return out(text + note, f"{name} 응급실", credit, _table(["병원", "등급", "구"], [(h[0], h[1], h[2]) for h in inside]), [], ER_ASKS[:1])
-    isle = [r for r in rows if r[0] == "옹진군"]
-    v = [r for r in rows if r[0] != "옹진군"] or rows
-    far = [r for r in v if r[2] >= FAR]
-    text = (f"{name}에서 {'섬인 옹진군을 빼면 ' if isle and v is not rows else ''}응급실이 가장 먼 동네는 {v[0][0]} {v[0][1]}입니다. 가장 가까운 {v[0][3]}까지 곧은 거리로 {v[0][2]:.1f}km입니다. "
-            f"그다음은 {', '.join(f'{g} {d}({k:.1f}km)' for g, d, k, *_ in v[1:4])}입니다. "
-            + (f"응급실에서 {FAR}km가 넘게 떨어진 동네는 {len(far)}곳이고, {sum(r[4] for r in far):,}명이 삽니다. " if far else f"모든 동네가 {FAR}km 안에 있습니다. "))
-    if isle and v is not rows:
-        text += "옹진군은 백령도에만 응급실이 있어, 다른 섬에서는 배나 헬기로 옮겨야 합니다. "
-    return out(text + how + note, f"{name}에서 응급실이 먼 동네", credit, _table(["동네", "가장 가까운 응급실", "거리", "주민"], [(f"{g} {d}", h, f"{k:.1f}km", f"{p:,}명") for g, d, k, h, p in rows[:30]]),
-               [_bar("가장 가까운 응급실까지의 거리", "km", [(d, round(k, 1)) for _, d, k, *_ in v[:10]])], ER_ASKS[1:])
+            text, call = f"응급실에 지금 빈자리가 있는지는 답하지 않습니다. 119에 전화하시면 바로 갈 수 있는 응급실을 알려 줍니다. {text}", ""
+        return out(text + note + call, f"{name} 응급실", credit, lines if level != "동" else [], [], ER_ASKS[:1])
+    v = d[~d["시군구"].isin(ISLE)]
+    skip = len(v) and len(v) < len(d)
+    v = v if len(v) else d
+    label = lambda r: f"{show(r['시도'] + ' ' + (r['시군구'] or '세종시')) if level == '나라' else r['시군구']} {r['동']}".strip()  # noqa: E731
+    away = v[v["거리"] >= FAR]
+    first = v.iloc[0]
+    text = (f"{name}에서 {'섬으로 된 군을 빼면 ' if skip else ''}응급실이 가장 먼 동네는 {label(first)}입니다. 가장 가까운 {first['병원']}까지 곧은 거리로 {first['거리']:.1f}km입니다. "
+            + (f"그다음은 {', '.join(f'{label(r)}({k:.1f}km)' for (_, r), k in zip(v.iloc[1:4].iterrows(), v['거리'].iloc[1:4]))}입니다. " if len(v) > 1 else "")
+            + (f"응급실에서 {FAR}km가 넘게 떨어진 동네는 {len(away):,}곳이고, {int(away['인구'].sum()):,}명이 삽니다. " if len(away) else f"모든 동네가 {FAR}km 안에 있습니다. "))
+    if skip:
+        text += f"{', '.join(sorted(set(d['시군구']) & set(ISLE)))}은 배나 헬기로 옮겨야 하는 섬이 많아 순위에서 뺐습니다. "
+    return out(text + how + note, f"{name}에서 응급실이 먼 동네", credit, _table(["동네", "가장 가까운 응급실", "거리", "주민"], [(label(r), r["병원"], f"{r['거리']:.1f}km", f"{int(r['인구']):,}명") for _, r in v.head(30).iterrows()]),
+               [_bar("가장 가까운 응급실까지의 거리", "km", [(r["동"], round(float(r["거리"]), 1)) for _, r in v.head(10).iterrows()])], ER_ASKS[1:])
 
 
 # ── 전기차 ──
@@ -558,18 +584,69 @@ def cars(q, town, sheet, files):
 
 # ── 환율 ──
 
-WON = r"환율|달러(?:가|는)?\s*\d[\d,]*\s*원|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:값|가격|얼마|시세|환전)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
-WON_CREDIT = "한국무역보험공사 시장평균환율(공공데이터포털)"
+WON = r"환율|(?<![가-힣])(?:엔화|유로화?|위안화?)(?=[\s은는이가값환]|$)|(?<![가-힣])엔(?:이|은)?\s*(?:값|얼마|시세|환전)|달러(?:가|는)?\s*\d[\d,]*\s*원|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:값|가격|얼마|시세|환전)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
+WON_CREDIT, EXIM_CREDIT = "한국무역보험공사 시장평균환율(공공데이터포털)", "한국수출입은행 환율정보(매매기준율)"
+COINS = [(r"엔화|(?<![가-힣])엔(?![가-힣]*[지진터트])|일본\s*(?:돈|환율)|JPY", "엔", 100), (r"유로|EUR", "유로", 1), (r"위안|중국\s*(?:돈|환율)|CNY|CNH", "위안", 1), (r"", "달러", 1)]
+OTHER = r"파운드|프랑|바트|페소|루피|루블|동화|홍콩|대만|캐나다|호주|싱가포르|베트남|태국|영국"
 
 
-def won(q, sheet, market, today):
-    if not sheet.get("환율"):
-        return _no(WAIT)
-    s = pd.Series(sheet["환율"]["달"])
+def won_months(d, coin, more=None):
+    """달마다 마지막 날의 값. 이번 달은 지금까지의 마지막 날. more는 아직 못 받은 달에 쓸 값(달러만, 출처가 달라도 같은 값이다).
+    사이에 빈 달이 있으면 그 뒤만 쓴다."""
+    s = (more or {}) | {k: v[coin] for k, v in d["달"].items() if coin in v}
+    if d.get("날"):
+        day = max(d["날"])
+        s[day[:7]] = d["날"][day][coin]
+    s = pd.Series(s).sort_index()
     s.index = pd.PeriodIndex(s.index, freq="M")
+    gap = [k for k in s.index[1:] if k - 1 not in s.index]
+    return s[gap[-1]:] if gap else s
+
+
+def won_now(q, days, s, coin, unit, today):
+    """「오늘 환율 얼마야?」. 최근 날마다의 값(쉬는 날은 없다)."""
+    d = pd.Series({pd.Timestamp(k): v[coin] for k, v in days.items() if coin in v}).sort_index()
+    t, x = d.index[-1], d.iloc[-1]
+    if m := re.search(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", q):
+        hit = [k for k in d.index if (k.month, k.day) == (int(m[1]), int(m[2]))]
+        if not hit:
+            return _no(f"날마다의 환율은 {d.index[0].month}월 {d.index[0].day}일부터 {t.month}월 {t.day}일까지 있고, 토요일과 일요일, 공휴일에는 값이 없습니다. 그 앞은 달마다 마지막 날의 값으로 답할 수 있습니다.") | {"예시": ["오늘 환율 얼마야?", f"{today.year - 1}년 환율은 어땠어?"]}
+        t, x = hit[-1], d[hit[-1]]
+    n = f"{unit}{coin}" if unit > 1 else f"1{coin}"
+    front = "" if t.date() == pd.Timestamp(today).date() or m else f"{'오늘 값은 아직 나오지 않아 ' if re.search('오늘|지금|현재', q) and pd.Timestamp(today).weekday() < 5 else ''}가장 최근인 {t.month}월 {t.day}일 값으로 답합니다. "
+    text = f"{t.month}월 {t.day}일 환율은 {n}에 {x:,.1f}원입니다. "
+    gap = lambda y: f"{abs(x - y):,.1f}원 {'올랐습니다' if x > y else '내렸습니다'}" if abs(x - y) >= .05 else "그대로입니다"  # noqa: E731
+    before = d[:t].iloc[:-1]
+    if len(before):
+        text += f"바로 앞 날({before.index[-1].month}월 {before.index[-1].day}일)보다 {gap(before.iloc[-1])}. ".replace("보다 그대로", "과 비교하면 그대로")
+    year = [p for p in s.index if p.year == t.year - 1 and p.month == 12]
+    if year:
+        text += f"지난해 마지막 날({s[year[0]]:,.1f}원)보다는 {gap(s[year[0]])}. "
+    if re.search(r"사도|살까|팔까|환전\S*\s*(?:할까|해도|언제)", q):
+        text += "앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. "
+    line = {"꼴": "선", "제목": f"최근 {coin} 환율({n})", "단위": "원", "x": [str(k.date()) for k in d.index], "값": [{"이름": coin, "y": [float(v) for v in d]}]}
+    return out(front + text + "은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다.", f"{t.month}월 {t.day}일 {coin} 환율", EXIM_CREDIT, _table(["날", n], [(f"{k.month}월 {k.day}일", f"{v:,.1f}원") for k, v in d[::-1].items()]), [line], [f"{today.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"])
+
+
+def won(q, sheet, market, today, fresh=None):
+    """fresh는 ask/open.json의 「환율」(한국수출입은행, 날마다). 없으면 2025년까지의 달러 값(sheet)으로만 답한다."""
+    if re.search(OTHER, q):
+        return _no("환율은 달러와 엔, 유로, 위안만 있습니다.") | {"예시": ["오늘 환율 얼마야?", "엔화 환율은?"]}
+    coin, unit = next((n, u) for pat, n, u in COINS if re.search(pat, q) or not pat) if not re.search(r"코스피|코스닥|증시", q) else ("달러", 1)
+    more = (sheet.get("환율") or {}).get("달") if coin == "달러" else None
+    if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로|전망|예측|[을를오내릴]까|\d[\d,]{2,}\s*원", q) and (re.search(r"지금|오늘|현재|어제|\d\s*일(?![가-힣])", q) or not re.search(r"년|월|올해|요즘|최근|언제|때|제일|가장|최고|최저|[랐렸올내]|추이|추세|변화|흐름|높|낮|비[싸쌌]", q)):
+        return won_now(q, fresh["날"], won_months(fresh, coin, more), coin, unit, today)
+    if not fresh and coin != "달러":
+        return _no("환율은 원/달러만 있습니다.") | {"예시": ["2025년 환율은 어땠어?"]}
+    if not fresh and not sheet.get("환율"):
+        return _no(WAIT)
+    s = won_months(fresh, coin, more) if fresh else won_months({"달": {}}, coin, more)
+    credit = EXIM_CREDIT if fresh else WON_CREDIT
+    n1, pair = (f"{unit}{coin}" if unit > 1 else f"1{coin}"), f"원/{coin}"
     last = s.index[-1]
-    end = f"환율은 {last.year}년 {last.month}월까지만 있습니다. "
-    line = {"꼴": "선", "제목": "달마다 마지막 날의 원/달러 환율", "단위": "원", "x": [f"{m}-01" for m in s.index], "값": [{"이름": "원/달러", "y": [float(x) for x in s]}]}
+    till = pd.Timestamp(max(fresh["날"])) if fresh else None
+    end = f"마지막 값은 {till.year}년 {till.month}월 {till.day}일 것입니다. " if fresh else f"환율은 {last.year}년 {last.month}월까지만 있습니다. "
+    line = {"꼴": "선", "제목": f"달마다 마지막 날의 {pair} 환율", "단위": "원", "x": [f"{m}-01" for m in s.index], "값": [{"이름": pair, "y": [float(x) for x in s]}]}
     if re.search(r"코스피|코스닥|증시|주가|주식", q):
         name = "코스닥" if "코스닥" in q else "코스피"
         k = (market or {}).get("지수", {}).get(name, {}).get("달마다")
@@ -579,6 +656,9 @@ def won(q, sheet, market, today):
         k.index = pd.PeriodIndex(k.index, freq="M")
         if pd.Timestamp(today).to_period("M") == k.index[-1]:
             k = k[:-1]  # 덜 끝난 달
+        if fresh:
+            s = s[s.index < pd.Timestamp(today).to_period("M")]
+            last, end = s.index[-1], ""
         d = pd.DataFrame({"주": (k / k.shift() - 1) * 100, "돈": (s / s.shift() - 1) * 100}).loc[k.index[1]:]
         both = d.dropna()
         r = both["주"].corr(both["돈"])
@@ -593,36 +673,44 @@ def won(q, sheet, market, today):
         else:
             text += end
         text += "달마다 마지막 날의 값으로 계산했습니다."
-        return out(text, f"{name}가 급락한 달의 원/달러 환율".replace("코스닥가", "코스닥이"), f"{WON_CREDIT}, 금융위원회 지수시세정보(한국거래소)", _table(["달", name, "환율"], [(f"{t.year}년 {t.month}월", f"{x['주']:+.1f}%", f"{x['돈']:+.1f}%") for t, x in both.nsmallest(10, "주").iterrows()]), [line], [f"{name} 요즘 어때?"])
-    if re.search(r"엔화|엔\s*환율|유로|위안", q):
-        return _no("환율은 원/달러만 있습니다.") | {"예시": ["2025년 환율은 어땠어?"]}
+        return out(text, f"{name}가 급락한 달의 원/달러 환율".replace("코스닥가", "코스닥이"), f"{credit}, 금융위원회 지수시세정보(한국거래소)", _table(["달", name, "환율"], [(f"{t.year}년 {t.month}월", f"{x['주']:+.1f}%", f"{x['돈']:+.1f}%") for t, x in both.nsmallest(10, "주").iterrows()]), [line], [f"{name} 요즘 어때?"])
     y = re.search(r"(20\d\d)\s*년", q)
-    y = int(y[1]) if y else today.year - 1 if re.search(r"작년|지난해", q) else None
+    y = int(y[1]) if y else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) and "올해" not in q else today.year if fresh and re.search(r"올해|금년", q) else None
     m = re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)
     v = s[s.index.year == y] if y else s
+    if fresh and re.search(r"내일|내년|앞으로|전망|예측|[을를]까|오르겠|내리겠", q):
+        return _no("앞으로의 환율은 답하지 못합니다. 지금까지 어떻게 변했는지는 답할 수 있습니다.") | {"예시": ["오늘 환율 얼마야?", f"{today.year}년 환율은 어땠어?"]}
     if m and len(v) and not re.search(r"내일|앞으로|넘을|[을를]까|전망|예측", q):  # 「환율 1500원 넘은 적 있어?」
         n, low = int(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어", m[2]))
         hit, top = v[v < n] if low else v[v > n], v.idxmin() if low else v.idxmax()
         what, word = f"{y}년에" if y else f"{s.index[0].year}년부터 {last.year}년까지", "아래로 내려간" if low else "넘은"
         peak = f"가장 {'낮' if low else '높'}았던 때는 {top.year}년 {top.month}월({v[top]:,.1f}원)입니다. "
-        text = (f"{what} 달마다 마지막 날의 환율로 보면 1달러가 {n:,}원{'' if low else '을'} {word} 적은 " + (f"{len(hit)}번 있습니다. " + (f"처음은 {hit.index[0].year}년 {hit.index[0].month}월, 마지막은 {hit.index[-1].year}년 {hit.index[-1].month}월입니다. " if len(hit) > 1 else "") if len(hit) else "없습니다. ")
+        text = (f"{what} 달마다 마지막 날의 환율로 보면 {n1}{'이' if coin in ('엔', '위안') else '가'} {n:,}원{'' if low else '을'} {word} 적은 " + (f"{len(hit)}번 있습니다. " + (f"처음은 {hit.index[0].year}년 {hit.index[0].month}월, 마지막은 {hit.index[-1].year}년 {hit.index[-1].month}월입니다. " if len(hit) > 1 else "") if len(hit) else "없습니다. ")
                 + peak + f"달 중간의 값은 자료에 없어, 그사이에 {word} 날이 있었는지는 알 수 없습니다. {end}")
-        return out(text.strip(), f"원/달러 환율이 {n:,}원{'' if low else '을'} {word} 때", WON_CREDIT, [], [line], ["코스피가 급락했을 때 환율은 어땠어?"])
+        return out(text.strip(), f"{pair} 환율이 {n:,}원{'' if low else '을'} {word} 때", credit, [], [line], ["코스피가 급락했을 때 환율은 어땠어?"])
+    mon = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월(?!\s*\d)", q)
+    if mon and len(v):
+        t = pd.Period(year=y or (last.year if int(mon[1]) <= last.month else last.year - 1), month=int(mon[1]), freq="M")
+        if t in s.index:
+            text = f"{t.year}년 {t.month}월 {'지금까지의 ' if fresh and t == last else ''}마지막 날의 환율은 {n1}에 {s[t]:,.1f}원입니다. " + (f"한 달 앞보다 {abs(s[t] - s[t - 1]):,.1f}원 {'높' if s[t] > s[t - 1] else '낮'}습니다. " if t - 1 in s.index else "")
+            return out(text + "달마다 마지막 날의 값만 있습니다.", f"{t.year}년 {t.month}월 {pair} 환율", credit, [], [line], [f"{t.year}년 환율은 어땠어?"])
+    if fresh and y is None and re.search(r"요즘|최근", q):
+        return won_now(q, fresh["날"], s, coin, unit, today)
     if y is None and re.search(r"지금|오늘|요즘|현재|올해|내일|최근", q) or y and (y > last.year or y < s.index[0].year):
         if y is None and not re.search(r"내일", q):  # 지금 값은 없지만 마지막 값은 있다
-            return _no(f"지금 환율은 자료에 없습니다. {end}마지막 값은 {last.year}년 {last.month}월 마지막 날의 1달러에 {s.iloc[-1]:,.1f}원입니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
+            return _no(f"지금 환율은 자료에 없습니다. {end}마지막 값은 {last.year}년 {last.month}월 마지막 날의 {n1}에 {s.iloc[-1]:,.1f}원입니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
         return _no(f"{end}{'그 뒤의 환율은' if not y or y > last.year else '그해의 환율은'} 자료에 없어 답하지 못합니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
     v = s[s.index.year == y] if y else s
     what = f"{y}년" if y else f"{s.index[0].year}년부터 {last.year}년까지"
     move = v.iloc[-1] - (s[v.index[0] - 1] if v.index[0] - 1 in s.index else v.iloc[0])
-    text = (f"{what} 원/달러 환율은 {abs(move):,.0f}원 {'올랐습니다' if move > 0 else '내렸습니다'}. {'그해' if y else f'{last.year}년'} 마지막 날은 1달러에 {v.iloc[-1]:,.1f}원입니다. 달마다 마지막 날로 보면 가장 높았던 때는 {v.idxmax().year}년 {v.idxmax().month}월({v.max():,.1f}원), "
+    text = (f"{what} {pair} 환율은 {abs(move):,.0f}원 {'올랐습니다' if move > 0 else '내렸습니다'}. {f'{till.month}월 {till.day}일에는' if fresh and v.index[-1] == last else '그해 마지막 날은' if y else f'{last.year}년 마지막 날은'} {n1}에 {v.iloc[-1]:,.1f}원입니다. 달마다 마지막 날로 보면 가장 높았던 때는 {v.idxmax().year}년 {v.idxmax().month}월({v.max():,.1f}원), "
             f"가장 낮았던 때는 {v.idxmin().year}년 {v.idxmin().month}월({v.min():,.1f}원)입니다. {end}")
     if re.search(TOP + r"|최고|최저", q) and re.search(r"비[싸쌌싼]|높|최고|(?<!비)[싸쌌싼]|낮|최저", q):  # 언제였는지를 물었다
         low = bool(re.search(r"(?<!비)[싸쌌싼]|낮|최저", q))
         t, x = (v.idxmin(), v.idxmax()) if low else (v.idxmax(), v.idxmin())
-        text = (f"{what} 달러가 가장 {'쌌던' if low else '비쌌던'} 때는 {t.year}년 {t.month}월입니다. 1달러에 {v[t]:,.1f}원이었습니다. 달마다 마지막 날의 값만 비교했습니다. "
+        text = (f"{what} {coin}{'이' if coin in ('엔', '위안') else '가'} 가장 {'쌌던' if low else '비쌌던'} 때는 {t.year}년 {t.month}월입니다. {n1}에 {v[t]:,.1f}원이었습니다. 달마다 마지막 날의 값만 비교했습니다. "
                 f"가장 {'비쌌던' if low else '쌌던'} 때는 {x.year}년 {x.month}월({v[x]:,.1f}원)입니다. {end}")
-    return out(text.strip(), f"{what} 원/달러 환율", WON_CREDIT, [], [line | {"x": [f"{m}-01" for m in v.index], "값": [{"이름": "원/달러", "y": [float(x) for x in v]}]}], ["코스피가 급락했을 때 환율은 어땠어?"])
+    return out(text.strip(), f"{what} {pair} 환율", credit, [], [line | {"x": [f"{m}-01" for m in v.index], "값": [{"이름": pair, "y": [float(x) for x in v]}]}], ["코스피가 급락했을 때 환율은 어땠어?"])
 
 
 # ── 회사마다의 주가 ──
@@ -742,13 +830,13 @@ def reply(q, data, today):
         return power_stock(data, d) if d else _no(WAIT)
     if re.search(WON, q) and not power and not home:
         s = data.live.get(SHEET)
-        return won(q, s, (data.money or {}).get("market"), today) if s else _no(WAIT)
+        return won(q, s, (data.money or {}).get("market"), today, (data.live.get(OPEN) or {}).get("환율")) if s else _no(WAIT)
     if (re.search(BIG, q) and not re.search(r"매장|지점|근처|맵|지도|몇\s*곳|전기|요금|채용|취업|면접|연봉|본사|서비스|제품|고객", q) or re.search(STOCK, q)) and not re.search(r"코스피|코스닥|증시|주가\s*지수", q) and not power and not home:
         d = data.live.get(STOCKS)
         return stock(q, d) if d else _no(WAIT) if re.search(BIG, q) else None
     if town is None or home or power or re.search(r"수요", q) or re.search(r"투자|재테크", q):
         return None
-    for pat, f in ((AIR, lambda s: air(q, town, s, today)), (CRIME, lambda s: crime(q, town, s)), (DENSE, lambda s: density(q, town, s)), (EMERGENCY, lambda s: emergency(q, town, s)), (CAR, lambda s: cars(q, town, s, data.live))):
+    for pat, f in ((AIR, lambda s: air(q, town, s, today)), (CRIME, lambda s: crime(q, town, s)), (DENSE, lambda s: density(q, town, s)), (EMERGENCY, lambda s: emergency(q, town, s, data.live.get(OPEN))), (CAR, lambda s: cars(q, town, s, data.live))):
         if re.search(pat, q) and not (pat == DENSE and re.search(SHOP, q)) and not (pat == CRIME and re.search(r"전기", q)):
             s = data.live.get(SHEET)
             return f(s) if s else _no(WAIT)

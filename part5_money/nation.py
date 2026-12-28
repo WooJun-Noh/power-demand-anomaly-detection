@@ -34,29 +34,29 @@ def asset(code):
     return f"{code}.tar"  # 릴리스 파일 이름에는 한글을 쓸 수 없어 시도 코드로 적는다
 
 
-def down(code, store):
+def down(code, store, tag=TAG):
     """릴리스에서 묶음을 받아 푼다. 아직 없으면 빈 폴더로 시작하고, 받기에 실패하면 멈춘다(빈 것으로 덮어쓰지 않게)."""
     shutil.rmtree(store, ignore_errors=True)
     store.mkdir(parents=True)
-    names = gh("release", "view", TAG, "--json", "assets", "--jq", ".assets[].name")
+    names = gh("release", "view", tag, "--json", "assets", "--jq", ".assets[].name")
     if names.returncode:
         raise RuntimeError(f"릴리스를 읽지 못함: {names.stderr[:200]}")
     if asset(code) not in names.stdout.split():
         return
-    got = gh("release", "download", TAG, "--pattern", asset(code), "--dir", str(store.parent), "--clobber")
+    got = gh("release", "download", tag, "--pattern", asset(code), "--dir", str(store.parent), "--clobber")
     if got.returncode:
         raise RuntimeError(f"{asset(code)} 받기 실패: {got.stderr[:200]}")
     with tarfile.open(store.parent / asset(code)) as t:
         t.extractall(store, filter="data")
 
 
-def up(code, store):
+def up(code, store, tag=TAG):
     path = store.parent / asset(code)
     with tarfile.open(path, "w") as t:
         for f in sorted(store.rglob("*")):
             if f.is_file():
                 t.add(f, f.relative_to(store))
-    put = gh("release", "upload", TAG, str(path), "--clobber")
+    put = gh("release", "upload", tag, str(path), "--clobber")
     if put.returncode:
         raise RuntimeError(f"{asset(code)} 올리기 실패: {put.stderr[:200]}")
 
