@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from analyst.ask import data, web
-from part4_forecast import spots_sky
+from part4_forecast import sky_mix, spots_sky
 from tests.test_ask_page import TODAY, full
 
 
@@ -43,6 +43,42 @@ class SkyTest(unittest.TestCase):
             self.assertTrue((t["최저"] <= t["최고"]).all() and (t["적게"] <= t["많게"]).all() and t["비"].between(0, 100).all())
             self.assertTrue((t["비"] >= t[spots_sky.PARTS].max(axis=1) - 1e-9).all())
         self.assertGreater(wet.loc[days[6], "최고폭"].mean(), wet.loc[days[0], "최고폭"].mean())
+
+    def test_mix_with_two_other_forecasts(self):
+        """세 예보가 모두 비를 말하면 확률이 높고, 더 따뜻한 예보를 섞으면 기온이 그쪽으로 간다."""
+        days = pd.date_range("2026-12-27", periods=7)
+        first = spots_sky.look(grid(7))
+        plain = spots_sky.predict(first, list(range(1, 8)), days, spots_sky.load_fit())
+
+        def other(temp, mm):
+            x = np.full((7, 14, len(spots_sky.GRID)), temp)
+            x[:, 10:] = mm / 4
+            return sky_mix.look(x)
+        run = lambda temp, mm: sky_mix.mix(plain, first, {k: other(temp, mm) for k in sky_mix.SOURCES}, days, sky_mix.load_fit())  # noqa: E731
+        same, warm, wet = run(5.0, 0.0), run(8.0, 0.0), run(5.0, 16.0)
+        for t in (same, warm, wet):
+            self.assertEqual(list(t), spots_sky.COLUMNS)
+            self.assertFalse(t.isna().any().any())
+            self.assertTrue((t["최저"] <= t["최고"]).all() and (t["비"] >= t[spots_sky.PARTS].max(axis=1)).all())
+        self.assertAlmostEqual((warm["최고"] - same["최고"]).mean(), 2, delta=.6)  # 셋 가운데 둘이 3도씩 높다
+        self.assertGreater(wet["비"].mean(), same["비"].mean() + 20)
+        self.assertGreater(same.loc[days[6], "최고폭"].mean(), same.loc[days[0], "최고폭"].mean())
+
+    def test_rain_amounts_of_the_average_forecast(self):
+        """미국 평균 예보의 강수는 시각에 따라 지난 세 시간 또는 여섯 시간의 양이다. 한 시간에 1mm씩 오면 여섯 시간에 6mm가 돼야 한다."""
+        import types
+        from unittest import mock
+        keys = [":TMP:2 m", ":TMAX:2 m", ":TMIN:2 m", ":APCP:", "끝"]
+
+        def get(url, start=None, end=None):
+            h = int(url.split(".f")[1][:3])
+            return "\n".join(f"{i}:{i}:d{k}" for i, k in enumerate(keys)).encode() if url.endswith("idx") else (h, start)
+        read = lambda m: np.full(3, (6.0 if m[0] % 6 == 0 else 3.0) if m[1] == 3 else 273.15 + m[1])  # noqa: E731
+        with mock.patch.dict("sys.modules", fetch_gfs=types.SimpleNamespace(get=get)), mock.patch.object(sky_mix, "read", read):
+            x = sky_mix.gefs(pd.Timestamp("2026-12-27"), 2)
+        self.assertEqual(x.shape, (14, 3))
+        self.assertTrue(np.allclose(x[10:], 6))
+        self.assertTrue(np.allclose(x[8], 1) and np.allclose(x[9], 0))
 
     def test_reads_only_the_newest(self):
         with tempfile.TemporaryDirectory() as tmp:
