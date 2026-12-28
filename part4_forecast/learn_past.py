@@ -1,9 +1,10 @@
-"""지난 넉 달의 수요를 방법마다 다시 예측해 learn_demand.csv에 둔다. 비교할 날이 쌓이기를 석 달 기다리지 않으려는 것이다.
+"""지난 넉 달의 수요와 가격을 방법마다 다시 예측해 learn_demand.csv · learn_price.csv에 둔다. 비교할 날이 쌓이기를 석 달 기다리지 않으려는 것이다.
 
 2026년 수요를 뒤늦게 채운 뒤(history/kpx_2026.csv) 한 번 만들었다. 날마다 그날보다 앞선 자료만 쓴다. 다만 매일이 아니라
 한 주에 한 번 다시 배운다(매일 배우면 한 시간쯤 걸림). 「새로 배우지 않기」는 멈춘 날(FROZEN)보다 앞이라 비교할 것이 없어 뺀다.
 
-    OMP_NUM_THREADS=1 python part4_forecast/learn_past.py --store store    # 약 10분
+    OMP_NUM_THREADS=1 python part4_forecast/learn_past.py --store store                # 수요, 약 15분
+    OMP_NUM_THREADS=1 python part4_forecast/learn_past.py --store store --what 가격    # 약 5분
 
 이 넉 달은 방법을 고르는 데 썼으므로, 앞으로 예측을 시험하는 기간으로 쓰면 안 된다.
 """
@@ -20,11 +21,15 @@ sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).resolve().parents
 
 import learn_ways  # noqa: E402
 import live  # noqa: E402
+import price  # noqa: E402
+import price_live  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
 FIRST, END = pd.Timestamp("2026-08-29"), pd.Timestamp("2026-12-26")  # 120일(learn.WINDOW)
 WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오차
 PATH = Path(__file__).with_name("learn_demand.csv")
+PRICE_FIRST, PRICE_END = pd.Timestamp("2026-08-30"), pd.Timestamp("2026-12-27")  # 120일
+PRICE_PATH = Path(__file__).with_name("learn_price.csv")
 
 
 def job(args) -> pd.Series:
@@ -36,10 +41,40 @@ def job(args) -> pd.Series:
     return learn_ways._demand_part((kind, past, today))
 
 
+def price_job(args) -> pd.DataFrame:
+    t, days = args
+    from threadpoolctl import threadpool_limits
+    when = t.index.get_level_values("날짜")
+    known = t[when <= days[-1]]
+    with threadpool_limits(1):
+        # 첫날 앞의 자료로 한 번 배워 한 주를 낸다. 고치는 방법은 날마다 달라 뒤에서 따로 만든다
+        return learn_ways.price_rows(known, days, [w for w in learn_ways.PRICE if w not in (learn_ways.LAST, learn_ways.STALE)])
+
+
+def prices(root: Path) -> None:
+    days = pd.date_range(PRICE_FIRST - pd.Timedelta(days=WARM), PRICE_END)
+    recent = collected.load_smp(root)["SMP"].dropna()
+    p, gfs = price_live.known(root, recent, PRICE_END)
+    t = price.make_table(p, gfs, None)
+    weeks = [days[i:i + 7] for i in range(0, len(days), 7)]
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        out = pd.concat(pool.map(price_job, [(t, w) for w in weeks]))
+    real = recent.reindex(out.index)
+    base = out[learn_ways.PRICE[0]]
+    miss = (real.groupby(real.index.normalize()).sum() / base.groupby(base.index.normalize()).sum() - 1).to_frame("하루")
+    out[learn_ways.LAST] = base * (1 + out.index.normalize().map({d: learn_ways.level(miss[miss.index < d]) for d in days}))
+    out = out[PRICE_FIRST:]
+    out.round(2).to_csv(PRICE_PATH, index_label="시각", encoding="utf-8")
+    print(out.sub(real, axis=0).abs().mean().round(2).to_string())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, required=True, help="data 브랜치를 연 폴더")
+    ap.add_argument("--what", choices=["수요", "가격"], default="수요")
     args = ap.parse_args()
+    if args.what == "가격":
+        return prices(args.store)
     x, gfs = live.known(collected.load_demand(args.store), args.store / "forecast" / "gfs.csv")
     days = pd.date_range(FIRST - pd.Timedelta(days=WARM), END)
     weeks = [days[i:i + 7] for i in range(0, len(days), 7)]

@@ -104,21 +104,25 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     return pd.DataFrame({w: make[w]() for w in ways})
 
 
-def begin_demand(folder: Path) -> None:
-    """다시 계산해 둔 지난 넉 달의 예측(learn_past.py)을 한 번 넣는다. 그날 미리 내 둔 예측이 있으면 그것을 그대로 둔다."""
+def begin(folder: Path, first: str, past: Path) -> None:
+    """다시 계산해 둔 지난 넉 달의 예측(learn_past.py)을 한 번 넣고, 시작 방법을 정한다. 그날 미리 내 둔 예측이 있으면 그것을 그대로 둔다."""
     import learn
-    state = learn.load_state(folder, DEMAND_FIRST)
+    state = learn.load_state(folder, first)
     if state.get("되짚음"):
         return
-    past = pd.read_csv(Path(__file__).with_name("learn_demand.csv"), index_col="시각", parse_dates=True)
+    past = pd.read_csv(past, index_col="시각", parse_dates=True)
     folder.mkdir(parents=True, exist_ok=True)
     for day, t in past.groupby(past.index.normalize()):
         path = folder / f"{day:%Y-%m-%d}.csv"
         if not path.exists():
             t.to_csv(path, index_label="시각", encoding="utf-8")
-    if not state["기록"]:  # 아직 스스로 바꾼 적이 없으면 시작 방법을 새로 고른 것으로 한다(12월 28일까지는 LAST)
-        state["지금"] = DEMAND_FIRST
+    if not state["기록"]:  # 아직 스스로 바꾼 적이 없으면 시작 방법을 새로 고른 것으로 한다
+        state["지금"] = first
     learn.save_state(folder, state | {"되짚음": f"{past.index[-1]:%Y-%m-%d}"})
+
+
+def begin_demand(folder: Path) -> None:
+    begin(folder, DEMAND_FIRST, Path(__file__).with_name("learn_demand.csv"))
 
 
 # ---------- 가격 ----------
@@ -129,25 +133,26 @@ PRICE_FIRST = FLOW  # 2026-12-30 가격부터. 그 전은 기본 모델
 
 
 def begin_price(folder: Path) -> None:
-    """아직 스스로 바꾼 적이 없으면 새로 고른 시작 방법을 쓴다."""
-    import learn
-    state = learn.load_state(folder, PRICE_FIRST)
-    if not state["기록"]:
-        learn.save_state(folder, state | {"지금": PRICE_FIRST})
+    begin(folder, PRICE_FIRST, Path(__file__).with_name("learn_price.csv"))
 
 
 def price(table: pd.DataFrame, day: pd.Timestamp, ways: list, errors: pd.DataFrame) -> pd.DataFrame:
     """price.make_table()의 표로 day의 24시간 가격을 방법마다 예측한다(원/kWh)."""
+    return price_rows(table, pd.DatetimeIndex([day]), ways, errors)
+
+
+def price_rows(table: pd.DataFrame, days: pd.DatetimeIndex, ways: list, errors: pd.DataFrame | None = None) -> pd.DataFrame:
+    """days[0]보다 앞선 자료로 한 번 배워 days를 모두 예측한다."""
     import price as p
-    when = table.index.get_level_values("날짜")
-    hints, rows = p.hints_of(table), table[when == day]
+    when, day = table.index.get_level_values("날짜"), days[0]
+    hints, rows = p.hints_of(table), table[when.isin(days)]
     fit = lambda a, b: p.fit_predict(table[(when >= a) & (when < b)], rows, hints)  # noqa: E731
     base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE, FLOW} else None
     make = {"기본 모델": lambda: base, "기본 모델과 기준값 평균": lambda: (base + rows[p.BASE]) / 2,
             "최근 1년만 배우기": lambda: fit(day - pd.DateOffset(years=1), day), STALE: lambda: fit(pd.Timestamp(p.START), min(day, FROZEN)),
             LAST: lambda: base * (1 + level(errors)),
             FLOW: lambda: p.fit_predict(table[(when >= p.START) & (when < day)], rows, p.hints_of(table, flow=True), rounds=700, rate=0.025)}
-    return pd.DataFrame({w: make[w]() for w in ways}).set_axis(pd.date_range(day, periods=24, freq="h", name="시각"))
+    return pd.DataFrame({w: make[w]() for w in ways}).set_axis(pd.DatetimeIndex([d + pd.Timedelta(hours=int(h)) for d, h in rows.index], name="시각"))
 
 
 # ---------- 지점별 기온 ----------
