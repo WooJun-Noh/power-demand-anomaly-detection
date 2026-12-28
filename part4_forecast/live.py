@@ -4,7 +4,7 @@
 날마다 새 자료까지 넣어 처음부터 다시 학습하고, 어느 방법으로 학습할지는 learn.py가 지난 점수로 고른다.
 data 브랜치의 forecast/ 에 남긴다.
 - <날짜>.csv: 시간별 예측과 열에 아홉이 들어올 범위(error_range.py). 한 번 만들면 고치지 않는다
-- gfs.csv: 그동안 받은 예보
+- gfs.csv · gfs_more.csv: 그동안 받은 예보. 뒤엣것은 습도와 세 시간마다의 햇빛(sun_hints.py)
 - scores.csv · README.md: 채점표. 전력거래소가 낸 예측수요(육지 + 제주)도 나란히 잰다
 
     python part4_forecast/live.py --store store [--date 2026-12-25]
@@ -23,6 +23,7 @@ import error_range  # noqa: E402
 import holiday_hints  # noqa: E402
 import learn  # noqa: E402
 import learn_ways  # noqa: E402
+import sun_hints  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
@@ -54,7 +55,8 @@ def known(recent: pd.Series, new_gfs: Path) -> tuple:
     gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in years + [new_gfs]])
     gfs = gfs[~gfs.index.duplicated(keep="last")].sort_index()  # 연말에는 연간 파일과 그동안 받은 것이 겹친다
     past = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")])
-    return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D")
+    more = sun_hints.load(Path(new_gfs).with_name("gfs_more.csv"))
+    return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D").join(more)
 
 
 def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
@@ -64,11 +66,16 @@ def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
     table = train.make_table(x, None, gfs, drop=False)
     table["연중 며칠째"] = table.index.dayofyear
     table = holiday_hints.add(table, x)
+    base = list(table)
+    if set(sun_hints.COLUMNS) <= set(gfs):
+        more = sun_hints.hints(table.index, gfs)
+        if more[day:].notna().all(axis=None):  # 오늘 것을 못 받았으면 이 힌트를 쓰는 방법을 뺀다
+            table = table.join(more)
     today = table.loc[day:]
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
-    return table[:day - pd.Timedelta(hours=1)].dropna(), today
+    return table[:day - pd.Timedelta(hours=1)].dropna(subset=base), today
 
 
 def predict(past: pd.DataFrame, today: pd.DataFrame, way: str = learn_ways.DEMAND[0], errors=None) -> pd.DataFrame:
@@ -131,11 +138,13 @@ def main():
     if not path.exists():
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         fetch_gfs.main(recent.index[0].normalize(), day, out / "gfs.csv")
+        sun_hints.fetch(recent.index[0].normalize(), day, out / "gfs_more.csv")
         x, gfs = known(recent, out / "gfs.csv")
         learn_ways.begin_demand(ways)
         way = learn.turn(ways, x, MIN_SCORED, day, learn_ways.DEMAND_FIRST)  # 다시 계산해 넣은 지난 넉 달도 채점하도록 연간 파일까지 이은 x로 잰다
         made = f"{pd.Timestamp.now('Asia/Seoul'):%Y-%m-%d %H:%M}"
         past, today = rows(x, gfs, day)
+        way = learn_ways.possible(today, way)
         predict(past, today, way, learn_ways.demand_errors(ways, day, x)).assign(**{"만든 시각": made}).to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name} · {way}")
     s = score(out, recent, collected.load_smp(args.store)["예측수요"])

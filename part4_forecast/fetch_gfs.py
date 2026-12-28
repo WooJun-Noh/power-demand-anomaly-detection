@@ -100,16 +100,17 @@ def later(run, days=range(2, 8)) -> dict:
     return out
 
 
-def main(first, last, path):
+def main(first, last, path, one=None, columns=None):
+    one, columns = one or one_day, columns or COLUMNS
     path = Path(path)
-    old = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["날짜"] + COLUMNS)
+    old = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["날짜"] + columns)
     days = [d for d in pd.date_range(first, last) if f"{d:%Y-%m-%d}" not in set(old["날짜"])]
     for k in range(0, len(days), 32):  # 32일마다 저장
         with ThreadPoolExecutor(16) as ex:
-            rows = [r for r in ex.map(one_day, days[k:k + 32]) if r]
+            rows = [r for r in ex.map(one, days[k:k + 32]) if r]
         if rows:
             new = pd.DataFrame(rows)
-            old = (new if old.empty else pd.concat([old, new])).sort_values("날짜")[["날짜"] + COLUMNS]
+            old = (new if old.empty else pd.concat([old, new])).sort_values("날짜")[["날짜"] + columns]
             old.to_csv(path, index=False)
         print(f"{min(k + 32, len(days))}/{len(days)}일", flush=True)
 

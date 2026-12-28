@@ -149,6 +149,41 @@ class Learn(unittest.TestCase):
             out = learn_ways.demand(t, t, [learn_ways.NET_MIX], errors)
         self.assertEqual(sorted(asked), ["신경망", "신경망(추위 · 더위)"])
         self.assertTrue(np.allclose(out[learn_ways.NET_MIX], 110 * 1.05))
+        asked.clear()
+        with mock.patch.object(learn_ways, "ProcessPoolExecutor", Pool):
+            out = learn_ways.demand(t, t, [learn_ways.SUN_LAST], {learn_ways.SUN_LAST: errors[learn_ways.NET_MIX]})
+        self.assertEqual(sorted(asked), sorted(learn_ways.SUN_NETS))
+        self.assertTrue(np.allclose(out[learn_ways.SUN_LAST], 120 * 1.05))
+        self.assertEqual(learn_ways.possible(t, learn_ways.SUN_LAST), learn_ways.NET_MIX)  # 햇빛 예보를 못 받은 날
+
+    def test_new_way_is_added_to_days_already_made(self):
+        """되짚은 예측을 넣을 때, 그날 미리 내 둔 값은 그대로 두고 없던 방법의 칸만 더한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            day = pd.read_csv(Path(learn_ways.__file__).with_name("learn_demand.csv"), index_col="시각", parse_dates=True).index[-1].normalize()
+            pd.DataFrame({learn_ways.NET: 1}, pd.date_range(day, periods=24, freq="h", name="시각")).to_csv(folder / f"{day:%Y-%m-%d}.csv")
+            learn.save_state(folder, learn.start(learn_ways.NET_MIX) | {"되짚음": "2026-12-26"})
+            learn_ways.begin_demand(folder)
+            got = pd.read_csv(folder / f"{day:%Y-%m-%d}.csv", index_col=0)
+            self.assertTrue((got[learn_ways.NET] == 1).all())
+            self.assertTrue((got[learn_ways.SUN_LAST] > 30000).all())
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.SUN_LAST)
+
+    def test_sun_hints(self):
+        """여섯 시간 평균을 세 시간씩으로 풀고, 그날 뒤의 예보는 보지 않는다."""
+        import sun_hints
+        days = pd.date_range("2026-06-01", periods=10)
+        g = pd.DataFrame(20.0, days, [f"기온_{h:02d}" for h in range(0, 24, 3)] + sun_hints.COLUMNS)
+        g[["햇빛_06", "햇빛_21"]], g["햇빛_12"], g["햇빛_15"] = 0.0, 600.0, 400.0  # 오전에 맑고 오후에 흐린 날
+        index = pd.date_range(days[0], periods=240, freq="h")
+        h = sun_hints.hints(index, g)
+        self.assertEqual(list(h), sun_hints.HINTS)
+        self.assertEqual(h.at[pd.Timestamp("2026-06-09 10:00"), "햇빛 시각"], 600)
+        self.assertEqual(h.at[pd.Timestamp("2026-06-09 13:00"), "햇빛 시각"], 200)
+        self.assertFalse(h["2026-06-08":].isna().any(axis=None))
+        later = g.copy()
+        later.loc["2026-06-10"] += 9
+        pd.testing.assert_frame_equal(h[:"2026-06-09"], sun_hints.hints(index, later)[:"2026-06-09"])
 
     def test_price_starts_with_new_way_unless_it_has_moved(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,8 +206,8 @@ class Learn(unittest.TestCase):
             mine.write_text("시각,두 모델 평균\n2026-12-26 00:00:00,1\n", encoding="utf-8")
             learn_ways.begin_demand(folder)
             self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW)
-            self.assertIn(",1\n", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
-            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-26")
+            self.assertIn(",1,", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
+            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-28")
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
             for f in folder.glob("20*.csv"):
                 f.unlink()
