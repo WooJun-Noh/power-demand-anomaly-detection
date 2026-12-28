@@ -138,6 +138,16 @@ class Learn(unittest.TestCase):
         self.assertEqual(sorted(asked), ["신경망", "신경망(추위 · 더위)"])
         self.assertTrue(np.allclose(out[learn_ways.NET_MIX], 110 * 1.05))
 
+    def test_price_starts_with_new_way_unless_it_has_moved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            learn.save_state(folder, learn.start(learn_ways.PRICE[0]))
+            learn_ways.begin_price(folder)
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.PRICE_FIRST)
+            learn.save_state(folder, learn.start(learn_ways.PRICE[0]) | {"기록": [{"일": "되돌림"}]})
+            learn_ways.begin_price(folder)
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.PRICE[0])  # 스스로 바꾼 것은 건드리지 않음
+
     def test_demand_starts_with_past_months(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "learn" / "수요"

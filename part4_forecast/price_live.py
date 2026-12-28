@@ -100,7 +100,8 @@ def main():
     recent = collected.load_smp(args.store)["SMP"].dropna()
     path, ways = out / f"{day:%Y-%m-%d}.csv", args.store / "learn" / "가격"
     if not path.exists():
-        way = learn.turn(ways, recent, 24, day, learn_ways.PRICE[0])
+        learn_ways.begin_price(ways)
+        way = learn.turn(ways, recent, 24, day, learn_ways.PRICE_FIRST)
         errors = learn_ways.recent_error(ways, learn_ways.PRICE[0], day, recent)
         predict(table(*known(args.store, recent, day), day), day, way, errors).assign(**{"만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(path, encoding="utf-8-sig")
         print(f"예측함: {path.name} · {way}")

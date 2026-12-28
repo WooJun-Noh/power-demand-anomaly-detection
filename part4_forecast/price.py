@@ -35,6 +35,8 @@ DEMAND_HINTS = ["그제 수요", "그제 수요 - 그 일주일 전", "지난주
 WEATHER_HINTS = ["예보 기온", "예보 하루 평균 기온", "예보 일사", "예보 일사(시간대)", "기온 - 어제 예보", "일사 - 어제 예보",
                  "기온 - 최근 7일", "일사 - 최근 7일"]
 
+FLOW_HINTS = ["어제 - 최근 7일", "그제 같은 시각", "최근 7일 흩어짐", "최근 7일 최저", "어제 한 시간 앞", "어제 한 시간 뒤"]
+
 
 def load_prices() -> pd.DataFrame:
     """날짜 × 0~23시 육지 SMP. 파일의 01H는 0~1시이므로 0시 칸이 된다."""
@@ -109,22 +111,29 @@ def make_table(p: pd.DataFrame, gfs: pd.DataFrame, demand: pd.DataFrame | None) 
     # 가격 힌트는 기준값과의 차이로 준다 — 연료비가 오르내려 처음 보는 가격대가 와도 배운 것이 통하게
     for c in list(wide)[1:7] + ["어제 평균", "최근 7일 평균", "어제 최고", "어제 최저"]:
         t[f"{c} (차이)"] = t[c] - t[BASE]
+    # 요즘 가격의 흐름. 그제 · 최저 · 앞뒤 시각은 위와 같은 까닭으로 기준값과의 차이로 준다
+    before = p.shift(1)
+    week = before.rolling(7, min_periods=5)
+    flow = [p.shift(2), week.std(), week.min(), before.shift(1, axis=1), before.shift(-1, axis=1)]
+    t[FLOW_HINTS[0]] = t["어제 같은 시각"] - t["최근 7일 같은 시각"]
+    for name, v in zip(FLOW_HINTS[1:], flow):
+        t[name] = v.to_numpy(dtype=float).ravel() - (0 if name == "최근 7일 흩어짐" else t[BASE])
     return t
 
 
-def hints_of(t, weather=True, demand=False, level=False):
-    """모델에 줄 힌트 이름. level이면 기준값과의 차이뿐 아니라 가격 자체도 준다."""
-    drop = {"가격"} | (set() if weather else set(WEATHER_HINTS)) | (set() if demand else set(DEMAND_HINTS))
+def hints_of(t, weather=True, demand=False, level=False, flow=False):
+    """모델에 줄 힌트 이름. level이면 기준값과의 차이뿐 아니라 가격 자체도, flow면 요즘 가격의 흐름도 준다."""
+    drop = {"가격"} | (set() if flow else set(FLOW_HINTS)) | (set() if weather else set(WEATHER_HINTS)) | (set() if demand else set(DEMAND_HINTS))
     raw = {c[:-5] for c in t.columns if c.endswith(" (차이)")}
     return [c for c in t.columns if c not in drop and (level or c not in raw)]
 
 
-def fit_predict(past, rows, hints, leaves=63, rounds=300, seeds=3):
+def fit_predict(past, rows, hints, leaves=63, rounds=300, seeds=3, rate=0.05):
     """기준값에서 벗어나는 폭을 배워 rows의 가격을 낸다. 가끔 튀는 가격에 끌려가지 않게 절대 오차를 줄인다."""
     past = past.dropna(subset=["가격", BASE])
     out = []
     for seed in range(seeds):
-        m = HistGradientBoostingRegressor(loss="absolute_error", max_iter=rounds, learning_rate=0.05, max_leaf_nodes=leaves,
+        m = HistGradientBoostingRegressor(loss="absolute_error", max_iter=rounds, learning_rate=rate, max_leaf_nodes=leaves,
                                           max_features=0.4, min_samples_leaf=40, early_stopping=False, random_state=seed,
                                           categorical_features=[c for c in ("요일", "휴일 종류") if c in hints])
         m.fit(past[hints], past["가격"] - past[BASE])

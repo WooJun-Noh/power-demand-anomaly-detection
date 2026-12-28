@@ -123,7 +123,17 @@ def begin_demand(folder: Path) -> None:
 
 # ---------- 가격 ----------
 
-PRICE = ["기본 모델", "기본 모델과 기준값 평균", "최근 1년만 배우기", LAST, STALE]
+FLOW = "가격 흐름까지 천천히 배우기"
+PRICE = ["기본 모델", "기본 모델과 기준값 평균", "최근 1년만 배우기", LAST, STALE, FLOW]
+PRICE_FIRST = FLOW  # 2026-12-30 가격부터. 그 전은 기본 모델
+
+
+def begin_price(folder: Path) -> None:
+    """아직 스스로 바꾼 적이 없으면 새로 고른 시작 방법을 쓴다."""
+    import learn
+    state = learn.load_state(folder, PRICE_FIRST)
+    if not state["기록"]:
+        learn.save_state(folder, state | {"지금": PRICE_FIRST})
 
 
 def price(table: pd.DataFrame, day: pd.Timestamp, ways: list, errors: pd.DataFrame) -> pd.DataFrame:
@@ -132,10 +142,11 @@ def price(table: pd.DataFrame, day: pd.Timestamp, ways: list, errors: pd.DataFra
     when = table.index.get_level_values("날짜")
     hints, rows = p.hints_of(table), table[when == day]
     fit = lambda a, b: p.fit_predict(table[(when >= a) & (when < b)], rows, hints)  # noqa: E731
-    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE} else None
+    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE, FLOW} else None
     make = {"기본 모델": lambda: base, "기본 모델과 기준값 평균": lambda: (base + rows[p.BASE]) / 2,
             "최근 1년만 배우기": lambda: fit(day - pd.DateOffset(years=1), day), STALE: lambda: fit(pd.Timestamp(p.START), min(day, FROZEN)),
-            LAST: lambda: base * (1 + level(errors))}
+            LAST: lambda: base * (1 + level(errors)),
+            FLOW: lambda: p.fit_predict(table[(when >= p.START) & (when < day)], rows, p.hints_of(table, flow=True), rounds=700, rate=0.025)}
     return pd.DataFrame({w: make[w]() for w in ways}).set_axis(pd.date_range(day, periods=24, freq="h", name="시각"))
 
 
