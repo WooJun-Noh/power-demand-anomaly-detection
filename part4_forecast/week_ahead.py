@@ -6,6 +6,9 @@
 날씨는 전날 15시에 시작한 예보를 이레 뒤까지 읽는다. 학습에는 하루 뒤 예보(analyst/history/gfs_20??.csv)를 쓴다.
 며칠 뒤 예보로 학습시키면 빗나간 예보를 보고 배우게 되어 검증에서 오히려 나빴다(이레 뒤 3.54% 대 3.25%).
 
+끝으로 요즘 빗나간 만큼을 고친다. 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
+--check는 이 고치기 전의 점수를 낸다.
+
 data 브랜치 forecast/week/ 에 남긴다.
 - <만든 날>.csv: 내일부터 엿새의 시간별 예측. 한 번 만들면 고치지 않는다
 - ../weather/<만든 날>.csv: 그때 본 내일부터 엿새의 날씨 예보(fetch_gfs의 칸). 기온 예상(outlook.py)이 읽는다
@@ -28,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import holiday_hints  # noqa: E402
+import learn_ways  # noqa: E402
 import live  # noqa: E402
 import neural  # noqa: E402
 import train  # noqa: E402
@@ -60,8 +64,8 @@ def fit_predict(job) -> pd.Series:
         return neural.both(*job)
 
 
-def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp) -> pd.DataFrame:
-    """day의 자정에 본 다음 날부터 엿새의 예측. weather는 fetch_gfs.later()의 결과."""
+def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: float = 0.0) -> pd.DataFrame:
+    """day의 자정에 본 다음 날부터 엿새의 예측. weather는 fetch_gfs.later()의 결과, more는 요즘 빗나간 비율(learn_ways.level)."""
     x = live.fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
     jobs = []
     for a in DAYS:
@@ -76,7 +80,7 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp) -
         jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(), rows))
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         out = pd.concat(pool.map(fit_predict, jobs))
-    return pd.DataFrame({"모델": out.round(0).astype(int)})
+    return pd.DataFrame({"모델": (out * (1 + more)).round(0).astype(int)})
 
 
 def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
@@ -144,8 +148,9 @@ def main():
         pd.DataFrame(weather.values(), index=[day + pd.Timedelta(days=a - 1) for a in weather]).to_csv(seen, index_label="날짜", encoding="utf-8")
     if not path.exists():
         x, gfs = live.known(recent, args.store / "forecast" / "gfs.csv")
-        predict(x, gfs, weather, day).to_csv(path, index_label="시각", encoding="utf-8-sig")
-        print(f"예측함: {path.name}")
+        more = learn_ways.level(learn_ways.demand_errors(args.store / "learn" / "수요", day, x)[learn_ways.NET_LAST])
+        predict(x, gfs, weather, day, more).to_csv(path, index_label="시각", encoding="utf-8-sig")
+        print(f"예측함: {path.name} · 요즘 빗나간 만큼 {more:+.2%}")
     s = score(folder, recent)
     if len(s):
         s.to_csv(folder / "scores.csv", index=False, encoding="utf-8-sig")
