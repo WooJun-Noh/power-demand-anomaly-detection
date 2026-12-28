@@ -172,7 +172,9 @@ def _pair(ps, q, r):
     else:
         what = "전세" if lease else "아파트값"
         text = f"지난 1년 {what} 변화는 {top[0]}가 {pct(top[col])}로 가장 높습니다. " + ", ".join(f"{x[0]}는 {pct(x[col])}" for x in rest) + "입니다. "
-        text += "1㎡ 값은 " + ", ".join(f"{x[0]} {x[2]:,}만 원" for x in (top, *rest) if x[2] is not None) + "입니다."
+        if lease and re.search(r"얼마|가격", q) and all(p.get("전세 84㎡(만원)") for _, p in ps):
+            text = "84㎡ 안팎 아파트 전세금의 중간값은 " + ", ".join(f"{name(k, p)} {eok(p['전세 84㎡(만원)'])}" for k, p in ps) + "입니다. " + text
+        text += f"{'매매가는 1㎡에' if lease else '1㎡ 값은'} " + ", ".join(f"{x[0]} {x[2]:,}만 원" for x in (top, *rest) if x[2] is not None) + "입니다."
     text = re.sub(r"(?<=동)(가|는)(?=\s)", lambda m: {"가": "이", "는": "은"}[m[1]], text)
     lines = _table(["곳", "1년", "㎡당(만 원)", "전세가율"], [(x[0], pct(x[1]), "-" if x[2] is None else f"{x[2]:,}", "-" if x[3] is None else f"{x[3]:.0f}%") for x in rows])
     return _out(text, " · ".join(x[0] for x in rows) + " 비교", lines, [_bar("1㎡ 값" if dear else f"{'전세' if lease else '아파트값'} 1년 변화", "만 원" if dear else "%", [(x[0].split()[-1], x[col]) for x in (top, *rest)])], "집")
@@ -278,10 +280,15 @@ def home(q, nation, town=None):
     """집값 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     from .left import THEN, lead, money_left  # left가 planner를, data가 이 파일을 불러와 위에서 부르면 서로 물린다
     if why := elsewhere(q, nation, town):
-        return _no(why)
+        if not (m := re.search(r"(?<![가-힣])(?:서구|동구)(?=[은는이가의에\s?]|$)", q)) or not renamed(f"{HERE} {q}", nation)[1]:
+            return _no(why)
+        a = home(f"{HERE} {q}", nation, town)  # 「서구」는 여러 도시에 있다. 자료가 있는 인천으로 답하고 밝힌다
+        return a | {"답": f"{m[0]}는 여러 도시에 있어, 집값 자료가 있는 {HERE}으로 답합니다. " + a["답"]} if a["됨"] else a
     trade = bool(re.search(BOUGHT, q))
     left = [w for w in money_left(renamed(q, nation)[0], names(nation), trade=trade) if not (w.startswith("거래") and counted(q))]
     a = _home(q, nation, left)
+    if a["됨"] and "전세금의 차이" in a["읽은 뜻"]:
+        left = [w for w in left if not re.search(r"차이|갭|비싸|싸|높|낮|배", w)]
     if a["됨"] and "월세" in a["읽은 뜻"]:
         left = [w for w in left if not re.search(r"월세|자취|원룸|오피스텔|빌라|\d*만", w)]
     if a["됨"] and re.search(r"거래 변화|에서 전세", a["읽은 뜻"]):
@@ -515,8 +522,11 @@ def _home(q, nation, left):
     where = p["구"] if kind == "구" else r["지역"]
     year = then_year(q, int(r["마지막 거래"][:4])) if len(many) < 2 and not re.search(PLACE_RANK, q) else None
     then = past(p or r, where, year, int(r["마지막 거래"][:4]) - year) if year and kind != "동" else None
+    gap = between(p or r, f"{p['구']} {p['동']}" if kind == "동" else where) if re.search(r"전세", q) and re.search(r"집값|매매|아파트\s*값", q) and re.search(GAP, q) and len(many) < 2 and not year and not re.search(PLACE_RANK, q) else None
     if then:
         a = then
+    elif gap:
+        a = gap
     elif re.search(FEWER, q) and len(many) < 2 and kind != "동":
         gu = kind != "구" and re.search(r"지역|구별|(?:어느|무슨|어떤|[은는한린른진준든난뛴])\s*구(?=[은는이가을를\s?.!]|$)", q)
         a = fewer(r, q, r["구"] if gu else inside, where, "구" if gu else "동")
@@ -597,6 +607,20 @@ def _deals(p, kind, r):
     text += "가장 많습니다." if p is ds[0] else f"{ds.index(p) + 1}번째로 많습니다. 가장 많은 곳은 {name(ds[0])}({ds[0][key]:,}건)입니다."
     return _out(text, f"{name(p)} 아파트 거래 수", _gu_table(r) if kind == "구" else _dong_table(ds),
                 [_bar(f"거래가 많은 {kind}부터, 1년 거래", "건", [(name(x).split()[-1], x[key]) for x in ds[:12]])], "집")
+
+
+GAP = r"차이|갭|얼마나\s*(?:더\s*)?(?:비싸|싸|높|낮)|몇\s*배"
+
+
+def between(p, name):
+    """「집값이 전세보다 얼마나 비싸?」. 84㎡ 안팎의 매매와 전세 중간값의 차이. 둘 중 하나라도 없으면 None."""
+    sale, lease = p.get("84㎡(만원)"), p.get("전세 84㎡(만원)")
+    if not sale or not lease:
+        return None
+    text = (f"{name}의 84㎡ 안팎 아파트는 매매가가 전세금보다 {eok(abs(sale - lease))} {'비쌉니다' if sale >= lease else '쌉니다'}. 매매 중간값은 {eok(sale)}, 전세 중간값은 {eok(lease)}입니다. "
+            + (f"같은 단지와 면적끼리 비교하면 전세금은 매매가의 {p['전세가율(%)']:.0f}%쯤입니다. " if p.get("전세가율(%)") is not None else "")
+            + "팔린 집과 전세를 놓은 집이 서로 달라, 한 집의 매매가와 전세금 차이와는 다를 수 있습니다.")
+    return _out(text, f"{name} 아파트 매매가와 전세금의 차이", [], [_bar(f"{name} 84㎡ 안팎 아파트의 중간값", "만 원", [("매매", sale), ("전세", lease)])], "집")
 
 
 def worth(p, name):

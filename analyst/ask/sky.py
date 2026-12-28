@@ -123,7 +123,7 @@ def rain(question, data, today):
     here = d[d.index.isin(stations, level=1)] if stations else d
     by = here.groupby(level=0).mean()
     if n > 1:
-        return _ok(many(by, name, when, kind, asked) + late, read, [f"내일 {name if said else '서울'} 비 와?"], 그래프=[{"꼴": "막대", "제목": f"{name} 비나 눈이 올 확률", "단위": "%",
+        return _ok((fair(by, name, when, kind) if dry and re.search(r"날|언제", question) else many(by, name, when, kind, asked)) + late, read, [f"내일 {name if said else '서울'} 비 와?"], 그래프=[{"꼴": "막대", "제목": f"{name} 비나 눈이 올 확률", "단위": "%",
                    "x": [f"{x:%m-%d}" for x in by.index], "값": [{"이름": "확률", "y": [int(round(v)) for v in by["비"]]}]}], **more)
     r = by.iloc[0]
     p = r[col]
@@ -189,6 +189,21 @@ def nation(d, said, when, col, kind, asked, where, dry=False):
     same = {odds(x) for x in cities}
     city = f"주요 도시 {len(cities)}곳의 확률은 모두 {same.pop()}입니다." if len(cities) > 2 and len(same) == 1 else "확률은 " + ", ".join(f"{k} {odds(x)}" for k, x in cities.items()) + "입니다."
     return f"{head}{few} {city} 다른 곳은 「내일 춘천 비 와?」처럼 지역을 넣어 물어보세요."
+
+
+def fair(by, name, when, kind):
+    """「비 안 오는 날」. 확률이 20%보다 낮은 날과, 그 가운데 가장 따뜻한 날."""
+    dry = by[by["비"] < 20]
+    say = lambda t: ", ".join(f"{x:%Y-%m-%d}({odds(v)})" for x, v in t["비"].items())  # noqa: E731
+    place = "" if name == "전국" else f" {name}에"
+    if len(dry):
+        head = f"{when}에{place} {ga(kind)} 오지 않을 것으로 예상하는 날은 {say(dry)}입니다."
+        head += f" 그 가운데 낮에 가장 따뜻한 날은 {dry['최고'].idxmax():%Y-%m-%d}로, 최고기온이 {dry['최고'].max():.1f}°C쯤입니다." if len(dry) > 1 else ""
+    else:
+        low = by["비"].idxmin()
+        head = f"{when}에{place} {ga(kind)} 올 확률이 가장 낮은 날은 {low:%Y-%m-%d}({odds(by.at[low, '비'])})입니다. 비 걱정이 없는 날은 보이지 않습니다."
+    head += " 전국 지점을 평균한 값이라, 사는 곳을 함께 적으면 그곳의 예상으로 답합니다." if name == "전국" else ""
+    return head + (" 먼 날일수록 잘 맞지 않습니다." if len(by) > 3 else "")
 
 
 def many(by, name, when, kind, asked):

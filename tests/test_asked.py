@@ -696,6 +696,30 @@ class AskedTest(unittest.TestCase):
             self.assertIn("거리, 걸리는 시간은 자료에 없습니다", self.answer(q)["답"])
         self.assertTrue(self.answer("1월부터 3월까지 전기 얼마나 썼어")["됨"])
 
+    def test_dry_days_are_not_the_wettest(self):
+        """「비 안 오는 날」에 비가 가장 널리 올 날을 답하지 않는다."""
+        day = date(2026, 12, 26)
+        a = self.answer("이번 주말 서울 비 안 오는 날 언제야", day)
+        self.assertRegex(a["한줄"], "오지 않을 것으로 예상하는 날은|확률이 가장 낮은 날은")
+        for q in ("아기랑 산책하기 좋은 날 언제야", "빨래하기 좋은 날 언제야", "날씨 좋은 날 언제야"):
+            a = self.answer(q, day)
+            self.assertIn("비나 눈이 올 확률이 낮은지로 답합니다", a["알림"], q)
+            self.assertNotIn("가장 널리", a["답"], q)
+
+    def test_grade_and_snow_and_minus(self):
+        want = self.answer("작년에 전기 제일 많이 쓴 날은?")["한줄"]
+        for who in ("고3인데", "초등학교 3학년인데", "중2라서"):
+            self.assertEqual(self.answer(f"{who} 작년에 전기 제일 많이 쓴 날은?")["한줄"], want, who)
+        for q in ("첫눈 언제 왔어", "눈 언제 왔어"):
+            self.assertIn("눈만 따로 잰 자료는 없어", self.answer(q)["답"])
+        self.assertIn("0원 아래로 내려간 적은 없", self.answer("도매가격 마이너스 된 적 있어?")["답"])
+
+    def test_gap_between_sale_and_lease(self):
+        nation = {"인천": NATION["인천"] | {"84㎡(만원)": 49500, "전세 84㎡(만원)": 34000}}
+        for q in ("집값이 전세보다 얼마나 비싸 인천", "인천 매매가랑 전세가 차이"):
+            a = money.reply(q, {"nation": nation})["답"]
+            self.assertTrue(a.startswith("인천의 84㎡ 안팎 아파트는 매매가가 전세금보다 1억 5,500만 원 비쌉니다"), a)
+
     def test_thirty_pyeong_is_84(self):
         nation = {"인천": NATION["인천"] | {"84㎡(만원)": 49500}}
         for q in ("송도 34평 시세", "송도 30평대 아파트 얼마"):

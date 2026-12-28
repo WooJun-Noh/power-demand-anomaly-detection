@@ -76,7 +76,15 @@ def air(days):
     out = {k: v for k, v in out.items() if len(v["해"]) == len(years)}
     if len([k for k in out if " " not in k]) < 12:
         raise ValueError("시도가 덜 나옴")
-    return {"해": years, "곳": out}
+    return {"해": years, "곳": out, "달": air_months(d.assign(곳=d["측정소코드"].map(side)), years)}
+
+
+def air_months(d, years):
+    """시도마다 해마다 열두 달의 [초미세먼지 나쁨 일수, 초미세먼지 평균]. 스무 날이 안 되는 달은 비운다."""
+    day = d.groupby(["곳", "날"])["b"].mean().dropna().reset_index()
+    g = day.assign(나쁨=day["b"] > BAD25).groupby(["곳", day["날"].str[:4], day["날"].str[4:6]]).agg(n=("b", "size"), 나쁨=("나쁨", "sum"), 평균=("b", "mean"))
+    got = {k: [int(r.나쁨), round(float(r.평균), 1)] for k, r in zip(g.index, g.itertuples()) if r.n >= 20}
+    return {k: {y: [got.get((k, y, f"{m:02d}")) for m in range(1, 13)] for y in years} for k in sorted(day["곳"].unique())}
 
 
 # ── 나머지 ──
@@ -211,7 +219,7 @@ def main(argv=None):
                 print(f"::warning::{name}: {type(err).__name__} {err}"[:300], flush=True)
         try:
             vs = [x for x in portal.versions(AIR) if re.search(r"_20\d{6}$", x[0])]
-            if old.get("미세먼지", {}).get("판") != vs[0][0]:
+            if old.get("미세먼지", {}).get("판") != vs[0][0] or "달" not in old["미세먼지"]:
                 days = []
                 for v, u in vs[:AIR_YEARS + 1]:  # 2020년은 반년씩 두 파일이다
                     file = Path(portal.download(AIR, u, Path(tmp) / "air"))
