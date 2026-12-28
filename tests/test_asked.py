@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from analyst.ask import analyses, data, live, money, past, planner, spots, sun, town, web, words
+from analyst.ask import ahead, analyses, data, live, money, past, planner, spots, sun, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -57,7 +57,7 @@ class AskedTest(unittest.TestCase):
     def test_two_places_and_lease_first(self):
         say = lambda q: money.reply(q, {"nation": NATION})["답"]  # noqa: E731
         self.assertTrue(say("부평구랑 남동구 중 어디가 더 올랐어?").startswith("지난 1년 아파트값 변화는 부평구가 +1.7%"))
-        self.assertTrue(say("송도랑 청라 어디가 더 비싸?").startswith("아파트값은 1㎡로 치면 연수구 송도동이 889만 원으로 가장 비쌉니다"))
+        self.assertTrue(say("송도랑 청라 어디가 더 비싸?").startswith("아파트값은 1㎡로 치면 연수구 송도동이 889만 원으로 더 비쌉니다"))
         self.assertTrue(say("청라 전세 얼마").startswith("서해구 청라동 아파트 전세금은"))
         self.assertTrue(say("부평구 전세 올랐어?").startswith("부평구 전세는 1년 사이 6.4% 올랐습니다"))
         self.assertIsNone(money.reply("부평구 전기 많이 썼어?", {"nation": NATION}))
@@ -554,7 +554,7 @@ class AskedTest(unittest.TestCase):
         self.assertTrue(say("부평 집값").startswith("부평구 아파트값은"))
         self.assertTrue(say("부평동 집값").startswith("부평구 부평동 아파트값은"))
         self.assertTrue(say("부평역 근처 아파트 얼마").startswith("부평역 둘레만 따로 계산한 값은 없어 부평동으로 답합니다. 부평구 부평동"))
-        self.assertTrue(say("송파랑 강남 중에 어디가 더 비싸").startswith("아파트값은 1㎡로 치면 강남구가 3,705만 원으로 가장 비쌉니다. 송파구는"))
+        self.assertTrue(say("송파랑 강남 중에 어디가 더 비싸").startswith("아파트값은 1㎡로 치면 강남구가 3,705만 원으로 더 비쌉니다. 송파구는"))
         self.assertTrue(say("송파랑 강남 어디가 더 올랐어").startswith("지난 1년 아파트값 변화는 송파구가 +11.4%"))
         self.assertTrue(say("송파랑 강남 중에 전세 어디가 싸").startswith("전세는 송파구가 더 쌉니다. 84㎡ 안팎 아파트 전세금의 중간값은 송파구 8억 원, 강남구 10억 5,000만 원"))
         self.assertIn("연수구 송도동은 889만 원", say("송도랑 강남 어디가 비싸"))
@@ -755,6 +755,56 @@ class AskedTest(unittest.TestCase):
             self.assertTrue(a.startswith("30평대는 전용면적 84㎡ 안팎으로 보고 답합니다. "), a)
             self.assertNotIn("넣지 못했습니다", a)
         self.assertIn("넣지 못했습니다", money.reply("송도 25평 아파트 얼마", {"nation": nation})["답"])
+
+    def test_same_dong_in_other_gu(self):
+        """「강남구 논현동」을 인천 논현동으로, 「강남구 신사동」을 은평구 신사동으로 답하지 않는다."""
+        n = json.loads(json.dumps(NATION))
+        dong = lambda gu, name, many: DONG | {"구": gu, "동": name, "거래": many, "㎡당(만원)": 1000, "1년(%)": 1.0, "전세가율(%)": 50}  # noqa: E731
+        n["인천"]["동"].append(dong("남동구", "논현동", 845))
+        n["서울"] = NATION["인천"] | {"지역": "서울", "구": [GU | {"구": k, "㎡당(만원)": 1000, "1년(%)": 1.0, "전세 1년(%)": 3.0, "전세가율(%)": 45} for k in ("강남구", "은평구", "관악구")],
+                                 "동": [dong("강남구", "논현동", 129), dong("은평구", "신사동", 273), dong("강남구", "신사동", 29), dong("강남구", "역삼동", 272)]}
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        for q in ("강남구 논현동 집값", "강남 논현동 집값", "서울 논현동 집값"):
+            self.assertTrue(say(q).startswith("강남구 논현동 아파트값은"), q)
+        self.assertTrue(say("강남구 신사동 집값").startswith("강남구 신사동"))
+        self.assertTrue(say("남동구 논현동 집값").startswith("남동구 논현동"))
+        self.assertTrue(say("논현동 집값").startswith("같은 이름이 서울 강남구에도 있지만, 인천 남동구로 답합니다. 남동구 논현동"))
+        self.assertTrue(say("신사동 집값").startswith("같은 이름이 서울 강남구에도 있지만, 서울 은평구로 답합니다. 은평구 신사동"))
+        self.assertIn("관악구 신사동은 최근 1년 거래가 적어", say("관악구 신사동 집값"))
+        a = say("강남구 논현동이랑 역삼동 집값 비교")
+        self.assertIn("강남구 논현동", a)
+        self.assertIn("강남구 역삼동", a)
+
+    def test_new_year_in_december_is_ahead(self):
+        """12월 말에 말하는 새해 첫날은 지난 1월 1일이 아니다."""
+        day = date(2026, 12, 28)
+        for q in ("새해에 전기 예측", "새해 첫날 전기 얼마나 쓸까", "신정에 전기 얼마나 써", "내년 첫날 전기 얼마나 쓸까"):
+            got = ahead.find(q, day)
+            self.assertEqual(got and got[:2], (date(2027, 1, 1),) * 2, q)
+        self.assertEqual(ahead.find("새해 전날 전기 예측", day)[:2], (date(2026, 12, 31),) * 2)
+        for q in ("작년 새해 첫날 전기 얼마나 썼어", "올해 신정에 전기 얼마나 썼어"):
+            self.assertIsNone(ahead.find(q, day), q)
+        self.assertIsNone(ahead.find("신정에 전기 얼마나 써", date(2026, 12, 5)))  # 아직 예측이 없는 때에는 지난 신정으로 답한다
+        self.assertIsNone(ahead.find("새해 첫날 전기 얼마나 썼어", date(2027, 1, 3)))
+
+    def test_unfinished_month_is_cut_in_both_years(self):
+        days = pd.date_range("2025-12-01", "2025-12-31").union(pd.date_range("2026-12-01", "2026-12-25"))
+        w = pd.DataFrame({"기온": [5.0 if d.year == 2026 else -20.0 if d.day > 25 else 3.0 for d in days], "일조": 6.0}, index=days)
+        a = web.reply("작년 12월이랑 올해 12월 기온 차이", replace(self.data, weather=w), TODAY)["답"]
+        self.assertIn("평균 2.0°C 낮았습니다", a)
+        self.assertIn("두 해 모두 그날까지만 비교했습니다", a)
+
+    def test_opening_a_shop_where_fewest(self):
+        """「차리려는데」가 붙어도 물은 것은 가게가 적은 동네의 순서다."""
+        for q, rest in (("미용실 차리려는데 연수구에서 미용실 제일 적은 동네", "연수구에서 미용실 제일 적은 동네"), ("카페 차리려는데 인천에서 제일 적은 동네", "인천에서 카페 제일 적은 동네"),
+                        ("연수구에서 미용실 차리려는데 제일 적은 동네", "연수구에서 미용실 제일 적은 동네")):
+            asked = []
+            topic.reply(q, self.data, TODAY, None, lambda x: asked.append(x) or {"됨": True, "답": ""})
+            self.assertEqual([" ".join(x.split()) for x in asked], [rest], q)
+
+    def test_business_and_weather(self):
+        r = topic.swap("내일 장사 잘될까 비 와?", lambda x: {"됨": True, "답": x, "알림": ""})
+        self.assertEqual(r["답"], "장사가 어떨지는 이 자료로 알 수 없어 날씨로만 답합니다. 내일 비 와?")
 
 
 def Places():

@@ -68,6 +68,7 @@
   th, td { text-align: right; }
   th:first-child, td:first-child { text-align: left; }
   .day td:first-child { white-space: normal; word-break: keep-all; }  /* 이름이 길면 줄을 바꿔 옆 칸의 숫자가 잘리지 않게 */
+  .day td.date { white-space: nowrap; }
   .span { width: 40%; min-width: 60px; padding: 8px 0 8px 8px; }
   .span svg { display: block; width: 100%; max-width: 160px; height: 14px; margin-left: auto; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -286,13 +287,12 @@ function weekCard(rows) {
   rows = rows.filter(r => dayGap(r[0]) > 0);
   if (!rows.length) return;
   const top = rows.reduce((m, r) => r[1] > m[1] ? r : m), round = v => num(Math.round(v / 100) * 100);
-  const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()];
   const lo = Math.min(...rows.map(r => r[3])), hi = Math.max(...rows.map(r => r[4])), x = v => ((v - lo) / (hi - lo) * 112 + 4).toFixed(1);
   const last = `${+rows[rows.length - 1][0].slice(5, 7)}월 ${+rows[rows.length - 1][0].slice(8)}일`;
   card({ title: "앞으로 며칠 동안의 전력 사용", big: `${dayName(top[0])}(${wd(top[0])})에 가장 많이`, line: `${last}까지 가장 많을 때가 약 ${round(top[1])}MW일 것으로 봅니다.`,
     say: `${dayName(top[0])}(${wd(top[0])}) ${top[2]}시쯤 약 ${round(top[1])}MW로 가장 많이 쓸 것으로 봅니다.`, notes: ["막대는 실제 값이 열에 아홉은 들어올 범위입니다. 먼 날일수록 잘 맞지 않습니다."],
     mini: rows.length > 1 && { 값: rows.map(r => r[1]), 점선: true }, body: `<table><thead><tr><th>날</th><th>시각</th><th>최대(MW)</th><th><span class="sr">범위</span></th></tr></thead><tbody>${rows.map(r =>
-      `<tr><td>${+r[0].slice(5, 7)}/${+r[0].slice(8)}(${wd(r[0])})</td><td>${r[2]}시</td><td>${round(r[1])}</td><td class="span"><svg viewBox="0 0 120 14" role="img" aria-label="${round(r[3])}~${round(r[4])}MW"><title>${round(r[3])}~${round(r[4])}MW</title><line x1="${x(r[3])}" x2="${x(r[4])}" y1="7" y2="7" stroke="var(--base)" stroke-width="4" stroke-linecap="round" opacity=".45"/><circle cx="${x(r[1])}" cy="7" r="4.5" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/></svg></td></tr>`).join("")}</tbody></table>` });
+      `<tr><td class="date">${short(r[0])}</td><td>${r[2]}시</td><td>${round(r[1])}</td><td class="span"><svg viewBox="0 0 120 14" role="img" aria-label="${round(r[3])}~${round(r[4])}MW"><title>${round(r[3])}~${round(r[4])}MW</title><line x1="${x(r[3])}" x2="${x(r[4])}" y1="7" y2="7" stroke="var(--base)" stroke-width="4" stroke-linecap="round" opacity=".45"/><circle cx="${x(r[1])}" cy="7" r="4.5" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/></svg></td></tr>`).join("")}</tbody></table>` });
 }
 
 function priceCards(p) {
@@ -318,7 +318,8 @@ const ended = v => Math.abs(v) < .05 ? "거의 그대로입니다" : `${num(Math
 const sign = v => v == null ? "–" : `${v > 0 ? "+" : ""}${num(v, 1)}%`;
 const ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? "이" : "가");
 const day = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
-const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()], short = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${wd(d)})`;
+const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${/^\d+\/\d+\(.\)$/.test(c) ? ' class="date"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
 function homeCards(h) {
   const gu = h.구 || [], dong = h.동 || [];
@@ -381,15 +382,17 @@ function weatherCards(w) {
     const base = ahead[0][0] === from ? ahead[0] : null, up = base && next[1] - base[1];
     card({ title: "내일 전국 평균기온 예상", big: `${num(next[1], 1)}°C`, line: base ? (Math.abs(up) < .5 ? `오늘(${num(base[1], 1)}°C)과 비슷합니다.` : `오늘(${num(base[1], 1)}°C)보다 ${num(Math.abs(up), 1)}°C ${up > 0 ? "높습니다" : "낮습니다"}.`) : "",
       notes: [`지난해 자료로 시험했을 때 내일 예상은 열에 아홉이 ${num(next[2], 1)}°C 넘게 빗나가지 않았습니다. 먼 날일수록 잘 맞지 않습니다.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
-      body: table(["날", "평균기온 예상"], ahead.map(r => [day(r[0]), `${num(r[1], 1)}°C`])) });
+      body: table(["날", "평균기온 예상"], ahead.map(r => [short(r[0]), `${num(r[1], 1)}°C`])) });
   }
-  const skies = (w.하늘 || []).find(r => r[0] > from);
+  const [skies, ...later] = (w.하늘 || []).filter(r => r[0] > from);
   if (skies) {
     const [, wet, all, city] = skies, rows = Object.entries(city), share = wet / all, pct = p => p < 5 ? "5% 아래" : p >= 95 ? "95% 이상" : `${5 * Math.round(p / 5)}%`;
     const top = [...rows].sort((a, b) => b[1][2] - a[1][2])[0], low = [...rows].sort((a, b) => a[1][0] - b[1][0])[0], high = [...rows].sort((a, b) => b[1][1] - a[1][1])[0];
+    const dry = top[1][2] < 5 && later.length;  // 내일이 모두 5% 아래면 「<5%」만 마흔 칸이 된다. 그 뒤의 날을 보인다
     card({ title: "내일 비나 눈", big: share >= .7 ? "대부분 지역에 옴" : share >= .3 ? "곳곳에 옴" : wet ? "일부 지역에만 옴" : "대부분 지역에 안 옴", line: top[1][2] < 5 ? "여덟 도시 모두 올 확률이 5%가 안 됩니다." : `여덟 도시 가운데 ${top[0]}에 올 확률이 가장 높습니다(${pct(top[1][2])}).`,
-      notes: [`${wet ? `전국 지점 ${all}곳 가운데 ${wet}곳에서 확률이 절반을 넘습니다. ` : ""}지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다. 다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.`, "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
-      body: table(["도시", "하루", "새벽", "오전", "오후", "밤"], rows.map(([n, v]) => [n, ...v.slice(2).map(p => p < 5 ? "<5%" : pct(p).replace(" 이상", "+"))])) });
+      notes: [`${wet ? `전국 지점 ${all}곳 가운데 ${wet}곳에서 확률이 절반을 넘습니다. ` : ""}지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다. 다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.`, dry ? "아래는 그 뒤의 날마다 여덟 도시 가운데 올 확률이 가장 높은 곳입니다." : "", "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
+      body: dry ? table(["날", "확률이 가장 높은 곳", "확률"], later.map(([d, , , c]) => { const [n, v] = Object.entries(c).sort((a, b) => b[1][2] - a[1][2])[0]; return [short(d), v[2] < 5 ? "–" : n, pct(v[2])]; }))
+        : table(["도시", "하루", "새벽", "오전", "오후", "밤"], rows.map(([n, v]) => [n, ...v.slice(2).map(p => p < 5 ? "<5%" : pct(p).replace(" 이상", "+"))])) });
     card({ title: "내일 최저 · 최고기온 예상", big: `${low[0]} ${num(low[1][0], 1)}°C`, line: `여덟 도시 가운데 ${ga(low[0])} 가장 춥게 시작하고, 낮에는 ${ga(high[0])} ${num(high[1][1], 1)}°C까지 올라 가장 높습니다.`,
       notes: ["다른 시와 군은 「내일 강릉 최저기온」처럼 물어보세요. 얼마나 빗나갈 수 있는지도 함께 알려 드립니다.", "출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"],
       body: table(["도시", "최저", "최고"], [...rows].sort((a, b) => a[1][0] - b[1][0]).map(([n, v]) => [n, `${num(v[0], 1)}°C`, `${num(v[1], 1)}°C`])) });
@@ -404,7 +407,7 @@ function weatherCards(w) {
   card({ title: `${dayName(d)} 전국 평균기온`, big: `${num(t, 1)}°C`, line: sun == null ? "" : `햇빛이 난 시간은 ${num(sun, 1)}시간입니다.`,
     notes: [gap == null ? "" : `작년 같은 날(${num(w.작년, 1)}°C)${Math.abs(gap) < .5 ? "과 비슷했습니다." : `보다 ${num(Math.abs(gap), 1)}°C ${gap > 0 ? "높았습니다" : "낮았습니다"}.`}`, "전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)"] });
   if (w.날.length > 1) card({ title: "최근 날씨", big: `${ga(dayName(cold[0]))} 가장 추움`, line: `평균기온 ${num(cold[1], 1)}°C. 최근 두 주 가운데 자료가 있는 ${w.날.length}일을 비교했습니다.`,
-    notes: ["하루 자료가 다 들어오지 않은 날은 뺐습니다."], body: table(["날", "평균기온", "햇빛"], [...w.날].reverse().map(r => [day(r[0]), `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}시간`])) });
+    notes: ["하루 자료가 다 들어오지 않은 날은 뺐습니다."], body: table(["날", "평균기온", "햇빛"], [...w.날].reverse().map(r => [short(r[0]), `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}시간`])) });
 }
 
 /* 분야마다 [제목, 자료가 언제 것인지, 그리기]. 자료가 없으면 null */

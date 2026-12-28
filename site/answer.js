@@ -195,7 +195,7 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
   let body = "", H, X, pick;
   if (bar) {  // 이름이 길어도 겹치지 않게 가로 막대로 그리고 값을 끝에 적는다
     const part = Math.max(...vals.map(v => (String(v).split(".")[1] || "").length));  // 5와 4.4가 섞이면 5.0으로 자릿수를 맞춘다
-    const say = v => v.toLocaleString("ko-KR", { minimumFractionDigits: part }), R = Math.max(...vals.map(v => say(v).length)) * 7.5 + 14;
+    const say = v => v.toLocaleString("ko-KR", { minimumFractionDigits: part }), more = g["말"] || [], R = Math.max(...vals.map(v => say(v).length)) * 7.5 + 14 + Math.max(0, ...more.map(t => t.length * 12 + 8));  // 말: 값 옆에 덧붙이는 짧은 말(붐비는 단계)
     const name = Math.max(58, Math.max(...g.x.map(x => x.length)) * 13 + 12), over = W - name - R < 120;  // 이름이 길어 막대가 짧아지면 이름을 막대 위에 적는다
     const row = over ? 48 : 30, L = over ? 0 : name, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
     H = n * row + 6;
@@ -203,7 +203,7 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
       const y = i * row + (over ? 23 : 5), a = at(Math.min(0, v)), b = at(Math.max(0, v));
       body += `<text x="${over ? 0 : L - 8}" y="${over ? y - 6 : y + 15}" text-anchor="${over ? "start" : "end"}" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
         + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)" class="bar" style="transform-origin:${v < 0 ? b : a}px 0"/>`
-        + `<text class="val" x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${say(v)}</text>`;
+        + `<text class="val" x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${say(v)}${more[i] ? ` · ${esc(more[i])}` : ""}</text>`;
     });
   } else {
     H = W < 560 ? 220 : 270;

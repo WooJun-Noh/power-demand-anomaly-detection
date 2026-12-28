@@ -152,7 +152,7 @@ def weather(root):
     near, wide = spots_ahead.latest(root)
     sky = spots_sky.latest(root)
     ahead = [[f"{d:%Y-%m-%d}", int((r["비"] >= 50).sum()), len(r), {c: [_num(v, 1) for v in r.loc[c, ["최저", "최고", "비", *spots_sky.PARTS]]] for c in spots.CITIES if c in r.index}]
-             for d, r in ((d, r.droplevel(0)) for d, r in sky.groupby(level=0))][:3] if len(sky) else []
+             for d, r in ((d, r.droplevel(0)) for d, r in sky.groupby(level=0))] if len(sky) else []
     return {"하늘": ahead,  # [날짜, 비 올 확률이 절반을 넘는 지점 수, 지점 수, {도시: [최저, 최고, 비 확률, 새벽 · 오전 · 오후 · 밤 확률]}]
             "지역": [[f"{d:%Y-%m-%d}", {c: [_num(near.at[d, c], 1), _num(wide.at[d, c], 1)] for c in spots.CITIES}] for d in near.index[:3]],
             "예상": [[f"{d:%Y-%m-%d}", _num(r["기온"], 1), _num(r["폭"], 1)] for d, r in t.iterrows()],
