@@ -662,6 +662,29 @@ class AskedTest(unittest.TestCase):
         self.assertIn("최저기온", a["한줄"])
 
 
+    def test_as_people_say_it(self):
+        day = date(2026, 12, 26)
+        self.assertTrue(self.answer("연말에 비 와?", day)["됨"])
+        self.assertTrue(self.answer("연말에 추워?", day)["됨"])
+        self.assertIn("2025년 12월 21일~12월 31일", self.answer("작년 연말에 전기 얼마나 썼어", day)["답"])
+        for q in ("전기 많이 쓰는 도시", "어느 동네가 전기 제일 많이 써", "전기 제일 많이쓰는 지역 어디"):
+            self.assertFalse(self.answer(q)["됨"], q)  # 전국 수요로 답하지 않는다
+            self.assertIn("어느 지역이 많이 쓰는지는 알 수 없습니다", self.answer(q)["답"])
+        want = self.answer("전기 제일 많이 쓰는 시간 언제야")["한줄"]
+        for q in ("전기 많이 쓰는 시간 언제야", "사람들이 전기 언제 제일 많이 써", "전기 언제 많이 써"):
+            self.assertEqual(self.answer(q)["한줄"], want, q)
+        self.assertIn("가장 많이 쓴 달은", self.answer("아파트 관리사무소인데 전기 많이 쓰는 달이 언제야")["한줄"])
+        self.assertIn("지금 이 시각의 날씨는 자료에 없어", self.answer("지금 밖에 추워", day)["알림"])
+
+    def test_thirty_pyeong_is_84(self):
+        nation = {"인천": NATION["인천"] | {"84㎡(만원)": 49500}}
+        for q in ("송도 34평 시세", "송도 30평대 아파트 얼마"):
+            a = money.reply(q, {"nation": nation})["답"]
+            self.assertTrue(a.startswith("30평대는 전용면적 84㎡ 안팎으로 보고 답합니다. "), a)
+            self.assertNotIn("넣지 못했습니다", a)
+        self.assertIn("넣지 못했습니다", money.reply("송도 25평 아파트 얼마", {"nation": nation})["답"])
+
+
 def Places():
     """시군구 셋만 있는 동네 자료."""
     where = [("경기도", "수원시"), ("전북특별자치도", "전주시"), ("충청남도", "천안시")]

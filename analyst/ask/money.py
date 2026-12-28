@@ -793,7 +793,7 @@ def _stock(q, m, today=None):
     if re.search(r"규칙|사고\s*팔|단타|들고|보유|타이밍|벌\s*수|벌어|수익|투자|재테크|벌", q):
         ru = {k: v for k, v in x["규칙"].items() if isinstance(v, dict)}
         hold = ru.pop("사서 들고 있기")
-        text = (f"{name}{'을' if name == '코스닥' else '를'} {ym(x['규칙']['처음'])}~{ym(x['규칙']['끝'])}에 사서 계속 들고 있었다면 한 해 평균 {pct(hold['한 해(%)'])}였습니다. 널리 알려진 매매 규칙대로 했다면 "
+        text = (f"{name}{'을' if name == '코스닥' else '를'} {ym(x['규칙']['처음'])}에 사서 {ym(x['규칙']['끝'])}까지 들고 있었다면 한 해 평균 {pct(hold['한 해(%)'])}였습니다. 널리 알려진 매매 규칙대로 했다면 "
                 + ", ".join(f"「{k}」 {pct(v['한 해(%)'])}" for k, v in ru.items())
                 + "였습니다(배당은 빼고, 거래 비용은 0.25%씩). 몇 해 치뿐인 짧은 기록이라 이것만으로 어느 쪽이 낫다고 할 수 없습니다. "
                 "미국의 1926~2026년 기록에서는 세 규칙 모두 계속 들고 있는 것보다 적게 벌었습니다.")
@@ -830,7 +830,19 @@ def _stock(q, m, today=None):
                 [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
 
 
+PYEONG = r"(?<!\d)3[0-5]\s*평(?:대|형|짜리)?(?:의|은|는)?|국민\s*평(?:수|형)|국평(?:은|는)?"  # 분양 면적 30평대는 전용면적 84㎡ 안팎이다
+
+
 def reply(question, money, today=None, town=None):
+    """집값 · 주식 질문이면 답, 아니면 None. 30평대는 84㎡ 안팎의 값으로 답하고 밝힌다."""
+    if re.search(PYEONG, question):
+        r = answer(re.sub(PYEONG, " " if re.search(HOME, question) else " 아파트 ", question), money, today, town)
+        if r and r["됨"] and "84㎡ 안팎" in r["답"]:
+            return r | {"답": "30평대는 전용면적 84㎡ 안팎으로 보고 답합니다. " + r["답"]}
+    return answer(question, money, today, town)
+
+
+def answer(question, money, today=None, town=None):
     """집값 · 주식 질문이면 답, 아니면 None. money: {"nation": {시도: 요약}, "market": …}(없을 수 있음)."""
     if re.search(POWER, question):
         return None

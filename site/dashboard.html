@@ -198,7 +198,7 @@ function forecast() {
   $("fcPanel").hidden = false;
   $("h-fc").textContent = `${dayLabel(f["날짜"])} 수요 예측`;
   const h = f["시간"], peak = h.reduce((a, r) => r[1] > a[1] ? r : a), done = h.filter(r => r[2] != null);
-  let lead = `${peak[0]}시에 ${fmt(peak[1])}MW로 가장 많이 쓸 것으로 예측합니다.`;
+  let lead = `${peak[0]}시에 ${fmt(peak[1])}MW로 가장 많이 쓸 것으로 ${peak[2] == null ? "예측합니다" : "예측했습니다"}.`;
   if (done.length) lead += ` 지금까지 ${done.length}시간은 평균 ${fmt(done.reduce((a, r) => a + Math.abs(r[1] - r[2]), 0) / done.length)}MW 빗나갔습니다.`;
   $("fcLead").textContent = lead;
   const line = (c, dash) => `<svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--${c})" stroke-width="2"${dash ? ' stroke-dasharray="4 3"' : ""}/></svg>`;

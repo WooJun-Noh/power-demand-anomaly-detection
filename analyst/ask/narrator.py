@@ -274,7 +274,7 @@ def direct(question, st, f):
             return f"{span} {f['하루의 한때'].split('(')[0]}에는 {than} 썼습니다. 이 시간대의 평균은 {_mw(f['평균'])}입니다. " + _ends(st, f)
         if "견줌" in f and re.search(MUCH, question):
             gap = f["견줌"]["차이(%)"]
-            than = "과 비슷하게 전기를" if abs(gap) < .5 else f"보다 전기를 평균 {abs(gap):.1f}% {'더' if gap > 0 else '덜'}"
+            than = f"{'과' if f['견줌']['때'].endswith('일') else '와'} 비슷하게 전기를" if abs(gap) < .5 else f"보다 전기를 평균 {abs(gap):.1f}% {'더' if gap > 0 else '덜'}"
             return f"{span}에는 {f['견줌']['때']}{than} 썼습니다. 평균은 {_mw(f['평균'])}입니다. " + _ends(st, f)
         if re.search(r"지금|현재", question) and "까지" not in question and st["시작"] == st["끝"]:
             if _now(f):

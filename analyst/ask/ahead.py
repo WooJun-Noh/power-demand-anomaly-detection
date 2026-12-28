@@ -41,6 +41,7 @@ def find(q, today):
     put(r"이번\s*주", lambda m: week(0, 0, 6), soon)
     first = days[0] if days else today  # 「다음 주 월요일이랑 화요일」의 화요일은 그 월요일 뒤다
     put(rf"([{WD}])요일", lambda m: (first + timedelta(days=(WD.index(m[1]) - first.weekday() - 1) % 7 + 1),) * 2, soon or days)
+    put(r"연말(?:연시)?(?:에는|에|까지|은|는)?", lambda m: plus(1, (today.replace(month=12, day=31) - today).days), today.month == 12 and not re.search(r"작년|지난|재작년|\d년|[썼왔았었였]", q))
     put(r"내일\s*모레|모레", lambda m: plus(2))
     put(r"글피", lambda m: plus(3))
     put(r"내일", lambda m: plus(1))
