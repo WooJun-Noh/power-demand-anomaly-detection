@@ -2,14 +2,16 @@
 
 import json
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
-from analyst.ask import ahead, analyses, data, live, money, past, planner, spots, sun, topic, town, web, words
+from analyst.ask import ahead, analyses, aside, data, ever, facts, live, money, past, planner, spots, sun, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -826,6 +828,126 @@ class AskedTest(unittest.TestCase):
     def test_month_of_last_year_alone(self):
         q = words._than_last_year("작년 11월이랑 비교하면 전기 더 썼어?", date(2026, 12, 25), date(2026, 12, 25))
         self.assertTrue(q.startswith("2026-11-01 ~ 2026-11-30 비교 2025-11-01 ~ 2025-11-30"), q)
+
+
+def two_sidos():
+    """구가 여럿인 도시(수원), 흔한 말과 같은 구(동안구), 이름이 겹치는 동(중동)이 있는 경기와 인천 · 서울."""
+    n = json.loads(json.dumps(NATION))
+    gu = lambda name, up, m2, **k: GU | {"구": name, "1년(%)": up, "㎡당(만원)": m2, "84㎡(만원)": m2 * 80, "전세 84㎡(만원)": m2 * 50, "전세 1년(%)": 2.0, "3달(%)": 1.0, "5년(%)": 3.0, "전세가율(%)": 60, **k}  # noqa: E731
+    dong = lambda g, name, many, m2=700: DONG | {"구": g, "동": name, "거래": many, "㎡당(만원)": m2, "1년(%)": 7.5, "3년(%)": 9.0, "전세가율(%)": 60}  # noqa: E731
+    whole = {"3달(%)": 1.0, "3년(%)": 5.0, "10년(%)": 20.0, "84㎡(만원)": 57200, "전세 84㎡(만원)": 38000}
+    n["인천"] |= whole | {"1년(%)": .9, "5년(%)": -22.6, "84㎡(만원)": 49500, "전세 84㎡(만원)": 34000}
+    n["서울"] = NATION["인천"] | whole | {"지역": "서울", "1년(%)": 15.2, "5년(%)": 9.6, "84㎡(만원)": 109000, "구": [gu("마포구", 8.0, 2000), gu("중구", 8.0, 1900)], "동": [dong("마포구", "중동", 76)]}
+    none = {"3달(%)": None, "1년(%)": None, "5년(%)": None}
+    n["경기"] = NATION["인천"] | whole | {"지역": "경기", "1년(%)": 9.2, "5년(%)": -11.6, "구": [gu("수원 영통구", 22.6, 881), gu("수원 장안구", 14.2, 748), gu("안양 동안구", 25.8, 1237), gu("시흥시", -.7, 579), gu("과천시", None, 2918, **none), gu("부천 원미구", 11.3, 760)],
+                                   "동": [dong("부천 원미구", "중동", 2246), dong("수원 영통구", "이의동", 473, 1465), dong("수원 영통구", "하동", 359, 1283), dong("수원 장안구", "정자동", 300), dong("시흥시", "지금동", 90)]}
+    return n
+
+
+class NationAskedTest(unittest.TestCase):
+    """경기 집값이 들어온 날(12/28) 「부천 집값」 「수원 집값」에 인천 값을 답하던 것."""
+
+    def say(self, q, n=None):
+        return money.reply(q, {"nation": n or two_sidos()})
+
+    def test_city_with_several_gu(self):
+        a = self.say("수원 집값")["답"]
+        self.assertTrue(a.startswith("수원시 아파트값은 1년 사이 영통구가 가장 많이 올랐고(+22.6%), 장안구가 가장 적게 올랐습니다(+14.2%)."), a)
+        self.assertIn("전체를 합친 값은 아직", a)
+        a = self.say("수원 전세 얼마")["답"]
+        self.assertTrue(a.startswith("수원시에서 84㎡ 안팎 아파트 전세금의 중간값은 영통구 4억 4,050만 원, 장안구 3억 7,400만 원입니다."), a)
+        self.assertTrue(self.say("수원 사는데 집값 얼마야")["답"].startswith("수원시에서 84㎡ 안팎 아파트의 중간값은 영통구"))
+        self.assertEqual(self.say("서울 84제곱 얼마야"), self.say("서울 84㎡ 아파트 얼마야"))
+        self.assertTrue(self.say("서울 84제곱 얼마야")["됨"])
+        self.assertTrue(self.say("수원에서 제일 비싼 동네")["답"].startswith("수원시에서 아파트 1㎡ 값이 가장 비싼 동은 수원 영통구 이의동"))
+        self.assertTrue(self.say("수원 장안구 집값")["답"].startswith("수원 장안구 아파트값은"))
+        self.assertFalse(self.say("수원이랑 시흥 집값 비교")["됨"])
+
+    def test_city_with_its_own_value(self):
+        n = two_sidos()
+        n["경기"]["시"] = [n["경기"]["구"][0] | {"구": "수원시", "1년(%)": 18.0, "㎡당(만원)": 820}]
+        a = self.say("수원 집값", n)["답"]
+        self.assertTrue(a.startswith("수원시 아파트값은 1년 사이 18.0% 올랐습니다."), a)
+        self.assertIn("영통구가 가장 많이 올랐고(+22.6%)", a)
+        self.assertNotIn("아직", a)
+        self.assertTrue(self.say("수원이랑 시흥 집값 비교", n)["답"].startswith("지난 1년 아파트값 변화는 수원시가 +18.0%로 더 높습니다."))
+
+    def test_names_that_are_common_words(self):
+        for q in ("인천 3년 동안 집값 얼마나 떨어졌어", "지금 집값 어때", "3년 동안 집값"):
+            a = self.say(q)["답"]
+            self.assertNotIn("동안구", a, q)
+            self.assertNotIn("지금동", a, q)
+        self.assertIn("안양 동안구 아파트값", self.say("동안구 집값")["답"])
+
+    def test_same_dong_in_other_sido(self):
+        self.assertTrue(self.say("부천 중동 집값")["답"].startswith("부천 원미구 중동"))
+        self.assertTrue(self.say("중동 집값")["답"].startswith("같은 이름이 서울 마포구에도 있지만, 경기 부천 원미구로 답합니다."))
+        self.assertTrue(self.say("마포 중동 집값")["답"].startswith("마포구 중동"))
+
+    def test_sidos_side_by_side(self):
+        for q in ("수도권 집값", "서울 경기 인천 중에 집값 어디가 제일 올랐어", "서울 인천 경기 어디가 제일 많이 올랐어"):
+            self.assertTrue(self.say(q)["답"].startswith("1년 사이 아파트값이 가장 많이 오른 곳은 서울(+15.2%)입니다. 경기는 +9.2%, 인천은 +0.9%입니다."), q)
+        self.assertTrue(self.say("서울이랑 인천 전세 어디가 싸")["답"].startswith("84㎡ 안팎 아파트의 전세금은 인천이 더 쌉니다."))
+        self.assertTrue(self.say("전국 집값")["답"].startswith("전국 집값은 아직 다 모으지 못해, 지금까지 모은 인천·서울·경기로 답합니다."))
+        a = self.say("서울이랑 부산 집값 비교")
+        self.assertFalse(a["됨"])
+        self.assertIn("부산 집값 자료는 아직", a["답"])
+        self.assertIsNone(self.say("서울이랑 인천 중에 인구 어디가 더 많이 올랐어"))
+
+    def test_new_town_names(self):
+        self.assertTrue(self.say("광교 집값")["답"].startswith("광교는 이의동, 하동에 걸쳐 있어, 거래가 가장 많은 수원 영통구 이의동으로 답합니다."))
+
+    def test_few_deals(self):
+        a = self.say("과천 집값")["답"]
+        self.assertNotIn("모자랍니다", a)
+        self.assertIn("최근 거래가 적어 값이 얼마나 올랐는지는 계산하지 못했습니다.", a)
+
+    def test_price_per_pyeong(self):
+        self.assertIn("3.3㎡(한 평)로 치면 4,843만 원입니다", self.say("이의동 평당 얼마")["답"])
+        a = self.say("경기에서 제일 비싼 동네 평당 얼마야")["답"]
+        self.assertTrue(a.startswith("경기에서 아파트 3.3㎡(한 평) 값이 가장 비싼 동은 수원 영통구 이의동(4,843만 원)"), a)
+
+    def test_many_dongs_stay_fast(self):
+        """전국의 동 수천 곳을 정규식으로 하나씩 찾으면 답 하나에 5초 넘게 걸린다."""
+        n = two_sidos()
+        n["경기"]["동"] += [DONG | {"구": "시흥시", "동": f"{a}{b}{c}동", "거래": 30} for a in "가나다라마바사아자차카타" for b in "고노도로모보소오조초" for c in "구누두루무부수우주추"]
+        t = time.perf_counter()
+        self.say("수원 집값", n)
+        self.assertLess(time.perf_counter() - t, 1.5)
+
+
+class ComingDayTest(unittest.TestCase):
+    def test_weekday_of_weather(self):
+        """「수요일에 대구 추워?」의 수요일은 다가오는 수요일이다. 「목요일에 대구 추워?」에 지난주 날씨를 답했다."""
+        day = date(2026, 12, 28)
+        for q, a in (("수요일에 대구 추워?", "12월 30일에 대구 추워?"), ("목요일 대구 기온", "12월 31일 대구 기온"), ("월요일 비 와?", "12월 28일 비 와?"), ("이번 주 수요일에 비 와?", "12월 30일에 비 와?"),
+                     ("다음 주 화요일에 부산 추워?", "1월 5일에 부산 추워?")):
+            self.assertEqual(words.coming_day(q, day), a)
+        for q in ("토요일에 대구 추웠어?", "수요일 전기 얼마나 써", "지난 수요일 날씨", "토요일이 일요일보다 추워?", "수요일에 집값"):
+            self.assertEqual(words.coming_day(q, day), q)
+
+    def test_clothes_get_the_forecast(self):
+        ask = lambda x: {"됨": True, "답": x, "알림": ""}  # noqa: E731
+        front = "무엇을 입을지 고르실 수 있게 예상 기온으로 답합니다. "
+        for q, a in (("내일 뭐 입지?", "내일 추워?"), ("내일 패딩 입어야 돼?", "내일 추워?"), ("대구 내일 옷 어떻게 입어", "대구 내일 추워?"), ("제주 가는데 반팔 입어도 돼?", "오늘 제주 가는데 추워?")):
+            self.assertEqual(aside.clothes(q, date(2026, 12, 28), ask)["답"], front + a, q)
+        self.assertEqual(aside.clothes("내일 뭐 입지?", date(2026, 7, 28), ask)["답"], front + "내일 더워?")
+        self.assertIsNone(aside.clothes("옷가게 제일 많은 동네", date(2026, 12, 28), ask))
+
+    def test_today_against_the_record(self):
+        x = pd.Series([50000.0] * 48, index=pd.date_range("2026-12-27", periods=48, freq="h"))
+        x.iloc[5], x.iloc[30] = 90000.0, 81000.0
+        a = ever.record("역대 최대수요랑 오늘 비교하면", SimpleNamespace(demand=x), date(2026, 12, 28))["답"]
+        self.assertIn("6시, 81,000MW", a)
+        self.assertIn("9,000MW(10.0%) 적습니다", a)
+        self.assertIsNone(ever.record("역대 최대수요는 언제야", SimpleNamespace(demand=x), date(2026, 12, 28)))
+
+    def test_won_over_a_line(self):
+        months = [str(p) for p in pd.period_range("2024-01", "2025-12", freq="M")]
+        sheet = {"환율": {"달": dict(zip(months, [1300.0] * 20 + [1410.0, 1470.0, 1430.0, 1435.0]))}}
+        say = lambda q: facts.won(q, sheet, {}, date(2026, 12, 28))["답"]  # noqa: E731
+        self.assertIn("1,500원을 넘은 적은 없습니다. 가장 높았던 때는 2025년 10월(1,470.0원)", say("환율 1500원 넘은 적 있어?"))
+        self.assertIn("1,400원을 넘은 적은 4번 있습니다. 처음은 2025년 9월, 마지막은 2025년 12월", say("환율 1400원 넘은 적 있어?"))
 
 
 def Places():

@@ -69,7 +69,7 @@ class MoneyAskTest(unittest.TestCase):
     def test_never_predicts_or_picks(self):
         for q in ("인천 집값 내년에 오를까?", "어디 아파트 사야 해?", "청라동 아파트 사도 돼?", "코스피 내년 전망은?", "지금 주식 사도 될까?"):
             self.assertTrue(self.ask(q)["답"].startswith("앞으로 오를지"), q)
-        for q in ("주식 종목 추천해줘", "부산 집값은?", "전국 집값은?", "수원동 집값은?"):
+        for q in ("주식 종목 추천해줘", "부산 집값은?", "수원동 집값은?"):
             self.assertFalse(self.ask(q)["됨"], q)
 
     def test_power_questions_are_untouched(self):

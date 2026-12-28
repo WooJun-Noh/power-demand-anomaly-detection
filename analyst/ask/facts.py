@@ -558,7 +558,7 @@ def cars(q, town, sheet, files):
 
 # ── 환율 ──
 
-WON = r"환율|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:값|가격|얼마|시세|환전)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
+WON = r"환율|달러(?:가|는)?\s*\d[\d,]*\s*원|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:값|가격|얼마|시세|환전)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
 WON_CREDIT = "한국무역보험공사 시장평균환율(공공데이터포털)"
 
 
@@ -598,6 +598,16 @@ def won(q, sheet, market, today):
         return _no("환율은 원/달러만 있습니다.") | {"예시": ["2025년 환율은 어땠어?"]}
     y = re.search(r"(20\d\d)\s*년", q)
     y = int(y[1]) if y else today.year - 1 if re.search(r"작년|지난해", q) else None
+    m = re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)
+    v = s[s.index.year == y] if y else s
+    if m and len(v) and not re.search(r"내일|앞으로|넘을|[을를]까|전망|예측", q):  # 「환율 1500원 넘은 적 있어?」
+        n, low = int(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어", m[2]))
+        hit, top = v[v < n] if low else v[v > n], v.idxmin() if low else v.idxmax()
+        what, word = f"{y}년에" if y else f"{s.index[0].year}년부터 {last.year}년까지", "아래로 내려간" if low else "넘은"
+        peak = f"가장 {'낮' if low else '높'}았던 때는 {top.year}년 {top.month}월({v[top]:,.1f}원)입니다. "
+        text = (f"{what} 달마다 마지막 날의 환율로 보면 1달러가 {n:,}원{'' if low else '을'} {word} 적은 " + (f"{len(hit)}번 있습니다. " + (f"처음은 {hit.index[0].year}년 {hit.index[0].month}월, 마지막은 {hit.index[-1].year}년 {hit.index[-1].month}월입니다. " if len(hit) > 1 else "") if len(hit) else "없습니다. ")
+                + peak + f"달 중간의 값은 자료에 없어, 그사이에 {word} 날이 있었는지는 알 수 없습니다. {end}")
+        return out(text.strip(), f"원/달러 환율이 {n:,}원{'' if low else '을'} {word} 때", WON_CREDIT, [], [line], ["코스피가 급락했을 때 환율은 어땠어?"])
     if y is None and re.search(r"지금|오늘|요즘|현재|올해|내일|최근", q) or y and (y > last.year or y < s.index[0].year):
         if y is None and not re.search(r"내일", q):  # 지금 값은 없지만 마지막 값은 있다
             return _no(f"지금 환율은 자료에 없습니다. {end}마지막 값은 {last.year}년 {last.month}월 마지막 날의 1달러에 {s.iloc[-1]:,.1f}원입니다.") | {"예시": [f"{last.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"]}
