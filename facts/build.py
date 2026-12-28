@@ -1,4 +1,4 @@
-"""질문 화면이 읽을 작은 표를 낸다: 미세먼지 · 범죄 · 면적 · 응급실 · 전기차 등록 대수 · 환율. .github/workflows/facts.yml이 부른다.
+"""질문 화면이 읽을 작은 표를 낸다: 미세먼지 · 범죄 · 면적 · 동의 자리 · 전기차 등록 대수 · 환율. .github/workflows/facts.yml이 부른다.
 
     python -m facts.build --old old.json --out facts.json
 
@@ -118,33 +118,6 @@ def area(path):
     return {"곳": out}
 
 
-def plain(name):
-    return re.sub(r"의료법인|\(의\)|의\)|\S*의료재단|\s", "", name)
-
-
-def hospitals(path, listed):
-    """인천의 응급의료기관 [이름, 등급, 구, 경도, 위도]. 목록은 인천시 것이고, 자리는 심평원 병원 목록(listed)에서 전화번호나 이름으로 찾는다.
-    심평원 목록의 「응급실 야간 운영」 칸은 길병원 같은 큰 곳이 비어 있어 쓰지 않는다. 그래서 전국은 아직 답하지 못한다."""
-    with zipfile.ZipFile(listed) as z:
-        name = next(i for i in z.infolist() if "1.병원정보서비스" in (i.filename if i.flag_bits & 0x800 else i.filename.encode("cp437").decode("cp949")))
-        with z.open(name) as f:
-            d = pd.read_csv(f, encoding="cp949", dtype=str)
-    d = d[(d["시도코드명"] == "인천") & d["종별코드명"].isin(["상급종합", "종합병원", "병원"])].dropna(subset=["좌표(X)"])
-    tel = d["전화번호"].fillna("").str.replace(r"\D", "", regex=True).str[-8:]
-    short, out, lost = d["요양기관명"].map(plain), [], []
-    for _, r in table(path, dtype=str).iterrows():
-        name = r["병원명"].strip()
-        hit = d[(tel == re.sub(r"\D", "", r["전화번호"])[-8:]) | short.map(lambda s: s == plain(name) or s[-5:] == plain(name)[-5:])]
-        if len(hit) == 0:
-            lost.append(name)
-            continue
-        hit = hit.iloc[0]
-        out.append([re.sub(r"^(?:의료법인\s*)?\S*의료재단\s*", "", name), r.iloc[1].strip(), r["위치"].strip(), round(float(hit["좌표(X)"]), 4), round(float(hit["좌표(Y)"]), 4)])
-    if lost:  # 한 곳만 빠져도 그 둘레가 응급실이 먼 동네로 나온다
-        raise ValueError(f"자리를 못 찾음: {lost}")
-    return {"곳": out}
-
-
 def centers(path):
     """동마다 가게들의 한가운데 [경도, 위도]. 동에서 사람이 모여 사는 자리로 본다. 산이나 바다가 넓은 동은 지도의 한가운데와 많이 다르다."""
     parts = []
@@ -181,9 +154,8 @@ def won(*paths):
 
 
 PLAN = {  # 이름: (포털 번호, 만드는 함수, 파일 이름에 있어야 하는 말, 최근 것부터 받을 수)
-    "범죄": ("3074462", crime, "", 1), "면적": ("15063997", area, "", 1), "응급실": ("15081393", hospitals, "", 1), "동": ("15083033", centers, "상가(상권)정보", 1),
+    "범죄": ("3074462", crime, "", 1), "면적": ("15063997", area, "", 1), "동": ("15083033", centers, "상가(상권)정보", 1),
     "전기차": ("15142951", cars, "", 1), "환율": ("15064316", won, "", 7)}
-HOSPITALS = "15051059"  # 심평원 병원 목록. 응급실의 자리를 찾을 때만 쓴다
 AIR = "15070898"
 
 
@@ -198,7 +170,7 @@ def main(argv=None):
         late = (today - date.fromisoformat(old["닿은 날"])).days if old.get("닿은 날") else 0
         print(f"::warning::이 기계에서는 포털에 닿지 않음(마지막으로 닿은 지 {late}일)")
         return int(late > 14)
-    out, failed = dict(old) | {"닿은 날": today.isoformat()}, 0
+    out, failed = {k: v for k, v in old.items() if k != "응급실"} | {"닿은 날": today.isoformat()}, 0  # 응급실은 facts/openapi.py가 낸다
     save = lambda: a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")  # noqa: E731 — 시간이 모자라 멈춰도 받은 데까지는 남게 자료마다 쓴다
     with tempfile.TemporaryDirectory() as tmp:
         for name, (pk, make, word, many) in PLAN.items():
@@ -207,7 +179,7 @@ def main(argv=None):
                 if old.get(name, {}).get("판") == vs[0][0]:
                     print(name, "그대로", vs[0][0])
                     continue
-                asks = [(pk, u) for _, u in vs] + ([(HOSPITALS, portal.versions(HOSPITALS)[0][1])] if name == "응급실" else [])
+                asks = [(pk, u) for _, u in vs]
                 files = [Path(portal.download(k, u, Path(tmp) / f"{name}{n}")) for n, (k, u) in enumerate(asks)]
                 out[name] = {"판": vs[0][0]} | make(*files)
                 save()

@@ -46,6 +46,7 @@ def sheet(t):
 class AnswerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from tests.test_open import opened, rents  # noqa: PLC0415 — test_open도 이 파일의 값을 쓴다
         cls.data = full()
         with tempfile.TemporaryDirectory() as d:
             cls.data.town = town.Town(json.loads(json.dumps(towns(d))))
@@ -55,6 +56,8 @@ class AnswerTest(unittest.TestCase):
             cls.data.live.put(k, json.dumps(v))
         cls.data.live.put(facts.SHEET, json.dumps(sheet(cls.data.town)))
         cls.data.live.put(facts.STOCKS, json.dumps(STOCKS))
+        cls.data.live.put("ask/open.json", json.dumps({k: v for k, v in opened().items() if k != "환율"}))
+        cls.data.live.put("ask/rent.json", json.dumps(rents()))
         cls.real, web.now_kst = web.now_kst, lambda: NOW
 
     @classmethod
@@ -111,7 +114,7 @@ class AnswerTest(unittest.TestCase):
     def test_emergency(self):
         self.check(True, ("부평구에 응급실 어디 있어?", "부평큰병원(권역응급의료센터)"), ("인천에서 응급실 가기 어려운 지역", "응급실이 가장 먼 동네는"), ("부평1동에서 가까운 응급실", "가장 가까운 응급실은 부평큰병원"))
         self.assertIn("119", self.ask("부평구 응급실")["답"])
-        self.check(False, ("강남구 응급실 어디 있어?", "인천에만 있습니다"))
+        self.check(True, ("강남구 응급실 어디 있어?", "서울 강남구에 있는 응급실은 1곳입니다"))
 
     def test_cars(self):
         self.check(True, ("부평구에 전기차 몇 대 등록돼 있어?", "인천 부평구에 1,0"), ("전기차가 가장 많은 지역은?", "전기차가 가장 많은 곳은"))

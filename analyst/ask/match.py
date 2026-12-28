@@ -10,7 +10,7 @@ import pandas as pd
 
 from .left import NOT_MONEY, lead, money_left
 from .money import CREDIT as MONEY_CREDIT
-from .money import HERE, NO_ROOM, POWER, SMALL, _bar, _ga, _no, _table, budget, eok, pct
+from .money import HERE, POWER, SMALL, TOGETHER, _bar, _ga, _no, _table, budget, eok, pct
 from .town import CREDIT, JOB, KINDS, NOT, SHOP, WHO, eun, unread, when
 
 RENT = "작은 월세(만원)"
@@ -444,7 +444,7 @@ def reply(question, town):
         seen[w.key] = w if w.key not in seen or isinstance(w.want, tuple) else seen[w.key]
     wants = list(seen.values())
     left = gone + unused(said)
-    front = lead(left) + (NO_ROOM if any(w.key[1] == RENT for w in wants) else "")
+    front = lead(left) + (TOGETHER if any(w.key[1] == RENT for w in wants) else "")
     where, rows = ("전국", frozenset(town.t.index)) if not places else (wa([town.label(*c[0]) for c in places]), frozenset().union(*(c[0][1] for c in places)))
     if any(w.home for w in wants):
         if town.homes is None:
