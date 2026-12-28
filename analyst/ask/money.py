@@ -971,7 +971,10 @@ def _all(r, lease=False, priced=False):
     if lease and len(ls) > 1:
         mid = r.get("전세 84㎡(만원)") if priced else None
         head = f"{r['지역']} 아파트 전세금은 84㎡ 안팎의 중간값이 {eok(mid)}입니다. " if mid else ""
-        return _out(head + f"{r['지역']} 전세는 1년 사이 {ends(ls, '전세 1년(%)')} "
+        whole = r.get("전세 1년(%)")  # 시도 전체의 값은 새로 낸 요약부터 있다
+        way = {g["전세 1년(%)"] > 0 for g in ls} if all(g["전세 1년(%)"] for g in ls) else set()
+        lead = f"{r['지역']} 전세는 1년 사이 " + (f"{moved(whole)}. {gu_word(r)}별로 보면 " if whole is not None else f"모든 {gu_word(r)}에서 {'올랐' if way == {True} else '내렸'}습니다. " if len(way) == 1 else "")
+        return _out(head + f"{lead}{ends(ls, '전세 1년(%)')} "
                     f"아파트값은 {r['지역']} 전체로 1년 사이 {moved(r['1년(%)'])}.", f"{r['지역']} 전세", _gu_table(r), [_bar("구별 전세 1년 변화", "%", [(g["구"], g["전세 1년(%)"]) for g in ls])], "집")
     return _out(text, f"{r['지역']} 아파트 집값", _gu_table(r),
                 [_line("집값 흐름(마지막 달 = 100)", "", {r["지역"]: r["지수"]}), _bar("구별 1년 변화", "%", [(g["구"], g["1년(%)"]) for g in gs])], "집")

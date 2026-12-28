@@ -46,10 +46,11 @@ class TodayTest(unittest.TestCase):
                 "구": [gu("가구", None), gu("나구", 1.0), gu("다구", 3.0)], "동": [{"구": "다구", "동": "라동", "1년(%)": 5.0, "거래": 30}]}
         d = self.root / "dashboard"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "nation.json").write_text(json.dumps({"인천": home}), encoding="utf-8")
+        (d / "nation.json").write_text(json.dumps({"인천": home, "서울": home | {"1년(%)": 15.0, "84㎡(만원)": 109000}}), encoding="utf-8")
         got = today.money(self.root)
         self.assertEqual([g[0] for g in got["집값"]["구"]], ["다구", "나구"])  # 견줄 거래가 모자란 구는 뺀다
         self.assertEqual((got["집값"]["동"], got["집값"]["흐름"][-1]), ([["다구 라동", 5.0, 30]], 12))
+        self.assertEqual({k: (h["1년(%)"], h["84㎡(만원)"]) for k, h in got["집값"]["다른 곳"].items()}, {"서울": (15.0, 109000)})
         self.assertIsNone(got["주가"])
 
     def test_demand_last_week(self):

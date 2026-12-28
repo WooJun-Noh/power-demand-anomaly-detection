@@ -5,6 +5,7 @@
 """
 
 import re
+from collections import Counter
 
 import numpy as np
 import pandas as pd
@@ -438,6 +439,7 @@ EMERGENCY = r"응급실|응급\s*(?:의료|센터|병원)"
 FAR = 10  # km
 ER_ASKS = ["인천에서 응급실이 먼 동네는 어디야?", "부평구에 응급실 어디 있어?"]
 ISLE = ("옹진군", "신안군", "울릉군")  # 거의 섬으로만 된 군. 곧은 거리로는 뜻이 없어 줄 세울 때 뺀다
+METRO = ("서울", "부산", "대구", "인천", "대전", "울산")
 SMALL = "응급실운영신고기관"  # 응급의료기관으로 지정받지 않고 응급실을 연다고 신고한 병원
 
 
@@ -459,6 +461,35 @@ def dongs(town, rows, spots):
     return t.assign(경도=[g[0] if g else None for g in got], 위도=[g[1] if g else None for g in got]).dropna(subset=["경도"])
 
 
+def most_rooms(main, name, spots, few, unit, day):
+    """「경기도에 응급실이 많은 도시」. 시군구마다 센다. 전국에서 도시를 물으면 특별시와 광역시는 통째로 한 도시다."""
+    cities = unit in ("도시", "시")
+    whole = name == "전국" and cities
+
+    def label(k):
+        side, gu = k.split(" ", 1)
+        if whole and (side in METRO or side == "전남광주" and gu.endswith("구")):
+            return "광주" if side == "전남광주" else side
+        return show(k) if name == "전국" else gu
+    spots = {k for k in spots if k and not (cities and k.endswith("군") and k.split()[0] not in METRO)}
+    if unit in ("구", "군") and any(k.endswith(unit) for k in spots):
+        spots = {k for k in spots if k.endswith(unit)}
+    n = Counter({label(k): 0 for k in spots})
+    n.update(label(h[2]) for h in main if h[2] in spots)
+    rows = sorted(n.items(), key=lambda r: (r[1] if few else -r[1], r[0]))
+    top = [k for k, v in rows if v == rows[0][1]]
+    rest = rows[len(top):len(top) + 3]
+    many = f"{', '.join(top[:5])}{' 등 ' + str(len(top)) + '곳' if len(top) > 5 else ''}"
+    day = pd.Timestamp(day)
+    text = ((f"{name}에서 응급의료기관이 하나도 없는 곳은 {many}입니다. 지정받지 않고 응급실을 연다고 신고한 병원은 있을 수 있습니다. " if not rows[0][1] else
+             f"{name}에서 응급실이 가장 {'적은' if few else '많은'} 곳은 {many}({rows[0][1]}곳{'씩' if len(top) > 1 else ''})입니다. ")
+            + (f"그다음은 {', '.join(f'{k}({v}곳)' for k, v in rest)}입니다. " if rest and rows[0][1] else "")
+            + ("" if few else "인구에 비해 많은지는 이 수만으로 알 수 없습니다. ")
+            + f"{day.year}년 {day.month}월 {day.day}일에 응급의료기관으로 올라 있는 곳만 셌습니다. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다.")
+    return out(text, f"{name}에서 응급실이 {'적은' if few else '많은'} 곳", "국립중앙의료원 전국 응급의료기관 정보", _table(["곳", "응급실"], [(k, f"{v}곳") for k, v in rows[:30]]),
+               [_bar("응급실 수", "곳", rows[:10])] if rows[0][1] else [], ER_ASKS[:1])
+
+
 def emergency(q, town, sheet, opened):
     e, c = (opened or {}).get("응급실"), sheet.get("동")
     if not e or not c:
@@ -467,10 +498,13 @@ def emergency(q, town, sheet, opened):
     if where is None:
         return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ER_ASKS}
     ranked = re.search(r"먼|멀|어려운|어렵|부족|없는|취약|이동|거리|얼마나\s*걸", q)
-    if not where and not ranked:
+    few = re.search(r"(많은|많이\s*있는|적은)\s*(시군구|도시|시|구|군|곳|지역|동네|데)|(없는)\s*(시군구|도시|시|구|군)(?!\S*[동읍면])", q)
+    if not where and not ranked and not few:
         return _no("어느 동네의 응급실인지 알 수 없습니다. 시나 구, 동 이름을 넣어 물어보세요. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다.") | {"예시": ER_ASKS}
     name, level, rs = where[0] if where else ("전국", "나라", frozenset(town.t.index))
     main = [h for h in e["곳"] if h[1] != SMALL]
+    if few and level in ("나라", "시도"):
+        return most_rooms(main, name, set(keys(town)[sorted(rs)]), few[1] in ("적은", None), few[2] or few[4], e["날"])
     d = dongs(town, rs, c["곳"])
     if d.empty:
         return _no("그 동네의 위치를 찾지 못했습니다. 구 이름으로 물어보세요.") | {"예시": ER_ASKS}
@@ -609,6 +643,9 @@ def won_now(q, days, s, coin, unit, today):
     t, x = d.index[-1], d.iloc[-1]
     if m := re.search(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", q):
         hit = [k for k in d.index if (k.month, k.day) == (int(m[1]), int(m[2]))]
+        if not hit and re.search(rf"작년|지난해|{today.year - 1}\s*년", q) and (k := pd.Period(f"{today.year - 1}-{int(m[1]):02d}", "M")) in s.index and int(m[2]) == k.days_in_month:
+            return out(f"{k.year}년 {k.month}월 마지막 날의 환율은 {f'{unit}{coin}' if unit > 1 else f'1{coin}'}에 {s[k]:,.1f}원입니다. 지금({t.month}월 {t.day}일)은 {x:,.1f}원입니다. 마지막 날이 쉬는 날이면 그 앞 값입니다.",
+                       f"{k.year}년 {k.month}월 마지막 날의 {coin} 환율", WON_CREDIT, [], [], [f"{k.year}년 환율은 어땠어?"])
         if not hit:
             return _no(f"날마다의 환율은 {d.index[0].month}월 {d.index[0].day}일부터 {t.month}월 {t.day}일까지 있고, 토요일과 일요일, 공휴일에는 값이 없습니다. 그 앞은 달마다 마지막 날의 값으로 답할 수 있습니다.") | {"예시": ["오늘 환율 얼마야?", f"{today.year - 1}년 환율은 어땠어?"]}
         t, x = hit[-1], d[hit[-1]]
