@@ -7,6 +7,8 @@ on:
   schedule:
     - cron: "40 3 * * *"  # 12:40 KST. 그날 환율은 11시쯤, 인구동향은 낮 12시에 나온다
   workflow_dispatch:
+    inputs:
+      minutes: { description: "대학 자료를 받는 데 쓸 시간(분). 짧게 주면 나머지 자료가 먼저 올라간다", default: "40" }
 
 permissions:
   contents: write
@@ -26,6 +28,7 @@ jobs:
     env:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       EXIM_KEY: ${{ secrets.EXIM_KEY }}
+      MINUTES: ${{ inputs.minutes || '40' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +52,7 @@ jobs:
 
       - name: 받아서 줄이기
         if: steps.go.outputs.go == 'true'
-        run: python -m facts.openapi --old old.json --out open.json
+        run: python -m facts.openapi --old old.json --out open.json --minutes "$MINUTES"
 
       - name: data 브랜치에 올리기
         if: always() && hashFiles('open.json') != ''
