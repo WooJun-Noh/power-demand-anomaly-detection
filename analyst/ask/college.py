@@ -78,6 +78,7 @@ def reply(q, data, today):
         return _no(f"대학 자료는 {y}년에 공시된 것만 있어 해마다 어떻게 변했는지는 답하지 못합니다.") | {"예시": ASKS}
     t = sheet(d, kind)
     note = f"{MEAN[kind]}{y}년에 공시된 값입니다. "
+    few = len(d["값"][kind]) < len(d["학교"]) * .9  # 받다 만 것으로 순위나 전국 값을 말하면 틀린다
     if d.get("덜") and len(d["값"][kind]) < len(d["학교"]):
         note += f"아직 {len(d['학교'])}곳 가운데 {len(d['값'][kind])}곳만 받았습니다. "
     junior = bool(re.search(r"전문\s*대", q)) and not re.search(r"4년제", q)
@@ -105,12 +106,14 @@ def reply(q, data, today):
             text = f"{label(first)}의 {eun(kind)} {show(kind, first['값'])}입니다. "
             if kind != "경쟁률":
                 text += f"{BASE[kind][0]} {first['분모']:,}명 가운데 {first['분자']:,}명입니다. "
-            text += f"전국 {name} {'중간값' if kind == '경쟁률' else '전체'}{'은' if kind == '경쟁률' else '는'} {show(kind, avg)}입니다. "
+            text += "" if few else f"전국 {name} {'중간값' if kind == '경쟁률' else '전체'}{'은' if kind == '경쟁률' else '는'} {show(kind, avg)}입니다. "
             if len(v) > 1:
                 text += f"캠퍼스가 나뉘어 있어, {', '.join(f'{r["캠퍼스"]}는 {show(kind, r["값"])}' for _, r in v.iloc[1:].iterrows())}입니다. "
         return out(text + note, f"{', '.join(map(short, who))} {kind}", rows, [_bar(f"{kind}", "대 1" if kind == "경쟁률" else "%", [(label(r), r["값"]) for _, r in v.iterrows()])] if len(v) > 1 else [])
     if re.search(r"[가-힣]{2,}대(?=$|[\s,은는이가의랑와과하])", re.sub(r"(?:전문|\S*년제)\s*대|비대|최대|상대|기대|시대|세대|대대", "", q)) and not re.search(r"대학", q):
         return _no("그 이름의 대학을 찾지 못했습니다. 대학 이름을 줄이지 않고 적어 주세요.") | {"예시": ASKS}
+    if few:
+        return _no(f"대학마다의 {eun(kind)} 아직 받는 중이라 순위나 평균을 말하지 못합니다. 며칠 뒤에 다시 물어봐 주세요.") | {"예시": ["출산율이 어떻게 변했어?"]}
     names, _ = sides(q, data.town)
     if re.search(r"지역(?:별|마다)|시도|(?:어느|어떤|무슨)\s*(?:지역|도시)|수도권|지방", q):
         g = pd.Series({k: whole(x, kind) for k, x in peers.groupby("지역") if len(x) >= 2}).sort_values(ascending=False)
