@@ -98,6 +98,10 @@ class Town:
         if h := raw.get("집값"):
             self.home_at = h["시도"]
             self.homes = pd.DataFrame([r[1:] for r in h["동"]], columns=h["칸"], index=[r[0] for r in h["동"]], dtype=float)
+        self.rooms = self.room_at = None  # 동마다의 오피스텔 · 빌라 월세와 전세
+        if h := raw.get("방"):
+            self.room_at = h["시도"]
+            self.rooms = pd.DataFrame([r[1:] for r in h["동"]], columns=h["칸"], index=[r[0] for r in h["동"]], dtype=float)
         self.at = {}  # 부르는 이름 → [(갈래, 줄 번호들)]. 갈래가 넓은 것부터
         add = lambda name, level, rows: self.at.setdefault(name, []).append((level, frozenset(rows)))  # noqa: E731
         side = {k: set(g.index) for k, g in t.groupby("시도")}
@@ -154,7 +158,7 @@ class Town:
     def find(self, q):
         """질문이 말한 곳들 [(갈래, 줄들) 또는 비슷한 이름이 여럿이면 [(갈래, 줄들), …]]와, 그 말을 뺀 질문."""
         out, rest, scope, joined = [], [], None, True
-        for word in re.findall(r"[^\s,·/?!]+[,·/]?", q.replace("제1동", "1동").replace("·", ".")):
+        for word in re.findall(r"[^\s,·/?!]+[,·/]?", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", q).replace("제1동", "1동").replace("·", ".")):
             word = word.replace(".", "·") if re.search(r"\d\.\d", word) else word.strip(".")
             hit = None
             for n in range(len(word), 1, -1):

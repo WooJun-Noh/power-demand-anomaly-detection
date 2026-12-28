@@ -7,6 +7,7 @@
 
 import re
 
+from .left import lead
 from .money import _bar, _no, _table, nicknamed
 from .town import eun
 
@@ -14,7 +15,8 @@ SHEET = "ask/rent.json"
 CREDIT = "국토교통부 오피스텔 · 연립다세대 전월세 실거래가"
 ASKS = ["부평구 오피스텔 월세 얼마야?", "인천에서 원룸 월세가 가장 싼 동네는?", "마포구 빌라 전세 얼마야?"]
 KIND = r"오피스텔|빌라|다세대|연립|원룸|투룸|쓰리룸|자취"
-RANK = r"제일|가장|젤|순위|싼\s*(?:곳|동네|동|구|데|지역)|비싼\s*(?:곳|동네|동|구|데|지역)|저렴한\s*(?:곳|동네|동|구|데|지역)|어디|추천|싼데"
+GONE = r"지하철(?:역)?|전철(?:역)?|역세권|(?<![가-힣])역(?=(?:이|에서)?\s*가까)|버스|공원|주차|엘리베이터|풀옵션|옵션|신축|(?<![대가-힣])(?:초등|중|고등)?학교|어린이집|유치원|도서관|범죄|치안|안전한?|조용한?|깨끗한?|반려\s*동물|애완"  # 자료에 없는 조건. 빼고 답하면서 뺐다고 밝힌다
+RANK = r"제일|가장|젤|순위|싼\s*(?:곳|동네|동|구|데|지역)|비싼\s*(?:곳|동네|동|구|데|지역)|저렴한\s*(?:곳|동네|동|구|데|지역)|어디|추천|싼데|(?:싸고|싸면서|저렴하고|저렴하면서|비싸고)(?=.*(?:동네|곳|지역|데))"
 NICK = {"송도": "송도동", "청라": "청라동", "논현": "논현동", "구월": "구월동"}
 
 
@@ -137,7 +139,7 @@ def versus(sheet, places, kinds, one, size, what, pay, n, note, dear):
 def reply(q, data, today):
     if data.live is None or not re.search(rf"{KIND}|월세", q) or not re.search(r"월세|전세|자취|원룸|투룸|얼마|시세|가격|값|비싸|싸|싼", q):
         return None
-    if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|인구|젊은|청년|노인|\d0대|일자리|직장|학교|범죄|안전|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", q):
+    if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|인구|젊은|청년|노인|\d0대|일자리|직장|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", q):
         return None
     if not re.search(KIND, q) and re.search(r"\d+\s*평|집값|전세", q):
         return None
@@ -167,6 +169,9 @@ def reply(q, data, today):
     if not side and re.search(PAIR, said) and not re.search(RANK.replace("|어디", ""), said):
         return _no("어느 동네를 비교할지 알아듣지 못했습니다. 동네나 구의 이름을 넣어 물어보세요.") | {"예시": ASKS}
     front = f"{pay.split()[0]}가 올랐는지 내렸는지는 계산해 두지 않아 지금 값으로 답합니다. " if re.search(r"올랐|오른|올라|내렸|내린|떨어|비싸졌|싸졌|변화|추이", q) else ""
+    gone = [" ".join(m[0].split()) for m in re.finditer(GONE, said)]
+    gone += [m[1] for m in re.finditer(r"([가-힣]{2,}?)(?:이|가|도)?\s*(?:많|적)(?:고|은|으면서|으며)", said) if not re.search(rf"{GONE}|월세|전세|보증금|계약", m[1])]  # 「치킨집 많은」
+    front = lead(gone) + front
     plain_front, front = front, nick + front
     n = 4 if lease else 1
     if re.search(PAIR, said):
@@ -176,8 +181,9 @@ def reply(q, data, today):
             return a | {"답": nicks + plain_front + a["답"]}
         if many:  # 「판교랑 분당」은 둘 다 분당구다
             side, gu, dong = many[0]
-    top = re.search(r"(\d{2,3})\s*만", q) if not lease else None
-    top = int(top[1]) if top else None
+    top = re.search(r"(\d{2,3})\s*만|월세\s*(\d{2,3})(?=\s*(?:이하|아래|미만|밑|까지|안))", q) if not lease else None
+    band = bool(top and re.match(r"\s*원?\s*대(?=[\s인이의는은에로]|$)", q[top.end():]))  # 「40만 원대」
+    top = int(top[1] or top[2]) if top else None
     if lease and (m := re.search(r"(?:(\d+)\s*억)?\s*(?:(\d)\s*천\s*만?|(\d{3,4})\s*만)?(?:\s*원)?\s*(?:이하|아래|미만|안쪽|밑|까지|으로|짜리|정도|대(?=\s)|안\s*넘)", q)) and any(m.groups()):  # 「빌라 전세 1억 이하 동네」
         top = int(m[1] or 0) * 10_000 + int(m[2] or 0) * 1000 + int(m[3] or 0)
     which = "오피스텔" in q and re.search(r"빌라|다세대|연립", q) and side and not re.search(r"동네|곳|지역|데|제일|가장|젤", q)  # 「오피스텔이랑 빌라 어디가 싸」는 곳이 아니라 종류를 고르는 말이다
@@ -197,8 +203,8 @@ def reply(q, data, today):
         show = lambda r: f"{r[0]}({won(r[1][n])})"  # noqa: E731
         unit = "시군구" if by_gu else "동"
         if top:
-            hit = [r for r in rows if r[1][n] <= top]
-            text = f"{name}에서 {what} {pay}의 중간값이 {won(top)} 이하인 {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{'비싼' if dear else '싼'} 곳부터 {', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 싼 곳은 {show(min(rows, key=lambda r: r[1][n]))}입니다. ")
+            hit = [r for r in rows if r[1][n] <= top] if not band else [r for r in rows if top <= r[1][n] <= top + (99 if top % 100 == 0 else 9)]
+            text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대' if band else ' 이하'}인 {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{'비싼' if dear else '싼'} 곳부터 {', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 싼 곳은 {show(min(rows, key=lambda r: r[1][n]))}입니다. ")
             rows = hit or rows
         else:
             text = f"{name}에서 {what} {eun(pay)[:-1]}{'이' if eun(pay)[-1] == '은' else '가'} 가장 {'비싼' if dear else '싼'} {eun(unit)} {show(rows[0])}입니다. 그다음은 {', '.join(map(show, rows[1:4]))}입니다. 계약이 10건 이상인 {len(rows)}곳을 비교했습니다. "

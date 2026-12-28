@@ -11,23 +11,29 @@ import pandas as pd
 from .left import NOT_MONEY, lead, money_left
 from .money import CREDIT as MONEY_CREDIT
 from .money import HERE, POWER, SMALL, TOGETHER, _bar, _ga, _no, _table, budget, eok, pct
+from .rooms import CREDIT as ROOM_CREDIT
 from .town import CREDIT, JOB, KINDS, NOT, SHOP, WHO, eun, unread, when
 
 RENT = "작은 월세(만원)"
+ROOM, ROOM_LEASE = "월세(만원)", "전세(만원)"  # 오피스텔 · 빌라(places/rooms.py)
+KIND = r"오피스텔|빌라|다세대|연립|원룸|투룸"
+ROOMS = "월세는 전용 40㎡ 이하인 오피스텔과 빌라에서 최근 1년 동안 새로 맺은 계약의 중간값입니다. 보증금이 5,000만 원 이하인 계약만 썼고, 월세가 아주 싼 공공임대로 보이는 건물과 자료에 없는 다가구주택 원룸은 빠져 있습니다."
+ROOMS_LEASE = "오피스텔과 빌라 전세금은 전용 40㎡ 이하인 집에서 최근 1년 동안 새로 맺은 계약의 중간값입니다."
 SALE, LEASE, M2 = "84㎡(만원)", "전세 84㎡(만원)", "㎡당(만원)"
 STOCK = r"코스피|코스닥|증시|주가|주식"
 PLACE = r"동네|곳|데(?![가-힣]*이터)|지역|(?:(?<=[은는한린른운싼])|(?:어느|어떤|무슨))\s*(?:동|구)(?=[은는이가을를에\s?.!]|$)|어디"
 TIED = r"관계|상관|연관|관련|영향|비례|수록"
 
 # 앞의 것부터 맞춰 본다. 말한 차례대로 「무엇」과 「어떻다」를 짝짓는다
-SUBJECTS = [("없음", r"어린이집|유치원|(?:초등|중|고등|대)?학교|도서관|공원|지하철(?:역)?|역세권|버스|범죄"), ("월세", r"월세|자취방?|원룸(?=\s*(?:월세|값|가격|이|은)?)"), ("다른집", r"빌라|오피스텔|단독\s*주택|다세대"), ("전세가율", r"전세가율"), ("전세", r"전세\s*(?:금|값|가격|가(?![가-힣]))?|전셋값"), ("집값", r"집\s*값|아파트\s*(?:값|가격|매매가|시세)?|집(?=[이은도을]?\s*(?:싸|싼|비싸|비싼|저렴|살|사(?!람)|구[하할]))|매매\s*(?:가격|값|가(?![가-힣]))?|부동산(?!\s*중개)\s*(?:가격|값)?|땅값|시세"),
+SUBJECTS = [("없음", r"어린이집|유치원|(?:초등|중|고등|대)?학교|도서관|공원|지하철(?:역)?|역세권|버스|범죄"), ("아파트월세", r"아파트\s*월세"), ("방전세", rf"(?:{KIND})\s*전세\s*(?:금|값|가격|가(?![가-힣]))?"), ("월세", rf"(?:(?:{KIND})(?:이랑|랑|과|와|이나|나)?\s*)*월세|자취방?|원룸"), ("다른집", r"빌라|오피스텔|단독\s*주택|다세대"), ("전세가율", r"전세가율"), ("전세", r"전세\s*(?:금|값|가격|가(?![가-힣]))?|전셋값"), ("집값", r"집\s*값|아파트\s*(?:값|가격|매매가|시세)?|집(?=[이은도을]?\s*(?:싸|싼|비싸|비싼|저렴|살|사(?!람)|구[하할]))|매매\s*(?:가격|값|가(?![가-힣]))?|부동산(?!\s*중개)\s*(?:가격|값)?|땅값|시세"),
             *((("업종", i), k[0]) for i, k in enumerate(KINDS)), *((("나이", i), rf"(?:{w[0]})(?:\s*(?:인구|주민|비율|비중)(?:\s*(?:비율|비중))?)?") for i, w in enumerate(WHO)), (("나이", 1), r"젊(?=고|으면서|지만|은)\w*"), ("십대", r"(?<!\d)[1-7]0\s*(?:~\s*[1-7]0\s*)?대(?!\s*(?:의|에)?\s*(?:집|아파트))(?:\s*(?:인구|주민|사람|비율|비중)(?:\s*(?:비율|비중))?)?"),
             ("일자리", JOB), ("가게", SHOP), ("인구", r"인구(?:수)?|주민(?:\s*수)?|거주자|사람(?:\s*수)?")]
 NUM = r"(?:이|가|은|는|을|를)?\s*"
 SIDE = r"(?:\s*(?:보다|을|를|도|이|가|으로|로)?\s*(?P<{0}>이상|넘\w*|초과|위|높|많|비싸|비싼|이하|아래|밑|미만|안\s*(?:쪽|되|돼|넘)|까지|안(?![가-힣])|못\s*미치|싸|싼|낮|적))?"
 MONEY = r"\d+(?:\.\d+)?\s*억(?:\s*\d\s*천|\s*\d{3,4}(?:\s*만)?)?\s*(?:대)?(?:\s*원)?(?:\s*(?:대\s*)?(?:초반|중반|후반))?"
 PREDS = [("돈사이", rf"(?P<a1>{MONEY})\s*(?:에서|부터|~|-)\s*(?P<a2>{MONEY})(?:\s*(?:사이|까지))?"), ("돈", rf"(?P<b1>{MONEY}){SIDE.format('b2')}"), ("몫", rf"(?P<c1>\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로){SIDE.format('c2')}"),
-         ("월", rf"(?P<e1>\d{{2,3}})\s*만(?:\s*원|(?!\s*(?:명|곳|개|군데))){SIDE.format('e2')}"),
+         ("천만", rf"(?<=전세 )(?:(?P<f1>\d)\s*천\s*만?|(?P<f3>\d,?\d{{3}})\s*만)(?:\s*원)?{SIDE.format('f2')}"),
+         ("월", rf"(?:(?P<e1>\d{{2,3}})\s*만(?:\s*원(?P<e4>\s*대(?![가-힣]*[학구전]))?|(?!\s*(?:명|곳|개|군데)))|(?<=월세 )(?P<e3>\d{{2,3}})(?=\s*(?:이하|아래|밑|미만|까지|안|이상|넘))){SIDE.format('e2')}"),
          ("수", rf"(?P<d1>\d[\d,]*)(?:\s*(?P<d3>만|천)\s*(?:명|곳|개|군데)?|\s*(?:명|곳|개(?!월)|군데)){SIDE.format('d2')}"),
          ("덜내림", r"(?:안|별로)\s*(?:내린|내려|내렸|떨어|빠진|줄)\w*|(?:내리|떨어지|빠지|줄지|줄어들지|줄)지?\s*(?:않|안)\w*|버틴|버텼"),
          ("덜오름", r"적게\s*(?:오른|늘어난)|(?:안|덜|별로\s*안?)\s*(?:오른|올랐|오르|올라|늘)\w*|(?:오르|늘)지\s*(?:않|안)\w*"),
@@ -56,6 +62,11 @@ class Want:
         return self.key[0] == "집"
 
     @property
+    def paid(self):
+        """집값이나 월세처럼 돈으로 말하는 값."""
+        return self.key[0] in ("집", "방")
+
+    @property
     def change(self):
         return self.key[1] in ("1년(%)", "전세 1년(%)", "늘어남")
 
@@ -72,7 +83,7 @@ def scan(q):
         name = NAME[tag]
         if tag[0] == "s":
             if loose:  # 「3억 이하 전세」 「싼 전세」
-                if name in ("전세", "집값", "전세가율", "월세", "다른집") or loose[0] in ("많음", "적음"):
+                if name in ("전세", "집값", "전세가율", "월세", "아파트월세", "방전세", "다른집") or loose[0] in ("많음", "적음"):
                     out.append((name, m[0], *loose[:1], m.end(), loose[1]))
                     loose = None
                     continue
@@ -83,11 +94,11 @@ def scan(q):
                 wait.append((name, m[0], m.end()))
             continue
         pred = value(name, m)
-        if pred[0] == "월" and not any(w[0] == "월세" for w in wait):  # 「인구 30만 이상」
+        if pred[0] == "월" and not any(w[0] in ("월세", "아파트월세") for w in wait) and "원" not in m[0] and not re.match(r"\s*월세", q[m.end():]):  # 「인구 30만 이상」
             pred = ("수", *(None if x is None else x * 10000.0 for x in pred[1:]))
         if isinstance(pred, str) and re.search(r"(?:제일|가장)\s*(?:많이\s*)?$", q[:m.start()]):
             pred = Top(pred)
-        if name in ("돈", "돈사이") and wait and not any(w[0] in ("전세", "집값") for w in wait):
+        if name in ("돈", "돈사이") and wait and not any(w[0] in ("전세", "집값", "방전세") for w in wait):
             loose = (pred, m.end())
             continue
         if wait:
@@ -107,11 +118,11 @@ def fits(name, pred):
     """「사람」에 「3억 이하」를 붙이지 않는다."""
     kind = pred[0] if isinstance(pred, tuple) else pred
     if kind == "월":
-        return name == "월세"
+        return name in ("월세", "아파트월세")
     if kind == "돈":
-        return name in ("전세", "집값", "다른집")
+        return name in ("전세", "집값", "방전세", "다른집")
     if kind == "수":
-        return name not in ("전세", "집값", "전세가율", "월세", "다른집")
+        return name not in ("전세", "집값", "전세가율", "월세", "아파트월세", "방전세", "다른집")
     return True
 
 
@@ -131,9 +142,14 @@ def value(name, m):
         lo, hi = budget(g["b1"])
         up = g["b2"] and not re.match(LOWER, g["b2"])
         return ("돈", lo or hi, None) if up else ("돈", lo or None if not g["b2"] else None, hi)
+    if name == "천만":  # 「빌라 전세 6천만 원 이하」
+        up, n = g["f2"] and not re.match(LOWER, g["f2"]), int(g["f1"] or 0) * 1000 or int(g["f3"].replace(",", ""))
+        return ("돈", n, None) if up else ("돈", None, n)
     if name == "월":
-        up = g["e2"] and not re.match(LOWER, g["e2"])
-        return ("월", int(g["e1"]), None) if up else ("월", None, int(g["e1"]))
+        up, n = g["e2"] and not re.match(LOWER, g["e2"]), int(g["e1"] or g["e3"])
+        if g["e4"]:  # 「30만 원대」
+            return "월", n, n + 9 if n < 100 or n % 100 else n + 99
+        return ("월", n, None) if up else ("월", None, n)
     if name in ("몫", "수"):
         a, side = ("c1", g["c2"]) if name == "몫" else ("d1", g["d2"])
         n = float(g[a].replace(",", "")) * ({"만": 10000, "천": 1000}.get(g["d3"], 1) if name == "수" else 1)
@@ -145,10 +161,12 @@ def meaning(name, word, pred):
     """(무엇, 어떻다)를 Want로. 자료에 없는 짝이면 까닭(글)."""
     grew = pred in ("오름", "내림", "덜오름", "덜내림")
     share = isinstance(pred, tuple) and pred[0] == "몫"
-    if name == "월세":
-        return "월세가 올랐는지 내렸는지는 아직 계산해 두지 않았습니다." if grew or share else Want(("집", RENT), "작은 아파트 월세", pred)
+    if name in ("월세", "아파트월세", "방전세"):
+        if grew or share:
+            return f"{'전세가' if name == '방전세' else '월세가'} 올랐는지 내렸는지는 아직 계산해 두지 않았습니다."
+        return Want(("방", ROOM), "월세", pred) if name == "월세" else Want(("방", ROOM_LEASE), "오피스텔과 빌라 전세금", pred) if name == "방전세" else Want(("집", RENT), "작은 아파트 월세", pred)
     if name == "다른집":
-        return "아파트가 아닌 집의 값은 아직 없습니다."
+        return "오피스텔과 빌라는 월세와 전세만 있고, 사고파는 값은 없습니다."
     if name in ("전세", "집값"):
         lease = name == "전세"
         if grew or share:
@@ -182,6 +200,8 @@ def series(town, w):
     t = town.t
     if w.home:
         return town.homes[w.key[1]].reindex(t.index)
+    if w.paid:
+        return town.rooms[w.key[1]].reindex(t.index)
     if w.key[1] == "늘어남":
         return ((t["인구"] / t["앞인구"].where(t["앞인구"] >= 1000) - 1) * 100).where(t["견줌"])
     v = t[list(w.cols)].sum(axis=1, min_count=len(w.cols))
@@ -191,9 +211,9 @@ def series(town, w):
 def show(w, v):
     if v is None or pd.isna(v):
         return "자료 없음"
-    if w.key[1] in (SALE, LEASE):
+    if w.key[1] in (SALE, LEASE, ROOM_LEASE):
         return eok(v)
-    if w.key[1] == RENT:
+    if w.key[1] in (RENT, ROOM):
         return f"{v:,.0f}만 원"
     if w.change:
         return pct(round(v, 1) + 0.0)
@@ -216,7 +236,7 @@ def cut(town, w, v, scope, where):
     many = w.want == "많음"
     t = town.t.loc[scope]
     line = t[list(w.cols)].sum().sum() / t["인구"].sum() * 100 if w.ratio else v[scope].median()
-    word = ("높은" if many else "낮은") if w.ratio or w.key[1] == "전세가율(%)" else ("비싼" if many else "싼") if w.home else ("많은" if many else "적은")
+    word = ("높은" if many else "낮은") if w.ratio or w.key[1] == "전세가율(%)" else ("비싼" if many else "싼") if w.paid else ("많은" if many else "적은")
     return (v > line if many else v < line), f"{_ga(w.name)} {where} {'전체' if w.ratio else '중간값'}({show(w, line)})보다 {word}"
 
 
@@ -265,7 +285,7 @@ def find(town, wants, rows, where, front):
         text += f"{item(order[0])}입니다. " if n == 1 else (first + "부터 " if n > 3 else "") + ", ".join(item(i) for i in order[:3]) + (" 순입니다. " if n > 3 else "입니다. ")
     lost = len(scope) - int(have.sum())
     if lost:
-        why = "거래가 적거나 최근에 나뉘어" if any(w.home for w in wants) else "최근에 나뉘어"
+        why = "계약이 적거나 최근에 나뉘어" if any(w.key[0] == "방" for w in wants) else "거래가 적거나 최근에 나뉘어" if any(w.home for w in wants) else "최근에 나뉘어"
         text += f"{why} 값을 알 수 없는 {lost:,}개 동은 뺐습니다. "
     text += notes(town, wants)
     rows_ = [(name(i), *(cell(w, vals[w.key][i]) for w in wants)) for i in order[:30]]
@@ -297,6 +317,8 @@ def notes(town, wants):
         text += "집값은 최근 1년 동안 거래된 84㎡ 안팎 아파트의 중간값이라, 같은 동에도 더 비싼 집과 더 싼 집이 있습니다. "
     if any(w.key[1] == RENT for w in wants):
         text += SMALL + " "
+    for key, say in ((ROOM, ROOMS), (ROOM_LEASE, ROOMS_LEASE)):
+        text += say + " " if any(w.key == ("방", key) for w in wants) else ""
     if any(w.home and w.change for w in wants):
         text += "집값 변화는 1년 전과 지금 모두 거래된 같은 단지, 같은 면적끼리만 비교한 값입니다. "
     if any(w.key[1] == "늘어남" for w in wants):
@@ -308,7 +330,7 @@ def notes(town, wants):
 def out(town, text, read, lines, charts, wants):
     src = []
     for w in wants:
-        src.append(MONEY_CREDIT["집"] if w.home else CREDIT["인구" if w.ratio or w.key[1] == "늘어남" or w.cols[0] == "인구" or w.cols[0][0].isdigit() else "일자리" if w.cols[0] == "일자리" else "가게"])
+        src.append(MONEY_CREDIT["집"] if w.home else ROOM_CREDIT if w.paid else CREDIT["인구" if w.ratio or w.key[1] == "늘어남" or w.cols[0] == "인구" or w.cols[0][0].isdigit() else "일자리" if w.cols[0] == "일자리" else "가게"])
     return {"됨": True, "답": text.strip(), "읽은 뜻": read, "메모": ["출처: " + ", ".join(dict.fromkeys(src))], "줄": lines, "그래프": charts}
 
 
@@ -326,7 +348,7 @@ def words(w):
         return "늘어난", "줄어든"
     if w.change:
         return "오른", "내린"
-    return ("높은", "낮은") if w.ratio or w.key[1] == "전세가율(%)" else ("비싼", "싼") if w.home else ("많은", "적은")
+    return ("높은", "낮은") if w.ratio or w.key[1] == "전세가율(%)" else ("비싼", "싼") if w.paid else ("많은", "적은")
 
 
 NOT_MORE = {"늘어난": "더 늘지는", "줄어든": "더 줄지는", "오른": "더 오르지는", "내린": "더 내리지는", "높은": "더 높지는", "낮은": "더 낮지는", "비싼": "더 비싸지는", "싼": "더 싸지는",
@@ -338,7 +360,7 @@ def say_value(w, v):
 
 
 def unit_of(w):
-    return "만 원" if w.key[1] in (M2, SALE, LEASE, RENT) else "%" if w.change or w.ratio or w.key[1] == "전세가율(%)" else show(w, 1)[-1]
+    return "만 원" if w.key[1] in (M2, SALE, LEASE, RENT, ROOM, ROOM_LEASE) else "%" if w.change or w.ratio or w.key[1] == "전세가율(%)" else show(w, 1)[-1]
 
 
 def title_of(w):
@@ -446,24 +468,26 @@ def reply(question, town):
     left = gone + unused(said)
     front = lead(left) + (TOGETHER if any(w.key[1] == RENT for w in wants) else "")
     where, rows = ("전국", frozenset(town.t.index)) if not places else (wa([town.label(*c[0]) for c in places]), frozenset().union(*(c[0][1] for c in places)))
-    if any(w.home for w in wants):
-        if town.homes is None:
+    if any(w.paid for w in wants):
+        if any(w.home for w in wants) and town.homes is None:
             return _no("동네마다의 집값을 아직 받지 못했습니다. 집값과 인구를 하나씩 물어보시면 답할 수 있습니다.")
         if any(w.key[1] == RENT for w in wants) and RENT not in town.homes:
             return _no(f"월세가 얼마인지는 아직 계산해 두지 않았습니다. 예: 「{ASKS[0]}」")
-        sidos = list(town.home_at)
-        inside = rows & frozenset(town.t.index[town.t["시도"].isin(sidos)])
+        if any(w.key[0] == "방" for w in wants) and town.rooms is None:
+            return _no(f"동네마다의 월세를 아직 받지 못했습니다. 예: 「{ASKS[0]}」")
+        sidos = [x for x in (town.home_at if any(w.home for w in wants) else town.room_at) if all(x in at for at, k in ((town.home_at, "집"), (town.room_at, "방")) if any(w.key[0] == k for w in wants))]
+        inside = rows & frozenset().union(*(town.at[x][0][1] for x in sidos))
         if not inside:
-            return _no(f"집값을 인구나 가게와 함께 볼 수 있는 곳은 아직 {', '.join(sidos)}뿐입니다. 거래 자료를 다 모으는 대로 다른 지역도 더합니다. 예: 「{ASKS[0]}」")
-        if inside != rows or len(sidos) > 1 and len(set(town.t.loc[sorted(inside), "시도"])) > 1 and not places:
+            return _no(f"{'집값을' if any(w.home for w in wants) else '월세를'} 인구나 가게와 함께 볼 수 있는 곳은 아직 {', '.join(sidos)}뿐입니다. 거래 자료를 다 모으는 대로 다른 지역도 더합니다. 예: 「{ASKS[0]}」")
+        if inside != rows or len(sidos) > 1 and not places:
             # 시도마다 집값의 높이와 흐름이 달라, 섞어 놓으면 시도의 차이가 동네의 차이로 보인다. 한 곳으로 답하고 다른 곳은 알려 준다
             here = next((x for x in (HERE, *sidos) if inside & town.at[x][0][1]), sidos[0])
             where, rows = here, inside & town.at[here][0][1]
             more = [x for x in sidos if x != here]
             front += (f"지역 이름이 없어 {ro(here)} 답합니다. " if not places else f"말씀하신 곳 가운데 {ro(here)} 답합니다. ") if more else f"집값을 함께 볼 수 있는 곳이 아직 {here}뿐이라 {ro(here)} 답합니다. "
             if more:
-                front += f"{', '.join(more)}{'은' if (ord(more[-1][-1]) - 0xAC00) % 28 else '는'} 이름을 넣어 물어보시면 답합니다. "
-    if re.search(r"도시|(?:어느|무슨|어떤|[은는한른린])\s*구(?=[는가의\s?]|$)|구별", said):
+                front += "다른 시도는 이름을 넣어 물어보시면 답합니다. " if len(more) > 4 else f"{', '.join(more)}{'은' if (ord(more[-1][-1]) - 0xAC00) % 28 else '는'} 이름을 넣어 물어보시면 답합니다. "
+    if re.search(r"도시|(?:어느|무슨|어떤|[은는한른린싼운])\s*구(?=[는가의\s?]|$)|구별", said):
         front += "시나 구가 아니라 동을 골라 답합니다. "
     spots = [m.start() for m in re.finditer(PLACE, said)]
     first, last = got[0][3], got[-1][4]
@@ -483,4 +507,4 @@ def unused(q):
     return [w for w in money_left(rest, []) if (unread(w) or re.search(NOT_MONEY, w)) and not re.fullmatch(skip, w)]
 
 
-ASKS = ["젊은 사람이 많고 전세가 3억 아래인 동네는?", "인구가 줄어든 동네는 집값도 내렸어?", "병원 많고 카페 적은 동네는?"]
+ASKS = ["젊은 사람이 많고 전세가 3억 아래인 동네는?", "인구가 줄어든 동네는 집값도 내렸어?", "월세 싸고 20대 많은 동네는?"]
