@@ -76,6 +76,13 @@ class Page(unittest.TestCase):
         self.assertEqual(js.count('method: "POST"'), 1)
         self.assertLess(offer.index('addEventListener("click"'), offer.index('method: "POST"'))
 
+    def test_full_answer_does_not_ask_to_send(self):
+        """물은 것에 다 답하고 어떻게 읽었는지만 알릴 때는 질문을 보내 달라고 하지 않는다."""
+        js = (ROOT / "site/answer.js").read_text(encoding="utf-8")
+        picked = re.search(r"const PICKED = /(.+)/g;", js)[1]
+        self.assertEqual(re.sub(picked, "", "이번 주는 오늘 시작해서 지난주 월요일과 비교해 답합니다."), "")
+        self.assertNotEqual(re.sub(picked, "", "「길이」는 답에 넣지 못했습니다."), "")
+
     def test_says_the_same_days(self):
         keep = re.search(r"KEEP = (\d+)", (ROOT / "asked/worker.js").read_text(encoding="utf-8"))[1]
         for f in ("site/answer.js", "site/ask.html"):
