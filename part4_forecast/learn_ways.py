@@ -3,7 +3,7 @@
 live.py · price_live.py · spots_ahead.py는 지금 쓰는 방법으로 예측을 낸다. 그 뒤에 이 파일을 돌리면, 같은 자료로 나머지 방법의
 예측도 만들어 data 브랜치 learn/<분야>/<날짜>.csv에 함께 남긴다. 모두 그날보다 앞선 자료만 쓴다.
 
-    python part4_forecast/learn_ways.py --store store --what 수요 [--date 2026-12-28]    # 방법 여섯을 학습, 약 2분
+    python part4_forecast/learn_ways.py --store store --what 수요 [--date 2026-12-28]    # 방법 일곱을 학습, 약 2분
     python part4_forecast/learn_ways.py --store store --what 가격 [--date 2026-12-29]
 """
 
@@ -23,6 +23,7 @@ FROZEN = pd.Timestamp("2026-12-28")  # 「새로 배우지 않기」가 배우�
 LAST = "최근 오차만큼 고치기"
 NET = "신경망만"
 NET_LAST = "신경망만 쓰고 최근 오차만큼 고치기"
+NET_MIX = "신경망 둘을 섞고 최근 오차만큼 고치기"  # 하나는 난방 · 냉방이 필요한 온도를 힌트로 더 받는다
 STALE = "새로 배우지 않기"
 
 
@@ -59,9 +60,9 @@ def level(errors: pd.DataFrame) -> float:
 
 # ---------- 수요 ----------
 
-DEMAND = ["두 모델 평균", NET, "최근 1년 반만 배우기", LAST, STALE, NET_LAST]
-FIXED = {LAST: "두 모델 평균", NET_LAST: NET}  # 고치는 방법 → 무엇의 지난 오차로 고치나
-DEMAND_FIRST = NET_LAST  # 처음에 쓰는 방법. 2024-01 ~ 2025-10에 전의 시작 방법(LAST)보다 오차가 2.9% 작았고, 고를 때 안 본 2026-01 ~ 08에도 4.1% 작았다
+DEMAND = ["두 모델 평균", NET, "최근 1년 반만 배우기", LAST, STALE, NET_LAST, NET_MIX]
+FIXED = {LAST: "두 모델 평균", NET_LAST: NET, NET_MIX: NET}  # 고치는 방법 → 무엇의 지난 오차로 고치나
+DEMAND_FIRST = NET_MIX  # 처음에 쓰는 방법. 고른 까닭은 README의 「예측이 스스로 배우기」
 
 
 def _demand_part(job) -> pd.Series:
@@ -70,7 +71,9 @@ def _demand_part(job) -> pd.Series:
     from threadpoolctl import threadpool_limits
     kind, past, today = job
     with threadpool_limits(1):  # 여러 방법을 나란히 학습시키므로 하나는 한 갈래만 쓴다
-        return (holiday_hints if kind == "나무" else neural).fit_predict(past, today)
+        if kind == "나무":
+            return holiday_hints.fit_predict(past, today)
+        return neural.fit_predict(past, today, degrees=kind == "신경망(추위 · 더위)")
 
 
 def demand_errors(folder: Path, day, actual: pd.Series) -> dict:
@@ -85,6 +88,8 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     need = {("모두", "신경망")}
     if set(ways) & {"두 모델 평균", LAST}:
         need.add(("모두", "나무"))
+    if NET_MIX in ways:
+        need.add(("모두", "신경망(추위 · 더위)"))
     for way, part in (("최근 1년 반만 배우기", "최근"), (STALE, "처음")):
         if way in ways:
             need |= {(part, "나무"), (part, "신경망")}
@@ -94,7 +99,8 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     both = lambda r: (got[r, "나무"] + got[r, "신경망"]) / 2  # noqa: E731
     make = {"두 모델 평균": lambda: both("모두"), NET: lambda: got["모두", "신경망"], "최근 1년 반만 배우기": lambda: both("최근"),
             STALE: lambda: both("처음"), LAST: lambda: both("모두") * (1 + level(errors[LAST])),
-            NET_LAST: lambda: got["모두", "신경망"] * (1 + level(errors[NET_LAST]))}
+            NET_LAST: lambda: got["모두", "신경망"] * (1 + level(errors[NET_LAST])),
+            NET_MIX: lambda: (got["모두", "신경망"] + got["모두", "신경망(추위 · 더위)"]) / 2 * (1 + level(errors[NET_MIX]))}
     return pd.DataFrame({w: make[w]() for w in ways})
 
 

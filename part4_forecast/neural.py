@@ -29,10 +29,12 @@ UNIT = "지난 평일 평균"
 AS_RATIO = ["어제 같은 시각", "지난주 같은 시각", "어제 평균", "어제 평균 - 그 일주일 전", "지난 일요일 같은 시각",
             "지난 일요일 평균", "지난 평일 같은 시각"]
 SEEDS = 5
+TEMPS = ["예보 기온", "예보 하루 평균 기온", "어제 예보 기온"]
+COLD, HOT = 12, 22  # °C. 이보다 추우면 난방, 더우면 냉방이 는다고 본다
 
 
-def prepare(t: pd.DataFrame) -> pd.DataFrame:
-    """holiday_hints.add()를 거친 표 → 신경망에 넣을 숫자 표."""
+def prepare(t: pd.DataFrame, degrees: bool = False) -> pd.DataFrame:
+    """holiday_hints.add()를 거친 표 → 신경망에 넣을 숫자 표. degrees면 난방 · 냉방이 필요한 만큼의 온도를 힌트로 더한다."""
     x = t.drop(columns=["수요", "어제 기온", "어제 기온 - 지난주 기온"], errors="ignore").astype(float)
     x[AS_RATIO] = x[AS_RATIO].div(x[UNIT], axis=0)
     for name, values in (("요일", range(7)), ("휴일 종류", range(6)), ("시각", range(24))):
@@ -41,12 +43,15 @@ def prepare(t: pd.DataFrame) -> pd.DataFrame:
     season = t.index.dayofyear.to_numpy() / 365.25 * 2 * np.pi  # 12월 31일과 1월 1일이 이어지게
     for k in (1, 2):
         x[f"계절 sin{k}"], x[f"계절 cos{k}"] = np.sin(k * season), np.cos(k * season)
+    if degrees:
+        for c in TEMPS:
+            x[f"{c} 추위"], x[f"{c} 더위"] = (COLD - t[c]).clip(lower=0), (t[c] - HOT).clip(lower=0)
     return x.drop(columns=["요일", "휴일 종류"])
 
 
-def fit_predict(train_rows: pd.DataFrame, rows: pd.DataFrame) -> pd.Series:
+def fit_predict(train_rows: pd.DataFrame, rows: pd.DataFrame, degrees: bool = False) -> pd.Series:
     """신경망 다섯의 평균 예측."""
-    known, new = prepare(train_rows), prepare(rows)
+    known, new = prepare(train_rows, degrees), prepare(rows, degrees)
     scale = StandardScaler().fit(known)
     # 학습 때 못 본 크기의 값이 들어와도 예측이 튀지 않게 끝을 자른다
     known, new = (np.clip(scale.transform(v), -6, 6).astype("float32") for v in (known, new))
