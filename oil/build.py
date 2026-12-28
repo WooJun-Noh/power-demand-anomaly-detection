@@ -66,12 +66,18 @@ def day(text):
     return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
 
 
-def station(r, side, gu):
+def station(r, gu):
     """[값, 상호, 도로명 주소, 동]. 주소에서 시도와 시군구 이름은 뺀다."""
     short = lambda a: " ".join(w for i, w in enumerate((a or "").split()) if not (i < 1 or i == 1 and w == gu))  # noqa: E731
     road, lot = short(r.get("NEW_ADR")), short(r.get("VAN_ADR"))
-    dong = next((w for w in lot.split() if w[-1] in "동읍면가리로" and not w[0].isdigit()), "")
+    dong = next((w for w in lot.split() if w[-1] in "동읍면가리" and not w[0].isdigit()), "")
     return [int(float(r["PRICE"])), " ".join(r["OS_NM"].split()), road or lot, dong]
+
+
+def town_of(r, side):
+    """주소의 시군구."""
+    w = (r.get("VAN_ADR") or r.get("NEW_ADR") or "").split()
+    return "세종시" if side == "세종" else w[1] if len(w) > 1 else ""
 
 
 def weeks(have, empty, today):
@@ -87,14 +93,15 @@ def weeks(have, empty, today):
 
 
 def build(api, old, today):
+    """(낼 표, 잘못된 것이 있으면 그 말)."""
     now = str(today)
     out = {k: dict(old.get(k) or {}) for k in ("나라", "시도", "시군구", "휘발유", "경유")}
     out["빈 주"] = list(old.get("빈 주") or [])
-    done = False
     try:
-        side = {r["SIDOCD"]: r["SIDONM"] for r in (got := api.rows("avgSidoPrice") or [])}
+        got = api.rows("avgSidoPrice") or []
+        side = {r["SIDOCD"]: r["SIDONM"] for r in got}
         if len(side) < 17:  # 전국과 시도 열여섯
-            raise RuntimeError(f"시도 평균이 덜 옴: {len(side)}곳. 열쇠나 하루 한도를 볼 것")
+            return out, f"시도 평균이 덜 옴: {len(side)}곳. 열쇠나 하루 한도를 볼 것"
         price = five(got, lambda r: r["SIDONM"])
         out["나라"][now] = price.pop("전국")
         out["시도"][now] = price
@@ -118,7 +125,7 @@ def build(api, old, today):
             out["시군구"] |= {k: {"날": now, "값": v} for k, v in five(got, lambda r: r["SIGUNNM"]).items()}
         for code, name in side.items():
             if got := api.rows("lowTop10", prodcd="D047", area=code, cnt=20):
-                out["경유"][name] = {"날": now, "곳": [[*station(r, name, (r.get("NEW_ADR") or r["VAN_ADR"]).split()[1]), (r.get("NEW_ADR") or r["VAN_ADR"]).split()[1]] for r in got]}
+                out["경유"][name] = {"날": now, "곳": [[*station(r, gu := town_of(r, name)), gu] for r in got]}
         miss = 0
         for code, name in sorted(area.items(), key=lambda a: out["휘발유"].get(a[1], {}).get("날", "")):
             if out["휘발유"].get(name, {}).get("날") == now:
@@ -126,10 +133,9 @@ def build(api, old, today):
             got = api.rows("lowTop10", prodcd="B027", area=code, cnt=20)
             miss = 0 if got else miss + 1
             if miss >= 8:
-                raise RuntimeError("싼 주유소가 잇달아 비어 옴. 하루 한도를 넘긴 것일 수 있음")
+                return out, "싼 주유소가 잇달아 비어 옴. 하루 한도를 넘긴 것일 수 있음"
             if got:
-                out["휘발유"][name] = {"날": now, "곳": [station(r, *name.split(" ", 1)) for r in got]}
-        done = True
+                out["휘발유"][name] = {"날": now, "곳": [station(r, name.split(" ", 1)[1]) for r in got]}
         empty = 0
         for end in todo:
             if end not in soon:
@@ -138,9 +144,10 @@ def build(api, old, today):
                     break
     except Spent:
         print("이번에 부를 수를 다 씀")
-    out["나라"] = dict(sorted(out["나라"].items()))
-    out["시도"] = {k: v for k, v in sorted(out["시도"].items()) if (today - date.fromisoformat(k)).days <= KEEP}
-    return out, done
+    finally:
+        out["나라"] = dict(sorted(out["나라"].items()))
+        out["시도"] = {k: v for k, v in sorted(out["시도"].items()) if (today - date.fromisoformat(k)).days <= KEEP}
+    return out, ""
 
 
 def main(argv=None):
@@ -155,17 +162,15 @@ def main(argv=None):
         return 0
     now = datetime.now(timezone(timedelta(hours=9)))
     old = json.loads(a.old.read_text(encoding="utf-8")) if a.old and a.old.exists() else {}
-    api, code = Opinet(key, a.limit), 0
-    try:
-        out, done = build(api, old, now.date())
-    except RuntimeError as err:  # 지난번 값을 그대로 두고, 오늘 불렀다는 것만 적어 같은 날 되풀이하지 않게 한다
-        print(f"::error::{err}")
-        out, code = dict(old), 1
+    api = Opinet(key, a.limit)
+    out, wrong = build(api, old, now.date())
+    if wrong:  # 받은 데까지는 내고, 오늘 불렀다는 것도 적어 같은 날 되풀이하지 않게 한다. 실행은 실패로 끝나 알림이 간다
+        print(f"::error::{wrong}")
     out = {"만든 때": now.isoformat(timespec="minutes"), "부른 날": str(now.date()), "출처": "한국석유공사 오피넷"} | {k: v for k, v in out.items() if k not in ("만든 때", "부른 날", "출처")}
     a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     today = str(now.date())
     print(f"부른 수 {api.used} · 전국 {len(out.get('나라', {}))}날 · 시군구 평균 {len(out.get('시군구', {}))} · 싼 주유소 {sum(v['날'] == today for v in out.get('휘발유', {}).values())}/{len(out.get('휘발유', {}))} · {a.out.stat().st_size:,}바이트")
-    return code
+    return int(bool(wrong))
 
 
 if __name__ == "__main__":
