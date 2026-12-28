@@ -1,10 +1,11 @@
-"""지난 넉 달의 수요와 가격을 방법마다 다시 예측해 learn_demand.csv · learn_price.csv에 둔다. 비교할 날이 쌓이기를 석 달 기다리지 않으려는 것이다.
+"""지난 넉 달의 수요 · 가격 · 지점별 기온을 방법마다 다시 예측해 learn_demand.csv · learn_price.csv · learn_temp.csv에 둔다. 비교할 날이 쌓이기를 석 달 기다리지 않으려는 것이다.
 
 2026년 수요를 뒤늦게 채운 뒤(history/kpx_2026.csv) 한 번 만들었다. 날마다 그날보다 앞선 자료만 쓴다. 다만 매일이 아니라
 한 주에 한 번 다시 배운다(매일 배우면 한 시간쯤 걸림). 「새로 배우지 않기」는 멈춘 날(FROZEN)보다 앞이라 비교할 것이 없어 뺀다.
 
     OMP_NUM_THREADS=1 python part4_forecast/learn_past.py --store store                # 수요, 약 15분
     OMP_NUM_THREADS=1 python part4_forecast/learn_past.py --store store --what 가격    # 약 5분
+    python part4_forecast/learn_past.py --store store --what 기온 --grabs 폴더           # 1분. 폴더는 sky_mix.py --tune에 주는 것
 
 이 넉 달은 방법을 고르는 데 썼으므로, 앞으로 예측을 시험하는 기간으로 쓰면 안 된다.
 """
@@ -30,6 +31,8 @@ WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오�
 PATH = Path(__file__).with_name("learn_demand.csv")
 PRICE_FIRST, PRICE_END = pd.Timestamp("2026-08-30"), pd.Timestamp("2026-12-27")  # 120일
 PRICE_PATH = Path(__file__).with_name("learn_price.csv")
+TEMP_FIRST, TEMP_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일
+TEMP_PATH = Path(__file__).with_name("learn_temp.csv")
 
 
 def job(args) -> pd.Series:
@@ -68,13 +71,42 @@ def prices(root: Path) -> None:
     print(out.sub(real, axis=0).abs().mean().round(2).to_string())
 
 
+def temps(root: Path, folder: str) -> None:
+    """하루 뒤의 지점별 기온. 「그대로」는 2025년, 「세 예보 섞기」는 2024 · 2025년으로 구한 고칠 값을 써서 2026년의 실제 값은 보지 않는다."""
+    import sky_mix
+    import spots_ahead
+    import spots_sky
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        mixed = sky_mix.past_mean(folder, sky_mix.real_mean(root / "history"), pool)[0].loc[1]
+    v, ahead, days = spots_sky.read_grab(folder)
+    grid = pd.DataFrame(v["평균"][ahead == 1], index=days[ahead == 1], columns=spots_ahead.GRID)
+    base = {"그대로": spots_ahead.fixed(grid, pd.read_csv(spots_ahead.FIX, index_col="지점")), learn_ways.MIXED: mixed}
+    real = sky_mix.real_mean(root / "history")
+    late = spots_ahead.actual(root).unstack()
+    real = pd.concat([real, late[late.index > real.index[-1]]])
+    out = []
+    for d in pd.date_range(TEMP_FIRST, TEMP_END):
+        got = {w: t.loc[d] for w, t in base.items()}
+        for way, b in learn_ways.TEMP_BASE.items():
+            miss = (real - base[b]).loc[d - pd.Timedelta(days=60):d - pd.Timedelta(days=1)]
+            got[way] = got[b] + learn_ways.shift(miss, 5, .65)
+        out.append(pd.DataFrame(got)[learn_ways.TEMP].rename_axis("지점").assign(날짜=f"{d:%Y-%m-%d}").reset_index())
+    out = pd.concat(out)[["날짜", "지점", *learn_ways.TEMP]]
+    out.round(2).to_csv(TEMP_PATH, index=False, encoding="utf-8")
+    truth = real.stack().reindex(pd.MultiIndex.from_arrays([pd.to_datetime(out["날짜"]), out["지점"]])).to_numpy()
+    print(out[learn_ways.TEMP].sub(truth, axis=0).abs().mean().round(3).to_string())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, required=True, help="data 브랜치를 연 폴더")
-    ap.add_argument("--what", choices=["수요", "가격"], default="수요")
+    ap.add_argument("--what", choices=["수요", "가격", "기온"], default="수요")
+    ap.add_argument("--grabs", help="기온: 지난 예보를 받아 둔 폴더")
     args = ap.parse_args()
     if args.what == "가격":
         return prices(args.store)
+    if args.what == "기온":
+        return temps(args.store, args.grabs)
     x, gfs = live.known(collected.load_demand(args.store), args.store / "forecast" / "gfs.csv")
     days = pd.date_range(FIRST - pd.Timedelta(days=WARM), END)
     weeks = [days[i:i + 7] for i in range(0, len(days), 7)]

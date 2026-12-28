@@ -103,7 +103,7 @@ def compare_ahead(question, t, said, today, end=""):
                 + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {len(v)}곳의 하루 {kind} 예상을 비교했습니다.")
     top = v.iloc[:10]
     return _ok(text, f"지역 기온 예상 {when}", ["내일 추워?", PLACE_ASKS[1]], 그래프=[{"꼴": "막대", "제목": f"{kind} 예상", "단위": "°C", "x": [short(k) for k in top.index],
-               "값": [{"이름": "예상", "y": [round(float(x), 1) for x in top]}]}], 메모=["출처: 미국 해양대기청 예보(GFS)를 기상청 관측에 맞춰 고친 값"])
+               "값": [{"이름": "예상", "y": [round(float(x), 1) for x in top]}]}], 메모=["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값"])
 
 
 def value(d, col):

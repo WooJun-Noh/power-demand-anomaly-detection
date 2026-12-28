@@ -1,11 +1,11 @@
-"""지역별 최저 · 최고기온과 비 확률에 다른 예보 둘을 섞는다. spots_sky.py가 GFS로 낸 값을 받아 고친다.
+"""지역별 최저 · 최고기온과 비 확률, 하루 평균기온에 다른 예보 둘을 섞는다. 앞의 둘은 spots_sky.py가, 평균기온은 spots_ahead.py가 부른다.
 
 - 유럽: 유럽중기예보센터(ECMWF)의 공개 예보. 전날 9시(KST)에 시작한 것. CC BY 4.0이라 화면에 출처를 적는다
 - 미국 평균: 미국 해양대기청이 시작값을 조금씩 바꿔 낸 31개 예보의 평균(GEFS). 전날 15시(KST)에 시작한 것
 기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률을 다시 맞춘다.
 둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다.
 
-    python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --step 3 --out 폴더   # 지난 예보 받기(여섯 달에 2분쯤)
+    python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --out 폴더            # 지난 예보 받기(모두 50분쯤)
     python part4_forecast/sky_mix.py --tune 폴더 --real store/history                   # 고칠 값과 점수를 다시 구한다.
                                                                                         # 폴더에는 spots_sky.py --grab이 받은 것도 있어야 한다
 """
@@ -29,6 +29,7 @@ GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/oper/{d:%Y%m%d}000000-{h}h-oper-fc"
 GROUPS = {"1~3": (1, 2, 3), "4~5": (4, 5), "6~7": (6, 7)}  # 며칠 뒤. 유럽 예보는 144시간 뒤부터 6시간 간격이라 엿새 뒤부터는 따로 맞춘다
 KEYS = ("최저", "최고")
+MEAN = "평균"  # 하루 평균기온. GFS도 여기서 같은 방법으로 맞춘다
 
 
 # ---------- 예보 받기 ----------
@@ -87,6 +88,7 @@ def euro(run, ahead):
 
 
 SOURCES = {"유럽": euro, "미국 평균": gefs}
+PLAIN = "미국"  # GFS
 
 
 def look(x):
@@ -120,6 +122,21 @@ def one_temp(v, key, days, r):
     return sky.at(v[key], near) + r["더할 값"] + sky.temp_hints(v, key, near, days) @ r.filter(like="재료").to_numpy(float)
 
 
+def group_of(ahead):
+    return next(g for g, members in GROUPS.items() if ahead in members)
+
+
+def one_source(name, v, key, s, days, temps):
+    """예보 하나로 본 지점 하나의 하루 ~ 이레 뒤."""
+    return np.array([one_temp({k: x[[i]] for k, x in v.items()}, key, days[[i]], temps.loc[(name, key, group_of(a), s)])[0] for i, a in enumerate(sky.DAYS)])
+
+
+def mean_temp(first, more, days, temps):
+    """세 예보로 낸 하루 평균기온(날짜 × 지점). first는 GFS 값, more는 download()의 결과."""
+    views = {PLAIN: first, **more}
+    return pd.DataFrame({s: np.mean([one_source(n, v, MEAN, s, days, temps) for n, v in views.items()], axis=0) for s in rain_cells()}, index=days)
+
+
 def rain_hints(views, key, near, days):
     return np.concatenate([sky.rain_hints(sky.columns(v)[key], near, days) for v in views], axis=1)
 
@@ -127,14 +144,12 @@ def rain_hints(views, key, near, days):
 def mix(plain, first, more, days, fit):
     """plain: spots_sky.predict()가 GFS로 낸 (날짜, 지점) 표, first: 그때 쓴 GFS 값, more: download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
     temps, rain, width = fit
-    out, group = plain.copy(), [g for a in sky.DAYS for g, days_ in GROUPS.items() if a in days_]
+    out = plain.copy()
     views = [*more.values(), first]
     for s, near in rain_cells().items():
         on = pd.MultiIndex.from_product([days, [s]])
         for key in KEYS:
-            each = [plain.loc[on, key].to_numpy()]
-            for name, v in more.items():
-                each.append(np.array([one_temp({k: x[[i]] for k, x in v.items()}, key, days[[i]], temps.loc[(name, key, g, s)])[0] for i, g in enumerate(group)]))
+            each = [plain.loc[on, key].to_numpy(), *(one_source(n, v, key, s, days, temps) for n, v in more.items())]
             out.loc[on, key] = np.mean(each, axis=0)
             out.loc[on, key + "폭"] = width.at[s, key] * width.attrs["배"][key].reindex(sky.DAYS).to_numpy()
         for key in ("비", *sky.PARTS):
@@ -206,6 +221,27 @@ def fit_rain(job):
     return a, key, p, sky.logistic(x[seen], (y[seen] >= sky.WET).astype(float))
 
 
+def real_mean(folder):
+    """시간 자료가 다 있는 날의 하루 평균기온(날짜 × 지점 이름)."""
+    names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
+    t = pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(folder).glob("asos_*_기온.csv.gz"))]).rename(columns=names)
+    return t.resample("D").mean().where(t.resample("D").count() == 24)
+
+
+def past_mean(folder, real, pool):
+    """지난 예보로 낸 하루 평균기온. 맞히는 해는 빼고 배운다 → ((며칠 뒤, 날짜) × 지점, 모두로 구한 고칠 값)."""
+    each, rows = [], {}
+    for name in (PLAIN, *SOURCES):
+        v, a, d = sky.read_grab(folder) if name == PLAIN else read_grab(folder, name)
+        got = {}
+        for *_, s, g, r in pool.map(fit_temp, [(name, MEAN, s, v, a, d, real[s].reindex(d).to_numpy()) for s in real], chunksize=4):
+            got[s] = g
+            rows |= r
+        each.append(pd.DataFrame(got))
+    on = each[0].index.intersection(each[1].index).intersection(each[2].index)
+    return sum(e.loc[on] for e in each) / len(each), rows
+
+
 def tune(folder, real_folder):
     real = sky.read_real(real_folder)
     first, ahead1, days1 = sky.read_grab(folder)
@@ -234,16 +270,25 @@ def tune(folder, real_folder):
             for _, key, p, w in pool.map(fit_rain, jobs):
                 t[key], rain[a, key] = p, w
             out.append(pd.concat({a: tidy(t)}, names=["며칠 뒤"]))
+        real_day = real_mean(real_folder)
+        got, more_rows = past_mean(folder, real_day, pool)
+        rows |= more_rows
     d = pd.concat(out)
     score = sky.table(d)
     before = sky.table(d.assign(최저=d["GFS 최저"], 최고=d["GFS 최고"], 비=d["GFS 비"]))
     for k in ("최저 평균 차이", "최고 평균 차이", "맞힌 비율", "확률 점수"):
         score[f"GFS만 {k}"] = before[k]
+    miss = got - real_day.reindex(got.index.get_level_values(1)).set_axis(got.index)
+    wide = {a: e.abs().stack().quantile(.9) for a, e in miss.groupby(level=0)}
+    whole = miss.mean(axis=1).abs().groupby(level=0)
+    score["평균 평균 차이"] = miss.abs().stack().groupby(level=0).mean()
+    score["평균 폭"], score["평균 폭의 배"] = wide, {a: w / wide[1] for a, w in wide.items()}
+    score["전국 평균 차이"], score["전국 폭"] = whole.mean(), whole.quantile(.9)
     score.round(3).astype({"수": int}).to_csv(SCORE, encoding="utf-8")
     pd.DataFrame(rows).T.rename_axis(["예보", "값", "며칠 뒤", "지점"]).infer_objects().round(4).to_csv(TEMPS, encoding="utf-8")
     pd.DataFrame(rain).T.rename_axis(["며칠 뒤", "때"]).round(4).to_csv(RAIN, encoding="utf-8")
     near = d.loc[1]
-    pd.DataFrame({k: (near[k] - near[f"실제 {k}"]).abs().groupby(level="지점").quantile(.9) for k in KEYS}).round(2).to_csv(WIDTH, encoding="utf-8")
+    pd.DataFrame({k: (near[k] - near[f"실제 {k}"]).abs().groupby(level="지점").quantile(.9) for k in KEYS} | {MEAN: miss.loc[1].abs().quantile(.9)}).rename_axis("지점").round(2).to_csv(WIDTH, encoding="utf-8")
     print(score.round(3).T.to_string())
     return d
 

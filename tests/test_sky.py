@@ -62,6 +62,9 @@ class SkyTest(unittest.TestCase):
             self.assertTrue((t["최저"] <= t["최고"]).all() and (t["비"] >= t[spots_sky.PARTS].max(axis=1)).all())
         self.assertAlmostEqual((warm["최고"] - same["최고"]).mean(), 2, delta=.6)  # 셋 가운데 둘이 3도씩 높다
         self.assertGreater(wet["비"].mean(), same["비"].mean() + 20)
+        mean = lambda temp: sky_mix.mean_temp(first, {k: other(temp, 0.0) for k in sky_mix.SOURCES}, days, sky_mix.load_fit()[0])  # noqa: E731
+        self.assertEqual(mean(5.0).shape, (7, 97))
+        self.assertAlmostEqual((mean(8.0) - mean(5.0)).to_numpy().mean(), 2, delta=.4)
         self.assertGreater(same.loc[days[6], "최고폭"].mean(), same.loc[days[0], "최고폭"].mean())
 
     def test_rain_amounts_of_the_average_forecast(self):
