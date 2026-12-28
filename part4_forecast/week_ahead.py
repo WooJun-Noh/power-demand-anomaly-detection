@@ -6,16 +6,18 @@
 날씨는 전날 15시에 시작한 예보를 이레 뒤까지 읽는다. 학습에는 하루 뒤 예보(analyst/history/gfs_20??.csv)를 쓴다.
 며칠 뒤 예보로 학습시키면 빗나간 예보를 보고 배우게 되어 검증에서 오히려 나빴다(이레 뒤 3.54% 대 3.25%).
 
-끝으로 요즘 빗나간 만큼을 고친다. 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
---check는 이 고치기 전의 점수를 낸다.
+2026-12-30부터는 나무 모델에, 세 시간마다의 햇빛과 습도까지 배운 신경망 둘(sun_hints.py)을 절반씩 섞는다.
+그 예보를 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
+
+끝으로 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
 
 data 브랜치 forecast/week/ 에 남긴다.
 - <만든 날>.csv: 내일부터 엿새의 시간별 예측. 한 번 만들면 고치지 않는다
-- ../weather/<만든 날>.csv: 그때 본 내일부터 엿새의 날씨 예보(fetch_gfs의 칸). 기온 예상(outlook.py)이 읽는다
+- ../weather/<만든 날>.csv: 그때 본 내일부터 엿새의 날씨 예보(fetch_gfs와 sun_hints의 칸). 기온 예상(outlook.py)이 읽는다
 - scores.csv: 하루가 다 지난 예측의 채점
 
     python part4_forecast/week_ahead.py --store store [--date 2026-12-26]
-    python part4_forecast/week_ahead.py --check later.csv    # 검증 · 시험 점수와 폭을 다시 구함, 약 7분
+    python part4_forecast/week_ahead.py --check later.csv    # 점수와 폭을 다시 구함, 약 50분
 """
 
 import argparse
@@ -25,7 +27,6 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
-from threadpoolctl import threadpool_limits
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -34,11 +35,14 @@ import holiday_hints  # noqa: E402
 import learn_ways  # noqa: E402
 import live  # noqa: E402
 import neural  # noqa: E402
+import sun_hints  # noqa: E402
 import train  # noqa: E402
 import week_top  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
 DAYS = range(2, 8)
+WAYS = {"새 방법": {"나무": 1 / 2, learn_ways.SUN_NETS[0]: 1 / 4, learn_ways.SUN_NETS[1]: 1 / 4},
+        "전 방법": {"나무": 1 / 2, "신경망": 1 / 2}}  # 섞는 모델과 몫
 
 
 def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) -> pd.DataFrame:
@@ -56,16 +60,22 @@ def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) 
     t["예보 기온 - 지난주 예보"] = on(temp - temp_near.shift(7))
     t["예보 일사 - 지난주 예보"] = on(own["일사_09_15"] - near["일사_09_15"].shift(7))
     t["연중 며칠째"] = t.index.dayofyear
-    return holiday_hints.add(t, x, ahead)
+    t = holiday_hints.add(t, x, ahead)
+    if set(sun_hints.COLUMNS) <= set(own):
+        t = t.join(sun_hints.hints(t.index, own, near, ahead))
+    return t
 
 
-def fit_predict(job) -> pd.Series:
-    with threadpool_limits(1):  # 여러 날을 나란히 학습시키므로 하나는 한 갈래만 쓴다
-        return neural.both(*job)
+def mix(jobs: list, ways: list) -> list:
+    """jobs의 (배울 표, 예측할 표)마다 그 방법(WAYS)의 모델들을 섞은 예측."""
+    parts = [(k, kind) for k, way in enumerate(ways) for kind in WAYS[way]]
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        got = list(pool.map(learn_ways._demand_part, [(kind, *jobs[k]) for k, kind in parts]))
+    return [sum(g * WAYS[way][kind] for (n, kind), g in zip(parts, got) if n == k) for k, way in enumerate(ways)]
 
 
-def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: float = 0.0) -> pd.DataFrame:
-    """day의 자정에 본 다음 날부터 엿새의 예측. weather는 fetch_gfs.later()의 결과, more는 요즘 빗나간 비율(learn_ways.level)."""
+def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: dict | None = None) -> tuple:
+    """(day의 자정에 본 다음 날부터 엿새의 예측, 쓴 방법). weather는 며칠 뒤마다의 예보, more는 방법마다의 요즘 빗나간 비율(learn_ways.level)."""
     x = live.fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
     jobs = []
     for a in DAYS:
@@ -74,13 +84,15 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, m
         own = pd.concat([gfs[:day], pd.DataFrame(weather[a], index=[target])]).asfreq("D")
         table = make_table(longer, own, gfs.reindex(own.index), a)
         rows = table[target:]
-        missing = [c for c in rows.columns if c != "수요" and rows[c].isna().any()]
+        base = [c for c in table if c not in sun_hints.HINTS]
+        missing = [c for c in base if c != "수요" and rows[c].isna().any()]
         if missing:
             raise SystemExit(f"{target:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
-        jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(), rows))
-    with ProcessPoolExecutor(os.cpu_count()) as pool:
-        out = pd.concat(pool.map(fit_predict, jobs))
-    return pd.DataFrame({"모델": (out * (1 + more)).round(0).astype(int)})
+        jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(subset=base), rows))
+    full = all(set(sun_hints.HINTS) <= set(rows) and rows[sun_hints.HINTS].notna().all(axis=None) for _, rows in jobs)
+    way = "새 방법" if full else "전 방법"  # 습도와 햇빛 예보를 하루라도 못 받았으면 그것 없이 낸다
+    out = pd.concat(mix(jobs, [way] * len(jobs)))
+    return pd.DataFrame({"모델": (out * (1 + (more or {}).get(way, 0))).round(0).astype(int)}), way
 
 
 def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
@@ -99,33 +111,47 @@ def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
 
 
 def check(path) -> None:
-    """지난 며칠 뒤 예보(날짜 · 며칠 뒤 · fetch_gfs의 칸)로 검증 · 시험 점수를 내고 폭을 week_top.FILE에 쓴다."""
+    """지난 며칠 뒤 예보(날짜 · 며칠 뒤 · fetch_gfs와 sun_hints의 칸)로 두 방법의 점수를 내고 폭을 week_top.FILE에 쓴다."""
     x = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")]).asfreq("h")
-    near = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D")
-    later = pd.read_csv(path, index_col="날짜", parse_dates=True)
-    edges, jobs, ahead = [pd.Timestamp(e) for e in neural.EDGES], [], []
+    near = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D").join(sun_hints.load())
+    later = pd.read_csv(path, index_col="날짜", parse_dates=True).sort_index()
+    spans = {"검증 2024-01 ~ 2025-10": neural.EDGES[:-1], "2026-01-01 ~ 08-28": ["2026-01-01", "2026-04-01", "2026-07-01", "2026-08-29"]}
+    # 요즘 빗나간 만큼: 같은 신경망으로 하루 뒤를 예측해 그날까지 빗나간 몫
+    one = pd.concat([sun_hints.walk(edges) for edges in spans.values()])
+    day = one.index.normalize()
+    missed = (one["실제"].groupby(day).sum(min_count=24) / one["고치기 전"].groupby(day).sum() - 1).dropna().to_frame("하루")
+    jobs, ways, tags = [], [], []
     for a in DAYS:
         known = make_table(x, near, near, a).dropna()
         new = make_table(x, later[later["며칠 뒤"] == a].drop(columns="며칠 뒤").asfreq("D"), near, a).dropna()
-        for start, end in zip(edges, edges[1:]):
-            jobs.append((known[(known.index >= "2022-01-01") & (known.index < start)], new[(new.index >= start) & (new.index < end)]))
-            ahead.append(a)
-    with ProcessPoolExecutor(os.cpu_count()) as pool:
-        d = pd.concat([pd.DataFrame({"며칠 뒤": a, "예측": p, "실제": j[1]["수요"], "지난주": j[1]["지난주 같은 시각"]})
-                       for a, p, j in zip(ahead, pool.map(fit_predict, jobs), jobs)])
-    for c in ("예측", "지난주"):
-        d[f"{c} 오차율(%)"] = (d[c] - d["실제"]).abs() / d["실제"] * 100
-    top = d.groupby(["며칠 뒤", d.index.normalize().rename("날짜")])[["예측", "실제"]].max()
+        for span, edges in spans.items():
+            for start, end in zip(edges, edges[1:]):
+                for way in WAYS:
+                    jobs.append((known[(known.index >= "2022-01-01") & (known.index < start)], new[(new.index >= start) & (new.index < end)]))
+                    ways.append(way)
+                    tags.append((span, a, way))
+    rows = []
+    for (span, a, way), p, (_, new) in zip(tags, mix(jobs, ways), jobs):
+        made = p.index.normalize() - pd.Timedelta(days=a - 1)
+        if way == "새 방법":
+            p = p * made.map({d: 1 + learn_ways.level(missed[missed.index < d].tail(60)) for d in made.unique()})
+        rows.append(pd.DataFrame({"기간": span, "며칠 뒤": a, "방법": way, "만든 날": made, "예측": p, "실제": new["수요"]}))
+    d = pd.concat(rows)
+    d["오차율(%)"], d["오차(MW)"] = (d["예측"] / d["실제"] - 1).abs() * 100, (d["예측"] - d["실제"]).abs()
+    print(d.groupby(["기간", "며칠 뒤", "방법"])[["오차율(%)", "오차(MW)"]].mean().unstack().round(2).to_string())
+    for span, g in d.groupby("기간"):  # 같은 날 만든 엿새는 함께 빗나가므로 만든 날마다 평균해 견준다
+        gain = g.pivot_table(index="만든 날", columns="방법", values="오차(MW)").eval("`전 방법` - `새 방법`").dropna()
+        low, high = train.gain_range(gain.to_numpy())
+        print(f"{span}: 새 방법이 평균 {gain.mean():.0f}MW 작음(만든 날 {len(gain)}일, 95% {low:.0f} ~ {high:.0f}MW)")
+    d = d[d["방법"] == "새 방법"]
+    top = d.groupby(["기간", "며칠 뒤", d.index.normalize().rename("날짜")])[["예측", "실제"]].max()
     top["최대 폭(%)"] = (top["실제"] / top["예측"] - 1).abs() * 100
-    rate = d[["며칠 뒤", "예측 오차율(%)", "지난주 오차율(%)"]]
-    test = top.index.get_level_values("날짜") >= edges[-2]
-    width = top[~test].groupby("며칠 뒤")["최대 폭(%)"].quantile(0.9)
-    valid = rate[rate.index < edges[-2]].groupby("며칠 뒤").mean()
-    print("검증: 2024-01 ~ 2025-10\n" + valid.round(2).to_string())
-    print("\n시험: 2025-11 ~ 12\n" + rate[rate.index >= edges[-2]].groupby("며칠 뒤").mean().round(2).to_string())
-    inside = top["최대 폭(%)"] <= width.reindex(top.index.get_level_values("며칠 뒤")).to_numpy()
-    print(f"\n시험에서 그날 최대가 범위에 든 비율 {inside[test].mean():.1%}")
-    pd.DataFrame({"오차율(%)": valid["예측 오차율(%)"], "최대 폭(%)": width}).round(2).to_csv(week_top.FILE, encoding="utf-8")
+    valid, other = (top.loc[span] for span in spans)
+    width = valid.groupby("며칠 뒤")["최대 폭(%)"].quantile(0.9)
+    inside = other["최대 폭(%)"] <= width.reindex(other.index.get_level_values("며칠 뒤")).to_numpy()
+    print(f"안 본 2026년에 그날 최대가 범위에 든 비율 {inside.mean():.1%}")
+    score = d[d["기간"] == list(spans)[0]].groupby("며칠 뒤")["오차율(%)"].mean()
+    pd.DataFrame({"오차율(%)": score, "최대 폭(%)": width}).round(2).to_csv(week_top.FILE, encoding="utf-8")
 
 
 def main():
@@ -144,13 +170,17 @@ def main():
     if not path.exists() or not seen.exists():
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
         weather = fetch_gfs.later(day - pd.Timedelta(days=1), DAYS)
+        for a, row in sun_hints.later(day - pd.Timedelta(days=1), DAYS).items():
+            weather[a].update(row)
         seen.parent.mkdir(exist_ok=True)
         pd.DataFrame(weather.values(), index=[day + pd.Timedelta(days=a - 1) for a in weather]).to_csv(seen, index_label="날짜", encoding="utf-8")
     if not path.exists():
         x, gfs = live.known(recent, args.store / "forecast" / "gfs.csv")
-        more = learn_ways.level(learn_ways.demand_errors(args.store / "learn" / "수요", day, x)[learn_ways.NET_LAST])
-        predict(x, gfs, weather, day, more).to_csv(path, index_label="시각", encoding="utf-8-sig")
-        print(f"예측함: {path.name} · 요즘 빗나간 만큼 {more:+.2%}")
+        errors = learn_ways.demand_errors(args.store / "learn" / "수요", day, x)
+        more = {"새 방법": learn_ways.level(errors[learn_ways.SUN_LAST]), "전 방법": learn_ways.level(errors[learn_ways.NET_LAST])}
+        week, way = predict(x, gfs, weather, day, more)
+        week.to_csv(path, index_label="시각", encoding="utf-8-sig")
+        print(f"예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more[way]:+.2%}")
     s = score(folder, recent)
     if len(s):
         s.to_csv(folder / "scores.csv", index=False, encoding="utf-8-sig")
