@@ -80,7 +80,9 @@ class Page(unittest.TestCase):
         """물은 것에 다 답하고 어떻게 읽었는지만 알릴 때는 질문을 보내 달라고 하지 않는다."""
         js = (ROOT / "site/answer.js").read_text(encoding="utf-8")
         picked = re.search(r"const PICKED = /(.+)/g;", js)[1]
-        self.assertEqual(re.sub(picked, "", "이번 주는 오늘 시작해서 지난주 월요일과 비교해 답합니다."), "")
+        for say in ("이번 주는 오늘 시작해서 지난주 월요일과 비교해 답합니다.", "서구는 여러 도시에 있어, 집값 자료가 있는 인천으로 답합니다. 인천 서구는 2026년 7월에 서해구와 검단구로 나뉘어 두 곳으로 답합니다.",
+                    "날씨가 좋은지는 비나 눈이 올 확률이 낮은지로 답합니다."):
+            self.assertEqual(re.sub(picked, "", say), "", say)
         self.assertNotEqual(re.sub(picked, "", "「길이」는 답에 넣지 못했습니다."), "")
 
     def test_says_the_same_days(self):
