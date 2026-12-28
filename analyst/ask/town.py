@@ -522,7 +522,23 @@ def reply(question, town):
     return r if r is None else {"예시": [q for q in TOWN_ASKS if q != question]} | r if r["됨"] else r
 
 
+CROWD = r"너무\s*(?:많|적)\S*(?:\s*(?:거|것)\S*)?(?:\s*(?:아냐|아니야|아닌가|아니에요|아닌지)\S*)?|(?:많|적)은\s*(?:편|거\s*(?:아냐|아니야|맞))\S*(?:\s*(?:아냐|아니야|아닌가)\S*)?"  # 「카페 너무 많은 거 아냐?」
+
+
 def _reply(question, town):
+    r = _plain(re.sub(CROWD, "많아", question), town) if re.search(CROWD, question) and not re.search(rf"{MOST}|동네|어디|곳", question) else None
+    if not r or not r["됨"]:
+        return _plain(question, town)
+    m = re.search(r"주민 ([\d,]+)명에 한 곳꼴입니다\. 전국 평균은 ([\d,]+)명", r["답"])
+    if not m:
+        return _plain(question, town)
+    a, b = (int(x.replace(",", "")) for x in m.groups())
+    front = f"주민 수에 비하면 전국 평균{'과 비슷합니다' if abs(a / b - 1) < .05 else '보다 많은 편입니다' if a < b else '보다 적은 편입니다'}. "
+    n = r["답"].index(next(s for s in re.split(r"(?<=\.) ", r["답"]) if "곳 있습니다" in s))
+    return r | {"답": r["답"][:n] + front + r["답"][n:] + " 다른 동네에서 오는 손님까지 생각하면 많은지 적은지는 이 숫자만으로 알 수 없습니다."}
+
+
+def _plain(question, town):
     q = re.sub(r"고령\s*(?:인구|층|자|화)", "노인 인구", question.strip())  # 「고령인구」를 경북 고령군으로 읽지 않게
     if re.search(OTHER, q):
         return None

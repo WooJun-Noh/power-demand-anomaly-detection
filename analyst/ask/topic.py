@@ -26,6 +26,7 @@ ME = (r"(?:(?:저는|전)\s*)?(?:아파트|빌딩|상가|건물)?\s*관리\s*사
       r"^(?:우리\s*)?(?:아기|아이|애들?|아이들|강아지|가족(?:들)?|부모님|친구(?:들)?|남자\s*친구|여자\s*친구)(?:이랑|랑|하고|와|과|들이랑)(?:\s*(?:같이|함께))?\s+(?=[^?]*(?:날|날씨|비|눈|추|춥)(?=[\s?가이은는]|$|워|운|울))|"
       r"(?:너무\s*)?걱정(?:이야|이에요|입니다|돼|되는데)[,.]?\s*|궁금(?:해|한데|합니다)[,.]?\s*|(?:카페|가게|식당|미용실|장사)?\s*(?:창업|개업)?하려고\s*하는데[,.]?\s*|"
       r"[가-힣]+(?:\s+가게|를|을)?\s*(?:차리려는데|차리려고(?:\s*하는데|\s*해)?|열려는데|열려고\s*하는데)(?:요)?[,.]?\s+(?=[^?]*(?:제일|가장)[^?]*(?:많|적)[^?]*(?:동네|동|곳|구|데|어디))|"
+      r"^[가-힣]+(?:\s+가게|를|을)?\s*(?:차리려는데|차리려고(?:\s*하는데|\s*해)?|열려는데|열려고\s*하는데)(?:요)?[,.]?\s+(?=[^?]*몇\s*(?:개|곳|군데))|"
       r"집에\s*(?:가는데|가려는데|갈\s*때|가는\s*길에?|갈\s*건데)(?:요)?[,.]?\s+(?=[^?]*(?:비|눈|우산|추|춥|더|덥|날씨|기온))|"
       r"(?:에|로|으로)?\s*(?:놀러|여행|출장|나들이)\s*(?:을|를)?\s*(?:가는데|갈\s*건데|갈\s*거야|왔는데|가려는데|가려고\s*(?:하는데|해))(?:요)?[,.]?\s+")
 PLACE = r"지역|동네|곳|시군구|어디|(?:어느|어떤|무슨)\s*(?:구|시|군|동)|(?:[한는은른란]\s*|인\s+)[구시군동](?=[은는이가을의\s?.!]|$)|데(?=\s|[?.!]|$)"
@@ -50,6 +51,7 @@ NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것
 
 # (이런 말을, 이렇게 바꾸어 묻고, 이렇게 밝힌다). 밝히는 말은 「…답합니다.」로 끝나야 화면이 알림으로 가른다(easy.NOTICE)
 SWAP = [
+    (r"풍력(?=[^?]*(?:합치|합쳐|합하|더하|합계|비중|발전|얼마|많|적|늘|줄|비교|보다|몇))", "신재생", "풍력만 따로 나온 자료는 없어, 풍력이 들어 있는 「신재생」으로 답합니다. "),
     (r"(?:오늘\s*)?(?:장사|매출|손님)\S*\s*(?:안\s*|잘\s*)?(?:될까|되려나|될지|되겠지|없을까|있을까|많을까|적을까|올까)(?:요)?[,?]?\s*(?=[^?]*(?:(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)|추[워운울]|춥|더[워운울]|덥|날씨|기온))", "", "장사가 어떨지는 이 자료로 알 수 없어 날씨로만 답합니다. "),
     (GOOD_DAY, r"\1 비 안 오는 날", "날씨가 좋은지는 비나 눈이 올 확률이 낮은지로 답합니다. "),
     (r"(?:오늘\s*)?(?:지금|현재)\s*(?:밖에?\s*)?(?=[^?]*(?:몇\s*도|기온|온도|추[워운울]|춥|더[워운울]|덥|날씨|(?<![가-힣])(?:비|눈)\s*(?:와|오|내)))|^밖에?\s*(?=[^?]*(?:몇\s*도|추[워운울]|춥|더[워운울]|덥))", "오늘 ", "지금 이 시각의 날씨는 자료에 없어 오늘 하루의 예상으로 답합니다. "),
@@ -172,6 +174,7 @@ def places(q, data):
     if at is None:
         return None
     level, rows = at
+    q = re.sub(r"^\S+(?:\s+가게)?\s*(?:차리|열)(?:려는데|려고\s*하는데)(?:요)?[,.]?\s+(?=[^?]*몇\s*(?:개|곳|군데))", "", q)  # 「…차리려는데 인천에 치킨집 몇 개나 있어」의 「데」는 어디를 묻는 말이 아니다
     lack = "".join(f"{w} 자료는 없습니다. " for w in [" · ".join(x for x, pat in (("임대료", r"임대료|월세|권리금"), ("유동인구", r"유동\s*인구"), ("매출", r"매출")) if re.search(pat, q))] if w).replace(" · ", "와 ")
     lack = lack.replace("자료는 없습니다. ", "자료는 없어 주민 수와 가게 수로 답합니다. ")
     if who and re.search(r"유리|나을까|좋을까|될까|맞을까|잘\s*될", q) and level in ("나라", "시도"):
@@ -275,6 +278,33 @@ def weather(q, data, again):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
+PEAKS = {"한라산": "제주", "설악산": "속초", "지리산": "산청", "오대산": "대관령", "태백산": "태백", "치악산": "원주", "북한산": "서울", "관악산": "서울", "도봉산": "서울", "소백산": "영주", "속리산": "보은", "계룡산": "대전", "덕유산": "장수",
+         "내장산": "정읍", "가야산": "합천", "팔공산": "대구", "무등산": "광주", "월악산": "충주", "주왕산": "청송", "토함산": "경주", "마니산": "강화"}  # 산과 가까운 기상청 지점
+
+
+def mountain(q, again):
+    """「한라산 눈 왔어?」. 산 위에서 잰 값은 없으므로 가까운 지점의 값으로 답하고 밝힌다."""
+    m = re.search("|".join(PEAKS), q)
+    if not m or not re.search(r"비|눈|우산|추[워운울웠]|춥|더[워운울웠]|덥|기온|날씨|몇\s*도|옷", q) or re.search(r"집값|아파트|전세|월세|인구", q):
+        return None
+    r = again(re.sub(r"(?:에|으로|로)?\s*(?:(?:등산|산행|놀러|여행|캠핑)\s*(?:을|를)?\s*)?(?:가는데|가려는데|갈\s*건데|갈\s*거야|가려고\s*(?:하는데|해))(?:요)?[,.]?(?=\s)", " ", q.replace(m[0], PEAKS[m[0]], 1)))
+    if not r["됨"]:
+        return None
+    front = f"{m[0]} 위에서 잰 값은 없어 가까운 {PEAKS[m[0]]}의 값으로 답합니다. "
+    tail = f"산은 높이 오를수록 이보다 춥고, {PEAKS[m[0]]}에 비가 와도 산 위에는 눈이 올 수 있습니다."
+    return r | {"답": f"{front}{r['답']} {tail}", "알림": (front + r["알림"]).strip(), "본문": [*r["본문"], tail]}
+
+
+def bigger(q, data, again):
+    """「광주가 대전보다 커?」. 무엇이 큰지 말하지 않은 두 곳은 인구로 비교한다."""
+    m = re.fullmatch(r"([가-힣]{2,8}?)(?:이|가|은|는)\s+([가-힣]{2,8}?)\s*보다\s*(?:더\s*)?(?:커|큰가|큰\s*(?:도시|동네|곳)|크)[가-힣]*[?.!]*", q)
+    if not m or data.town is None or not all(w in data.town.at for w in m.groups()):
+        return None
+    r = again(f"{m[1]}이랑 {m[2]} 인구 비교")
+    front = "어느 쪽이 큰지는 사는 사람 수로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
 def rainy_season(q, today, again):
     """「작년 장마 때 비 얼마나 왔어?」. 장마가 언제 시작하고 끝났는지는 자료에 없어, 기상청 평년값(1991~2020년)의 가장 이른 시작(제주 6월 19일)부터 가장 늦은 끝(중부 7월 26일)까지로 읽는다."""
     if "장마" not in q or not re.search(r"비|강수|강우|왔|내렸|기온|더웠|날씨", q) or re.search(r"내년|올까|예상|예측|전망|전기|전력|수요|가격|시작|끝|언제부터|언제까지", q):
@@ -319,7 +349,7 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"라고\s*(?:볼|할)\s*수\s*있을까(?:요)?", "야", re.sub(ME, " ", q))
     bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = " ".join(bare.split()) or q
-    r = (sun.reply(bare, today, data.town) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or rooms.reply(bare, data, today) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or weather(bare, data, again) or swap(bare, again))
+    r = (sun.reply(bare, today, data.town) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or rooms.reply(bare, data, today) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or weather(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

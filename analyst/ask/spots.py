@@ -99,7 +99,7 @@ def compare_ahead(question, t, said, today, end=""):
         text += f" 차이는 {abs(round(v.iloc[0], 1) - round(v.iloc[-1], 1)):.1f}°C입니다." if len(v) == 2 else ""
     else:
         v = t[said[0][1] if said else list(t.columns)].mean().sort_values(ascending=bool(cold))
-        text = (f"{when}{f' {said[0][0]}에서' if said else '에'} {lead}가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)로 예상합니다. 그다음은 "
+        text = (f"{when}{f' {said[0][0]}에서' if said else '에'} {lead}가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C){'로' if (ord(short(v.index[0])[-1]) - 0xAC00) % 28 in (0, 8) else '으로'} 예상합니다. 그다음은 "
                 + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {len(v)}곳의 하루 {kind} 예상을 비교했습니다.")
     top = v.iloc[:10]
     return _ok(text, f"지역 기온 예상 {when}", ["내일 추워?", PLACE_ASKS[1]], 그래프=[{"꼴": "막대", "제목": f"{kind} 예상", "단위": "°C", "x": [short(k) for k in top.index],

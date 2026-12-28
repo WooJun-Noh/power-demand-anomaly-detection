@@ -167,7 +167,7 @@ def yearly(d, kind, side, year, q, front):
         text += f"{prev}년({show(kind, at[prev])})보다 " + (f"{show(kind, abs(gap))} " if kind == "기대수명" else f"{abs(gap):.2f}명 " if kind == "합계출산율" else "") + (f"{verb[0] if gap > 0 else verb[1]}. " if kind in ("합계출산율", "기대수명") else f"{move(at[y], at[prev], verb)}. ") if abs(gap) >= .005 else f"{prev}년과 거의 같습니다. "
     if side != "전국" and y in d["해"][kind]["전국"] and kind == "합계출산율":
         peers = sorted((s[y] for k, s in d["해"][kind].items() if k != "전국" and y in s), reverse=True)
-        text += f"전국({show(kind, d['해'][kind]['전국'][y])})보다 {'높' if at[y] > d['해'][kind]['전국'][y] else '낮'}고, 시도 {len(peers)}곳 가운데 {str(n) + '번째로' if (n := peers.index(at[y]) + 1) > 1 else '가장'} 높습니다. "
+        text += f"전국({show(kind, d['해'][kind]['전국'][y])})보다 {'높' if at[y] > d['해'][kind]['전국'][y] else '낮'}고, 시도 {len(peers)}곳 가운데 {'가장 낮' if at[y] == peers[-1] else (str(n) + '번째로' if (n := peers.index(at[y]) + 1) > 1 else '가장') + ' 높'}습니다. "
     if not year:
         lo, hi = min(ys, key=at.get), max(ys, key=at.get)
         far = str(int(last) - 10)
@@ -236,6 +236,8 @@ def reply(q, data, today):
         return _no("우리나라 자료만 있습니다.") | {"예시": ASKS}
     names, small = sides(q, data.town)
     front = f"{eun(small)} 따로 나눈 값이 없어 {names[0]} 전체로 답합니다. " if small and names and small != names[0] else ""
+    if not front and len(names) == 1 and re.search(TOP, q) and re.search(r"시군구|동네|(?:[은는한른던]|높|낮|적|많|어느|무슨|어떤)\S*\s*(?:구|군|시|동|도시|지역|곳)(?=[은는이가\s?]|$)", q) and not re.search(r"언제|(?:어느|무슨|[은던])\s*해", q):
+        front = f"시와 군, 구까지 나눈 값은 없어 {names[0]} 전체로 답합니다. "
     years = re.findall(r"((?:19|20)\d\d)\s*년?", q)
     year = years[0] if years else str(today.year - 2) if "재작년" in q else str(today.year - 1) if re.search(r"작년|지난해", q) and not re.search(r"올해|(?:작년|지난해)\s*(?:보다|대비|이랑|하고|에\s*비해)", q) else None
     side = names[0] if names else "전국"
