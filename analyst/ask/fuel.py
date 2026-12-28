@@ -20,6 +20,7 @@ from .planner import SCAN, YEARLY, RulePlanner, _year_back, check
 YEARS = range(2023, 2027)
 NAMES = r"발전원|발전량|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광"
 NOT_POWER = r"주가|주식|종목|코스피|코스닥|가스공사|아파트|집값|미세먼지"
+DAYS = r"오늘|어제|그제|그저께|지금|이번\s*주|지난\s*주|금주"  # 며칠만 보는 말. 쌓인 자료로 넉넉하다
 NEAR = r"오늘|어제|그제|그저께|지금|이번\s*주|지난\s*주|최근|요즘|요새"
 FAR = r"작년|지난해|재작년|올해|해마다|매년|20\d\d|년|보다"
 TREND = r"늘[고어었]|늘[었는]|줄[고어었]|줄[었는]|추세|추이|변화|변했|바뀌"
@@ -29,11 +30,17 @@ MONTH = r"(?:가장|제일|최고로|최대로?)\s*(?P<w>많|높|적|낮)\S*\s*(
 CREDIT = "출처: 한국전력거래소"
 
 
+def whole_month(gen):
+    """쌓인 자료에 지난 4주가 거의 다(95%) 있나. 빈 날이 많으면 「요즘」도 지난 자료를 이어야 「이번 달」과 같은 값이 나온다."""
+    have = gen.dropna(how="all")
+    return len(have) > 0 and (have.index > have.index[-1] - pd.Timedelta(days=28)).sum() >= 28 * 24 * .95
+
+
 def attach(question, data):
     """옛 기간의 발전원을 묻는 질문이면 지난 자료를 이어 붙인다. 아직 안 받았으면 live.Missing."""
     if data.gen_full or not re.search(NAMES, question) or re.search(NOT_POWER, question):
         return
-    if re.search(NEAR, question) and not re.search(FAR, question):
+    if re.search(NEAR, question) and not re.search(FAR, question) and (re.search(DAYS, question) or whole_month(data.gen)):
         return
     from .data import HISTORY
     texts = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(HISTORY.glob("gen_20??.json"))]

@@ -73,7 +73,7 @@ class AnswerTest(unittest.TestCase):
             self.assertIn(want, r["답"], q)
 
     def test_air(self):
-        self.check(True, ("부평구 미세먼지 어때?", "심한 날은 줄었습니다. 「나쁨」인 날이 2020~2022년에는 한 해 평균 30일, 2023~2025년에는 27일"), ("2023년 부평구 미세먼지 나쁨 며칠?", "「나쁨」인 날은 28일"),
+        self.check(True, ("부평구 미세먼지 줄었어?", "심한 날은 줄었습니다. 「나쁨」인 날이 2020~2022년에는 한 해 평균 30일, 2023~2025년에는 27일"), ("2023년 부평구 미세먼지 나쁨 며칠?", "「나쁨」인 날은 28일"),
                    ("미세먼지가 가장 심한 시도는?", "가장 많았던 곳은"), ("송도 미세먼지 심해?", "인천 연수구 값으로 답합니다"))
         self.check(False, ("오늘 미세먼지 어때?", "지금이나 앞으로의"), ("2012년 미세먼지", "2012년 미세먼지 자료는 없습니다"), ("2025년 3월 5일 미세먼지", "하루하루의 값은 없습니다"), ("2025년 겨울 미세먼지", "2026년 미세먼지 값이 아직"), ("지난달 미세먼지", "지금이나 앞으로의"), ("지난주 수요랑 미세먼지 관계", "「미세먼지」"))
 
@@ -149,6 +149,17 @@ class AnswerTest(unittest.TestCase):
 
     def test_page_loads_the_file(self):
         self.assertIn("analyst/ask/facts.py", re.sub(r"\s", "", Path("site/worker.js").read_text(encoding="utf-8")))
+
+    def test_dust_against_other_places(self):
+        """「심해?」에는 다른 곳보다 심한지부터, 「늘었어?」에는 늘었는지부터 답한다."""
+        side = facts.standing(sheet(self.data.town)["미세먼지"]["곳"], "서울", "서울", YEARS)
+        self.assertRegex(side, r"^서울은 다른 시도와 비교하면 초미세먼지가 .+ 2023~2025년에 한 해 평균 \d+일로, 시도 \d+곳 가운데")
+        self.assertTrue(self.ask("서울 미세먼지 심한 편이야?")["한줄"].startswith("서울은 다른 시도와 비교하면"))
+        self.assertTrue(self.ask("서울 미세먼지 늘었어?")["한줄"].startswith("서울에서 초미세먼지가 심한 날은"))
+        a = self.ask("미세먼지 부평구가 연수구보다 심해?")["답"]
+        self.assertTrue(a.startswith("초미세먼지는 인천 부평구가 더 심합니다. 「나쁨」인 날이 2023~2025년에 한 해 평균 인천 부평구 27일, 인천 연수구 24일"), a)
+        self.assertIn("가장 많았던 해는 2020년", self.ask("서울 미세먼지 심한 해가 언제야")["한줄"])
+        self.assertIn("가장 적었던 해는 2025년", self.ask("서울 미세먼지 제일 좋았던 해")["한줄"])
 
 
 class PlaceTest(unittest.TestCase):

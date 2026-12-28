@@ -56,11 +56,51 @@ def two_days(q, data, today):
                 ["전기 제일 많이 쓰는 요일은?", "주말에 전기 덜 써?"])
 
 
+PAST = r"[썼왔았었였쌌웠]|했"
+
+
+def against(q, data, today):
+    """「일요일에 전기 얼마나 덜 써?」 「월요일이 평일보다 많이 써?」. 요일 하나를 평일(주말보다를 물었으면 주말)의 평균과 비교한다."""
+    from .analyses import asked_hour, asked_part
+    days = set(re.findall(r"([월화수목금토일])요일", q))
+    m = re.search(r"(평일|주중|주말|휴일)(?:\s*평균)?(?:들)?\s*(?:보다|에\s*비해|대비|이랑|랑|과|와|하고|(?=[^?]*(?:차이|비교)))", q)
+    if len(days) != 1 or asked_hour(q) is not None or re.search(r"제일|가장|최[고대저소]|몇\s*시|날씨|추[워운울]|더[워운울]", q):
+        return None
+    if not m and (re.search(PAST, q) or not re.search(r"덜|더\s|많이|적게|적|많|싸|싼|비싸|비싼|줄|늘", q) or re.search(r"보다|비교|차이", q)):
+        return None
+    d = days.pop()
+    price = bool(re.search(PRICE, q))
+    x, span = _year((data.smp["SMP"] if price else data.demand).dropna(), q, today)
+    if x is None:
+        return None
+    part = asked_part(q)
+    if part:
+        x = x[(x.index.hour >= part[1]) & (x.index.hour <= part[2])]
+    work, mine = workdays(x.index), x.index.dayofweek == WD.index(d)
+    rest = bool(m and m[1] in ("주말", "휴일")) and d not in "토일"
+    mine = mine if d in "토일" else mine & work  # 평일인 요일은 공휴일을 뺀다
+    base = (x.index.dayofweek >= 5) if rest else work & ~mine
+    if not mine.any() or not base.any():
+        return None
+    a, b = float(x[mine].mean()), float(x[base].mean())
+    than = "주말" if rest else "평일" if d in "토일" else "다른 평일"
+    when, gap = f"{d}요일" + (f" {part[0]}" if part else ""), (a / b - 1) * 100
+    if price:
+        head = f"{when} 도매가격(SMP)은 {than}" + ("과 거의 같습니다. " if abs(gap) < .5 else f"보다 평균 {abs(a - b):.1f}원/kWh({abs(gap):.1f}%) {'비쌉니다' if gap > 0 else '쌉니다'}. ") + f"평균은 {d}요일이 {a:.1f}원/kWh, {than}이 {b:.1f}원/kWh입니다. "
+    else:
+        head = f"{when}에는 " + (f"{than}과 거의 같은 양의 전기를 씁니다. " if abs(gap) < .5 else f"{than}보다 전기를 평균 {abs(gap):.1f}%({abs(a - b):,.0f}MW) {'더' if gap > 0 else '덜'} 씁니다. ") + f"평균은 {d}요일이 {a:,.0f}MW, {than}이 {b:,.0f}MW입니다. "
+    text = head + (f"{part[0]}은 {part[1]}시부터 {part[2]}시까지로 봤습니다. " if part else "") + f"{span}의 자료로 계산했고, 평일에서는 공휴일을 뺐습니다."
+    by = {f"{WD[k]}요일": float(v) for k, v in x.groupby(x.index.dayofweek).mean().items()}
+    chart = {"꼴": "막대", "제목": f"요일별 {part[0] + ' ' if part else ''}평균 {'도매가격' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": list(by),
+             "값": [{"이름": "평균", "y": [round(v, 1 if price else None) for v in by.values()]}]}
+    return _out(text, f"{when}과 {than} 비교, {span}", chart, ["전기 제일 많이 쓰는 요일은?", "월요일이 일요일보다 전기 많이 써?"])
+
+
 def one_day(q, data, today):
     """「일요일 새벽 도매가격은 보통 얼마야?」처럼 늘 그런지를 물은 요일 하나의 평균. 날짜가 아니라 버릇을 묻는 말이 있을 때만."""
     from .analyses import asked_hour, asked_part
     days = set(re.findall(r"([월화수목금토일])요일", q))
-    if len(days) != 1 or not re.search(r"정도|보통|평균|대개|대체로|주로|평소에", q) or asked_hour(q) is not None or re.search(r"제일|가장|최[고대저소]|몇\s*시|보다|비교", q):
+    if len(days) != 1 or not (re.search(r"정도|보통|평균|대개|대체로|주로|평소에", q) or re.search(r"(?:얼마나?|몇)\s*(?:많이\s*)?(?:써|쓰)", q) and not re.search(PAST, q)) or asked_hour(q) is not None or re.search(r"제일|가장|최[고대저소]|몇\s*시|보다|비교", q):
         return None
     d = days.pop()
     price = bool(re.search(PRICE, q))
@@ -133,4 +173,4 @@ def lunch(q, data, today):
 def reply(q, data, today):
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
-    return two_days(q, data, today) or one_day(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)
+    return two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)

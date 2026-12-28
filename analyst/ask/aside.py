@@ -1,0 +1,57 @@
+"""묻는 말에 딸려 온 말을 떼고 다시 묻는다: 「할머니인데 내일 추워?」의 「할머니인데」, 「속초 해변 추울까?」의 「해변」.
+
+ask는 질문 하나를 처음부터 끝까지 답하는 함수(web.reply)다.
+"""
+
+import re
+
+from .left import lead
+from .planner import PART
+
+SEA = r"(?<=밤)바다|바닷가|바다(?:가|는|에|에서)?(?=\s|[?.!]|$)|(?:해변|해수욕장)(?:은|는|이|가|에|에서)?"
+SKY = r"추[워운울]|춥|더[워운울]|덥|따뜻|따듯|기온|온도|날씨|몇\s*도|(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)"
+
+
+def seaside(q, ask):
+    """「속초 해변 내일 추울까?」. 바닷가에서 잰 값은 없으므로 그 지역의 값으로 답하고 밝힌다."""
+    if not re.search(SEA, q) or not re.search(SKY, q):
+        return None
+    r = ask(" ".join(re.sub(SEA, " ", q).split()))
+    front = "바닷가만 따로 본 날씨는 없어 그 지역의 값으로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
+ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
+WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|친구|"
+       r"신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
+       r"전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
+
+
+ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오른|올랐|내리|내린|내렸|미국|일본|중국|유럽|해외|외국(?!인)"  # 이런 말이 든 것은 제 사정이 아니라 물음의 한쪽이다(「사람 많이 사는데 병원 적은 동네」)
+
+
+def alone(q, data, ask):
+    """묻기 전에 한 제 사정을 떼고 다시 묻는다. 그 안의 지역 이름은 남기고(「부산 사는데 내일 비 와?」), 사람과 하는 일 말고 다른 것이 있었으면 뺐다고 밝힌다. 안 되면 None."""
+    m = ASIDE.match(q)
+    if not m or re.search(rf"\d|{ASKED}", m["말"]) or data.town is None:
+        return None
+    words_ = m["말"].split()
+    at = [next((w[:n] for n in range(len(w), 1, -1) if w[:n] in data.town.at and re.fullmatch(r"(?:에서|에|의|은|는|이|가|인데|으로|로)?", w[n:])), "") for w in words_]
+    near = [a for a in at if a]
+    other = [w for w, a in zip(words_, at) if not a and not re.fullmatch(rf"(?:{WHO}|{PART}|인데|는데|은데|던데|이라서?|라서|니까|하|시)+", w)]
+    r = ask(" ".join([*(a for a in near if a not in m["뒤"]), m["뒤"]]))
+    if not r["됨"]:
+        return None
+    front = lead([m["말"]]) if other else ""
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if front else r
+
+
+def answer(q, data, ask, plain):
+    """plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
+    if r := seaside(q, ask):
+        return r
+    r, m = plain(q), ASIDE.match(q)
+    lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
+    if not m or r["됨"] and not any(w in m["말"] for w in lost):
+        return r
+    return alone(q, data, ask) or r

@@ -87,6 +87,8 @@ def outlook(question, data, today):
         return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b)
     lead += "최저 · 최고기온 예상을 아직 받지 못해 하루 평균기온으로 답합니다. " if asked else ""
     lead += "평년 기온 자료는 없어 하루 전과 비교해 답합니다. " if re.search(r"평년|예년|평소", q) else ""
+    part = re.search(r"저녁|(?<![가-힣])밤|오전|오후|아침|새벽|(?<![가-힣])(?:한|대)?낮(?=[에은\s?]|$)", question)
+    lead += f"{part[0]}만 따로 본 기온은 없어 하루 전체의 예상으로 답합니다. " if part and len(d) == 1 and not asked else ""
     old = place != "전국" and re.search(r"작년|지난해", q)  # 지난 해의 지역 날씨는 물었을 때만 받는다
     near = spots.during(data, *[_last_year(d.index[0])] * 2) if old else data.spots
     real = (data.weather["기온"] if place == "전국" else near[near.index.isin(said[0][1], level=1)]["기온"].groupby(level=0).mean()).dropna()
@@ -110,6 +112,9 @@ def outlook(question, data, today):
         ends = ends[::-1] if re.search(r"더[워운웠울]|덥|따뜻|따듯", question) else ends
         text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}, {ends[1]}로 예상합니다. {place}의 하루 평균기온이고, 먼 날일수록 잘 맞지 않습니다. "
                 f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다.")
+        if len(e) and "날씨" in question:  # 며칠의 날씨를 물었으면 비도 궁금한 것이다
+            wet = e["비"].groupby(level=0).mean()
+            text += (f" 비나 눈이 올 확률은 {wet.idxmax():%Y-%m-%d}에 {sky.odds(wet.max())}로 가장 높습니다." if wet.max() >= 30 else " 비나 눈이 올 만한 날은 없습니다." if wet.max() < 15 else f" 비나 눈이 올 확률은 어느 날도 {sky.odds(wet.max())}를 넘지 않습니다.")
         if b > d.index[-1].date():
             text += " 그 뒤는 아직 예상이 없습니다."
     chart = {"꼴": "선", "제목": f"{place} 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "점선": True, "y": [round(float(x), 1) for x in t["기온"]]}]}

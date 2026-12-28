@@ -537,6 +537,34 @@ class AskedTest(unittest.TestCase):
         self.assertIn("일요일에는 전기를 평균 54,000MW 씁니다", web.reply("일요일에 전기 보통 얼마나 써", d, TODAY)["한줄"])
         self.assertIn("일요일 새벽 도매가격(SMP)은 평균 80.0원/kWh입니다", web.reply("일요일 새벽 전기 도매가격 얼마정도 해", d, TODAY)["한줄"])
         self.assertNotIn("보통", web.reply("지난주 일요일 전기 평균", d, TODAY)["답"])
+        for q in ("일요일에 전기 얼마나 덜 써", "일요일 전기 사용량이 평일보다 얼마나 적어", "일요일이랑 평일 전기 차이"):  # 어제를 일주일 전과 비교하지 않는다
+            self.assertTrue(web.reply(q, d, TODAY)["답"].startswith("일요일에는 평일보다 전기를 평균 10.0%(6,000MW) 덜 씁니다"), q)
+        self.assertIn("일요일 새벽 도매가격(SMP)은 평일보다 평균 20.0원/kWh(20.0%) 쌉니다", web.reply("일요일 새벽 도매가격 평일보다 싸?", d, TODAY)["한줄"])
+        self.assertIn("다른 평일과 거의 같은 양", web.reply("월요일에 전기 많이 써?", d, TODAY)["한줄"])
+        self.assertNotIn("평일보다", web.reply("지난 일요일 전기 얼마나 썼어", d, TODAY)["답"])
+
+    def test_short_name_is_the_gu(self):
+        """「서초」는 서초동이 아니라 서초구다. 시도가 다른 두 곳도 비교한다."""
+        n = json.loads(json.dumps(NATION))
+        n["인천"]["동"].append(DONG | {"구": "부평구", "동": "부평동", "㎡당(만원)": 619, "1년(%)": -0.3, "전세가율(%)": 70})
+        gu = lambda k, v, y, z: GU | {"구": k, "㎡당(만원)": v, "1년(%)": y, "전세 1년(%)": 3.0, "전세가율(%)": 45, "전세 84㎡(만원)": z}  # noqa: E731
+        n["서울"] = NATION["인천"] | {"지역": "서울", "구": [gu("강남구", 3705, -1.0, 105000), gu("송파구", 2543, 11.4, 80000)],
+                                 "동": [DONG | {"구": "송파구", "동": "송파동", "㎡당(만원)": 2000, "1년(%)": 1.0, "전세가율(%)": 50}]}
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        self.assertTrue(say("부평 집값").startswith("부평구 아파트값은"))
+        self.assertTrue(say("부평동 집값").startswith("부평구 부평동 아파트값은"))
+        self.assertTrue(say("부평역 근처 아파트 얼마").startswith("부평역 둘레만 따로 계산한 값은 없어 부평동으로 답합니다. 부평구 부평동"))
+        self.assertTrue(say("송파랑 강남 중에 어디가 더 비싸").startswith("아파트값은 1㎡로 치면 강남구가 3,705만 원으로 가장 비쌉니다. 송파구는"))
+        self.assertTrue(say("송파랑 강남 어디가 더 올랐어").startswith("지난 1년 아파트값 변화는 송파구가 +11.4%"))
+        self.assertTrue(say("송파랑 강남 중에 전세 어디가 싸").startswith("전세는 송파구가 더 쌉니다. 84㎡ 안팎 아파트 전세금의 중간값은 송파구 8억 원, 강남구 10억 5,000만 원"))
+        self.assertIn("연수구 송도동은 889만 원", say("송도랑 강남 어디가 비싸"))
+        self.assertIsNone(money.reply("송파랑 강남 중에 사람 어디가 많아", {"nation": n}))
+
+    def test_pandemic(self):
+        x = {"종가": 5000.0, "날": "2026-12-23", "달마다": {"2020-01": 2000.0, "2020-03": 1700.0, "2020-12": 2800.0}, "통틀어 최저": ["2020-03-19", 1500.0]}
+        a = money.stock("코로나 때 코스피 얼마나 떨어졌어", {"지수": {"코스피": x}})["답"]
+        self.assertIn("2020-03-19에 1,500.00까지 내려 1월 말(2,000.00)보다 25.0% 낮았습니다", a)
+        self.assertIn("2020년의 전기 자료는 없습니다", self.answer("코로나 때 전기 덜 썼어?")["답"])
 
     def test_old_gu_of_incheon(self):
         n = json.loads(json.dumps(NATION))
