@@ -186,7 +186,9 @@ def nation(d, said, when, col, kind, asked, where, dry=False):
     if asked:
         head += {"우산": " 우산은 가실 곳의 확률을 보고 챙기세요.", "빨래": " 빨래는 사는 곳의 확률을 보고 정하세요.", "세차": " 세차는 사는 곳의 확률을 보고 정하세요."}[asked]
     few = f" 기상청 지점 {len(v)}곳 가운데 {wet}곳에서 확률이 절반을 넘습니다." if wet else ""
-    return f"{head}{few} 확률은 " + ", ".join(f"{k} {odds(x)}" for k, x in cities.items()) + "입니다. 다른 곳은 「내일 춘천 비 와?」처럼 지역을 넣어 물어보세요."
+    same = {odds(x) for x in cities}
+    city = f"주요 도시 {len(cities)}곳의 확률은 모두 {same.pop()}입니다." if len(cities) > 2 and len(same) == 1 else "확률은 " + ", ".join(f"{k} {odds(x)}" for k, x in cities.items()) + "입니다."
+    return f"{head}{few} {city} 다른 곳은 「내일 춘천 비 와?」처럼 지역을 넣어 물어보세요."
 
 
 def many(by, name, when, kind, asked):
