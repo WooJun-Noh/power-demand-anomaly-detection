@@ -8,6 +8,7 @@
 |---|---|---|
 | 전력 | 이상탐지, 내일 수요와 도매가격 예측, 매일 채점, 전기요금 진단 | 아래 「전력 수요 이상탐지」, [part2_building](part2_building/README.md), [part3_tool](part3_tool/README.md), [part4_forecast](part4_forecast/README.md) |
 | 집값과 주가 | 인천 아파트 실거래가와 주가지수, 회사마다의 주가 지난 기록(예측이나 권유가 아님) | [part5_money](part5_money/README.md) |
+| 석 달 뒤 집값 | 서울 · 인천 · 경기 시군구마다의 아파트값 예상과 빗나가는 폭(권유가 아님). 버린 예측들도 적음 | [part6_ahead](part6_ahead/README.md) |
 | 출산과 혼인, 대학, 미세먼지, 범죄, 응급실, 전기차, 환율 | 지난 기록으로 답하기 | [analyst](analyst/README.md) |
 | 동네 가게와 인구 | 자료를 모으고 잇는 중 | [places](places/README.md), [licenses](licenses/README.md) |
 
@@ -387,6 +388,7 @@ power-demand-anomaly-detection/
 │                              #   price.py · price_live.py(내일 전력가격 예측 · 매일 채점),
 │                              #   holiday_hints.py(공휴일 힌트), neural.py(신경망), sun_hints.py(세 시간마다의 햇빛 · 습도 힌트, 매일 쓰는 방법), peak_tomorrow.py(건물의 내일 최대), error_range.py(빗나갈 범위),
 │                              #   compare_anomaly.py(이상탐지 방법 네 가지 비교)
+├── part6_ahead/               # 전기와 날씨 밖의 예측: homes.py(석 달 뒤 아파트값, 한 달에 한 번 예측 · 채점)
 ├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
 ├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html), 질문 화면(ask.html · answer.js · worker.js)
 ├── tests/                     # analyst 시험(가짜 응답 · 가짜 자료). python -m pytest

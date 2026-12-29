@@ -1,0 +1,66 @@
+# 석 달 뒤 아파트값을 한 달에 한 번 예측하고, 지난 예측을 채점한다(part6_ahead/homes.py). 결과는 data 브랜치 learn/집값/과 ask/homes_ahead.json에 낸다.
+# 달이 끝나고 보름이 지난 날부터 그 달을 기준으로 삼는다. money가 그날의 실거래가를 받고 끝날 때마다 보고, 그 달의 예측이 이미 있으면 바로 끝난다.
+
+name: homes-ahead
+
+on:
+  schedule:
+    - cron: "43 9 * * *"  # 18:43 KST
+  workflow_run:
+    workflows: [money]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: homes-ahead
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이번 달 예측이 이미 있는지 확인
+        id: today
+        run: |
+          export TZ=Asia/Seoul
+          BACK=$([ "$(date +%-d)" -ge 15 ] && echo 1 || echo 2)
+          BASE=$(date -d "$(date +%Y-%m-01) -$BACK month" +%Y-%m)
+          git fetch -q --depth 1 origin data
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && git show FETCH_HEAD:ask/homes_ahead.json 2>/dev/null | grep -q "\"기준\":\"$BASE\",\"끝\""; then echo "done=true" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.today.outputs.done != 'true'
+        with: { python-version: "3.12" }
+
+      - name: 배우고 예측하기
+        if: steps.today.outputs.done != 'true'
+        env: { OMP_NUM_THREADS: "1" }
+        run: |
+          pip install -q pandas numpy scikit-learn lightgbm
+          git worktree add -q store FETCH_HEAD
+          git -C store checkout -q -B data
+          python part6_ahead/homes.py --store store
+
+      - name: data 브랜치에 올리기
+        if: steps.today.outputs.done != 'true'
+        run: |
+          cd store
+          git add learn ask/homes_ahead.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "homes-ahead: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
