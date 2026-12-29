@@ -70,9 +70,11 @@ def _holidays(q, today, days):
     said = re.search(r"20\d\d(?=년)", re.sub(r"작년|지난해", f"{today.year - 1}년", q))
     alone = re.search(r"비교|대비|차이|보다|비해", q) and len(re.findall("|".join(HOLIDAY), q)) == 1 and not re.search(r"올해|금년|이번|오늘|어제|그제|최근|요즘|지난\s*주|\d+\s*월|평소", q)
     for pat, name in HOLIDAY.items():
+        both = len(re.findall(pat, q)) > 1 and said and not re.search(rf"{said[0]}\s*[./-]", q)  # 「크리스마스에 … 작년 크리스마스보다」의 앞엣것은 올해다
+
         def put(m):
             near = {"작년": 1, "지난해": 1, "올해": 0, "금년": 0}
-            years = [today.year - near[m["y"]] if m["y"] in near else int(m["y"][:4])] if m["y"] else [int(said[0])] if said else range(today.year, today.year - 6, -1)
+            years = [today.year - near[m["y"]] if m["y"] in near else int(m["y"][:4])] if m["y"] else [int(said[0])] if said and not both else range(today.year, today.year - 6, -1)
             for y in years:
                 got = holiday(name, y)
                 if got and (len(years) == 1 or (got[1] <= today and got[0] in days)):

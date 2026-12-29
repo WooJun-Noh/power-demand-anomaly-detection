@@ -366,7 +366,8 @@ def forecast(data, a, b, **_):
             seen = data.demand.reindex(p.index).dropna()
             g["고친 예측"] = {"부터": x.index[0].hour, "더 씀(%)": round(float((seen.mean() / p.reindex(seen.index).mean() - 1) * 100), 1) if len(seen) else None,
                           "가장 많이 쓸 시각": f"{top:%H}시", "예측": round(float(x.at[top, "예측"])),
-                          "아래": round(float(x.at[top, "범위 아래"])), "위": round(float(x.at[top, "범위 위"]))}
+                          "아래": round(float(x.at[top, "범위 아래"])), "위": round(float(x.at[top, "범위 위"])),
+                          "가장 적게 쓸 시각": f"{x['예측'].idxmin():%H}시", "가장 적은 예측": round(float(x["예측"].min()))}
             lines.append(f"- 지금까지의 실제 값으로 고친 {g['고친 예측']['부터']}시 뒤의 예측: 가장 많이 쓸 때 {top:%H}시 {mw(x.at[top, '예측'])}"
                          f"(범위 {mw(x.at[top, '범위 아래'])} ~ {mw(x.at[top, '범위 위'])})")
         j = pd.concat([ours.rename("예측"), data.demand.rename("실제")], axis=1, join="inner").dropna()

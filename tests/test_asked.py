@@ -1572,5 +1572,25 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(money.span_first("대구 아파트값은 1년 사이 1.0% 올랐습니다. 5년 전보다는 30.6% 내렸습니다.", "5년(%)", -30.6), "대구 아파트값은 5년 전보다 30.6% 내렸습니다. 1년 사이에는 1.0% 올랐습니다.")
 
 
+    def test_same_holiday_of_two_years(self):
+        """「크리스마스에 전기 작년 크리스마스보다 많이 썼어?」가 둘 다 작년으로 읽히던 것."""
+        from analyst.ask import words
+        days = {date(2024, 1, 1) + timedelta(days=n) for n in range(1094)}
+        got = words._holidays("크리스마스에 전기 작년 크리스마스보다 많이 썼어?", date(2026, 12, 30), days)
+        self.assertLess(got.index("2026-12-25"), got.index("2025-12-25"))
+        self.assertNotIn("2026", words._holidays("작년 크리스마스 전기 얼마나 썼어?", date(2026, 12, 30), days))
+
+    def test_todays_peak_looks_ahead(self):
+        """아침에 「오늘 전기 언제 제일 많이 써?」를 물으면 지나간 0시가 아니라 앞으로 올 때를 말한다."""
+        from analyst.ask import narrator
+        day = date(2026, 12, 30)
+        fixed = {"부터": 6, "가장 많이 쓸 시각": "08시", "예측": 83240, "아래": 80840, "위": 85641, "가장 적게 쓸 시각": "12시", "가장 적은 예측": 69428}
+        sections = [({"종류": "요약", "시작": day, "끝": day}, {"최대": 68541, "최대 시각": "2026-12-30 00시", "최소": 63522, "최소 시각": "2026-12-30 03시", "평균": 65360}, []),
+                    ({"종류": "예측", "시작": day, "끝": day}, {"우리 모델": {"고친 예측": fixed}}, [])]
+        self.assertTrue(narrator.rest_of_day("오늘 전기 언제 제일 많이 써?", sections).startswith("2026-12-30에 전기를 가장 많이 쓸 때는 8시, 83,240MW로 예측합니다."))
+        self.assertIn("남은 시간에도 이보다 덜 쓰지 않을 것으로", narrator.rest_of_day("오늘 전기 언제 제일 적게 써?", sections))
+        self.assertEqual(narrator.rest_of_day("오늘 전기 가장 많이 쓴 시간은?", sections), "")
+
+
 if __name__ == "__main__":
     unittest.main()
