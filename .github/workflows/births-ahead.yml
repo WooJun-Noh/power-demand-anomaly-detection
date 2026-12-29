@@ -1,0 +1,59 @@
+# 앞으로 열두 달 동안 태어날 아기 수를 다달이 예측하고 지난 예측을 채점한다(part6_ahead/births.py). 결과는 data 브랜치 learn/출생/과 ask/births_ahead.json에 낸다.
+# openapi가 새 달의 출생과 혼인(facts/births_long.json)을 받아 오면 돈다. 그 달의 예측이 이미 있으면 바로 끝난다.
+
+name: births-ahead
+
+on:
+  workflow_run:
+    workflows: [openapi]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: births-ahead
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 새 달이 들어왔는지 확인
+        id: new
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:facts/births_long.json > long.json
+          git show FETCH_HEAD:ask/births_ahead.json > last.json 2>/dev/null || echo '{}' > last.json
+          python3 -c "
+          import json
+          new, old = max(json.load(open('long.json'))['출생아']['전국']), json.load(open('last.json')).get('기준', '')
+          print('go=' + str(new != old.replace('-', '')).lower())" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.new.outputs.go == 'true' || github.event_name == 'workflow_dispatch'
+        with: { python-version: "3.12" }
+
+      - name: 배우고 예측해 data 브랜치에 올리기
+        if: steps.new.outputs.go == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          pip install -q pandas numpy
+          git worktree add -q store FETCH_HEAD
+          git -C store checkout -q -B data
+          python part6_ahead/births.py --store store
+          cd store
+          git add learn ask/births_ahead.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "births-ahead: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

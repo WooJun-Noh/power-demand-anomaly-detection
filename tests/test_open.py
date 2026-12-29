@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from analyst.ask import facts, live, rooms, town, web
+from analyst.ask import births, facts, live, rooms, town, web
 from facts import openapi
 from part5_money import small
 from part5_money.realty_fetch import Refused
@@ -31,6 +31,12 @@ def people():
     months = [f"{p.year}{p.month:02d}" for p in pd.period_range("2023-11", "2026-10", freq="M")]
     monthly = {k: {s: {m: n * (11 if m[:4] == "2026" else 10) for m in months} for s, n in [("전국", 2000), *((s, 100 + i) for i, s in enumerate([*SIDES, "전남광주"]))]} for k in ("출생아", "혼인", "이혼", "사망")}
     return {"해": yearly, "달": monthly}
+
+
+def coming_births():
+    v = lambda guess, have, past: {"예상(%)": guess, "지난 열두 달": have, "앞으로 열두 달": round(have * (1 + guess / 100)), "지난 변화(%)": past}  # noqa: E731
+    return {"출처": "국가데이터처 인구동향조사(KOSIS)", "기준": "2026-10", "끝": "2027-10", "잰 달": 120, "폭": {"전국": 7.9, "시도": 8.5}, "지난 예측": [["2024-10", 6.6, 7.7], ["2025-10", 3.2, 12.8]],
+            "곳": {"전국": v(2.1, 284068, 12.8), "서울": v(4.6, 52084, 16.5), "인천": v(1.5, 18511, 12.3)}}
 
 
 def schools():
@@ -59,7 +65,7 @@ class AnswerTest(unittest.TestCase):
             cls.data.town = town.Town(json.loads(json.dumps(towns(d))))
         cls.data.money = money()
         cls.data.live = live.Files()
-        for k, v in ((facts.SHEET, sheet(cls.data.town)), (facts.OPEN, opened()), (rooms.SHEET, rents())):
+        for k, v in ((facts.SHEET, sheet(cls.data.town)), (facts.OPEN, opened()), (rooms.SHEET, rents()), (births.AHEAD, coming_births())):
             cls.data.live.put(k, json.dumps(v))
         cls.real, web.now_kst = web.now_kst, lambda: NOW
 
@@ -80,7 +86,13 @@ class AnswerTest(unittest.TestCase):
                    ("10월에 아기 몇 명 태어났어?", "2026년 10월 태어난 아기는 22,000명"), ("출생아보다 사망자가 더 많아?", "사망자가 125,000명 더 많습니다"), ("평균 결혼 나이는?", "남자 34.0세, 여자 31.5세"),
                    ("올해 출산율은?", "올해 출산율은 아직 나오지 않아"), ("광주 올해 출생아 수", "전남광주 전체로"), ("출산율이 가장 높았던 해는?", "합계출산율이 가장 높았던 해는 2000년"), ("왜 출산율이 낮아?", "이 자료로 알 수 없고"))
         self.check(True, ("최근 10년간 우리나라 출산율과 혼인 건수가 어떻게 변했어?", "합계출산율은 2015년"), ("최근 10년간 우리나라 출산율과 혼인 건수가 어떻게 변했어?", "혼인은 2015년"), ("출산율 5년 동안 얼마나 변했어?", "합계출산율은 2020년"))
-        self.check(False, ("내년 출산율 예상", "앞으로의 값은"), ("1950년 출산율", "2000년부터 2025년까지"))
+        self.check(False, ("내년 혼인 건수 예상", "태어날 아기 수만 한 해 앞까지"), ("1950년 출산율", "2000년부터 2025년까지"))
+
+    def test_births_ahead(self):
+        """앞날은 태어날 아기 수만, 빗나가는 폭과 함께 말한다. 없는 곳과 먼 앞날은 그렇다고 밝힌다."""
+        self.check(True, ("내년에 아기가 더 많이 태어날까?", "2026년 11월부터 2027년 10월까지 열두 달 동안 태어날 아기는 290,000명쯤으로, 지난 열두 달보다 2.1% 많을"), ("내년에 아기가 더 많이 태어날까?", "늘지 줄지도 틀릴 수"),
+                   ("내년에 아기가 더 많이 태어날까?", "실제로는 12.8% 늘었습니다"), ("내년 출산율 예상", "태어날 아기 수로 답합니다"), ("10년 뒤 출산율은?", "앞으로 열두 달로 답합니다"), ("부평구 내년 출생아 수 예상", "인천 전체로"),
+                   ("서울이랑 인천 내년에 아기 몇 명 태어날까?", "서울 54,500명쯤, 인천 18,800명쯤"), ("광주 앞으로 아기 태어나는 수 늘까?", "전국으로 답합니다"), ("서울이랑 광주 내년에 아기 몇 명 태어날까?", "광주는 이어진 자료가 짧아"))
 
     def test_other_questions_keep_their_answers(self):
         for q in ("신혼부부 살기 좋은 동네", "부평구에 카페 몇 곳 있어?", "인천 집값", "우리나라 인구 1년 사이 얼마나 줄었어?"):
