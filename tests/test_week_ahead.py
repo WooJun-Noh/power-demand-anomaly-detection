@@ -47,6 +47,13 @@ class TableTest(unittest.TestCase):
             pd.testing.assert_frame_equal(one, two)
             self.assertEqual(one["어제 같은 시각"].iloc[5], x[known + pd.Timedelta(hours=5)])
 
+    def test_shares(self):
+        for way in week_ahead.WAYS:
+            for a in week_ahead.DAYS:
+                self.assertAlmostEqual(sum(week_ahead.shares(way, a).values()), 1)
+        self.assertEqual([week_ahead.shares("새 방법", a)["나무"] for a in (2, 3, 4)], [.3, .4, .5])
+        self.assertEqual(week_ahead.shares("전 방법", 2)["나무"], .5)
+
     def test_falls_back_without_sun(self):
         """습도와 햇빛 예보를 하루라도 못 받으면 전 방법으로 낸다."""
         from unittest import mock
@@ -61,7 +68,7 @@ class TableTest(unittest.TestCase):
         gfs = pd.DataFrame(10.0, days, base + sun_hints.COLUMNS)
         used = []
 
-        def mix(jobs, ways):
+        def mix(jobs, ways, days):
             used.append(ways[0])
             return [rows["지난주 같은 시각"] for _, rows in jobs]
         with mock.patch.object(week_ahead, "mix", mix):
