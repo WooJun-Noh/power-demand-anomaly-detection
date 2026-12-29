@@ -48,12 +48,13 @@ def _memo(d, i):
             "한 집이 전기 쓰는 시간을 옮겼을 때 석탄과 가스가 얼마나 줄어드는지는 이 자료로 알 수 없습니다."]
 
 
-def _clean(d, i, v, name, front):
-    low, a = _low(v["비중"], range(24))
-    high, b = _low(v["비중"], range(24), max)
-    text = f"{front}{name} 석탄과 가스를 가장 덜 태우고 전기를 만들 때는 {_span(low)}로 예상합니다. 이때 석탄과 가스의 비중은 {a:.0f}%이고, 가장 높을 {_span(high)}는 {b:.0f}%입니다."
-    if not (low >= AWAKE[0] and low + 2 <= AWAKE[-1]):
-        h, c = _low(v["비중"], AWAKE[:-2])
+def _clean(d, i, v, name, front, start=0):
+    """start는 오늘 남은 첫 시각. 이미 지난 때를 권하지 않는다."""
+    low, a = _low(v["비중"], range(start, 24))
+    high, b = _low(v["비중"], range(start, 24), max)
+    text = f"{front}{name}{" 남은 시간에" if start else ""} 석탄과 가스를 가장 덜 태우고 전기를 만들 때는 {_span(low)}로 예상합니다. 이때 석탄과 가스의 비중은 {a:.0f}%이고, 가장 높을 {_span(high)}는 {b:.0f}%입니다."
+    if not (low >= AWAKE[0] and low + 2 <= AWAKE[-1]) and max(start, AWAKE[0]) + 2 <= AWAKE[-1]:
+        h, c = _low(v["비중"], range(max(start, AWAKE[0]), AWAKE[-1] - 1))
         text += f" 낮과 저녁 가운데서는 {_span(h)}가 {c:.0f}%로 가장 낮습니다."
     if b - a < 2 * d["빗나감"][i]:
         text += " 다만 차이가 작아 순서는 바뀔 수 있습니다."
@@ -73,7 +74,7 @@ def _fuel(d, i, v, name, what, front):
     return text + f" {_at(top)}쯤 {x[top] * 1000:,.0f}MW로 가장 많고, {_at(min(range(24), key=x.__getitem__))}쯤 {min(x) * 1000:,.0f}MW로 가장 적습니다."
 
 
-def reply(question, data, today):
+def reply(question, data, today, now=None):
     q = question
     if data.live is None or re.search(OTHER, q) or re.search(PAST, q):
         return None
@@ -88,12 +89,15 @@ def reply(question, data, today):
         return _no("전기를 무엇으로 만들지의 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     front = "이 예상은 내일까지만 있습니다. " if re.search(FAR, q) else ""
     name, day = ("내일", today + timedelta(days=1)) if re.search(rf"내일|{FAR}", q) else ("오늘", today)
+    start = now.hour if now is not None and clean and name == "오늘" else 0
+    if start > 18:  # 오늘은 고를 시간이 거의 남지 않았다
+        front, name, day, start = front + "오늘은 거의 지나서 내일로 답합니다. ", "내일", today + timedelta(days=1), 0
     v = d["날"].get(f"{day}")
     if not v:
         return _no(f"{front}{name}의 예상이 아직 나오지 않았습니다. 예상은 날마다 자정이 지나면 나옵니다.")
     i = sorted(d["날"]).index(f"{day}")
     if clean or not what:
-        text = _clean(d, i, v, name, front)
+        text = _clean(d, i, v, name, front, start)
         if mix:
             avg = {k: round(sum(v[k]) / 24 * 1000, -2) for k in ("원자력", "석탄", "가스")}
             text = f"{front}{name} 전기는 " + ", ".join(f"{k} {avg[k]:,.0f}MW" for k in sorted(avg, key=avg.get, reverse=True)) + "쯤으로 만들 것으로 예상합니다(하루 평균). 석탄과 가스의 비중은 " + f"{sum(v['비중']) / 24:.0f}%입니다."

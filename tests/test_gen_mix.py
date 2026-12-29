@@ -3,7 +3,7 @@
 import json
 import sys
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -73,6 +73,12 @@ class Answer(unittest.TestCase):
     def test_leaves_others_alone(self):
         for q in ("어제 석탄 발전 얼마나 했어?", "내일 전기 얼마나 쓸까?", "작년 원전 비중", "내일 가스비 오를까?", "내일 태양광 많이 나올까?", "오늘 공기 깨끗해?", "전기차 언제 사야 해?", "한국가스공사 주가 내일 오를까", "요즘 원전 비중은?", "오늘 원전 비중은?", "내일 미세먼지 어때?"):
             self.assertIsNone(self.ask(q), q)
+
+    def test_past_hours_are_not_recommended(self):
+        at = lambda h: gen_ahead.reply("오늘 전기 언제 쓰면 깨끗해?", self.data, date(2026, 12, 29), datetime(2026, 12, 29, h, 5))["답"]  # noqa: E731
+        self.assertIn("오늘 남은 시간에 석탄과 가스를 가장 덜 태우고 전기를 만들 때는 오후 2시부터 오후 5시까지", at(14))
+        self.assertIn("오늘은 거의 지나서 내일로 답합니다. 내일", at(23))
+        self.assertTrue(at(18))
 
     def test_old_sheet(self):
         self.data.live.put(gen_ahead.SHEET, json.dumps(self.sheet | {"날": {"2026-12-20": self.sheet["날"]["2026-12-29"]}}))
