@@ -168,6 +168,9 @@ def pay_rank(q, f, front):
     whole = bool(re.search(r"총액|금액|돈|모두|규모|조\s*원", q)) and not re.search(r"수익률|비율", q)
     grew = bool(re.search(r"늘린|늘어난|늘은|올린|증가|키운", q))
     rows = [(n, f.pay(n), f.rate(n)) for n in top]
+    if re.search(r"꾸준|계속|매년|해마다|(?:3|삼|세)\s*(?:년|해)\s*(?:연속|내내|동안|간)", q):
+        rows = [g for g in rows if g[1] and all(g[1][2])]
+        front += f"{f.d['해'] - 2}년부터 세 해 내내 배당한 회사만 골랐습니다. "
     if grew:
         v = [(n, p, r, (p[2][0] / p[2][1] - 1) * 100) for n, p, r in rows if p and p[2][0] and p[2][1] and p[3][0] and p[3][1] and .8 < p[2][0] / p[2][1] / (p[3][0] / p[3][1]) < 1.25]
         v.sort(key=lambda g: -g[3])
@@ -360,15 +363,17 @@ def reply(q, data, today):
     q = re.sub(r"(?<=[가-힣A-Za-z])(?=(?:배당|매출|영업\s*이익|순이익|실적|부채))", " ", q)
     q = re.sub(r"(?<=당기)\s+(?=순이익)|(?<=무)\s+(?=배당)", "", q)
     said = [k for k, pat in (("배당", PAY), ("값", WORTH), ("실적", EARN), ("빚", OWE)) if re.search(pat, q)]
-    if not said or re.search(r"가게|카페|식당|편의점|매장|무역|수출|재정|국채|가계|가구|전력\s*수요|전기\s*사용|집값|아파트|전세|월세|건강\s*보험|국민\s*연금|나라|정부", q):
+    if not said or re.search(r"가게|카페|식당|편의점|매장|무역|수출|재정|국채|가계|가구|전력\s*수요|전기\s*사용|집값|아파트|전세|월세|건강\s*보험|샀으면|샀다면|투자했|(?:주식|주가)\S*\s.*벌|국민\s*연금|나라|정부", q):
         return None
     kind = said[0]
     if kind == "배당" and re.search(r"배당(?:금|수익률|성향)?(?:이|은|란|이란)?\s*(?:뭐|무엇|무슨\s*뜻|뜻)", q):
         return out("배당은 회사가 번 돈의 일부를 주주에게 나눠 주는 것입니다. 한 주에 얼마를 주는지로 말하고, 그것을 주가로 나눈 비율이 배당수익률입니다. 회사 이름을 붙여 물으시면 최근 세 해의 배당을 답합니다.", "배당의 뜻", CREDIT, [], [], ASKS[:3])
     stocks = data.live.get(STOCKS)
     names = named(q, stocks["종목"]) if stocks else []
-    ranked = re.search(RANK + r"|(?<![가-힣])[적흑]자|손실|늘어난|줄어든|늘린|올린|증가|감소", q) and (kind == "배당" or re.search(FIRM, q))
+    ranked = kind == "배당" and re.search(FIRM, q) and re.search(r"높|많|큰|꾸준|계속|매년|해마다", q) or re.search(RANK + r"|(?<![가-힣])[적흑]자|손실|늘어난|줄어든|늘린|올린|증가|감소", q) and (kind == "배당" or re.search(FIRM, q))
     if not names and not ranked:
+        if kind == "배당" and re.search(r"코스피|코스닥", q):
+            return _no("코스피나 코스닥 전체의 배당수익률은 자료에 없습니다. 회사마다의 배당은 답할 수 있습니다.") | {"예시": ASKS[:3]}
         if re.search(BIG, q) or kind == "배당" or re.search(r"회사|기업|종목|상장사", q):
             return _no(WAIT) if not stocks else _no("어느 회사인지 상장된 이름을 그대로 적어 주세요. 최근 세 해의 배당과 매출, 영업이익, 순이익을 답할 수 있습니다.") | {"예시": ASKS[:3]}
         return None

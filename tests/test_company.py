@@ -51,6 +51,7 @@ class CompanyTest(unittest.TestCase):
 
     def test_dividend_ranks(self):
         self.check(True, ("배당 많이 주는 회사", "한국전력입니다(5.7%)"), ("배당 총액 가장 많은 회사", "삼성전자입니다(11.1조 원)"), ("삼성전자랑 한전 중에 배당 많이 주는 곳", "한국전력이 더 높습니다"))
+        self.assertNotIn("한국전력", self.ask("배당수익률이 높으면서 최근 3년간 배당을 꾸준히 지급한 국내 기업을 찾아줘.")["답"])  # 2023년에 배당하지 않았다
         r = self.ask("배당주 추천해 줘 배당 높은 회사")
         self.assertIn("사거나 팔라는 뜻이 아닙니다", r["답"])
 
@@ -64,7 +65,7 @@ class CompanyTest(unittest.TestCase):
         self.check(False, ("PER 낮은 회사", "줄 세우지는 않습니다"))
 
     def test_leaves_other_questions(self):
-        for q in ("부평구 카페 매출", "우리나라 수출", "전력수요 얼마야", "삼성전자 주가 얼마야?", "집값 순위"):
+        for q in ("부평구 카페 매출", "우리나라 수출", "전력수요 얼마야", "삼성전자 주가 얼마야?", "삼성전자 1년 전에 샀으면 얼마 벌었어", "현대차 주식 1년 동안 얼마 벌었을까", "집값 순위"):
             self.assertIsNone(self.ask(q), q)
         self.check(False, ("배당 얼마야?", "어느 회사인지"))
 

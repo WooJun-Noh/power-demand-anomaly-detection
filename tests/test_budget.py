@@ -54,8 +54,10 @@ class BudgetTest(unittest.TestCase):
         for q in ("교육청 예산 얼마야?", "국방 예산 얼마야?"):
             r = self.ask(q)
             self.assertTrue(r is None or not r["됨"], q)
-        for q in ("부평구 전기 사용량", "3억 예산으로 살 수 있는 아파트", "예산 3억으로 부평구 아파트"):
+        for q in ("부평구 전기 사용량", "3억 예산으로 살 수 있는 아파트", "예산 3억으로 부평구 아파트", "사교육비 얼마나 들어"):
             self.assertIsNone(self.ask(q), q)
+
+        self.check(False, ("공무원인데 우리 구의 복지 예산이 다른 지역에 비해 적절한 수준인지 비교하고 싶어.", "어느 곳의 예산인지"))
 
     def test_says_which_budget(self):
         self.assertIn("본예산", self.ask("부평구 예산 얼마야?")["답"])
