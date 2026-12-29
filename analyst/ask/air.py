@@ -1,6 +1,7 @@
 """「지금 부평구 미세먼지 어때?」 「내일 서울 미세먼지는?」에 답한다. 값은 now 브랜치의 air.json(snapshots/air.py)이다.
 
 이용 조건이 변경금지라 측정소가 잰 값과 등급을 그대로 말하고, 여러 측정소의 평균을 만들지 않는다. 해마다의 기록은 facts.air가 답한다.
+앞날은 공식 예보(등급, 모레까지)를 먼저 말하고, part4_forecast/dust.py가 낸 ㎍/㎥ 값(ask/dust.json, 글피까지)을 따로 덧붙인다. 그 값은 에어코리아 자료를 쓰지 않은 것이다.
 """
 
 import re
@@ -14,16 +15,18 @@ from .spare import FAIL, NEAR, Asked, fresh, lost_no, one_place
 
 DUST = r"초?미세\s*먼지(?:들)?|초미세|먼지|대기\s*(?:질|오염|상태)|공기\s*(?:질|상태)?|황사|마스크|환기|창문\s*(?:을|좀)?\s*(?:열|닫)\w*"
 NOW = r"지금|현재|방금|실시간|오늘|요즘\s*공기"
-AHEAD = r"내일|모레|글피|주말|이번\s*주|다음\s*주|일주일|며칠|예보|예상|앞으로|[월화수목금토일]요일"
+AHEAD = r"내일|모레|글피|나흘\s*뒤|주말|이번\s*주|다음\s*주|일주일|며칠|예보|예상|앞으로|[월화수목금토일]요일"
 ASK = r"어때|어떄|어떤가|어떠\w*|괜찮\w*|좋아(?!진|졌)|좋은가|좋니|나빠(?!진|졌)|나쁜가|나쁘(?:니|냐|나)|깨끗\w*|맑\w*|심해(?!진|졌|지)|심한가|심하니|써야|쓸까|해도|할까|될까|열어\w*|열까|닫아\w*|돼\w*|되나\w*|되는\w*"
 PAST = r"어제|그제|그저께|지난|저번|아까|작년|올해|재작년|이번\s*(?:달|봄|여름|가을|겨울)|\d+\s*년|\d+\s*월|(?:봄|여름|가을|겨울)(?:에|철)|계절|해마다|년마다|평균|예전|옛날|늘었|줄었|늘고|줄고|심한\s*(?:달|해|날)|며칠이|몇\s*일"
 WORST = r"(?:제일|가장|어디|어느|심한|나쁜|나쁨인|높은|좋은|깨끗한|맑은|낮은)"
 GOOD = r"좋은|깨끗한|맑은|낮은|적은"
+OURS = "ask/dust.json"
 OUT = r"마스크|환기|산책|운동|나가|나갈|외출|놀러|등산|빨래|창문|달리기|러닝|뛰\w*|아이|애기|아기"
 LATER = r"이따\w*|저녁|밤|새벽|아침|점심|오전|오후|\d{1,2}\s*시|나중\w*"
 GRADES = ["좋음", "보통", "나쁨", "매우나쁨"]
 SAY = {"매우나쁨": "매우 나쁨"}
 CREDIT = "한국환경공단 에어코리아 실시간 측정값(확정 전 값이라 나중에 바뀔 수 있음)"
+OURS_CREDIT = "미국 해양대기청의 에어로졸 · 날씨 예보와 국립환경과학원 확정 측정값(2023~2025년)으로 배운 AI"
 AHEAD_CREDIT = "국립환경과학원 대기질 예보(에어코리아)"
 CITY = "도시대기"
 PAIR = r"(?<=[가-힣])(?:이랑|랑|하고|와|과|보다)\s+|\s*(?:,|vs|VS|·)\s*|\s+(?:아니면|또는)\s+"
@@ -52,7 +55,7 @@ def asks(q):
 
 
 def dated(q, today):
-    """「12월 30일」 「31일」 「새해 첫날」이 앞날이면 오늘 · 내일 · 모레 · 글피(그 뒤 모두)로 바꾼다. 지난 날이면 그대로 둔다."""
+    """「12월 30일」 「31일」 「새해 첫날」이 앞날이면 오늘 · 내일 · 모레 · 글피 · 나흘 뒤(그 뒤 모두)로 바꾼다. 지난 날이면 그대로 둔다."""
     def turn(m):
         month, day = (1, 1) if not m[2] else (int(m[1] or today.month), int(m[2]))
         for y, mon in ((today.year, month), (today.year + 1, month)) if m[1] or not m[2] else ((today.year, month), (today.year + month // 12, month % 12 + 1)):
@@ -61,7 +64,7 @@ def dated(q, today):
             except ValueError:
                 continue
             if 0 <= gap < 60:
-                return ["오늘", "내일", "모레", "글피"][min(gap, 3)]
+                return ["오늘", "내일", "모레", "글피", "나흘 뒤"][min(gap, 4)]
         return m[0]
     return re.sub(r"(?<!\d)(?<!년 )(?:(\d{1,2})월\s*)?(\d{1,2})일(?!\s*(?:간|동안|평균|치|마다|주))|새해\s*(?:첫\s*날)?|신정", turn, q)
 
@@ -146,6 +149,8 @@ def days(q, today):
         out.append(today + timedelta(days=("월화수목금토일".index(m[1]) - today.weekday()) % 7 + (7 if re.search(r"다음\s*주", q) else 0)))
     elif "글피" in q:
         out.append(today + timedelta(days=3))
+    elif re.search(r"나흘\s*뒤", q):
+        out.append(today + timedelta(days=4))
     elif re.search(r"다음\s*주|일주일", q):
         far = True
     elif "주말" in q:
@@ -157,10 +162,32 @@ def days(q, today):
 
 
 def called(d, today):
-    return {0: "오늘", 1: "내일", 2: "모레"}.get((d - today).days) or f"{d.month}월 {d.day}일"
+    return {0: "오늘", 1: "내일", 2: "모레", 3: "글피"}.get((d - today).days) or f"{d.month}월 {d.day}일"
 
 
-def ahead(q, a, d, names, now, front):
+def ours(files, days, places, today):
+    """우리 모델의 하루 평균 초미세먼지. (문장, 표의 줄, 메모). places가 비면 전국에서 가장 높을 곳."""
+    d = (files.get(OURS) if files else None) or {}
+    made = d.get("만든 날") or ""
+    days = [x for x in days if f"{x:%Y-%m-%d}" in (d.get("날") or {})] if made >= f"{today - timedelta(days=1):%Y-%m-%d}" else []
+    if not days:
+        return [], "", [], []
+    parts, rows = [], []
+    for x in days:
+        v = d["날"][f"{x:%Y-%m-%d}"]
+        top = max(v, key=lambda k: v[k][0])
+        for k in places or [top]:
+            m, low, high, bad = v[k]
+            risk = f", 「나쁨」일 가능성 {bad}%" if bad >= 10 else ""
+            parts.append(f"{called(x, today)} {k} {m:.0f}㎍/㎥({low}~{high}{risk})")
+        rows += [(called(x, today), k, f"{v[k][0]:.0f}", f"{v[k][1]}~{v[k][2]}", f"{v[k][3]}%") for k in places or sorted(v, key=lambda k: -v[k][0])]
+    text = ("이 프로그램의 AI가 예측한 하루 평균 초미세먼지는 " if places else "이 프로그램의 AI 예측으로 초미세먼지가 전국에서 가장 높을 곳은 ") + ", ".join(parts) + "입니다."
+    miss = d["빗나감"]
+    memo = f"숫자는 이 프로그램의 AI가 미국 해양대기청의 먼지와 날씨 예보로 {made}에 예측한 것입니다. 괄호는 열에 아홉이 드는 범위입니다. 2025년으로 재 보니 하루 평균이 {min(miss)}~{max(miss)}㎍/㎥ 빗나갔습니다. 「나쁨」인 날은 셋에 하나쯤만 미리 맞혔으므로 공식 예보를 먼저 보세요."
+    return days, text, ["", "AI가 예측한 하루 평균 초미세먼지(㎍/㎥)"] + _table(["날", "곳", "예측", "범위", "「나쁨」일 가능성"], rows), [memo]
+
+
+def ahead(q, a, d, names, now, front, files=None):
     """날마다의 예보."""
     have = d.get("예보") or {}
     if not have:
@@ -170,8 +197,16 @@ def ahead(q, a, d, names, now, front):
     got = [x for x in want if f"{x:%Y-%m-%d}" in have]
     end = datetime.strptime(max(have), "%Y-%m-%d").date()
     limit = f"미세먼지 예보는 {called(end, today)}까지만 나와 있습니다." + (" 모레 예보는 오후 5시쯤 나옵니다." if (end - today).days == 1 else "")
+    mine = {"경기남부": "경기", "경기북부": "경기", "영서": "강원", "영동": "강원"}
+    here = list(dict.fromkeys(mine.get(k, k) for k in zones(a.at[0][0] if a.at else "", a.side, SIDO.values(), names))) if a.any else []
+    wide = sorted({*want, *(today + timedelta(days=n) for n in range(4) if far)})
+    told, number, sheet, memo = ours(files, wide, here, today)
     if want and not got:
-        return _no(limit)
+        if not told:
+            return _no(limit)
+        r = _ok(f"{front}{limit} {number} 15까지가 「좋음」, 35까지가 「보통」입니다.", f"{' · '.join(here) or '전국'}의 초미세먼지 예측", OURS_CREDIT, sheet[2:], [], LIVE_ASKS)
+        r["메모"] += memo
+        return r
     if far or len(got) < len(want):
         front += limit + " "
         got = got or [datetime.strptime(k, "%Y-%m-%d").date() for k in sorted(have) if k >= f"{today:%Y-%m-%d}"]
@@ -214,10 +249,14 @@ def ahead(q, a, d, names, now, front):
         text = " ".join(parts)
         x = got[0]
         title, lines = "전국의 미세먼지 예보", _table(["곳", *(f"{called(x, today)} {k}" for x in got[:1] for k in ("초미세먼지", "미세먼지"))], [(n, grade(x, "초미세먼지", n), grade(x, "미세먼지", n)) for n in every])
+    if told:
+        text += " " + number
+        lines = lines + sheet
     r = _ok(front + text, title, AHEAD_CREDIT, lines, [], LIVE_ASKS)
     r["메모"].append(f"{first['발표'].replace(' 발표', '')}에 나온 예보입니다. 하루 평균의 등급입니다.")
     if first.get("까닭"):
         r["메모"].append(f"{called(got[0], today)} 예보의 까닭(원문): {first['까닭']}")
+    r["메모"] += memo
     return r
 
 
@@ -379,11 +418,11 @@ def reply(q, files, now):
     if len(parts) > 1 and soon:
         for x in parts:
             x.city = merged(x, x.said, names)
-        got = [ahead(q, x, d, names, now, "") for x in parts if x.city or not one_place(x, {r[0] for r in d["곳"]})]
+        got = [ahead(q, x, d, names, now, "", files) for x in parts if x.city or not one_place(x, {r[0] for r in d["곳"]})]
         if len(got) > 1 and all(r["됨"] for r in got):
             return got[0] | {"답": front + " ".join(dict.fromkeys(r["답"] for r in got)), "읽은 뜻": "미세먼지 예보 비교", "줄": []}
     if soon or re.search(LATER, q) and not re.search(r"지금|현재", q):
-        return ahead(q, a, d, names, now, front)
+        return ahead(q, a, d, names, now, front, files)
     r = current(q, a, d, names, t, now, front)
     today = (d.get("예보") or {}).get(f"{now:%Y-%m-%d}")
     if r["됨"] and today and "오늘" in q and not re.search(WORST, q):  # 「오늘」은 지금 값과 하루 예보를 함께

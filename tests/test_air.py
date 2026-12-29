@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as _d:
 
 def ask(q, at=T, files=FILES):
     f = live.Files()
-    for k in ("air.json", "ev/places.json"):
+    for k in ("air.json", "ev/places.json", air.OURS):
         f.put(k, json.dumps(files[k]) if k in files else "")
     return air.reply(q, f, at)
 
@@ -112,6 +112,27 @@ def ask(q, at=T, files=FILES):
 def say(q, **kw):
     r = ask(q, **kw)
     return r and r["답"]
+
+
+class Ours(unittest.TestCase):
+    """우리 모델의 숫자(part4_forecast/dust.py)를 공식 예보 뒤에 붙인다."""
+    DAY = {"인천": [21.4, 12, 34, 4], "서울": [40.2, 24, 61, 63], "부산": [12, 7, 20, 0], "경기": [18, 10, 30, 1]}
+    SHEET = FILES | {air.OURS: {"만든 날": "2026-12-29", "빗나감": [3.8, 3.7, 3.8, 4.1], "날": dict.fromkeys(["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"], DAY)}}
+
+    def test_after_the_official_grade(self):
+        text = say("내일 인천 미세먼지 어때?", files=self.SHEET)
+        self.assertTrue(text.startswith("내일 인천은 초미세먼지 「나쁨」"))
+        self.assertIn("예측한 하루 평균 초미세먼지는 내일 인천 21㎍/㎥(12~34)입니다", text)
+        self.assertIn("가장 높을 곳은 내일 서울 40㎍/㎥(24~61, 「나쁨」일 가능성 63%)", say("내일 미세먼지 어때?", files=self.SHEET))
+
+    def test_beyond_the_official_days(self):
+        text = say("글피 부산 미세먼지", files=self.SHEET)
+        self.assertIn("내일까지만 나와 있습니다", text)
+        self.assertIn("글피 부산 12㎍/㎥(7~20)입니다", text)
+        self.assertFalse(ask("1월 5일 서울 미세먼지", files=self.SHEET)["됨"])  # 나흘 뒤부터는 없다
+
+    def test_old_sheet_is_not_used(self):
+        self.assertNotIn("AI", say("내일 인천 미세먼지 어때?", files=self.SHEET | {air.OURS: self.SHEET[air.OURS] | {"만든 날": "2026-12-27"}}))
 
 
 class Answer(unittest.TestCase):
