@@ -1388,5 +1388,79 @@ class SpokenAskedTest(unittest.TestCase):
         self.assertEqual(facts.spelled("3만 위안 얼마"), "3만 위안 얼마")
 
 
+class HourAndHabitTest(unittest.TestCase):
+    """12/30 새벽 2시 회차에 물은 것."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = full()
+
+    def answer(self, q):
+        return web.reply(q, self.data, TODAY)
+
+    def test_fuel_by_hour_and_weekend(self):
+        for q, start in (("새벽에 석탄발전 얼마나 돌려", "새벽에 석탄은 평균 "), ("새벽 3시에 원자력 비중 얼마나 돼", "3시에 원자력은 평균 "), ("밤에 태양광 나와?", "밤에는 태양광이 나오지 않습니다."),
+                         ("작년에 석탄 발전 주말에 덜 해?", "석탄 발전량은 주말이 평일보다 "), ("작년에 주말보다 평일에 석탄 더 써?", "석탄 발전량은 평일이 주말보다 "), ("태양광은 몇 시에 제일 많이 나와?", "태양광은 1"),
+                         ("작년에 토요일 낮에 가스 발전 줄어?", "가스 발전량은 토요일 낮이 평일 낮보다 "), ("작년 낮보다 밤에 석탄 비중 높아?", "석탄 발전량은 밤")):
+            r = self.answer(q)
+            self.assertTrue(r["됨"], q)
+            self.assertTrue(r["한줄"].startswith(start), (q, r["한줄"]))
+            self.assertNotIn("넣지 못했습니다", r["답"], q)
+            for g in r["그래프"]:
+                self.assertTrue(all(len(s["y"]) == len(g["x"]) for s in g["값"]), q)
+        self.assertEqual(len(self.answer("작년에 토요일 낮에 가스 발전 줄어?")["그래프"][0]["x"]), 9)
+
+    def test_fuel_hours_leaves_others_alone(self):
+        from analyst.ask import fuel_hours
+        for q in ("내일 새벽 석탄 발전 많이 할까?", "가스비 저녁에 더 나와?", "어제 원자력 비중은?", "낮에 미세먼지 심해?", "작년에 태양광 제일 많이 나온 시간"):
+            self.assertIsNone(fuel_hours.reply(q, self.data, TODAY), q)
+
+    def test_last_holiday(self):
+        self.assertEqual(self.answer("지난 추석에 전기 얼마나 썼어")["한줄"], self.answer("추석에 전기 얼마나 썼어")["한줄"])
+        self.assertEqual(self.answer("지난해 추석에 전기 얼마나 썼어")["한줄"], self.answer("작년 추석에 전기 얼마나 썼어")["한줄"])
+
+    def test_was_that_day_a_holiday(self):
+        self.assertTrue(self.answer("올해 전기 제일 적게 쓴 날이 설날이지?")["한줄"].startswith("맞습니다. 설날 연휴였습니다. "))
+        self.assertTrue(self.answer("작년에 전기 제일 많이 쓴 날이 크리스마스야?")["한줄"].startswith("아닙니다. 다른 날이었습니다. "))
+
+    def test_reason_is_not_the_question(self):
+        self.assertIn("8월", self.answer("작년 여름에 에어컨 때문에 전기 최대 찍은 날 언제야")["답"])
+
+    def test_very_cold_means_today(self):
+        self.assertEqual(aside.today_sky("대전 많이 추워?"), "오늘 대전 많이 추워?")
+        self.assertEqual(aside.today_sky("비 많이 오는 곳 추워?"), "비 많이 오는 곳 추워?")
+
+    def test_commute_words(self):
+        self.assertEqual(words.typo("내일 아침 출근할 때 서울 영하야?"), "내일 아침에 서울 영하야?")
+
+    def test_months_split_inside_one_name(self):
+        t = town.Town({"달": {"인구": "2026-11", "앞인구": "2025-11", "가게": "2026-09", "일자리": "2026-11"}, "칸": (cols := list(dict.fromkeys(["인구", "앞인구", "남자", *town.AGES, "일자리", "가게", *town.BIG, *dict.fromkeys(c for k in town.KINDS for c in k[2])]))),
+                       "시군구": [("인천광역시", "연수구")], "못견줌": [], "동": [[0, f"송도{i}동", *[i * 10000.0 if c == "인구" else i * 10.0 for c in cols]] for i in (1, 2, 3)]})
+        self.assertIn("송도3동", town.reply("송도에서 카페 제일 많은 동네", t)["답"])
+        self.assertIn("합친 수로 답합니다", town.reply("송도에 20대 여자 몇 명 살아?", t)["답"])
+
+    def test_two_places_without_a_time_means_today(self):
+        for q in ("대구가 부산보다 추워?", "대구랑 부산 중에 어디가 더 추워", "대구가 부산보다 많이 추워?"):
+            self.assertEqual(aside.today_sky(q).rstrip("?"), "오늘 대구랑 부산 중에 어디가 더 추워", q)
+        for q in ("올겨울이 작년보다 추워?", "어제 대구가 부산보다 추웠어?", "대구가 어제보다 추워?"):
+            self.assertEqual(aside.today_sky(q), q)
+
+    def test_apartment_lease_is_only_the_lease(self):
+        from analyst.ask import match
+        self.assertEqual([x[0] for x in match.scan("서울 아파트 전세 5억 이하 동네")[0]], ["전세"])
+        self.assertEqual([x[0] for x in match.scan("서울 아파트 5억 이하이고 전세 3억 이하인 동네")[0]], ["집값", "전세"])
+
+    def test_plants_words_and_sun(self):
+        self.assertIn("발전량으로 답합니다", self.answer("석탄 발전소 요즘 줄이고 있는 거 맞아?")["답"])
+        self.assertIn("몇 곳인지", self.answer("원전 요즘 몇 개 돌아가")["답"])
+        self.assertTrue(self.answer("전력거래소가 뭐야")["한줄"].startswith("한국전력거래소는"))
+        self.assertTrue(self.answer("한전이 뭐야")["한줄"].startswith("한국전력공사(한전)는"))
+        self.assertTrue(self.answer("작년에 태양광 하루에 몇 시간이나 나와?")["한줄"].startswith("태양광은 하루에 "))
+        r = self.answer("새해 첫날 동해 해 뜨는 거 볼 수 있을까 구름 껴?")
+        self.assertIn("구름이 낄지는 자료에 없어", r["답"])
+        self.assertIn("오전 7시 38분", r["답"])
+        self.assertEqual(words.typo("강아지 병원 인천에 몇 개"), "동물병원 인천에 몇 개")
+
+
 if __name__ == "__main__":
     unittest.main()

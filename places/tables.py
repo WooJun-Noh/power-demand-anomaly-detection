@@ -65,8 +65,9 @@ def stores(path):
     parts, months = [], set()
     with zipfile.ZipFile(path) as z:
         for n in z.namelist():
-            if n.lower().endswith(".csv"):
-                months.add(month(re.findall(r"20\d{4}", n)[-1]))
+            ym = re.findall(r"20\d{4}", n)
+            if n.lower().endswith(".csv") and ym:  # 달이 안 적힌 것은 가게 목록이 아니라 안내문(2023년 파일의 「파일열람방법.csv」)
+                months.add(month(ym[-1]))
                 with z.open(n) as f:
                     parts.append(read_csv(f, usecols=list(STORE)).rename(columns=STORE))
     if len(months) != 1:

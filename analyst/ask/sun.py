@@ -29,6 +29,7 @@ SUN = r"(?<![가-힣])해(?:가|는|도)?\s*(?:(?:몇\s*시|언제|제일|가장
 UP, DOWN = rf"{RISE}|{SUN}(?:뜨|떠|뜬|뜰|떴|돋)\S*", rf"{SET}|{SUN}(?:지(?=[는나니면고요지]|\s|[?.!]|$)|져|질|졌|넘어가)\S*|(?:몇\s*시|언제)\S*\s*(?:어두워|깜깜해|캄캄해)\S*"
 LENGTH = r"(?:낮|밤|(?<![가-힣])해)(?:이|가|의|는)?\s*(?:길이\S*|(?:(?:제일|가장)\s*)?(?:긴|짧은|길|짧)\S*)|낮\s*시간\S*"
 SOLSTICE = r"동짓날|동지(?!들)|하짓날|하지(?=[는가에]?\s|$)"
+CLOUD = r"(?:구름|흐[리린릴려]|흐림|맑)\S*(?:\s*(?:많|끼|껴|낄|있|없|않)\S*)*"
 OTHER = r"전기|전력|수요|SMP|smp|가격|도매|태양광|발전|집값|아파트|기온|날씨|추[워운울웠]|더[워운울웠]|일조"
 
 
@@ -141,7 +142,9 @@ def reply(question, today, town=None):
         whole, rest = half != rest, half
         day, rest = when(rest, today)
     rest = re.sub(f"{UP}|{DOWN}|{LENGTH}", " ", rest)
-    known = re.compile(r"(?:시[간각]\w*|몇|언제\w*|제일|가장|빨리\w*|일찍\w*|늦게|늦은|먼저|빠\w*|빨라\w*|늦\w*|날\w*|뜨\w*|지는|지나\w*|첫|볼|수|있\w*|볼까\w*|보려\w*|보러\w*|보기\w*|좋은|알려\w*|얼마\w*|뭐\w*|야|이야|예요|이에요|인가요?|우리|나라|한국|전국\w*|"
+    cloud = re.search(CLOUD, rest) and (up or down)
+    rest = re.sub(CLOUD, " ", rest) if cloud else rest
+    known = re.compile(r"(?:시[간각]\w*|몇|언제\w*|제일|가장|빨리\w*|일찍\w*|늦게|늦은|먼저|빠\w*|빨라\w*|늦\w*|거|것|걸|날\w*|뜨\w*|지는|지나\w*|첫|볼|수|있\w*|볼까\w*|보려\w*|보러\w*|보기\w*|좋은|알려\w*|얼마\w*|뭐\w*|야|이야|예요|이에요|인가요?|우리|나라|한국|전국\w*|"
                        r"곳\w*|데|어디\w*|어느|게|지역\w*|되\w*|돼\w*|보통|정도|쯤\w*|좀|줘|중에?서?|해|시|에|은|는|이|가|의|을|를)+")
     left = [w for w in re.findall(r"\w+", rest) if not known.fullmatch(w)]
     if left:
@@ -154,6 +157,7 @@ def reply(question, today, town=None):
         return {"됨": False, "답": f"「{left[0]}」 때문에 답하지 못했습니다. 해가 뜨고 지는 시각은 날짜와 시, 군 이름으로 물어보세요. 예: 「내일 부산 일출 시각」", "예시": ["새해 첫날 해돋이 시각", "내일 부산 일출 시각"]}
     front = "한 달 사이에도 조금씩 달라져 가운데인 15일로 답합니다. " if day and whole else ""
     front += "" if said or where else "지역 이름이 없어 서울 시각으로 답합니다. "
+    front += "구름이 낄지는 자료에 없어 해가 뜨고 지는 시각만 답합니다. " if cloud else ""
     if day is None:
         return extreme(q, today, said[0] if said else "서울")
     at = f"{day:%Y-%m-%d}"

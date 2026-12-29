@@ -904,6 +904,8 @@ def josa(name, a, b):
 
 
 def stock(q, d, power=None):
+    if re.fullmatch(r"(?:한전|한국\s*전력(?:\s*공사)?)\s*(?:이라는\s*게|이란|란|이|은)?\s*(?:뭐|무엇|무슨\s*(?:회사|뜻))(?!\s*때문)[가-힣\s]*[?.!]*", q.strip()):
+        return None  # 주가가 아니라 무엇을 하는 곳인지를 물었다. talk.py의 낱말 뜻이 답한다
     names, all_ = named(q, d["종목"]), d["종목"]
     fell = bool(re.search(r"떨어|내린|내렸|하락|빠졌|빠진", q)) and not re.search(r"오른|올랐|상승", q)
     n, word = next(((i, w) for pat, i, w in ((r"3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "1달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "3달")) if re.search(pat, q)), (5, "1년"))
