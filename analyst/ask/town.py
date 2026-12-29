@@ -637,6 +637,8 @@ def _plain(question, town):
         front += f"{_ga('가게' if whats[0][0] == '가게' else '일자리')} 늘었는지 줄었는지는 이 자료로 알 수 없어 지금 수만 답합니다. "
     elif whats and whats[0][0] == "인구" and whats[0][1] != "인구" and re.search(rf"{GREW}|{SHRANK}", q):
         front += "나이나 성별로 늘었는지 줄었는지는 아직 계산해 두지 않아 지금 수만 답합니다. "
+    if whats and whats[0][0] == "인구" and whats[0][1] not in ("인구", "남자", "여자") and re.search(r"여자|여성|남자|남성", q):
+        front += "나이와 성별을 함께 나누어 세어 두지는 않아 남자와 여자를 합친 수로 답합니다. "
     if whats and whats[0][1] in ("10대", "20대") and "학생" in q:
         front += f"학교에 다니는 학생을 센 자료는 동네마다 없어 그곳에 사는 {whats[0][1]}로 답합니다. "
     whole = ("나라", frozenset(town.t.index))
@@ -647,7 +649,7 @@ def _plain(question, town):
         extra = whats[1:]
     elif about and said and (not whats or whats[0][1] == "가게" and "상권" in q):
         a, extra = summary(town, *where), []
-    elif ranked and whats and where[0] != "동":
+    elif ranked and whats and (where[0] != "동" or len(where[1]) > 1 and re.search(rf"(?:{MOST})|많은|적은", q)):  # 「송도에서 학원 제일 많은 동네」는 송도1~5동끼리 비교한다
         a, extra = rank(town, *where, q, whats[0], cut, gone, kept), whats[1:]
     else:
         if whats and whats[0][1] == "인구" and (over := passed(town, *where, q)):

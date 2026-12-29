@@ -80,6 +80,17 @@ class Link(unittest.TestCase):
         d = pd.DataFrame({"addr": ["인천광역시 강화군 삼산면 매음리 647-5", "경기도 수원시 장안구 파장동 산 3"], "sigungu": ["강화군", "수원시 장안구"]})
         self.assertEqual(link.bjd_name(d).tolist(), ["삼산면 매음리", "파장동"])
 
+    def test_help_file_is_not_a_store_list(self):
+        """2023년 파일에는 가게 목록 사이에 달이 안 적힌 안내문이 들어 있다."""
+        row = {"상가업소번호": "1", "상호명": "가", "상권업종대분류명": "음식", "상권업종중분류코드": "I2", "상권업종중분류명": "한식", "행정동코드": "1111051500", "도로명주소": "길"}
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "store.zip"
+            with zipfile.ZipFile(f, "w") as z:
+                z.writestr("[필독]파일열람방법.csv", "메모장으로 여세요")
+                z.writestr("상가_인천_202306.csv", pd.DataFrame([row]).to_csv(index=False))
+            with self.assertRaisesRegex(ValueError, r"1줄"):  # 안내문에서 멈추지 않고 줄 수를 세는 데까지 간다
+                tables.stores(f)
+
     def test_run_makes_link_once_per_file(self):
         back = {v: k for k, v in link.COLS.items()}
 

@@ -8,6 +8,8 @@ import re
 from .left import lead
 from .nearby import reply as nearby
 from .planner import PART
+from .sun import AT
+from .words import holiday
 
 SEA = r"(?<=밤)바다|바닷가|바다(?:가|는|에|에서)?(?=\s|[?.!]|$)|(?:해변|해수욕장)(?:은|는|이|가|에|에서)?"
 SKY = r"추[워운울]|춥|더[워운울]|덥|따뜻|따듯|기온|온도|날씨|몇\s*도|(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)"
@@ -37,10 +39,10 @@ def clothes(q, today, ask):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
-ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
+ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까|끝나고|마치고))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
 WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|여자|남자|친구|"
        r"군대|신병|훈련병|신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|농사|짓|배달|배송|택배|운동|조깅|러닝|달리기|출근|퇴근|등교|하교|장사|운전|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
-       r"간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|캠핑|낚시|등산|골프|스키|산책|나들이|소풍|가야|가려|갈|해돋이|일출|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
+       r"간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|끝나고|마치고|교대|야간|주간|캠핑|낚시|등산|골프|스키|산책|나들이|소풍|가야|가려|갈|해돋이|일출|여행|출장|공부|시험|준비|자격증|기능사|기사|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
 
 
 ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오른|올랐|내리|내린|내렸|미국|일본|중국|유럽|해외|외국(?!인)"  # 이런 말이 든 것은 제 사정이 아니라 물음의 한쪽이다(「사람 많이 사는데 병원 적은 동네」)
@@ -49,10 +51,13 @@ ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오
 WHEN = r"새해\s*첫\s*날|신정|오늘|내일|모레|글피|크리스마스|(?:이번|다음)\s*주(?:\s*말)?|주말|(?:다음\s*주\s*)?[월화수목금토일]요일|\d{1,2}월\s*\d{1,2}일"
 
 
+SHIFT = r"(?<!\d)\d{1,2}\s*시(?:\s*(?:\d{1,2}분|반))?(?:에|쯤|쯤에|까지|부터)?(?=\s*(?:출근|퇴근|일어나|기상|등교|하교|교대|근무|나가|나와|출발|도착))"  # 「아침 7시에 퇴근인데」
+
+
 def alone(q, data, ask):
     """묻기 전에 한 제 사정을 떼고 다시 묻는다. 그 안의 지역 이름은 남기고(「부산 사는데 내일 비 와?」), 사람과 하는 일 말고 다른 것이 있었으면 뺐다고 밝힌다. 안 되면 None."""
     m = ASIDE.match(q)
-    if not m or re.search(rf"\d|{ASKED}", re.sub(r"\d{1,2}월\s*\d{1,2}일|오늘", "", m["말"])) or data.town is None:
+    if not m or re.search(rf"\d|{ASKED}", re.sub(rf"\d{{1,2}}월\s*\d{{1,2}}일|오늘|{SHIFT}", "", m["말"])) or data.town is None:
         return None
     when = re.search(rf"(?:{WHEN})(?:에)?(?:\s*(?:새벽|아침|저녁|밤)(?:에|까지)?(?=\s))?", m["말"]) if not re.search(WHEN, m["뒤"]) else None  # 「새해 첫날 강릉 가는데 추울까」의 새해 첫날은 남긴다
     words_ = (m["말"].replace(when[0], " ") if when else m["말"]).split()
@@ -74,6 +79,7 @@ def heating(q, ask):
     if not re.search(HEATING, q) or re.search(r"전기|전력|수요(?!일)|발전", q):
         return None
     rest = " ".join(re.sub(rf"{HEATING}(?:\s*(?:또|많이|더|얼마나|엄청|덜|적게|좀))*(?:\s*(?:나[오올왔]|걱정|들|올[라랐]|무섭|아끼|줄)\S*)?(?:\s*(?:것|거|수)\s*\S+)?", " ", q).split())
+    rest = m[1] if (m := re.match(rf"[^?]*?{HEATING}[^?]*?(?:인데|는데|은데|니까|라서)(?:요)?[,.]?\s+(\S.*)$", q)) and re.search(SKY, m[1]) else rest  # 「난방비 때문에 걱정인데 다음 주 더 추워지나」
     if re.search(SKY, rest) and (r := ask(rest))["됨"]:
         front = "가스비나 난방비는 자료에 없어 날씨로만 답합니다. "
         return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
@@ -125,9 +131,17 @@ TODAY = (r"(?:(?:[가-힣]+(?:은|는|에|도)?\s+){0,3}(?:(?:날씨|기온|온�
          r"(?:추워|추운가|춥나|춥니|춥습니까|더워|더운가|덥나|덥니|따뜻해|따듯해|따뜻한가|쌀쌀해|몇\s*도(?:야|예요|에요|인가|지|임|니)?)(?:요)?|(?:[가-힣]+(?:은|는|에|의)?\s+){0,2}날씨(?:는|가)?(?:\s*(?:어때|어떤가|좋아|알려\s*줘|어떠니|어떰))?(?:요)?)\s*[?.!]*")
 
 
+_CITY = rf"((?:{'|'.join(sorted(AT, key=len, reverse=True))})시?)"
+_FEEL = r"(추워|추운가|춥나|춥니|더워|더운가|덥나|덥니|따뜻해|따듯해)(?:요)?\s*[?.!]*"
+TWO = (rf"(?:오늘(?:은)?\s+)?{_CITY}(?:이|가|은|는)?\s+{_CITY}보다\s*(?:(?:더|많이|훨씬|좀)\s*)*{_FEEL}|"  # 「대구가 부산보다 추워?」 「대구랑 부산 중에 어디가 더 추워」
+       rf"(?:오늘(?:은)?\s+)?{_CITY}(?:이랑|랑|하고|과|와)\s*{_CITY}\s*(?:중에?서?\s*)?(?:어디|어느\s*(?:쪽|곳))(?:이|가)?\s*(?:(?:더|많이)\s*)*{_FEEL}")
+
+
 def today_sky(q):
     """「서울 추워?」 「부산 날씨」. 때를 말하지 않고 지금 일로 물으면 어제 잰 값이 아니라 오늘의 예상으로 답한다."""
-    if not re.fullmatch(TODAY, q) or re.search(rf"{WHEN}|{ASKED}|어제|그제|지난|저번|이번|다음|올해|올\s*겨울|올\s*여름|작년|최근|요즘|요새|지금|현재|평소|평년|보다|중에|이랑|하고|앞으로|뒤|후|연말|연시|연휴|명절|설날|추석|내년|모든|겨울|여름|봄|가을|날(?!씨)|(?<!어)때|제일|가장|어디|어느|언제|왜|지역|전기|밤|새벽|아침|낮|저녁|오전|오후", q):
+    if m := re.fullmatch(TWO, q):
+        return f"오늘 {m[1] or m[4]}{'이랑' if (ord((m[1] or m[4])[-1]) - 0xAC00) % 28 else '랑'} {m[2] or m[5]} 중에 어디가 더 {m[3] or m[6]}"
+    if not re.fullmatch(TODAY, q) or re.search(rf"{WHEN}|{ASKED}|어제|그제|지난|저번|이번|다음|올해|올\s*겨울|올\s*여름|작년|최근|요즘|요새|지금|현재|평소|평년|보다|중에|이랑|하고|앞으로|뒤|후|연말|연시|연휴|명절|설날|추석|내년|모든|겨울|여름|봄|가을|날(?!씨)|(?<!어)때|제일|가장|어디|어느|언제|왜|지역|전기|밤|새벽|아침|낮|저녁|오전|오후", re.sub(r"많이\s*(?=추|춥|더|덥)", "", q)):  # 「대전 많이 추워?」의 「많이」는 어디가 많은지를 묻는 말이 아니다
         return q
     return "오늘 " + re.sub(r"(날씨(?:가|는)?)\s*좋아", r"\1 어때", q)
 
@@ -154,9 +168,21 @@ TURN = [  # (이런 말을, 이렇게 바꾸어 처음부터 다시 묻고, 이�
     (r"(?:(?:제일|가장)\s*)?취업(?:이|도|하기)?\s*(?:(?:제일|가장)\s*)?(?:잘\s*되는|쉬운|좋은)\s*(?:곳|지역|데|도시|시도)(?:은|는|이|가)?(?:\s*어디\S*)?", "고용률이 가장 높은 시도는?", "취업이 얼마나 잘되는지는 고용률로 답합니다. "),
     (r"(?:이번\s*겨울|올\s*겨울|올해\s*겨울)(?:은|에|의)?\s*(?:추위(?:가|는)?\s*(?:얼마나\s*)?(?:심\S*|어때\S*|강\S*|세\S*)|(?:많이|얼마나)\s*(?:춥|추[워운울])\S*)", "올겨울 작년 겨울보다 추워?", "얼마나 추운지는 작년 겨울의 같은 때와 비교해 답합니다. "),
     (r"병원(?:이|은|까지)?\s*(?:(?:제일|가장)\s*)?(?:멀리\s*있는|먼)\s*(?=동네|곳|데|지역|마을)", "응급실이 제일 먼 ", "병원까지의 거리는 응급실이 있는 병원만 재어 두어 응급실로 답합니다. "),
+    (r"((?:석탄|가스|LNG|원자력|태양광)\s*)발전소(?:는|를|가|도|들)?\s*(?:(?:요즘|요새|최근(?:에)?|계속|점점|많이)\s*)*(줄|늘)(?:이|리|어들|어나|고)\S*(?:\s*(?:있|거|게|건|추세|맞|중)\S*)*(?=\s*[?.!]*$)", r"\1발전 \2고 있어?", "발전소가 몇 곳인지는 자료에 없어 발전량으로 답합니다. "),
     (r"시도\s*별\s*전기차\S*(?:\s*(?:대수|등록)\S*)*", "전기차 제일 많은 시도는?", ""),
     (r"(?<=내일|모레)\s*(?:(?:제일|가장)\s*)(?:추울|더울)\s*때(?=\s*(?:전기|전력))", "", "전기를 언제 많이 쓸지는 시각마다 예측해 둔 값으로 답합니다. "),
 ]
+
+
+COOLING = r"(?:에어컨|냉방|선풍기|난방|히터|전기\s*장판|온풍기)(?:기)?(?:을|를|이|가)?\s*(?:(?:많이|계속|다들|펑펑)\s*)*(?:때문에|탓에|덕분에|(?:틀어|켜|써|돌려|돌리|트느라|켜느라|쓰느라)\S*)\s+(?=[^?]*(?:전기|전력|수요))"
+
+
+def cooling(q, ask):
+    """「올여름에 에어컨 때문에 전기 최대 찍은 날」의 까닭. 냉난방에 쓴 전기만 따로 잰 자료는 없어, 떼고 물어 전체 사용량으로 답한다."""
+    if not re.search(COOLING, q) or not (r := ask(" ".join(re.sub(COOLING, "", q, count=1).split())))["됨"]:
+        return None
+    front = "냉난방에 쓴 전기만 따로 잰 자료는 없어 전체 사용량으로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
 
 
 def turned(q, ask):
@@ -164,6 +190,28 @@ def turned(q, ask):
         if re.search(pat, q) and (r := ask(" ".join(re.sub(pat, to, q, count=1).split())))["됨"]:
             return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if front else r
     return None
+
+
+DAYS = {r"추석|한가위": "추석", r"설날|설|구정": "설날", r"크리스마스|성탄절": "기독탄신일", r"신정|새해\s*첫\s*날|1월\s*1일": "신정연휴", r"어린이날": "어린이날", r"광복절": "광복절", r"석가탄신일|부처님\s*오신\s*날": "부처님오신날", r"개천절": "개천절", r"한글날": "한글날", r"현충일": "현충일", r"삼일절|3\.1절": "삼일절"}
+THAT_DAY = rf"(.*(?:제일|가장)\s*\S+\s*\S*\s*(?:날|때))(?:이|은|가|는)?\s*({'|'.join(DAYS)})(?:\s*(?:날|연휴|당일))?(?:이야|야|이지|지|인가|인가요|이었어|였어|이에요|예요|이죠|죠|이었나|였나|\s*맞[아지나죠]\S*)?(?:요)?\s*[?.!]*"
+
+
+def that_day(q, today, ask):
+    """「올해 전기 제일 적게 쓴 날이 추석이야?」. 그날을 찾아 답하고, 물은 휴일이 맞는지부터 말한다."""
+    m = re.fullmatch(THAT_DAY, q)
+    if not m or not (r := ask(f"{m[1]}은?"))["됨"]:
+        return None
+    day = re.search(r"(?:(20\d\d)년\s*)?(\d{1,2})월\s*(\d{1,2})일(?!~)", re.split(r"(?:때|날)[는은]", r["한줄"], maxsplit=1)[-1])
+    if not day:
+        return None
+    year = int(day[1]) if day[1] else int(y[0]) if (y := re.search(r"20\d\d(?=년)", f"{q} {r['한줄']}")) else today.year - bool(re.search(r"작년|지난해", q))
+    at = today.replace(year=year, month=int(day[2]), day=int(day[3]))
+    names = {name: re.split(r"\|", pat)[0].replace("\\s*", " ") for pat, name in DAYS.items()}
+    hit = next((n for n in names if (s := holiday(n, year)) and s[0] <= at <= s[1]), "")
+    asked = next(name for pat, name in DAYS.items() if re.fullmatch(pat, m[2]))
+    been = lambda w: f"{w} 연휴였습니다" if w in ("추석", "설날") else f"{w}{'이었습니다' if (ord(w[-1]) - 0xAC00) % 28 else '였습니다'}"  # noqa: E731
+    front = f"맞습니다. {been(names[asked])}. " if hit == asked else f"아닙니다. {been(names[hit]) if hit else '다른 날이었습니다'}. "
+    return r | {"답": front + r["답"], "한줄": front + r["한줄"]}
 
 
 FAR = r"(?:(?:내년|올해|다가오는|돌아오는)\s*)?(?<!\d)(1[0-2]|[1-9])월(?:에는|에|은|달)?\s*(?:(?:많이|얼마나|또|엄청|제일)\s*)*(?:추울|더울|추우려|더우려|추워\s*질|더워\s*질|따뜻할)\S*(?:\s*(?:것|거)\S*)?"
@@ -218,7 +266,7 @@ def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q:
         return ask(bare)
-    if r := nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or commute(q, ask):
+    if r := nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or commute(q, ask) or that_day(q, today, ask):
         return r
     if "시골" in q and (r := ask(re.sub(r"시골\s*(?:동네|마을)?", "동네", q)))["됨"]:
         front = "시골인지를 가른 자료는 없어 모든 읍, 면, 동에서 찾았습니다. "
@@ -226,5 +274,5 @@ def answer(q, data, ask, plain, today):
     r, m = plain(q), ASIDE.match(q)
     lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
     if not m or r["됨"] and not any(w in m["말"] for w in lost):
-        return r if r["됨"] else heating(q, ask) or r
-    return alone(q, data, ask) or (None if r["됨"] else heating(q, ask)) or r
+        return r if r["됨"] else heating(q, ask) or cooling(q, ask) or r
+    return alone(q, data, ask) or (None if r["됨"] else heating(q, ask) or cooling(q, ask)) or r

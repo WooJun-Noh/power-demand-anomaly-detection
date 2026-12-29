@@ -21,6 +21,8 @@ TERMS = [  # (낱말, 뜻, 이어서 물을 것)
     (r"MW|메가\s*와트", "MW(메가와트)는 한순간에 전기를 얼마나 쓰고 있는지 나타내는 단위입니다. 1MW는 1,000W 전열기 1,000대를 한꺼번에 켠 것과 같습니다.", POWER_ASKS[:2]),
     (r"k[Ww]h|킬로와트시", "kWh(킬로와트시)는 쓴 전기의 양을 나타내는 단위입니다. 1,000W 전열기를 한 시간 켜면 1kWh입니다. 전기요금 고지서에 나오는 사용량도 이 단위로 적혀 있습니다.", ["내일 도매가격 예측은?"]),
     (r"전력\s*수요|수요", "전력수요는 그 시각에 전국에서 쓰고 있는 전기를 모두 더한 것입니다. 한국전력거래소가 5분마다 내는 값을 한 시간씩 평균해서 보여 드립니다.", POWER_ASKS[:2]),
+    (r"(?:한국\s*)?전력\s*거래소", "한국전력거래소는 전기를 사고파는 시장을 맡아, 전국에서 쓰는 만큼 발전소가 전기를 만들게 맞추는 기관입니다. 이곳의 전력수요와 발전량, 도매가격은 모두 전력거래소가 내는 자료입니다.", ["지금 전기 얼마나 써?", "어제 원자력 비중은?"]),
+    (r"한전|한국\s*전력(?:\s*공사)?", "한국전력공사(한전)는 발전소에서 만든 전기를 사서 집과 공장에 보내고 파는 회사입니다. 전기요금 고지서를 보내는 곳이기도 합니다.", ["한전 주가 어때?", "내일 도매가격 예측은?"]),
     (r"발전원", "발전원은 무엇으로 전기를 만드는지를 가리킵니다. 원자력, 유연탄, 국내탄, 가스, 유류, 수력, 양수, 신재생, 태양광 아홉 가지로 나눕니다.", ["어제 원자력 비중은?"]),
     (r"전세가율", "전세가율은 전세금이 집값의 몇 퍼센트인지를 나타냅니다. 전세가율이 70%라면 1억 원짜리 집의 전세금이 7,000만 원이라는 뜻입니다.", HOME_ASKS),
     (r"코스피\s*200", "코스피 200은 유가증권시장의 대표 종목 200개로 만든 주가지수입니다.", STOCK_ASKS),
@@ -54,6 +56,13 @@ def swing_ahead(question, data, today):
     return _ok(text, f"일교차 예상 순위 {day:%Y-%m-%d}", ["내일 일교차는?", "어제 일교차가 가장 컸던 곳은?"], 그래프=[chart], 메모=[sky.CREDIT])
 
 
+def known_week(real, soon, monday):
+    """그 월요일부터 일요일까지의 하루 평균기온. 잰 값에 예상을 잇고, 닷새가 안 되면 None."""
+    got = pd.concat([real[real.index < soon.index[0]], soon])
+    got = got[(got.index >= monday) & (got.index < monday + pd.Timedelta(days=7))]
+    return got if len(got) >= 5 else None
+
+
 def outlook(question, data, today):
     """오늘부터 엿새 뒤까지의 평균기온. 곳을 말했으면 그곳, 아니면 전국. 앞날을 묻지 않았거나 예상이 없으면 None."""
     if not re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도|영하|일교차", question) or re.search(OTHER, question):
@@ -66,6 +75,8 @@ def outlook(question, data, today):
     if re.search(than, q) and not re.search(AHEAD, q):
         q = "오늘 " + re.sub(rf"{than}|오늘(?:은|이)?", " ", q)
     q = re.sub(r"이번\s*주말", "오늘", q) if today.weekday() == 6 else q  # 일요일에 말하는 이번 주말은 오늘만 남았다
+    weeks = re.search(r"다음\s*주(?!\s*(?:말|[월화수목금토일]요일))", q) and re.search(r"이번\s*주|더|(?:추워|더워|따뜻해|따듯해|풀)[지져질리]", q) and not re.search(r"작년|지난해|언제|제일|가장|요일|(?:어느|무슨)\s*날", q)  # 「다음 주 더 추워져?」는 이번 주와 비교하는 말이다
+    q = re.sub(r"(?:이번\s*주|금주|지금)\s*(?:보다|에\s*비해서?|대비|이랑|랑|하고|와|과)?(?:\s*(?:비교|차이)\S*)?", " ", q) if weeks else q
     if re.search(AHEAD, q) or re.search(r"\d\s*월\s*\d+\s*일", q) and not re.search(r"[웠었였했]", q):
         q = re.sub(r"예보", " ", q) + " 예상"
         q = q if ahead.find(q, today) or re.search(r"오늘|\d\s*월", q) else "앞으로 " + q
@@ -133,6 +144,15 @@ def outlook(question, data, today):
                 f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}, {ends[1]}로 예상합니다. {place}의 하루 평균기온이고, 먼 날일수록 잘 맞지 않습니다. ")
         text += (
                 f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다.")
+        monday = pd.Timestamp(today - timedelta(days=today.weekday()))
+        now = known_week(real, t["기온"], monday) if weeks else None
+        if now is not None and d.index[0] >= monday + pd.Timedelta(days=7):
+            v, base = d["기온"].mean(), now.mean()
+            gap = round(v, 1) - round(base, 1)
+            few = f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}" if len(d) > 1 else f"{d.index[0]:%Y-%m-%d}"
+            head = f"{place}의 다음 주 기온은 " if place != "전국" else "다음 주 기온은 "
+            head += "이번 주와 비슷할 것으로 예상합니다." if abs(gap) < .5 else f"이번 주보다 평균 {abs(gap):.1f}°C {'높을' if gap > 0 else '낮을'} 것으로 예상합니다."
+            text = f"{head} 이번 주 평균은 {base:.1f}°C, 다음 주는 예상이 나와 있는 {few}의 평균이 {v:.1f}°C입니다. {text}"
         if len(e) and "날씨" in question:  # 며칠의 날씨를 물었으면 비도 궁금한 것이다
             wet = e["비"].groupby(level=0).mean()
             text += (f" 비나 눈이 올 확률은 {_day(wet.idxmax(), d, today)}에 {sky.odds(wet.max()).replace('이상', '이상으')}로 가장 높습니다." if wet.max() >= 30 else " 비나 눈이 올 만한 날은 없습니다." if wet.max() < 15 else f" 비나 눈이 올 확률은 어느 날도 {sky.odds(wet.max())}를 넘지 않습니다.")

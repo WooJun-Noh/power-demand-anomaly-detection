@@ -17,6 +17,7 @@ from .analyses import _slice, coming_days, pair, run, workdays
 from .easy import finish
 from .ever import reply as ever_reply
 from .fuel import attach, reply as fuel_reply
+from .fuel_hours import reply as fuel_hours_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
 from .live import Files, Missing, reply as live_reply
@@ -206,7 +207,7 @@ def _reply(question, data, today, now):
     r = live_reply(question, data.live, now)
     if not r:
         attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
-    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
+    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)

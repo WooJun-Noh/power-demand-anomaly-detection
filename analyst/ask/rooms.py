@@ -8,7 +8,7 @@
 import re
 
 from .left import lead
-from .money import _bar, _no, _table, nicknamed
+from .money import _bar, _no, _table, nicknamed, renamed
 from .town import eun
 
 SHEET = "ask/rent.json"
@@ -146,8 +146,10 @@ def reply(q, data, today, wide=False):
     sheet = data.live.get(SHEET)
     if not sheet or not sheet.get("시도"):
         return None
+    q, moved = renamed(q, (data.money or {}).get("nation") or {})  # 「인천 서구 원룸」
     said = q
     q, nick = nicknamed(q, (data.money or {}).get("nation") or {})  # 「신촌 원룸」
+    nick = moved + nick
     at = where(q, sheet, data.town)
     if at is None:
         return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ASKS}
@@ -178,7 +180,7 @@ def reply(q, data, today, wide=False):
         many, nicks = several(said, sheet, data.town, (data.money or {}).get("nation") or {})
         if len(many) > 1:
             a = versus(sheet, many[:5], kinds, one, size, what, pay, n, note, bool(re.search(r"비싼|비싸|높", q)))
-            return a | {"답": nicks + plain_front + a["답"]}
+            return a | {"답": moved + nicks + plain_front + a["답"]}
         if many:  # 「판교랑 분당」은 둘 다 분당구다
             side, gu, dong = many[0]
     top = re.search(r"(\d{2,3})\s*만|월세\s*(\d{2,3})(?=\s*(?:이하|아래|미만|밑|까지|안))", q) if not lease else None

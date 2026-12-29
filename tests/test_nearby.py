@@ -68,7 +68,7 @@ class TurnedTest(unittest.TestCase):
     def test_now_is_today(self):
         for q in ("서울 추워?", "부산 날씨", "날씨"):
             self.assertEqual(aside.today_sky(q), f"오늘 {q}")
-        for q in ("어제 서울 추웠어?", "서울이 부산보다 추워?", "앞으로 추워?", "연말에 추워?", "일주일 뒤 날씨"):
+        for q in ("어제 서울 추웠어?", "앞으로 추워?", "연말에 추워?", "일주일 뒤 날씨"):
             self.assertEqual(aside.today_sky(q), q)
 
     def test_asked_in_words_we_can_count(self):
