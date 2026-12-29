@@ -9,7 +9,7 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-latest, ubuntu-24.04, macos-latest, windows-latest, ubuntu-22.04, ubuntu-24.04-arm] }
+      matrix: { os: [ubuntu-latest, macos-latest] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 3
     env:
@@ -18,6 +18,6 @@ jobs:
       - shell: bash
         run: |
           curl -s -m 8 https://ipinfo.io/json | grep -E '"(city|region|country|org)"' || true
-          for u in https://www.lofin365.go.kr/ http://www.lofin365.go.kr/ https://lofin365.go.kr/ https://lofin.mois.go.kr/; do
-            echo "== $u"; curl -sk -m 12 -o out.txt -w '%{http_code} ip %{remote_ip} connect %{time_connect} tls %{time_appconnect} total %{time_total}\n' "$u" || true; done
-          curl -sk -m 12 "https://www.lofin365.go.kr/lf/hub/JFIED?Key=$LOFIN_KEY&Type=json&pIndex=1&pSize=2&fyr=2025" | head -c 1500 || true
+          for d in "https://dns.google/resolve?name=www.lofin365.go.kr&type=A" "https://cloudflare-dns.com/dns-query?name=www.lofin365.go.kr&type=A" "https://dns.google/resolve?name=lofin365.go.kr&type=NS" "https://dns.google/resolve?name=lofin.mois.go.kr&type=A"; do curl -s -m 10 -H 'accept: application/dns-json' "$d" | head -c 700; echo; done
+          ip=$(curl -s -m 10 "https://dns.google/resolve?name=www.lofin365.go.kr&type=A" | grep -oE '"data":"[0-9.]+"' | grep -oE '[0-9.]+' | head -1); echo "ip=$ip"
+          [ -n "$ip" ] && curl -sk -m 15 --resolve www.lofin365.go.kr:443:$ip -w '\n%{http_code} connect %{time_connect} total %{time_total}\n' "https://www.lofin365.go.kr/lf/hub/JFIED?Key=$LOFIN_KEY&Type=json&pIndex=1&pSize=2&fyr=2025" | head -c 1500 || true
