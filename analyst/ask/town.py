@@ -267,7 +267,7 @@ def unread(q):
     q = re.sub(THEN, " ", q)
     q = re.sub(r"\d+\s*(?:년|달|개월)\s*(?:동안|사이|간|새|전|전에|전보다|만에)?", " ", q)
     known = re.compile(rf"(?:{NOUN}|{VERB}|{PART}|{MORE}|인구수?|주민|거주\w*|살\w*|사는|사나|사람\w*|명|동네|동|구|군|시|도|읍|면|도시|지역|시군구|시도|곳|데|군데|개수|개|어디\w*|여자|여성|남자|남성|인원|나라|전국|\w*[년달]|"
-                       r"대략|대충|진짜|정말|혹시|내|나|우리|제|및|vs|VS|변동\w*|밀집\w*|몰려\w*|몰린|모여\w*|활발\w*|젊\w*|늙\w*|나이|연령\w*|성별|\d+대?|이상|미만|세|불어\w*|빠\w+|준|떠난|빨리|빠르게|가파\w*|비율\w*|감소율\w*|증가율\w*)+")
+                       r"대략|대충|진짜|정말|혹시|내|나|우리|제|및|vs|VS|변동\w*|밀집\w*|몰려\w*|몰린|모여\w*|활발\w*|젊\w*|늙\w*|나이|연령\w*|성별|\d+대?|이상|이하|미만|광역시|세|불어\w*|빠\w+|준|떠난|빨리|빠르게|가파\w*|비율\w*|감소율\w*|증가율\w*)+")
     return list(dict.fromkeys(out + [w for w in re.findall(r"\w+", q) if not known.fullmatch(w)]))
 
 
@@ -397,6 +397,11 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     unit = said if said and not (said == "시도" and level != "나라") and level in ("나라", "시도") else "동"
     if re.search(r"지역", q) and level == "나라":
         unit = "시군구"
+    metro = level == "나라" and re.search(METRO, q)  # 「인구가 가장 적은 광역시」
+    if metro:
+        unit = "도시"
+    elif unit == "동" and level in ("나라", "시도") and (m := re.search(BARRED, q)):  # 「인구 50만 이하 구 서울」 「인구 100만 넘는 시도」
+        unit = m[1] if m[1] == "시도" and level == "나라" else "시군구" if m[1] in ("구", "군", "시") else unit
     # 「군」이나 「구」만 물었으면 시는 빼고 줄 세운다. 「인구가 가장 많은 군」에 남양주시를 답하면 틀린 답이다
     only = unit == "시군구" and (m := re.search(r"(?:어느|무슨|어떤|[은는난든준])\s*([구군])(?=[가는은이의를에\s?.!]|$)", q)) and not re.search(r"시군구|구나\s*군|군이나\s*구", q) and m[1]
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
@@ -417,13 +422,15 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
                 v = v / town.total(rs, ["인구"]) * 100
             if v is not None:
                 vals[k] = v
-    picked = {k: x for k, x in vals.items() if only and k.endswith(only)}
-    only = only if len(picked) > 1 else ""
-    vals = picked or vals if only else vals
+    if metro:
+        only, vals = "광역시", {k: x for k, x in vals.items() if k in METROS}
+    picked = {k: x for k, x in vals.items() if only and not metro and k.endswith(only)}
+    only = only if len(picked) > 1 or metro else ""
+    vals = picked or vals
     if len(vals) < 2:
         return _no(f"{where}에서는 비교할 곳이 모자랍니다.")
     if not (grew or ratio) and (cut := bar(q)):
-        return above(vals, cut, kind, name, where, unit, only, level, town, note)
+        return above(vals, cut, kind, name, where, unit, only, level, town, f"{METRO_NOTE} {note}".strip() if metro else note)
     down = bool(re.search(SHRANK, q)) if grew else bool(re.search(FEW, q)) and not re.search(r"많", q)
     v = sorted(vals.items(), key=lambda x: (x[1] if down else -x[1]))
     u = "%" if ratio or pace else COUNTED[kind]
@@ -445,12 +452,18 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
         text += " 1년 사이 나뉘거나 합쳐진 동과 1,000명이 안 되던 동은 뺐습니다." if grew else " 최근에 나뉘어 아직 따로 집계되지 않은 동은 뺐습니다."
     if kind == "인구" and unit == "동" and not (grew or ratio or down):
         text += " 동마다 넓이가 달라, 사람이 많다고 꼭 붐비는 동네는 아닙니다."
+    text += f" {METRO_NOTE}" if metro else ""
     text += f" {JOB_NOTE}" if kind == "일자리" else f" {note}" if note else ""
     label = f"1년 사이 인구가 {'준' if down else '늘어난'} 비율" if pace else "1년 사이 늘어난 사람" if grew and not down else "1년 사이 줄어든 사람" if grew else f"{name} 비율" if ratio else {"인구": "인구", "가게": f"{name} 수" if name == "가게" else name, "일자리": "일하는 사람"}[kind] if name in ("인구", "가게", "직장인") or kind == "가게" else name
     lines = _table([thing if thing != "시군구" else "시 · 군 · 구", label], [(k, show(x)) for k, x in v[:20]])
     n = lambda x: round(abs(x), 1) if pace else round(x, 1) if ratio else int(abs(x) if grew else x)  # noqa: E731
     return _out(text, f"{where}의 {thing}마다 {label}", lines, [_bar(f"{label}, {('낮은' if down else '높은') if ratio else '적은' if down and not grew else '많은'} 곳부터", u, [(k.split()[-1], n(x)) for k, x in v[:10] if not grew or (x < 0) == down])], [kind])
 
+
+METROS = ("부산", "대구", "인천", "광주", "대전", "울산")
+METRO_NOTE = "광주는 2026년 7월에 전남과 합쳐졌지만, 여기서는 예전 광역시 땅만 따로 셌습니다."
+METRO = r"광역시(?!\s*(?:의\s*)?(?:자치)?구(?![가-힣]))"
+BARRED = r"(?:넘는|넘은|이상인?|이하인?|미만인?|되는|많은|적은|안\s*[되돼]\S*)\s*(시도|[구군시])(?=[가는은이의를에\s?.!]|$)"
 
 YOUNG = r"(?<![가-힣])젊[어나냐니지습은]|(?<![가-힣])늙[었은]|나이\S*\s*(?:더\s*)?(?:많|적|어[리려린])"
 
@@ -626,7 +639,7 @@ def _plain(question, town):
         front += "나이나 성별로 늘었는지 줄었는지는 아직 계산해 두지 않아 지금 수만 답합니다. "
     whole = ("나라", frozenset(town.t.index))
     where = said[0] if said else whole
-    ranked = re.search(rf"(?:{MOST})[^?]*(?:{MANY}|{FEW}|{GREW}|{SHRANK}|사는|몰려|몰린|젊|늙)|(?:{MANY}|{FEW}|{GREW}|{SHRANK}|젊은|몰린)\S*\s*(?:있는\s*|사는\s*)?(?:동네|곳|동|구|시|군|도시|지역|시군구|시도)(?=[은는이가의\s?.!]|$)|(?:어느|어떤|무슨)\s*(?:동네|곳|동|구|시|군|도|도시|지역)|어디(?:가|에|야|지|인|예|일)?|순위|순서|(?:동|구|시도|지역|시군구|동네)\s*별", q) or bar(q) and re.search(r"(?:넘|이상|이하|미만|되|돼|많|적)\S*\s*(?:도시|시군구|동네|지역|곳|데|[시군구동](?![가-힣]))", q)
+    ranked = re.search(rf"(?:{MOST})[^?]*(?:{MANY}|{FEW}|{GREW}|{SHRANK}|사는|몰려|몰린|젊|늙)|(?:{MANY}|{FEW}|{GREW}|{SHRANK}|젊은|몰린)\S*\s*(?:있는\s*|사는\s*)?(?:동네|곳|동|구|시|군|도시|지역|시군구|시도)(?=[은는이가의\s?.!]|$)|(?:어느|어떤|무슨)\s*(?:동네|곳|동|구|시|군|도|도시|지역)|어디(?:가|에|야|지|인|예|일)?|순위|순서|(?:동|구|시도|지역|시군구|동네)\s*별", q) or bar(q) and re.search(r"(?:넘|이상|이하|미만|되|돼|많|적)\S*\s*(?:도시|시군구|동네|지역|곳|데|[시군구동](?![가-힣])|시도|광역시)", q) or not said and whats and re.search(METRO, q)
     if len(said) > 1:
         a = versus(town, said, whats or [("인구", "인구", ["인구"], "")], q)
         extra = whats[1:]
