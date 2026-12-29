@@ -1,0 +1,106 @@
+"""「오늘 전기 언제 쓰면 깨끗해?」 「내일 석탄 발전 많이 할까?」에 답한다.
+
+예상은 part4_forecast/gen_mix.py가 날마다 자정 뒤에 내는 ask/gen_mix.json의 것이고(오늘과 내일의 시간마다), 물을 때 받는다(live.Missing).
+지난 발전원은 fuel.py가, 태양광의 앞날은 solar_ahead.py가 답하므로 그런 질문에는 None을 돌려준다.
+"""
+
+import re
+from datetime import timedelta
+
+SHEET = "ask/gen_mix.json"
+CLEAN = r"깨끗|친환경|탄소|온실|녹색|환경에|화력[^?]*(?:덜|적|낮)|(?:석탄|가스)[^?]*(?:덜|적게|적은|낮은)"
+POWER = r"전기|전력|발전|에너지"
+USE = r"세탁기|건조기|식기\s*세척기|에어컨|청소기|충전"
+WHEN = r"언제|몇\s*시|시간|때|오늘|내일|지금"
+FUEL = {"석탄": r"석탄", "가스": r"가스|LNG", "원자력": r"원전|원자력", "비중": r"화력"}
+WHAT = r"(?:무엇|뭐|뭘|무얼|어떤\s*(?:걸|것|발전))\s*(?:으로|로)|발전원"
+WILL = r"예상|예측|전망|까(?:요)?(?=$|[\s?.!])|될|나올"
+OTHER = r"주가|주식|종목|관련주|요금|가격|도매|SMP|smp|(?:가스|석탄|기름)\s*(?:비|값)|도시\s*가스|전기\s*(?:차|세|료)|공기|미세|설치|보일러|태양광|풍력|공사|배출권"
+PAST = r"어제|그제|지난|작년|재작년|올해|해마다|년|이번\s*달|\d+\s*월|계절|보통|평소|요즘|최근"
+FAR = r"모레|글피|다음\s*주|이번\s*주|주말|요일|(?:사흘|나흘|닷새|엿새|\d+\s*일)\s*(?:뒤|후)"
+CREDIT = "출처: 한국전력거래소(발전량), 미국 해양대기청의 예보"
+ASKS = ["오늘 전기 언제 쓰면 깨끗해?", "내일 석탄 발전 많이 할까?", "내일 태양광 많이 나올까?"]
+AWAKE = range(8, 23)  # 밤늦게가 가장 낮은 날에는 깨어 있는 시간의 답도 함께 준다
+
+
+def _no(text):
+    return {"됨": False, "답": text, "예시": ASKS}
+
+
+def _at(h):
+    return {0: "자정", 12: "낮 12시"}.get(h % 24) or f"{'오전' if h < 12 else '오후'} {h % 12}시"
+
+
+def _span(h):
+    return f"{_at(h)}부터 {_at(h + 3)}까지"
+
+
+def _low(v, hours, pick=min):
+    """평균이 가장 낮은(높은) 세 시간의 첫 시각과 그 평균."""
+    s = {h: sum(v[h:h + 3]) / 3 for h in hours if h + 2 < 24}
+    h = pick(s, key=s.get)
+    return h, s[h]
+
+
+def _memo(d, i):
+    return [CREDIT, f"{d['만든 날']} 자정이 지나 AI가 만든 예상입니다. 2026년으로 시험하면 석탄과 가스의 비중이 평균 {d['빗나감'][i]}%포인트 빗나갔고, 지난주와 같다고 짐작하면 {d['지난주로 짐작'][i]}%포인트 빗나갑니다.",
+            "비중은 전력시장에 들어온 발전량을 더한 것에서 석탄과 가스가 차지하는 몫입니다. 유류는 아주 적어 넣지 않았습니다.",
+            "한 집이 전기 쓰는 시간을 옮겼을 때 석탄과 가스가 얼마나 줄어드는지는 이 자료로 알 수 없습니다."]
+
+
+def _clean(d, i, v, name, front):
+    low, a = _low(v["비중"], range(24))
+    high, b = _low(v["비중"], range(24), max)
+    text = f"{front}{name} 석탄과 가스를 가장 덜 태우고 전기를 만들 때는 {_span(low)}로 예상합니다. 이때 석탄과 가스의 비중은 {a:.0f}%이고, 가장 높을 {_span(high)}는 {b:.0f}%입니다."
+    if not (low >= AWAKE[0] and low + 2 <= AWAKE[-1]):
+        h, c = _low(v["비중"], AWAKE[:-2])
+        text += f" 낮과 저녁 가운데서는 {_span(h)}가 {c:.0f}%로 가장 낮습니다."
+    if b - a < 2 * d["빗나감"][i]:
+        text += " 다만 차이가 작아 순서는 바뀔 수 있습니다."
+    return text
+
+
+def _fuel(d, i, v, name, what, front):
+    if what == "비중":
+        x = sum(v["비중"]) / 24
+        return f"{front}{name} 전기의 {x:.0f}%쯤을 석탄과 가스로 만들 것으로 예상합니다. 가장 낮을 때는 {min(v['비중']):.0f}%, 가장 높을 때는 {max(v['비중']):.0f}%입니다."
+    x = v[what]
+    share = sum(x) / sum((g + c) / s * 100 for g, c, s in zip(v["가스"], v["석탄"], v["비중"])) * 100
+    top = max(range(24), key=x.__getitem__)
+    text = f"{front}{name} {what} 발전은 평균 {round(sum(x) / 24 * 1000, -2):,.0f}MW, 전체의 {share:.0f}%쯤으로 예상합니다."
+    if what == "원자력":
+        return text + " 원자력은 하루 내내 거의 일정하게 돌립니다. 마지막으로 확인된 하루의 값을 그대로 쓴 것이라, 새로 멈추거나 켜는 발전소는 반영되지 않습니다."
+    return text + f" {_at(top)}쯤 {x[top] * 1000:,.0f}MW로 가장 많고, {_at(min(range(24), key=x.__getitem__))}쯤 {min(x) * 1000:,.0f}MW로 가장 적습니다."
+
+
+def reply(question, data, today):
+    q = question
+    if data.live is None or re.search(OTHER, q) or re.search(PAST, q):
+        return None
+    clean = re.search(CLEAN, q) and re.search(rf"{POWER}|화력|석탄|탄소|{USE}", q) and re.search(WHEN, q)
+    what = next((k for k, pat in FUEL.items() if re.search(pat, q)), None)
+    ahead = re.search(r"내일", q) or re.search(r"오늘", q) and (re.search(WILL, q) or what == "비중") or re.search(FAR, q)
+    mix = re.search(WHAT, q) and re.search(rf"{POWER}", q)
+    if not (clean or ahead and (what and re.search(rf"{POWER}|비중|비율|{WILL}|돌[리려]", q) or mix)):
+        return None
+    d = data.live.get(SHEET)
+    if not d or not d.get("날"):
+        return _no("전기를 무엇으로 만들지의 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
+    front = "이 예상은 내일까지만 있습니다. " if re.search(FAR, q) else ""
+    name, day = ("내일", today + timedelta(days=1)) if re.search(rf"내일|{FAR}", q) else ("오늘", today)
+    v = d["날"].get(f"{day}")
+    if not v:
+        return _no(f"{front}{name}의 예상이 아직 나오지 않았습니다. 예상은 날마다 자정이 지나면 나옵니다.")
+    i = sorted(d["날"]).index(f"{day}")
+    if clean or not what:
+        text = _clean(d, i, v, name, front)
+        if mix:
+            avg = {k: round(sum(v[k]) / 24 * 1000, -2) for k in ("원자력", "석탄", "가스")}
+            text = f"{front}{name} 전기는 " + ", ".join(f"{k} {avg[k]:,.0f}MW" for k in sorted(avg, key=avg.get, reverse=True)) + "쯤으로 만들 것으로 예상합니다(하루 평균). 석탄과 가스의 비중은 " + f"{sum(v['비중']) / 24:.0f}%입니다."
+    else:
+        text = _fuel(d, i, v, name, what, front)
+    key = what if what and not clean else "비중"
+    y = v[key] if key == "비중" else [round(k * 1000) for k in v[key]]
+    title, unit = ("석탄과 가스의 비중 예상", "%") if key == "비중" else (f"{key} 발전 예상", "MW")
+    chart = {"꼴": "선", "제목": f"{name} {title}", "단위": unit, "x": [f"{h}시" for h in range(24)], "값": [{"이름": "예상", "y": y}]}
+    return {"됨": True, "답": text, "읽은 뜻": f"{day} {title}", "메모": _memo(d, i), "줄": [], "그래프": [chart], "예시": ASKS}

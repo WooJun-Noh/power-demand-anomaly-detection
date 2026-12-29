@@ -123,6 +123,17 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/week_ahead.py --store store --date "$DAY"
 
+      # 전기를 무엇으로 만들지(석탄 · 가스 · 원자력)를 오늘과 내일의 시간마다 예측한다. 위 두 단계가 받아 둔 예보를 쓴다(2분 안)
+      - name: 발전원 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          if [ -f "store/gen_forecast/$DAY.csv" ] || [ ! -f "store/forecast/weather/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/gen_mix.py --store store --date "$DAY"
+
       # 같은 예보로 지점 97곳의 기온도 엿새 뒤까지 낸다(「내일 서울 추워?」의 답, 1분 안)
       - name: 지역별 기온 예상
         if: always() && steps.collect.outcome != 'skipped'

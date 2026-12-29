@@ -1,0 +1,87 @@
+"""발전원 예측(part4_forecast/gen_mix.py)이 앞날을 미리 보지 않는지, 화면의 답(analyst/ask/gen_ahead.py)이 자료와 맞는지."""
+
+import json
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "part4_forecast")]
+from analyst.ask import gen_ahead  # noqa: E402
+from analyst.ask.live import Files, Missing  # noqa: E402
+
+try:
+    import sklearn  # noqa: F401
+
+    import gen_mix
+except ImportError:
+    gen_mix = None
+
+
+@unittest.skipIf(gen_mix is None, "scikit-learn이 없음")
+class Predict(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.g, cls.near = gen_mix.load_gen(), gen_mix.load_near()
+        cls.day = pd.Timestamp("2026-06-10")
+
+    def test_does_not_see_unknown_days(self):
+        """자정에는 그제까지만 안다. 어제부터의 발전량을 바꿔도 입력이 같아야 한다."""
+        for a in gen_mix.AHEAD:
+            own = self.near.loc[[self.day + pd.Timedelta(days=a - 1)]]
+            changed = self.g.copy()
+            changed[changed.index >= self.day - pd.Timedelta(days=1)] = 9e4
+            pd.testing.assert_frame_equal(gen_mix.make_table(self.g, own, self.near, a), gen_mix.make_table(changed, own, self.near, a))
+
+    def test_nuclear_gap_is_filled(self):
+        z = gen_mix.make_table(self.g, self.near.loc[[self.day]], self.near, 1)
+        p = np.tile([20000.0, 20000, 15000, 4000, 1000], (24, 1))
+        out = gen_mix.finish(p, p, z)
+        self.assertAlmostEqual(out[gen_mix.KINDS].sum(axis=1).iloc[0], 60000, 3)
+        self.assertEqual(out["원자력"].nunique(), 1)
+        self.assertTrue(gen_mix.burned(out).between(0, 100).all())
+
+    def test_broken_days_are_left_out(self):
+        self.assertTrue(self.g["2025-12-20":"2025-12-29"].isna().all(axis=None))
+
+
+class Answer(unittest.TestCase):
+    def setUp(self):
+        share = [60, 58, 57, 57, 58, 59, 60, 61, 60, 57, 54, 51, 50, 51, 54, 57, 60, 62, 64, 65, 64, 63, 62, 61]
+        day = {"비중": share, "가스": [20.0] * 12 + [15.0] + [22.0] * 6 + [25.0] + [22.0] * 4, "석탄": [18.0] * 24, "원자력": [20.1] * 24}
+        self.sheet = {"만든 날": "2026-12-29", "날": {"2026-12-29": day, "2026-12-30": day | {"비중": share[12:] + share[:12]}}, "빗나감": [1.6, 1.9], "지난주로 짐작": [3.4, 3.4], "폭": [3.4, 4.0]}
+        self.data = SimpleNamespace(live=Files())
+        self.data.live.put(gen_ahead.SHEET, json.dumps(self.sheet))
+
+    def ask(self, q):
+        return gen_ahead.reply(q, self.data, date(2026, 12, 29))
+
+    def test_answers(self):
+        for q, want in (("오늘 전기 언제 쓰면 깨끗해?", "오전 11시부터 오후 2시까지로 예상합니다. 이때 석탄과 가스의 비중은 51%"), ("전기 언제 쓰는 게 친환경이야?", "가장 높을 오후 6시부터 오후 9시까지는 64%"),
+                        ("내일 화력발전 비중은?", "내일 전기의 59%쯤"), ("내일 가스 발전 많이 할까?", "오후 7시쯤 25,000MW로 가장 많고, 낮 12시쯤 15,000MW"), ("탄소 적은 시간대는?", "오전 11시부터"), ("오늘 화력 발전 비중", "오늘 전기의 59%쯤"), ("세탁기 언제 돌리면 친환경이야?", "오전 11시부터"), ("내일 원전 얼마나 돌릴까", "평균 20,100MW, 전체의"),
+                        ("내일 전기는 무엇으로 만들어?", "내일 전기는 가스"), ("모레 석탄 발전 얼마나 할까?", "내일까지만 있습니다. 내일 석탄"), ("내일 전기 언제 쓰면 깨끗해?", "낮과 저녁 가운데서는")):
+            r = self.ask(q)
+            self.assertTrue(r and r["됨"], q)
+            self.assertIn(want, r["답"], q)
+            self.assertEqual(len(r["그래프"][0]["값"][0]["y"]), 24)
+
+    def test_leaves_others_alone(self):
+        for q in ("어제 석탄 발전 얼마나 했어?", "내일 전기 얼마나 쓸까?", "작년 원전 비중", "내일 가스비 오를까?", "내일 태양광 많이 나올까?", "오늘 공기 깨끗해?", "전기차 언제 사야 해?", "한국가스공사 주가 내일 오를까", "요즘 원전 비중은?", "오늘 원전 비중은?", "내일 미세먼지 어때?"):
+            self.assertIsNone(self.ask(q), q)
+
+    def test_old_sheet(self):
+        self.data.live.put(gen_ahead.SHEET, json.dumps(self.sheet | {"날": {"2026-12-20": self.sheet["날"]["2026-12-29"]}}))
+        self.assertFalse(self.ask("내일 석탄 발전 많이 할까?")["됨"])
+
+    def test_asks_for_the_file(self):
+        with self.assertRaises(Missing):
+            gen_ahead.reply("오늘 전기 언제 쓰면 깨끗해?", SimpleNamespace(live=Files()), date(2026, 12, 29))
+
+
+if __name__ == "__main__":
+    unittest.main()
