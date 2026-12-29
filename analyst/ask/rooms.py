@@ -8,7 +8,7 @@
 import re
 
 from .left import lead
-from .money import _bar, _no, _table, edge, nicknamed, renamed
+from .money import DEARER, _bar, _no, _table, edge, nicknamed, renamed
 from .town import eun
 
 SHEET = "ask/rent.json"
@@ -136,6 +136,22 @@ def versus(sheet, places, kinds, one, size, what, pay, n, note, dear):
     return {"됨": True, "답": (head + text + note).strip(), "읽은 뜻": f"{', '.join(names.values())} {what} {pay} 비교", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(names[p].split()[-1], s[n]) for p, s in v])], "예시": ASKS[1:2]}
 
 
+def by_side(side, whole, n, got, pay):
+    """「비싼 편이야?」의 첫 문장. 그 시도 전체의 중간값과 견준다. 견줄 값이 없으면 빈 글."""
+    got = [(g.split()[-1] if len(got) > 1 else g, s[n]) for g, s in got if s and s[n]]
+    if not whole or not whole[n] or not got:
+        return ""
+    base = f"{side} 전체({won(whole[n])})"
+    if len(got) == 1:
+        gap = got[0][1] - whole[n]
+        return f"{got[0][0]}의 {eun(pay)} {base}{'와 같습니다' if not gap else f'보다 {won(abs(gap))} ' + ('비쌉니다' if gap > 0 else '쌉니다')}. "
+    up, down, same = ([g for g, v in got if f(v)] for f in (lambda v: v > whole[n], lambda v: v < whole[n], lambda v: v == whole[n]))
+    say = [f"{', '.join(ks)}{'은' if (ord(ks[-1][-1]) - 0xAC00) % 28 else '는'} {w}" for ks, w in ((up, "비싸고"), (same, "같고"), (down, "싸고")) if ks]
+    end = {"비싸고": "비쌉니다", "같고": "같습니다", "싸고": "쌉니다"}
+    last = say[-1].rsplit(" ", 1)
+    return f"{pay}를 {base}와 비교하면 ".replace("보증금를", "보증금을") + ", ".join([*say[:-1], f"{last[0]} {end[last[1]]}"]) + ". "
+
+
 def reply(q, data, today, wide=False):
     if data.live is None or not re.search(rf"{KIND}|월세", q) or not re.search(r"월세|전세|자취|원룸|투룸|얼마|시세|가격|값|비싸|싸|싼", q):
         return None
@@ -221,7 +237,8 @@ def reply(q, data, today, wide=False):
         if not got:
             return _no(f"{gu}에는 {what}의 새 계약이 모자라 중간값을 내지 못합니다.") | {"예시": ASKS}
         got.sort(key=lambda r: r[1][n])
-        text = f"{side} {gu}의 {what} {pay} 중간값은 {', '.join(f'{g.split()[-1]} {won(s[n])}' for g, s in got)}입니다. "
+        text = by_side(side, x["모두"].get(f"{one} {size}"), n, got, pay) if re.search(DEARER, q) else ""
+        text += f"{side} {gu}의 {what} {pay} 중간값은 {', '.join(f'{g.split()[-1]} {won(s[n])}' for g, s in got)}입니다. "
         return {"됨": True, "답": (front + text + note).strip(), "읽은 뜻": f"{gu} {what} {pay}", "메모": [f"출처: {CREDIT}"], "줄": _table(["구", pay, "계약"], [(g, won(s[n]), f"{s[3 if lease else 0]:,}건") for g, s in got]), "그래프": [], "예시": ASKS[1:]}
     v = x["동"].get(gu, {}).get(dong, {}) if dong else x["구"].get(gu, {}) if gu else x["모두"]
     name = " ".join(w for w in (side, gu, dong) if w)
@@ -234,7 +251,8 @@ def reply(q, data, today, wide=False):
             return r | {"답": f"{dong}에는 최근 1년 동안 새로 맺은 {what} {'전세' if lease else '월세'} 계약이 모자라 {gu} 전체로 답합니다. {r['답']}"}
     if not parts:
         return _no(f"{name}에는 최근 1년 동안 새로 맺은 {what} {'전세' if lease else '월세'} 계약이 모자라 중간값을 내지 못합니다. 구나 시로 물어보세요.") | {"예시": ASKS}
-    text = f"{name}에서 {', '.join(parts)}입니다. "
+    text = by_side(side, x["모두"].get(f"{one} {size}"), n, [(name, v.get(f"{one} {size}"))], pay) if gu and re.search(DEARER, q) else ""
+    text += f"{name}에서 {', '.join(parts)}입니다. "
     if re.search(r"월세", q) and re.search(r"전세", q) and (both := [t for k in kinds if (t := tell(k, v.get(f"{k} {size}") or [0, None, None, 0, None], True))]):
         text += f"{', '.join(both)}입니다. "
     other = "작은" if big else "큰"
