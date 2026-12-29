@@ -6,7 +6,7 @@
 날씨는 전날 15시에 시작한 예보를 이레 뒤까지 읽는다. 학습에는 하루 뒤 예보(analyst/history/gfs_20??.csv)를 쓴다.
 며칠 뒤 예보로 학습시키면 빗나간 예보를 보고 배우게 되어 검증에서 오히려 나빴다(이레 뒤 3.54% 대 3.25%).
 
-2026-12-30부터는 나무 모델에, 세 시간마다의 햇빛과 습도까지 배운 신경망 둘(sun_hints.py)을 절반씩 섞는다.
+2026-12-30부터는 나무 모델에, 세 시간마다의 햇빛과 습도까지 배운 신경망 둘(sun_hints.py)을 섞는다. 나무의 몫은 내일 30%, 모레 40%, 그 뒤 50%다.
 그 예보를 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
 
 끝으로 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
@@ -41,8 +41,8 @@ import week_top  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
 DAYS = range(2, 8)
-WAYS = {"새 방법": {"나무": 1 / 2, learn_ways.SUN_NETS[0]: 1 / 4, learn_ways.SUN_NETS[1]: 1 / 4},
-        "전 방법": {"나무": 1 / 2, "신경망": 1 / 2}}  # 섞는 모델과 몫
+TREE = {2: .3, 3: .4}  # 새 방법에서 나무 모델의 몫. 가까운 날일수록 신경망이 낫다. 적지 않은 날은 절반
+WAYS = {"새 방법": learn_ways.SUN_NETS, "전 방법": ["신경망"]}  # 나무와 섞는 신경망
 
 
 def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) -> pd.DataFrame:
@@ -66,12 +66,18 @@ def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) 
     return t
 
 
-def mix(jobs: list, ways: list) -> list:
-    """jobs의 (배울 표, 예측할 표)마다 그 방법(WAYS)의 모델들을 섞은 예측."""
-    parts = [(k, kind) for k, way in enumerate(ways) for kind in WAYS[way]]
+def shares(way: str, ahead: int) -> dict:
+    """ahead일 뒤를 낼 때 섞는 모델마다의 몫."""
+    tree = TREE.get(ahead, .5) if way == "새 방법" else .5
+    return {"나무": tree} | {net: (1 - tree) / len(WAYS[way]) for net in WAYS[way]}
+
+
+def mix(jobs: list, ways: list, days: list) -> list:
+    """jobs의 (배울 표, 예측할 표)마다 그 방법과 며칠 뒤인지에 맞게 모델들을 섞은 예측."""
+    parts = [(k, kind, share) for k, (way, a) in enumerate(zip(ways, days)) for kind, share in shares(way, a).items()]
     with ProcessPoolExecutor(os.cpu_count()) as pool:
-        got = list(pool.map(learn_ways._demand_part, [(kind, *jobs[k]) for k, kind in parts]))
-    return [sum(g * WAYS[way][kind] for (n, kind), g in zip(parts, got) if n == k) for k, way in enumerate(ways)]
+        got = list(pool.map(learn_ways._demand_part, [(kind, *jobs[k]) for k, kind, _ in parts]))
+    return [sum(g * share for (n, _, share), g in zip(parts, got) if n == k) for k in range(len(jobs))]
 
 
 def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: dict | None = None) -> tuple:
@@ -91,7 +97,7 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, m
         jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(subset=base), rows))
     full = all(set(sun_hints.HINTS) <= set(rows) and rows[sun_hints.HINTS].notna().all(axis=None) for _, rows in jobs)
     way = "새 방법" if full else "전 방법"  # 습도와 햇빛 예보를 하루라도 못 받았으면 그것 없이 낸다
-    out = pd.concat(mix(jobs, [way] * len(jobs)))
+    out = pd.concat(mix(jobs, [way] * len(jobs), list(DAYS)))
     return pd.DataFrame({"모델": (out * (1 + (more or {}).get(way, 0))).round(0).astype(int)}), way
 
 
@@ -131,7 +137,7 @@ def check(path) -> None:
                     ways.append(way)
                     tags.append((span, a, way))
     rows = []
-    for (span, a, way), p, (_, new) in zip(tags, mix(jobs, ways), jobs):
+    for (span, a, way), p, (_, new) in zip(tags, mix(jobs, ways, [a for _, a, _ in tags]), jobs):
         made = p.index.normalize() - pd.Timedelta(days=a - 1)
         if way == "새 방법":
             p = p * made.map({d: 1 + learn_ways.level(missed[missed.index < d].tail(60)) for d in made.unique()})
