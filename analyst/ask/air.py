@@ -38,7 +38,7 @@ def said(g):
 
 def asks(q):
     """지금이나 앞날의 미세먼지를 묻는가. 「부평구 미세먼지 어때?」처럼 때가 없으면 약하게(자료가 없을 때 지난 기록으로 넘긴다)."""
-    if not re.search(DUST, q) or re.search(r"공기\s*(?:업|청정|압|총)|먼지\s*(?:털|청소)|집값|아파트|전세|매매|주식|관련주", q) or re.search(r"공기", q) and not re.search(r"미세|먼지|대기|황사|마스크|환기", q) and not re.search(rf"공기\s*(?:질|상태|가|는|도)?\s*(?:지금|오늘|내일|얼마나|많이|좀)?\s*(?:{ASK}|좋|나쁘|나쁜|탁|제일|가장|심)", q):
+    if not re.search(DUST, q) or re.search(r"공기\s*(?:업|청정|압|총)|먼지\s*(?:털|청소)|집값|아파트|전세|매매|주식|관련주", q) or re.search(r"공기", q) and not re.search(r"미세|먼지|대기|황사|마스크|환기", q) and not re.search(rf"공기\s*(?:질|상태|가|는|도)?\s*(?:지금|요즘|요새|오늘|내일|얼마나|많이|좀)?\s*(?:{ASK}|좋|나쁘|나쁜|탁|제일|가장|심)", q):
         return ""
     if re.search(r"환기|창문", q) and not re.search(r"미세|먼지|공기|대기|황사", q) and re.search(r"춥|추[워운울]|비\s*[오와올]|시끄|바람|벌레|모기|청소|닦|교체|수리|가게", q):
         return ""

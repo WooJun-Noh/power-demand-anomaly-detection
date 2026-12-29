@@ -793,6 +793,7 @@ def _home(q, nation, left):
     where = p["구"] if kind == "구" else r["지역"]
     year = then_year(q, int(r["마지막 거래"][:4])) if len(many) < 2 and not re.search(PLACE_RANK, q) else None
     then = past(p or r, where, year, int(r["마지막 거래"][:4]) - year) if year and kind != "동" else None
+    then = (two_years(p or r, where, q) if len(many) < 2 and kind != "동" and not re.search(PLACE_RANK, q) else None) or then
     gap = between(p or r, f"{p['구']} {p['동']}" if kind == "동" else where) if re.search(r"전세", q) and re.search(r"집값|매매|아파트\s*값", q) and re.search(GAP, q) and len(many) < 2 and not year and not re.search(PLACE_RANK, q) else None
     if then:
         a = then
@@ -845,7 +846,8 @@ def _home(q, nation, left):
 
 def then_year(q, now):
     """「5년 전에는 얼마였어」 「2015년 가격」이 가리키는 해. 지난 값을 묻지 않았으면 None. now는 올해."""
-    if not re.search(PRICED, q) or re.search(rf"{DEALS}|{UP}|{DOWN}|{BOUGHT}|전세|월세", q):
+    named = re.search(r"집값|아파트\s*값|매매가", q) and re.search(r"20\d\d\s*년|\d+\s*년\s*전", q) and not re.search(r"부터|까지|동안|이후|사이|내내", q)  # 「2020년 부평 집값」
+    if not (re.search(PRICED, q) or named) or re.search(rf"{DEALS}|{UP}|{DOWN}|{BOUGHT}|전세|월세", q):
         return None
     m = re.search(rf"(20\d\d)\s*년(?!{THAN})|(\d+)\s*년\s*전(?!{THAN})|(재작년)(?!{THAN})|(작년|지난해)(?!{THAN})", q)
     return m and (int(m[1]) if m[1] else now - (int(m[2]) if m[2] else 2 if m[3] else 1))
@@ -853,6 +855,27 @@ def then_year(q, now):
 
 THAN = r"\s*(?:보다|대비|에\s*비|이랑|하고|과|와)"
 YEARS = "해마다 84㎡(만원)"
+
+
+BOTH_YEARS = r"(20\d\d)\s*년?(?:에)?\s*(?:이랑|랑|하고|과|와|,|·|에서|부터|대비|보다|~|vs)\s*(20\d\d)\s*년"
+
+
+def two_years(p, name, q):
+    """「2020년이랑 2025년 부평 집값 차이」. 두 해에 팔린 84㎡ 안팎의 중간값을 비교한다. 어느 한 해의 값이 없으면 None."""
+    m = re.search(BOTH_YEARS, q)
+    if not m or re.search(rf"{DEALS}|{BOUGHT}|전세|월세", q):
+        return None
+    (a, b), got = sorted(m.groups()), p.get(YEARS) or {}
+    if a == b or a not in got or b not in got:
+        return None
+    gap = (got[b] / got[a] - 1) * 100
+    text = (f"{a}년에 팔린 {name}의 84㎡ 안팎 아파트는 중간값이 {eok(got[a])}, {b}년에 팔린 것은 {eok(got[b])}입니다. "
+            + ("두 해의 값이 거의 같습니다. " if abs(gap) < .5 else f"{b}년이 {eok(abs(got[b] - got[a]))}({abs(gap):.1f}%) {'높' if gap > 0 else '낮'}습니다. ")
+            + "그사이 새로 지은 아파트도 섞여 있어, 같은 집의 값이 그만큼 변했다는 뜻은 아닙니다.")
+    if p.get("5년(%)") is not None and gap > 0 > p["5년(%)"]:  # 새 아파트가 섞여 올랐을 뿐 같은 집은 내린 곳
+        text += f" 같은 단지, 같은 면적끼리만 비교하면 최근 5년 동안은 {moved(p['5년(%)'])}."
+    return _out(text, f"{name} {a}년과 {b}년 아파트값", _table(["해", "84㎡ 안팎 중간값"], [(f"{y}년", eok(x)) for y, x in got.items()]),
+                [_bar("해마다 84㎡ 안팎 중간값", "만 원", [(f"{y}년", x) for y, x in got.items()])], "집")
 
 
 def past(p, name, year, ago):
@@ -864,8 +887,9 @@ def past(p, name, year, ago):
     text = (f"{year}년에 팔린 {name}의 84㎡ 안팎 아파트는 중간값이 {eok(v)}이었습니다. 최근 1년 동안 팔린 것은 {eok(now)}으로, "
             + ("거의 같습니다. " if abs(gap) < .5 else f"그때보다 {abs(gap):.1f}% {'높' if gap > 0 else '낮'}습니다. ")
             + "그사이 새로 지은 아파트도 섞여 있어, 같은 집의 값이 그만큼 변했다는 뜻은 아닙니다.")
-    if p.get(f"{ago}년(%)") is not None:
-        text += f" 같은 단지, 같은 면적끼리만 비교하면 {ago}년 전보다 {moved(p[f'{ago}년(%)'])}."
+    near = next((k for k in (ago, *([5] if 5 < ago < 9 else [10] if ago >= 9 else [])) if p.get(f"{k}년(%)") is not None), None)  # 새 아파트가 섞인 값만 말하면 같은 집도 오른 것으로 읽힌다
+    if near:
+        text += f" 같은 단지, 같은 면적끼리만 비교하면 {near}년 전보다 {moved(p[f'{near}년(%)'])}."
     return _out(text, f"{name} {year}년 아파트값", _table(["해", "84㎡ 안팎 중간값"], [(f"{y}년", eok(x)) for y, x in p[YEARS].items()]),
                 [_bar("해마다 84㎡ 안팎 중간값", "만 원", [(f"{y}년", x) for y, x in p[YEARS].items()])], "집")
 

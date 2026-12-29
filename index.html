@@ -177,6 +177,9 @@ function dayName(d) {
 }
 // 분야를 고르면 그 분야의 질문과 지금 모습이 나온다. 질문을 누르면 그 자리에서 답이 펼쳐진다
 let got = null;  // 받은 today.json
+// 2026년 7월에 합쳐진 전남광주를 시군구는 「광주 북구」 「전남 여수시」, 시도는 「전남과 광주」로 적는다. 질문의 답(web._old_names)과 같게
+const called = x => typeof x === "string" ? x.replace(/전남광주 (?=[가-힣]+구(?![가-힣]))/g, "광주 ").replace(/전남광주 (?=[가-힣]+[시군](?![가-힣]))/g, "전남 ").replace(/^전남광주$/, "전남과 광주")
+  : Array.isArray(x) ? x.map(called) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, called(v)])) : x;
 let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
 const renew = () => Ask.now().then(d => { live = d && d.지금; if (got && tab().textContent === "지금") cards("지금"); });
 let side = 0;  // 탭을 오른쪽으로 넘기면 새것도 오른쪽에서 들어온다
@@ -232,7 +235,9 @@ function mine(q) {
   $("mine").prepend(el);
   Motion.fly(el.firstElementChild, $("q"));
   Motion.push([...$("mine").children, ...$("mine").parentElement.children].filter(x => x !== el && x.id !== "mine"), el.offsetHeight + 16);
-  Ask.show(el.lastElementChild, q, mine);
+  Ask.show(el.lastElementChild, q, mine).then(t => {  // 물은 것에 맞춰 아래 소식과 옆 그림도 그 분야로 바꾼다. 그사이 다른 것을 물었으면 그대로 둔다
+    if (t && t !== tab().textContent && el === $("mine").firstElementChild) { asks(t); hint([t]); }
+  });
   el.scrollIntoView({ block: "start", behavior: Motion.scroll() });
 }
 $("form").addEventListener("submit", e => { e.preventDefault(); mine($("q").value); $("q").value = ""; $("q").blur(); });
@@ -735,7 +740,7 @@ asks("전기");
 requestAnimationFrame(() => $("tabs").lastElementChild.classList.add("set"));
 document.fonts.ready.then(underline);  // 글꼴이 바뀌면 탭의 너비도 달라진다
 setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금", "집값", "날씨", "동네"]); }, 1600);
-fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = d; cards(tab().textContent); })
+fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = called(d); cards(tab().textContent); })
   .catch(e => { $("cards").className = ""; $("cards").textContent = ""; $("status").textContent = `오늘 자료를 불러오지 못했습니다(${e.message}). 아래 다른 화면은 그대로 쓸 수 있습니다.`; });
 </script>
 </body>

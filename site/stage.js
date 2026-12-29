@@ -174,11 +174,13 @@ function weather() {
     },
     hit(x, y, f) {
       const c = nearest(v, x, y);
-      return c && { key: c.t, x: c.x, y: c.y, head: D.시군구[c.t], rows: [[`${n0(S[f].t[c.i], 1)}°C`, S[f][1] === "아침" ? "최저기온" : "최고기온"], [S[f].p[c.i] < 5 ? "5% 아래" : `${5 * Math.round(S[f].p[c.i] / 5)}%`, "비나 눈이 올 확률"]] };
+      return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[`${n0(S[f].t[c.i], 1)}°C`, S[f][1] === "아침" ? "최저기온" : "최고기온"], [S[f].p[c.i] < 5 ? "5% 아래" : `${5 * Math.round(S[f].p[c.i] / 5)}%`, "비나 눈이 올 확률"]] };
     },
   };
 }
 
+const called = t => D.시군구[t].replace(/^전남광주 (?=\S+구$)/, "광주 ").replace(/^전남광주 /, "전남 ");  // 2026년 7월에 합쳐졌지만 시군구는 부르던 대로 적는다(web._old_names와 같게)
+const won = p => [p >= 1e4 && `${n0(Math.floor(p / 1e4))}억`, p % 1e4 && `${n0(p % 1e4)}만`].filter(Boolean).join(" ") + " 원";  // 만 원 단위
 const AROUND = [["서울 중구", "서울"], ["인천 남동구", "인천"], ["경기 수원시 팔달구", "수원"], ["경기 고양시 덕양구", "고양"], ["경기 성남시 분당구", "분당"], ["경기 평택시", "평택"], ["경기 파주시", "파주"], ["경기 포천시", "포천"], ["경기 양평군", "양평"], ["경기 이천시", "이천"], ["경기 김포시", "김포"], ["경기 가평군", "가평"], ["경기 안산시 단원구", "안산"], ["경기 의정부시", "의정부"], ["경기 남양주시", "남양주"]];
 function homes(where) {
   const h = D.집값;
@@ -193,7 +195,7 @@ function homes(where) {
     when: f => `${h.해[f]}년`,
     say: f => {
       const got = keys.map(t => [val(t, f), t]).filter(r => r[0] != null).sort((a, b) => b[0] - a[0]);
-      return got.length ? `가장 비싼 곳은 ${short(got[0][1])}(${eok(got[0][0])} 원), 가장 싼 곳은 ${short(got[got.length - 1][1])}(${eok(got[got.length - 1][0])} 원)입니다.` : "";
+      return got.length ? `가장 비싼 곳은 ${short(got[0][1])}(${won(got[0][0])}), 가장 싼 곳은 ${short(got[got.length - 1][1])}(${won(got[got.length - 1][0])})입니다.` : "";
     },
     legend: bandLegend(BLUE, ["1억 원", "30억 원"]),
     note: `그해 팔린 전용면적 80~86㎡ 아파트의 중간값이고, ${dayOf(h["마지막 거래"]).replace(/\(.\)/, "")} 거래까지입니다. 새 아파트가 섞여 같은 집의 오르내림과는 다릅니다. 같은 집끼리 비교하면 5년 전보다 ${side.length > 1 ? `${same}입니다` : `${n0(Math.abs(h["같은 집 5년(%)"][where]), 1)}% ${h["같은 집 5년(%)"][where] > 0 ? "올랐습니다" : "내렸습니다"}`}. 매매를 권유하는 것이 아닙니다. 출처: 국토교통부 실거래가`,
@@ -201,7 +203,7 @@ function homes(where) {
       paint(v, c => { const p = val(c.t, a), q = val(c.t, b); return p == null || q == null ? (t < .5 ? p : q) && lg(t < .5 ? p : q) : mix(lg(p), lg(q), t); }, BLUE, 4, lg(3e5), c => .8 + .2 * c.r, now);
       labels(v, side.length > 1 ? AROUND.map(([k, s]) => [town(k), s, ""]) : [...keys].sort((p, q) => val(q, n - 1) - val(p, n - 1)).map(k => { const p = val(k, t < .5 ? a : b); return [k, short(k), p == null ? "" : eok(p)]; }), now, true);
     },
-    hit(x, y, f) { const c = nearest(v, x, y), p = c && val(c.t, f); return c && { key: c.t, x: c.x, y: c.y, head: D.시군구[c.t], rows: [[p == null ? "자료 없음" : `${eok(p)} 원`, `${h.해[f]}년 중간값`]] }; },
+    hit(x, y, f) { const c = nearest(v, x, y), p = c && val(c.t, f); return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[p == null ? "자료 없음" : won(p), `${h.해[f]}년 중간값`]] }; },
   };
 }
 
@@ -212,11 +214,11 @@ function towns() {
   const up = got.filter(r => r[1] > 0).length;
   return {
     title: "사람이 모이는 곳, 떠나는 곳", frames: 1, start: 0, when: () => "",
-    say: () => `한 해 사이 시군구 ${got.length}곳 가운데 ${up}곳에서 사람이 늘고, ${got.length - up}곳에서 줄었습니다. 가장 많이 늘어난 곳은 ${D.시군구[got[0][0]]}(${pm(got[0][1])}%)입니다.`,
+    say: () => `한 해 사이 시군구 ${got.length}곳 가운데 ${up}곳에서 사람이 늘고, ${got.length - up}곳에서 줄었습니다. 가장 많이 늘어난 곳은 ${called(got[0][0])}(${pm(got[0][1])}%)입니다.`,
     legend: bandLegend(BOTH, ["4% 줄어듦", "4% 늘어남"], `<span><svg width="26" height="12" aria-hidden="true"><circle cx="4" cy="6" r="2" fill="${SUB}"/><circle cx="17" cy="6" r="5" fill="${SUB}"/></svg>점이 클수록 빽빽하게 삽니다</span>`),
     note: `${+p.달.slice(0, 4)}년 ${+p.달.slice(5)}월 주민등록 인구를 한 해 전과 비교했습니다. 출처: 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보(동의 자리)`,
-    draw(now) { paint(v, c => p.값[c.t], BOTH, -4, 4, c => .46 + .6 * c.r, now); labels(v, [...got.slice(0, 7), ...got.slice(-4)].map(([t, g]) => [t, /구$/.test(D.시군구[t]) ? D.시군구[t].replace(/^경\S (\S+)시 /, "$1 ") : short(t), `${pm(g)}%`]), now, true); },
-    hit(x, y) { const c = nearest(v, x, y), g = c && p.값[c.t]; return c && { key: c.t, x: c.x, y: c.y, head: D.시군구[c.t], rows: [[g == null ? "자료 없음" : `${pm(g)}%`, "한 해 사이 인구"]] }; },
+    draw(now) { paint(v, c => p.값[c.t], BOTH, -4, 4, c => .46 + .6 * c.r, now); labels(v, [...got.slice(0, 7), ...got.slice(-4)].map(([t, g]) => [t, /구$/.test(D.시군구[t]) ? called(t).replace(/^경\S (\S+)시 /, "$1 ") : short(t), `${pm(g)}%`]), now, true); },
+    hit(x, y) { const c = nearest(v, x, y), g = c && p.값[c.t]; return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[g == null ? "자료 없음" : `${pm(g)}%`, "한 해 사이 인구"]] }; },
   };
 }
 
@@ -226,11 +228,11 @@ function fuel() {
   const v = view(null, { x: 60, y: H * .025 + 8 }), got = p.값.map((g, t) => [t, g]).filter(r => r[1] != null).sort((a, b) => a[1] - b[1]), lo = got[Math.floor(got.length * .03)][1], hi = got[Math.floor(got.length * .97)][1], low = got[0], top = got[got.length - 1];
   return {
     title: "휘발유는 어디가 쌀까", frames: 1, start: 0, when: () => "",
-    say: () => `시군구 평균으로 가장 싼 곳은 ${D.시군구[low[0]]}(${n0(low[1])}원), 가장 비싼 곳은 ${D.시군구[top[0]]}(${n0(top[1])}원)입니다.`,
+    say: () => `시군구 평균으로 가장 싼 곳은 ${called(low[0])}(${n0(low[1])}원), 가장 비싼 곳은 ${called(top[0])}(${n0(top[1])}원)입니다.`,
     legend: bandLegend(CHEAP, [`${n0(lo)}원`, `${n0(hi)}원`]),
     note: `${dayOf(p.날)} 시군구마다 주유소의 휘발유 1리터 평균값입니다. 출처: 한국석유공사 오피넷`,
     draw(now) { paint(v, c => p.값[c.t], CHEAP, lo, hi, flat, now); labels(v, Object.entries(CITY).map(([n, k]) => [town(k), n, p.값[town(k)] ? n0(p.값[town(k)]) : ""]), now); },
-    hit(x, y) { const c = nearest(v, x, y), g = c && p.값[c.t]; return c && { key: c.t, x: c.x, y: c.y, head: D.시군구[c.t], rows: [[g == null ? "자료 없음" : `${n0(g)}원`, "휘발유 1리터"]] }; },
+    hit(x, y) { const c = nearest(v, x, y), g = c && p.값[c.t]; return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[g == null ? "자료 없음" : `${n0(g)}원`, "휘발유 1리터"]] }; },
   };
 }
 
