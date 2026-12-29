@@ -134,6 +134,7 @@ ASOS는 2026-12-17 수집분부터 지점마다 시각 · 기온 · 강수 · �
 - 오늘부터 엿새 뒤까지의 석탄 · 가스 · 원자력 발전 예상과 석탄 · 가스를 가장 덜 태우는 시간: `ask/gen_ahead.py`가 답합니다. `part4_forecast/gen_mix.py`가 자정 뒤에 내는 `ask/gen_mix.json`을 읽습니다.
 - 바람 · 습도 · 체감온도: `ask/wind.py`가 엿새 뒤까지의 예상과 지난 두 주의 실제로 답합니다. `part4_forecast/wind_damp.py`가 자정 뒤와 오전 10시쯤에 내는 `ask/wind.json`을 읽습니다. 시험은 `tests/test_wind.py`입니다.
 - 맑고 흐림: `ask/clear.py`가 엿새 뒤까지의 예상과 지난 두 주, 2024년부터의 맑은 날 수에 답합니다(「주말에 날씨 좋아?」 「작년 서울 맑은 날 며칠이야?」). 예상은 `part4_forecast/clear_ahead.py`가 내는 `ask/clear.json`, 지난 해들은 `ask/air_<해>.json`의 「해」 칸입니다. 해돋이를 볼 수 있을지 물으면 `sun.py`의 답 앞에 하늘 예상을 붙입니다. 시험은 `tests/test_clear.py`입니다.
+- 안개: `ask/fog.py`가 모레까지의 확률과 2024년부터 안개가 낀 날 수에 답합니다. 예상은 `part4_forecast/fog_ahead.py`가 내는 `ask/fog.json`, 지난 해들은 `ask/air_<해>.json`의 「안개」 칸입니다. 시험은 `tests/test_fog.py`입니다.
 - 전력 예비율: `ask/margin.py`가 지금 남은 전기, 가장 빠듯했던 때, 내일 모자랄지에 답합니다. `store.load_margin()`이 5분마다의 원자료(공급능력과 수요)에서 마지막 값과 날마다 예비율이 가장 낮았던 때를 추려 `ask/pack.json`의 「여유」에 싣습니다. 아침이나 저녁 값이 빈 날은 뺍니다. 시험은 `tests/test_margin.py`입니다.
 - 지난 해들의 바람 · 습도 · 체감온도 · 쌓인 눈: `ask/old_air.py`가 2024년부터의 값으로 답합니다(「작년에 바람이 가장 셌던 날은?」 「첫눈 언제 왔어?」). `ask/past.py`의 `write_air()`가 해마다 한 파일(`ask/air_<해>.json`)로 줄이고, 다 지난 해는 한 번만 만듭니다. 시험은 `tests/test_old_air.py`입니다.
 - 눈이 1cm 넘게 쌓일 확률: `ask/sky.py`의 `piled()`가 엿새 뒤까지 답합니다(11월부터 3월까지). `part4_forecast/snow_ahead.py`가 자정 뒤에 낸 값을 `spots_sky.latest()`가 「쌓임」 칸으로 붙입니다. 이미 쌓인 눈은 `ask/spots.py`가 관측으로 답합니다. 시험은 `tests/test_snow.py`입니다.
