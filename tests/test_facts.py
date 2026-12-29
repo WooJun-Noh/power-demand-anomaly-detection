@@ -55,6 +55,8 @@ class AnswerTest(unittest.TestCase):
         for k, v in FILES.items():
             cls.data.live.put(k, json.dumps(v))
         cls.data.live.put(facts.SHEET, json.dumps(sheet(cls.data.town)))
+        cls.data.live.put("air.json", "")  # 지금 값이 없을 때. 있을 때는 test_air.py
+        cls.data.live.put("ev/places.json", "")
         cls.data.live.put(facts.STOCKS, json.dumps(STOCKS))
         cls.data.live.put("ask/open.json", json.dumps({k: v for k, v in opened().items() if k != "환율"}))
         cls.data.live.put("ask/rent.json", json.dumps(rents()))
@@ -78,7 +80,7 @@ class AnswerTest(unittest.TestCase):
     def test_air(self):
         self.check(True, ("부평구 미세먼지 줄었어?", "심한 날은 줄었습니다. 「나쁨」인 날이 2020~2022년에는 한 해 평균 30일, 2023~2025년에는 27일"), ("2023년 부평구 미세먼지 나쁨 며칠?", "「나쁨」인 날은 28일"),
                    ("미세먼지가 가장 심한 시도는?", "가장 많았던 곳은"), ("송도 미세먼지 심해?", "인천 연수구 값으로 답합니다"))
-        self.check(False, ("오늘 미세먼지 어때?", "지금이나 앞으로의"), ("2012년 미세먼지", "2012년 미세먼지 자료는 없습니다"), ("2025년 3월 5일 미세먼지", "하루하루의 값은 없습니다"), ("2025년 겨울 미세먼지", "2026년 미세먼지 값이 아직"), ("지난달 미세먼지", "지금이나 앞으로의"), ("지난주 수요랑 미세먼지 관계", "「미세먼지」"))
+        self.check(False, ("어제 미세먼지 어땠어?", "최근에 지나간 날의"), ("2012년 미세먼지", "2012년 미세먼지 자료는 없습니다"), ("2025년 3월 5일 미세먼지", "하루하루의 값은 없습니다"), ("2025년 겨울 미세먼지", "2026년 미세먼지 값이 아직"), ("지난달 미세먼지", "최근에 지나간 날의"), ("지난주 수요랑 미세먼지 관계", "「미세먼지」"))
 
     def test_air_months(self):
         self.check(True, ("미세먼지 제일 심한 달은?", "가장 많은 달은 1월입니다. 한 해 평균 9일"), ("인천 미세먼지 언제 제일 심해?", "인천에서 초미세먼지가 「나쁨」인 날이 가장 많은 달은 1월"), ("미세먼지 가장 적은 달", "가장 적은 달은 7월"),
@@ -139,7 +141,8 @@ class AnswerTest(unittest.TestCase):
     def test_without_files_it_says_so(self):
         d = copy.copy(self.data)
         d.live = live.Files()
-        d.live.put(facts.SHEET, "")
+        for k in (facts.SHEET, "air.json", "ev/places.json"):
+            d.live.put(k, "")
         d.live.put(facts.STOCKS, "")
         for q in ("부평구 미세먼지 어때?", "부평구 범죄", "삼성전자 주가", "2025년 환율은?"):
             r = self.ask(q, d)

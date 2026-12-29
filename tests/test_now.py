@@ -117,7 +117,7 @@ class Public(unittest.TestCase):
             self.assertTrue(health.now_values(tmp, T)[1])
             n.write(Path(tmp) / "seoul.json", {"곳": [n.place(crowd("x"))]})
             n.write(Path(tmp) / "ev" / "state.json", {"전체": "2026-12-27T12:00:00+09:00", "때": "2026-12-27T15:40:00+09:00"})
-            for f in spare.FILES.values():
+            for f in [*spare.FILES.values(), "air.json"]:
                 n.write(Path(tmp) / f, {"때": "2026-12-27T15:30:00+09:00"})
             self.assertFalse(health.now_values(tmp, T)[1])
             self.assertIn("서울 혼잡도", health.now_values(tmp, T + timedelta(hours=3))[2])
