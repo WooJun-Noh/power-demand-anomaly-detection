@@ -152,7 +152,7 @@ class Learn(unittest.TestCase):
         asked.clear()
         with mock.patch.object(learn_ways, "ProcessPoolExecutor", Pool):
             out = learn_ways.demand(t, t, [learn_ways.SUN_LAST], {learn_ways.SUN_LAST: errors[learn_ways.NET_MIX]})
-        self.assertEqual(sorted(asked), sorted(learn_ways.SUN_NETS))
+        self.assertEqual(sorted(asked), sorted(f"{k}#{i}" for k in learn_ways.SUN_NETS for i in range(learn_ways.TURNS)))
         self.assertTrue(np.allclose(out[learn_ways.SUN_LAST], 120 * 1.05))
         self.assertEqual(learn_ways.possible(t, learn_ways.SUN_LAST), learn_ways.NET_MIX)  # 햇빛 예보를 못 받은 날
 

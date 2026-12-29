@@ -28,6 +28,7 @@ STALE = "새로 배우지 않기"
 SUN = "햇빛과 습도까지 배우기"  # NET_MIX의 두 신경망에 sun_hints.py의 힌트를 더 준다
 SUN_LAST = "햇빛과 습도까지 배우고 최근 오차만큼 고치기"
 SUN_NETS = ["신경망(햇빛)", "신경망(햇빛, 추위 · 더위)"]
+TURNS = 4  # 매일 예측에서는 SUN_NETS를 시작 값만 바꿔 네 번씩 배워 평균한다(신경망 마흔). 까닭은 README의 「어젯밤 수요」
 
 
 # ---------- 최근 오차만큼 고치기 ----------
@@ -77,6 +78,7 @@ def _demand_part(job) -> pd.Series:
     import sun_hints
     from threadpoolctl import threadpool_limits
     kind, past, today = job
+    kind, _, turn = kind.partition("#")
     if kind in SUN_NETS:
         past = past.dropna(subset=sun_hints.HINTS)
     else:  # 다른 방법은 이 힌트를 모르는 채로 겨룬다
@@ -84,7 +86,7 @@ def _demand_part(job) -> pd.Series:
     with threadpool_limits(1):  # 여러 방법을 나란히 학습시키므로 하나는 한 갈래만 쓴다
         if kind == "나무":
             return holiday_hints.fit_predict(past, today)
-        return neural.fit_predict(past, today, degrees="추위" in kind)
+        return neural.fit_predict(past, today, degrees="추위" in kind, turn=int(turn or 0))
 
 
 def demand_errors(folder: Path, day, actual: pd.Series) -> dict:
@@ -98,7 +100,7 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     rows = {"모두": past, "최근": past[past.index >= day - pd.DateOffset(months=18)], "처음": past[past.index < FROZEN]}
     need = {("모두", "신경망")} if set(ways) & {NET, NET_LAST, NET_MIX, "두 모델 평균", LAST} else set()
     if set(ways) & {SUN, SUN_LAST}:
-        need |= {("모두", k) for k in SUN_NETS}
+        need |= {("모두", f"{k}#{i}") for k in SUN_NETS for i in range(TURNS)}
     if set(ways) & {"두 모델 평균", LAST}:
         need.add(("모두", "나무"))
     if NET_MIX in ways:
@@ -109,7 +111,7 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     need = sorted(need)
     with ProcessPoolExecutor(min(len(need), os.cpu_count())) as pool:
         got = dict(zip(need, pool.map(_demand_part, [(k, rows[r], today) for r, k in need])))
-    sun = lambda: sum(got["모두", k] for k in SUN_NETS) / 2  # noqa: E731
+    sun = lambda: sum(v for (_, k), v in got.items() if "#" in k) / (len(SUN_NETS) * TURNS)  # noqa: E731
     both = lambda r: (got[r, "나무"] + got[r, "신경망"]) / 2  # noqa: E731
     make = {"두 모델 평균": lambda: both("모두"), NET: lambda: got["모두", "신경망"], "최근 1년 반만 배우기": lambda: both("최근"),
             STALE: lambda: both("처음"), LAST: lambda: both("모두") * (1 + level(errors[LAST])),

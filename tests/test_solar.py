@@ -4,7 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -46,6 +46,8 @@ class Predict(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             store, keep = Path(d), (solar.load_real, solar.load_weather)
             solar.load_real, solar.load_weather = lambda s=None: self.real, lambda new=None: self.weather
+            days = pd.date_range(self.day + pd.Timedelta(days=1), periods=5)
+            keep_far, solar.far_days = solar.far_days, lambda run: self.weather.tail(5).set_axis(days)
             try:
                 solar.run(store, self.day, pd.Timestamp("2026-06-09 22:30"))
                 p = store / "solar_forecast" / "2026-06-10.csv"
@@ -53,12 +55,14 @@ class Predict(unittest.TestCase):
                 solar.run(store, self.day, pd.Timestamp("2026-06-10 03:00"))
                 self.assertEqual(p.read_bytes(), old)
             finally:
-                solar.load_real, solar.load_weather = keep
+                solar.load_real, solar.load_weather, solar.far_days = *keep, keep_far
             s = json.loads((store / "ask" / "solar.json").read_text(encoding="utf-8"))
             g = pd.read_csv(p, index_col="시각", parse_dates=True)
             self.assertEqual(len(g), 24)
             self.assertEqual(g["모델"].iloc[0], 0)
             self.assertEqual(s["채점"]["날 수"], 1)
+            self.assertEqual([v.get("며칠 뒤") for v in s["날"].values()], [None, 2, 3, 4, 5, 6])
+            self.assertEqual(len(pd.read_csv(store / "solar_forecast" / "far_scores.csv")), 2)  # 발전량이 있는 6월 11 · 12일
             self.assertAlmostEqual(s["채점"]["모델"], (g["모델"] - self.real["2026-06-10"].fillna(0)).abs().mean(), delta=1)
 
     def test_sun_of_six_hours_is_split(self):
@@ -79,8 +83,20 @@ class Answer(unittest.TestCase):
 
     def test_answers(self):
         for q, want in (("내일 태양광 많이 나올까?", "내일(12월 30일) 태양광은 하루 37,000MWh쯤"), ("내일 태양광 많이 나올까?", "보다 100% 많습니다"), ("내일 몇 시에 태양광이 제일 많아?", "12시에서 13시 사이에 평균 7,000MW"),
-                        ("오늘 태양광 얼마나 나올까", "오늘(12월 29일)"), ("오늘 태양광 얼마나 나올까", "과 비슷합니다"), ("모레 태양광은 어떨까?", "내일까지만 예상합니다. 내일(12월 30일)"),
+                        ("오늘 태양광 얼마나 나올까", "오늘(12월 29일)"), ("오늘 태양광 얼마나 나올까", "과 비슷합니다"), ("모레 태양광은 어떨까?", "말씀하신 날의 태양광 예상은 아직 없습니다. 내일(12월 30일)"),
                         ("태양광 예측 잘 맞아?", "평균 12% 빗나갔습니다"), ("태양광 예측 잘 맞아?", "이제 쌓이기 시작")):
+            r = self.ask(q)
+            self.assertTrue(r["됨"], q)
+            self.assertIn(want, r["답"], q)
+
+    def test_days_ahead(self):
+        for k in range(2, 7):
+            d = {**self.sheet["날"]["2026-12-30"], "네 주": 20000, "며칠 뒤": k, "빗나감": 14.5, "하루": 10000 * k}
+            d.pop("이레")
+            self.sheet["날"][str(date(2026, 12, 29) + timedelta(days=k))] = d
+        self.data.live.put("ask/solar.json", json.dumps(self.sheet))
+        for q, want in (("모레 태양광은?", "모레(12월 31일) 태양광은 하루 20,000MWh쯤"), ("모레 태양광은?", "최근 네 주 평균(20,000MWh)과 비슷"), ("목요일 태양광 많이 나올까?", "목요일(12월 31일)"), ("엿새 뒤 태양광 예상", "엿새 뒤(1월 4일)"),
+                        ("이번 주말 태양광 많이 나올까?", "1월 2일(토)부터 1월 3일(일)까지"), ("이번 주 태양광 예상", "12월 30일(수)부터 1월 4일(월)까지"), ("다음 달 태양광 예상", "엿새 뒤까지만"), ("내일 태양광 많이 나올까?", "내일(12월 30일)"), ("오늘 태양광 얼마나 나올까", "오늘(12월 29일)")):
             r = self.ask(q)
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
