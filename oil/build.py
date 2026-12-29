@@ -83,6 +83,11 @@ def town_of(r, side):
     return "세종시" if side == "세종" else w[1] if len(w) > 1 else ""
 
 
+def full(name):
+    """오피넷은 세종만 시도 없이 「세종시」로 준다. 다른 곳처럼 「세종 세종시」로 맞춘다."""
+    return name if " " in name else f"세종 {name}"
+
+
 def weeks(have, empty, today):
     """받을 주의 마지막 날들. 최근 아홉 주와 한 해 전을 먼저, 그다음 가까운 주부터."""
     out, end = [], today - timedelta(days=1)
@@ -124,8 +129,9 @@ def build(api, old, today):
         area = {}
         for code, name in side.items():
             got = api.rows("avgSigunPrice", sido=code) or []
-            area |= {r["SIGUNCD"]: r["SIGUNNM"] for r in got}
-            out["시군구"] |= {k: {"날": now, "값": v} for k, v in five(got, lambda r: r["SIGUNNM"]).items()}
+            area |= {r["SIGUNCD"]: full(r["SIGUNNM"]) for r in got}
+            out["시군구"] |= {k: {"날": now, "값": v} for k, v in five(got, lambda r: full(r["SIGUNNM"])).items()}
+        out["시군구"].pop("세종시", None)
         for code, name in side.items():
             if got := api.rows("lowTop10", prodcd="D047", area=code, cnt=20):
                 out["경유"][name] = {"날": now, "곳": [[*station(r, gu := town_of(r, name)), gu] for r in got]}
@@ -147,6 +153,8 @@ def build(api, old, today):
                     break
     except Spent:
         print("이번에 부를 수를 다 씀")
+    except Exception as err:  # noqa: BLE001 — 여기서 멈추면 받은 것도 「부른 날」도 남지 않아, 12분마다 다시 돌며 하루 한도를 다 쓴다(2026-12-29)
+        return out, f"받다가 멈춤: {type(err).__name__}"
     finally:
         out["나라"] = dict(sorted(out["나라"].items()))
         out["시도"] = {k: v for k, v in sorted(out["시도"].items()) if (today - date.fromisoformat(k)).days <= KEEP}

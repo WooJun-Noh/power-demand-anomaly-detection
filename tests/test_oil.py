@@ -4,6 +4,7 @@ import copy
 import json
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -30,7 +31,7 @@ class Fake:
         elif path == "avgSidoPrice":
             rows = [r for n, s in enumerate(["전국", *SIDES]) for r in every({"SIDOCD": f"{n:02}", "SIDONM": s})]
         elif path == "avgSigunPrice":
-            rows = [r for n, g in enumerate("가나") for r in every({"SIGUNCD": f"{ask['sido']}0{n}", "SIGUNNM": f"{SIDES[int(ask['sido']) - 1]} {g}구"})]
+            rows = [r for n, g in enumerate("가나") for r in every({"SIGUNCD": f"{ask['sido']}0{n}", "SIGUNNM": "세종시" if SIDES[int(ask['sido']) - 1] == "세종" and g == "나" else f"{SIDES[int(ask['sido']) - 1]} {g}구"})]  # 세종은 시도 없이 온다
         elif path == "dateAvgRecentPrice":
             end = date.fromisoformat(f"{ask['date'][:4]}-{ask['date'][4:6]}-{ask['date'][6:]}")
             rows = [r for i in range(7) for r in every({"DATE": f"{end - timedelta(days=i):%Y%m%d}"})]
@@ -57,6 +58,19 @@ class BuildTest(unittest.TestCase):
         long, *_ = self.run_once(limit=500)
         self.assertEqual(min(long["나라"]), "2020-12-29")  # 2021년 첫 주가 걸친 데까지
         self.assertNotIn("비밀", json.dumps(out))
+
+    def test_sejong_comes_without_its_province(self):
+        out, wrong, *_ = self.run_once(old={"시군구": {"세종시": {"날": "2026-12-28", "값": [1] * 5}}})
+        self.assertFalse(wrong)
+        self.assertIn("세종 세종시", out["휘발유"])
+        self.assertIn("세종 세종시", out["시군구"])
+        self.assertNotIn("세종시", out["시군구"])
+
+    def test_a_surprise_keeps_what_came_before(self):
+        with mock.patch.object(build, "station", side_effect=IndexError("비밀")):
+            out, wrong, *_ = self.run_once()
+        self.assertEqual(wrong, "받다가 멈춤: IndexError")
+        self.assertEqual(len(out["시군구"]), 32)
 
     def test_never_calls_more_than_allowed(self):
         out, _, api, got = self.run_once(limit=60)
