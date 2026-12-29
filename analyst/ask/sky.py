@@ -223,15 +223,17 @@ def fair(by, name, when, kind):
 
 def many(by, name, when, kind, asked):
     """여러 날. by는 날짜마다 한 줄."""
-    wet = by[by["비"] >= 50]
+    wet, half = by[by["비"] >= 60], by[(by["비"] >= 40) & (by["비"] < 60)]  # 하루를 물었을 때(will)와 같은 갈래
     say = lambda t: ", ".join(f"{x:%Y-%m-%d}({odds(v)})" for x, v in t["비"].items())  # noqa: E731
     top = by["비"].idxmax()
     if name == "전국":
         head = f"{when}에 비나 눈이 가장 널리 올 날은 {top:%Y-%m-%d}입니다. 전국 지점의 확률을 평균하면 {odds(by.at[top, '비'])}입니다."
     elif len(wet):
-        head = f"{name}에 {ga(kind)} 올 것으로 예상하는 날은 {say(wet)}입니다. {when}의 예상을 살펴봤습니다."
+        head = f"{name}에 {ga(kind)} 올 것으로 예상하는 날은 {say(wet)}입니다. {when}의 예상을 살펴봤습니다." + (f" {say(half)}은 반반쯤입니다." if len(half) else "")
+    elif len(half):
+        head = f"{when}에 {name}에 {ga(kind)} 올 가능성이 반반쯤인 날은 {say(half)}입니다." + (" 나머지 날은 그보다 낮습니다." if len(half) < len(by) else "")
     else:
         head = f"{when}에 {name}에는 {ga(kind)} 올 것으로 예상하는 날이 없습니다. 확률이 가장 높은 날은 {top:%Y-%m-%d}({odds(by.at[top, '비'])})입니다."
     if asked == "우산" and name != "전국":
-        head = (f"{when} {name}에서는 우산이 필요한 날이 있을 것 같습니다. " if len(wet) else f"{when} {name}에서는 우산이 없어도 될 것 같습니다. ") + head
+        head = (f"{when} {name}에서는 우산이 필요한 날이 있을 것 같습니다. " if len(wet) or len(half) else f"{when} {name}에서는 우산이 없어도 될 것 같습니다. ") + head
     return head + (" 먼 날일수록 잘 맞지 않습니다." if len(by) > 3 else "")

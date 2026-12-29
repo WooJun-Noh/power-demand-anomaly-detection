@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import pandas as pd
 
@@ -1302,6 +1303,46 @@ class NightAskedTest(unittest.TestCase):
         self.assertIn("전국에 카페가 한 곳도 없는 동네는 없습니다. ", town.reply("카페 없는 동네", t)["답"])
         t.t.loc[t.t.index[1], "비알코올"] = 0.0
         self.assertIn("전국에서 카페가 한 곳도 없는 동네는 읍, 면, 동 3곳 가운데 1곳입니다.", town.reply("카페 없는 동네", t)["답"])
+
+    def test_names_inside_names(self):
+        """「강남구」를 남구로, 「남동구」를 동구로 읽어 「여러 도시에 같은 이름의 구가 있다」며 막던 것."""
+        row = lambda n, p: GU | {"구": n, "㎡당(만원)": 500, "84㎡(만원)": p, "전세 84㎡(만원)": 30000, "1년(%)": 1.0, "전세 1년(%)": 2.0, "전세가율(%)": 60}  # noqa: E731
+        side = lambda k, *gus: NATION["인천"] | {"지역": k, "구": list(gus), "동": []}  # noqa: E731
+        n = {"서울": side("서울", row("강남구", 200000)), "인천": side("인천", row("남동구", 40000), row("부평구", 45000)), "부산": side("부산", row("남구", 60000), row("동구", 35000), row("부산진구", 50000)),
+             "대구": side("대구", row("남구", 38000), row("동구", 37000) | {"1년(%)": None})}
+        say = lambda q: money.reply(q, {"nation": n})  # noqa: E731
+        for q, gu in (("강남구 집값", "강남구"), ("남동구 집값", "남동구"), ("부산진구 집값", "부산진구"), ("부산남구 집값", "남구"), ("부산광역시 남구 집값", "남구"), ("부평구 집값", "부평구")):
+            got = say(q)
+            self.assertTrue(got["됨"], q)
+            self.assertIn(gu, got["답"], q)
+            self.assertNotRegex(got["답"], "여러 도시|대구", q)
+        got = say("남구 집값")["답"]
+        self.assertIn("남구는 부산, 대구에 모두 있어 나란히 답합니다. 84㎡ 안팎 아파트 매매가의 중간값은 부산 남구 6억 원, 대구 남구 3억 8,000만 원입니다.", got)
+        self.assertIn("대구 동구는 거래가 모자라 변화를 계산하지 못했습니다", say("동구 집값")["답"])
+
+    def test_won_is_the_other_side_of_the_dollar(self):
+        with mock.patch.object(facts, "reply", side_effect=lambda q, *_: {"됨": True, "답": q}):
+            for q, want in (("원화 가치 떨어졌어?", "달러 환율 올랐어"), ("원화 가치 올해 올랐어?", "달러 환율 올해 내렸어")):
+                self.assertTrue(topic.reply(q, self.data, TODAY, None, None)["답"].rstrip("?").endswith("그래서 달러 환율로 답합니다. " + want), q)
+
+    def test_place_said_last_and_coasts(self):
+        with mock.patch.object(topic, "swap", side_effect=lambda q, _: {"됨": True, "답": q}):
+            self.assertEqual(topic.reply("내일 눈 와? 여기 춘천", self.data, TODAY, None, None)["답"], "춘천 내일 눈 와?")
+        for q, want in (("동해안 날씨 내일", "강릉"), ("내일 서해안에 눈 와?", "서산"), ("남해안은 내일 추워?", "여수")):
+            self.assertTrue(any(re.search(p, q) and to == want for p, to, _ in topic.SWAP), q)
+
+    def test_said_another_way(self):
+        for q, want in (("공항 지금 줄 길어?", "인천공항 출국장 지금 줄 길어?"), ("이번 달 눈비 온 날 며칠이야?", "이번 달 비 온 날 며칠이야?"), ("김포공항 지금 줄 길어?", "김포공항 지금 줄 길어?")):
+            self.assertEqual(words.typo(q), want)
+        self.assertIn("최저임금 자료는 없습니다", self.answer("내년 최저임금 얼마야?")["답"])
+        w = self.data.weather.copy()
+        for days, mm in ((slice("2025-04-01", "2025-04-30"), 1.0), (slice("2025-05-01", "2025-05-31"), 3.0), (slice("2025-06-01", "2025-06-30"), 2.0)):
+            for c, v in {"강수": mm, "비온곳": 55.0, "눈쌓인곳": 0.0, "곳": 97.0}.items():
+                w.loc[days, c] = v
+        rain = lambda q: web.reply(q, replace(self.data, weather=w), date(2025, 7, 1))["답"]  # noqa: E731
+        self.assertIn("비나 눈이 가장 많이 온 달은 5월입니다. 전국 평균으로 93mm 왔습니다", rain("비 가장 많이 온 달은?"))
+        self.assertIn("비나 눈이 가장 적게 온 달은 4월입니다", rain("비 제일 적게 온 달은?"))
+        self.assertRegex(self.answer("어제 평소보다 전기 많이 썼어?")["답"], r"평소(?:보다 평균 [\d.]+% (?:많이|적게)|와 비슷하게) 썼습니다|이상")
 
     def test_younger(self):
         """「어디가 더 젊어」는 사람 수가 아니라 비율로 답하고, 두 비율이 엇갈리면 잘라 말하지 않는다."""

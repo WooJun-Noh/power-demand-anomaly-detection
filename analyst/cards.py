@@ -175,9 +175,11 @@ def record(root):
 
 
 def solar(s, today):
-    """내일(없으면 오늘) 태양광 발전량의 예상. 날마다 밤 10시 뒤에 나온다."""
+    """내일(없으면 오늘) 태양광 발전량의 예상. 날마다 밤 10시 뒤에 나온다. 전날 밤에 낸 것만 「이레」가 있고, 그 뒤의 며칠은 「며칠」에 [날, 하루, 아래, 위]로 싣는다."""
     days = [k for k in sorted(s["날"]) if k >= str(today)]
-    return {"날": {k: {x: s["날"][k][x] for x in ("예상", "하루", "이레", "아래", "위")} for k in days[-2:]}, "잰 것": s["잰 것"], "채점": s["채점"]} if days else None
+    near = [k for k in days if "이레" in s["날"][k]]
+    return {"날": {k: {x: s["날"][k][x] for x in ("예상", "하루", "이레", "아래", "위")} for k in near[-2:]}, "며칠": [[k, *(s["날"][k][x] for x in ("하루", "아래", "위"))] for k in days],
+            "잰 것": s["잰 것"], "채점": s["채점"]} if near else None
 
 
 def year(root):

@@ -34,6 +34,14 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(list(cards.solar(s, date(2027, 1, 5))["날"]["2027-01-05"]), ["예상", "하루", "이레", "아래", "위"])
         self.assertIsNone(cards.solar(s, date(2027, 1, 6)))  # 지난 날의 예상은 내지 않는다
 
+    def test_solar_with_the_days_after(self):
+        """모레 뒤의 예상에는 「이레」가 없다. 이것 때문에 카드가 통째로 빠지던 것."""
+        near = {"예상": [1] * 24, "하루": 50, "이레": 45, "네 주": 44, "아래": 40, "위": 60}
+        far = {k: v for k, v in near.items() if k != "이레"}
+        got = cards.solar({"날": {"2027-01-05": near, "2027-01-06": far, "2027-01-07": far}, "잰 것": {}, "채점": []}, date(2027, 1, 5))
+        self.assertEqual(list(got["날"]), ["2027-01-05"])
+        self.assertEqual(got["며칠"], [[f"2027-01-0{n}", 50, 40, 60] for n in (5, 6, 7)])
+
     def test_coming_dust_drops_days_gone_by(self):
         s = {"날": {f"2027-01-0{n}": {"서울": [20, 10, 35, 5]} for n in (4, 5, 6)}, "빗나감": [3.8, 3.7], "만든 날": "2027-01-04"}
         self.assertEqual(list(cards.coming_dust(s, date(2027, 1, 5))["날"]), ["2027-01-05", "2027-01-06"])

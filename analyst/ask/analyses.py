@@ -161,6 +161,10 @@ def anomalies(data, a, b, **_):
         r = odd.sort_values("최대 |z|", ascending=False).iloc[0]
         f["가장 큰 이상 구간"] = {"시작": f"{r['시작']:%Y-%m-%d %H}시", "끝": f"{r['끝']:%Y-%m-%d %H}시",
                              "분류": r["분류"], "방향": r["방향"], "최대 z": float(r["최대 |z|"])}
+    ok = d.dropna(subset=["값", "기준선"])
+    if len(ok) >= .8 * len(d) and len(ok) >= 6 and not f["공휴일(정상) 시간"]:
+        f["평소보다(%)"] = round((ok["값"].mean() / ok["기준선"].mean() - 1) * 100, 1)
+        lines.append(f"- 평소(앞뒤 4주의 같은 요일, 같은 시각)보다 평균 {f['평소보다(%)']:+.1f}%")
     if a == b:  # 판정할 자료가 모자란 날에는 한 주 전 같은 시각과라도 견준다
         s = _slice(x, a, b).dropna()
         week = x.reindex(s.index - pd.Timedelta(days=7)).dropna()
@@ -497,6 +501,8 @@ def run(question, steps, data):
                     if len(now):
                         f["하루 평균보다(%)"] = round((now.mean() / s.mean() - 1) * 100, 1)
                         lines.append(f"- 하루 전체 평균보다 {f['하루 평균보다(%)']:+.1f}%")
+            if f and st["종류"] == "이상":
+                f["물은 말"] = question
             group = asked_group(question) if st["종류"] in ("요약", "가격") and not st["비교_시작"] else ""
             if f and group:
                 price_ = st["종류"] == "가격"
