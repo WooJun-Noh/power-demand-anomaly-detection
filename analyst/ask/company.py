@@ -228,6 +228,8 @@ def earn_one(q, f, name, today, front):
         if p and p[k][0] is not None:
             v, old = p[k]
             word, say = told(key, v)
+            if re.search(r"적자|손실", q) and v > 0 or re.search(r"흑자", q) and v < 0:
+                front += f"{this}년에는 {'적자' if v > 0 else '흑자'}가 아닙니다. "
             text = f"{n}의 {this}년 {span(p[0], end)} {word}은 {say}입니다. "
             if old is not None:
                 c = moved(v, old)
