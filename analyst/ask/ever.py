@@ -153,7 +153,8 @@ def waves(q, data, today):
     """「작년에 폭염 며칠이었어?」 「열대야 며칠 있었어?」. 지점마다 5~10월의 날수를 세어 평균한다. 해를 말하지 않으면 여름이 지난 가장 최근 해다."""
     from . import spots
     m = re.search(r"폭염|열대야", q)
-    if not m or not re.search(rf"{DAYS}|일수|얼마나|많았|있었|적\s*있", q) or re.search(rf"{AHEAD}|전기|전력|수요|가격|발전|제일|가장|지역|동네|어디|내년|내후년|[일을]까", q.replace("얼마나", "")) or not len(data.spots):
+    order = m and re.search(r"제일|가장|많은|많았|심한|심했", q) and re.search(r"도시|지역|어디|곳|(?<=[은던한])\s*데", q)
+    if not m or not order and not re.search(rf"{DAYS}|일수|얼마나|많았|있었|적\s*있", q) or re.search(rf"{AHEAD}|전기|전력|수요|가격|발전|동네|내년|내후년|[일을]까" + ("" if order else r"|제일|가장|지역|어디"), q.replace("얼마나", "")) or not len(data.spots):
         return None
     said, _ = spots.find(q, list(data.spots.index.get_level_values(1).unique()))
     if len(said) > 1 or re.search(r"\d\s*월", q):
@@ -180,10 +181,16 @@ def waves(q, data, today):
     top = now.sort_values(ascending=False)
     if len(now) > 1:
         text += f"기상청 지점 {len(now)}곳마다 세어 평균한 값이고, 가장 많았던 곳은 {spots.short(top.index[0])}({top.iloc[0]}일)입니다. "
+    if order and not said:
+        few = bool(re.search(r"적|덜", q))
+        rows = now.sort_values(ascending=few).head(12)
+        text = (f"{year}년 {'열대야가' if m[0] == '열대야' else '폭염이'} 가장 {'적었던' if few else '많았던'} 곳은 {spots.short(rows.index[0])}({rows.iloc[0]}일)입니다. 그다음은 {', '.join(f'{spots.short(k)}({v}일)' for k, v in rows.iloc[1:4].items())}입니다. "
+                f"기상청 지점 {len(now)}곳에서 {state} 날을 세었고, 평균은 {now.mean():.1f}일입니다. ") if not few or (now > 0).all() else (
+            f"{year}년에 {'열대야가' if m[0] == '열대야' else '폭염이'} 하루도 없었던 곳은 기상청 지점 {len(now)}곳 가운데 {int((now == 0).sum())}곳입니다. {', '.join(spots.short(k) for k in now[now == 0].index[:6])} 같은 곳입니다. ")
     text += f"{m[0]}의 기준에 맞춰 5월부터 10월까지 셌습니다. 매시 정각의 기온으로 세어 기상청이 발표하는 날수와는 조금 다를 수 있습니다."
     bars = [(f"{y_}년", round(float(v.mean()), 1)) for y_, v in ((year - 1, before), (year, now)) if v is not None]
     return {"됨": True, "답": text, "읽은 뜻": f"{year}년 {where} {m[0]} 날수", "메모": ["출처: 기상청 종관기상관측(ASOS)"], "줄": [],
-            "그래프": [{"꼴": "막대", "제목": f"{where} {m[0]} 날수", "단위": "일", "x": [b[0] for b in bars], "값": [{"이름": "날수", "y": [b[1] for b in bars]}]}],
+            "그래프": [{"꼴": "막대", "제목": f"{year}년 {m[0]} 날수", "단위": "일", "x": [spots.short(k) for k in rows.index], "값": [{"이름": "날수", "y": [int(v) for v in rows]}]} if order and not said else {"꼴": "막대", "제목": f"{where} {m[0]} 날수", "단위": "일", "x": [b[0] for b in bars], "값": [{"이름": "날수", "y": [b[1] for b in bars]}]}],
             "예시": ["작년에 서울 30도 넘은 날 며칠이야?", "작년에 제일 더웠던 날은?"]}
 
 
