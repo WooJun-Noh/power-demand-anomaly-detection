@@ -105,6 +105,19 @@ def dividend(items):
     return [int(items[0]["stlm_dt"][5:7]), [tidy(v, 2) for v in per], [tidy(v, 1) for v in whole], tidy(ratio, 1), [tidy(v, 2) for v in pref] if pref and any(pref) else None]
 
 
+def sane(p):
+    """회사가 잘못 적은 칸을 비운다. 한 주의 배당 칸에 총액을 적은 곳과, 총액의 단위를 틀린 곳(주식이 80억 주를 넘는 셈이 됨)이 있다."""
+    if not p:
+        return p
+    y, end, per, whole, *rest = p
+    per, whole = list(per), list(whole)
+    for i in range(3):
+        if per[i] and whole[i]:
+            shares = whole[i] * 1e8 / per[i]
+            per[i], whole[i] = (None if shares < 1000 else per[i]), (None if shares > 8e9 else whole[i])
+    return [y, end, per, whole, *rest]
+
+
 def account(items, fields):
     """회사 번호 → {칸: 값(억 원)}. 연결재무제표가 있으면 그것을, 없으면 회사 하나만의 것을 쓴다."""
     by = {}
@@ -190,7 +203,7 @@ def build(key, stocks, codes, old, today, get=http_get, workers=6, rest=.1, minu
     out = {}
     for n, c in named.items():
         a, p = annual.get(c), part.get(c)
-        out[n] = [c, pay.get(c),
+        out[n] = [c, sane(pay.get(c)),
                   [a.get("해", year), a["매출액"], a["영업이익"], a["당기순이익"], a["자본총계"], a["부채총계"]] if a else None,
                   [p[0], p[1]["매출액"], p[1]["영업이익"], p[1]["당기순이익"], p[1]["자본총계"], p[1]["부채총계"]] if p else None]
     return {"만든 때": now_kst().isoformat(timespec="minutes"), "출처": SOURCE, "해": year, "올해": this, "회사": out}, stop

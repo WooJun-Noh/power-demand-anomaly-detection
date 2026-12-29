@@ -84,6 +84,7 @@ class BuildTest(unittest.TestCase):
         items = [row("현금배당금총액(백만원)", "990,000", "136,700", "-"), row("(연결)현금배당성향(%)", "11.03", "3.8", "-"), row("주당 현금배당금(원)", "1,542", "213", "-", "보통주"), row("주당 현금배당금(원)", "-", "-", "-", "우선주")]
         self.assertEqual(dart.dividend(items), [12, [1542, 213, 0], [9900, 1367, 0], 11, None])
         self.assertIsNone(dart.dividend([]))
+        self.assertEqual(dart.sane([2025, 12, [1809965900, 17, 100], [18.1, 1493.7, 50], 5.9, None])[2:4], [[None, 17, 100], [18.1, None, 50]])  # 한 주의 칸에 총액을, 총액에 다른 단위를 적은 회사가 있다
 
     def test_account(self):
         row = lambda fs, sj, name, v, cur="KRW": {"corp_code": "1", "fs_div": fs, "sj_div": sj, "account_nm": name, "thstrm_amount": v, "frmtrm_amount": "", "currency": cur}  # noqa: E731

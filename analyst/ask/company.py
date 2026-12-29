@@ -84,9 +84,12 @@ class Firms:
         return [p[0], p[1], p[5] if pref else p[2], p[3], p[4]]
 
     def rate(self, name):
-        """지난해 배당을 지금 주가로 나눈 값(%). 그사이 주식 수가 크게 바뀌었으면 None."""
+        """배당을 지금 주가로 나눈 값(%). 그사이 주식 수가 크게 바뀌었으면(액면분할 등) None. 한 해 사이 조금 바뀐 회사는 배당 총액으로 셈한 주식 수가 지금과 비슷할 때만 쓴다."""
         p, x = self.pay(name), self.price.get(name)
-        return p[2][0] / x[1] * 100 if p and p[2][0] and x and x[5] is not None else None
+        if not p or not p[2][0] or not x:
+            return None
+        same = x[5] is not None or p[3][0] and .75 < p[3][0] / p[2][0] / (self.cap(name) / x[1]) < 1.25
+        return p[2][0] / x[1] * 100 if same else None
 
     def cap(self, name):
         """보통주와 우선주를 더한 시가총액(억 원)."""
@@ -109,7 +112,7 @@ def year_of(q, today, last):
 def pay_one(q, f, name, today, front):
     p, x = f.pay(name), f.price.get(name)
     if p is None:
-        return _no(f"{name}의 배당은 사업보고서에서 찾지 못했습니다. 최근에 상장했거나 아직 보고서를 내지 않은 회사일 수 있습니다.") | {"예시": ASKS[:3]}
+        return _no(f"{name}의 배당은 사업보고서에서 찾지 못했습니다. 펀드처럼 사업보고서를 내지 않는 종목이거나 최근에 상장한 회사일 수 있습니다.") | {"예시": ASKS[:3]}
     y, end, v, whole, ratio = p
     want = year_of(q, today, y)
     i = y - want if want is not None else 0
@@ -126,6 +129,8 @@ def pay_one(q, f, name, today, front):
     r = f.rate(name) if i == 0 else None
     if r is not None and x:
         text += f"{f.day} 종가({x[1]:,}원)로 나눈 배당수익률은 {r:.1f}%입니다. "
+    elif i == 0 and now and x:
+        text += "그사이 주식 수가 크게 바뀌어, 지금 주가로 나눈 비율은 계산하지 않았습니다. "
     if i < 2 and (old := v[i + 1]) is not None:
         if old and now:
             per_, all_ = now / old, whole[i] / whole[i + 1] if whole[i] and whole[i + 1] else None
@@ -144,7 +149,7 @@ def pay_one(q, f, name, today, front):
         front += "앞으로의 배당은 알 수 없어 지난 기록으로만 답합니다. "
     rows = [(f"{y - k}년", per(v[k]) if v[k] else "없음" if v[k] is not None else "-", won(whole[k]) if whole[k] else "-") for k in range(3)]
     bar = [(f"{y - k}년", v[k]) for k in (2, 1, 0) if v[k] is not None]
-    return out(front + text + "분기마다 나눠 준 것까지 모두 더한 값이고, 세금을 떼기 전입니다. 올해도 그만큼 준다는 뜻은 아닙니다.", f"{name} 배당", PRICED, _table(["해", "한 주에", "모두"], rows),
+    return out(front + text + ("분기마다 나눠 준 것까지 모두 더한 값이고, 세금을 떼기 전입니다. 앞으로도 그만큼 준다는 뜻은 아닙니다." if now else ""), f"{name} 배당", PRICED, _table(["해", "한 주에", "모두"], rows),
                [_bar(f"{name} 한 주의 배당", "원", bar)] if len(bar) > 1 and any(b[1] for b in bar) else [], [f"{name} 영업이익은?", *[a for a in ASKS if not a.startswith(name)][:2]])
 
 
@@ -182,9 +187,9 @@ def pay_rank(q, f, front):
         chart, last, cell = _bar("나눠 준 돈", "억 원", [(n, round(p[3][0])) for n, p, _ in v[:10]]), "모두", lambda g: won(g[1][3][0])
     else:
         v = sorted((g for g in rows if g[2]), key=lambda g: -g[2])
-        text = f"시가총액 {TOP_N}위 안에서 지난해 배당을 지금 주가로 나눈 값(배당수익률)이 가장 높은 회사는 {v[0][0]}입니다({v[0][2]:.1f}%). 그다음은 {', '.join(f'{n}({r:.1f}%)' for n, _, r in v[1:5])}입니다. "
+        text = f"시가총액 {TOP_N}위 안에서 {f.d['해']}년 배당을 지금 주가로 나눈 값(배당수익률)이 가장 높은 회사는 {v[0][0]}입니다({v[0][2]:.1f}%). 그다음은 {', '.join(f'{n}({r:.1f}%)' for n, _, r in v[1:5])}입니다. "
         once = [n for n, p, _ in v[:5] if p[2][1] is not None and p[2][0] > 2 * p[2][1]]
-        text += (f"{josa(', '.join(once), '은', '는')} 지난해에만 유난히 많이 준 것이라 올해는 크게 줄 수 있습니다. " if once else "") + "주가가 떨어져서 비율이 높아진 회사도 있습니다. "
+        text += (f"{josa(', '.join(once), '은', '는')} {f.d['해']}년에 한 해 전의 두 배 넘게 준 것이라, 늘 그만큼 준다고 볼 수 없습니다. " if once else "") + "주가가 떨어져서 비율이 높아진 회사도 있습니다. "
         chart, last, cell = _bar("배당수익률", "%", [(n, round(r, 1)) for n, _, r in v[:10]]), "배당수익률", lambda g: f"{g[2]:.1f}%"
     return out(front + text + NO_TIP, "배당 순위", PRICED, _table(["회사", last, "한 주에", "한 해 전"], [(g[0], cell(g), per(g[1][2][0]), per(g[1][2][1]) if g[1][2][1] else "없음") for g in v[:20]]), [chart], ASKS[:2])
 
@@ -231,7 +236,7 @@ def earn_one(q, f, name, today, front):
             word, say = told(key, a[k][0])
             text += f"{a[0]}년 한 해로는 {f'{word} {say}' if word != key or p[k][0] < 0 else say}입니다. " if text else f"{n}의 {a[0]}년 {word}은 {say}입니다. " + (f"{a[0] - 1}년에는 {won(a[k][1])}이었습니다. " if a[k][1] is not None else "")
     if not text:
-        return _no(f"{n}의 {key}은 보고서에 따로 적혀 있지 않습니다." + (" 은행과 보험, 증권 회사는 매출액을 적지 않습니다. 영업이익과 순이익은 답할 수 있습니다." if key == "매출" else "")) | {"예시": [f"{n} 영업이익은?", *ASKS[:2]]}
+        return _no(f"{n}의 {key}은 보고서에 따로 적혀 있지 않습니다." + (" 은행과 보험, 증권 회사는 매출액을 적지 않습니다. 영업이익과 순이익은 답할 수 있습니다." if key == "매출" else " 달러처럼 원이 아닌 돈으로 적는 회사일 수 있습니다.")) | {"예시": [f"{n} 영업이익은?", *ASKS[:2]]}
     if a and key == "영업이익" and a[1][0] and a[2][0] and y is None:
         text += f"100원어치를 팔아 {a[2][0] / a[1][0] * 100:.1f}원을 남긴 셈입니다({a[0]}년). " if a[2][0] > 0 else ""
     if re.search(AHEAD, q):
@@ -374,6 +379,8 @@ def reply(q, data, today):
     if not names and not ranked:
         if kind == "배당" and re.search(r"코스피|코스닥", q):
             return _no("코스피나 코스닥 전체의 배당수익률은 자료에 없습니다. 회사마다의 배당은 답할 수 있습니다.") | {"예시": ASKS[:3]}
+        if re.search(r"추천|유망|사야|살까|사면", q):
+            return _no("어느 회사를 사면 좋을지는 말하지 않습니다. 지난 기록에서 배당수익률이 높은 회사나, 회사마다의 배당과 실적은 답할 수 있습니다.") | {"예시": [ASKS[2], *ASKS[:2]]}
         if re.search(BIG, q) or kind == "배당" or re.search(r"회사|기업|종목|상장사", q):
             return _no(WAIT) if not stocks else _no("어느 회사인지 상장된 이름을 그대로 적어 주세요. 최근 세 해의 배당과 매출, 영업이익, 순이익을 답할 수 있습니다.") | {"예시": ASKS[:3]}
         return None
