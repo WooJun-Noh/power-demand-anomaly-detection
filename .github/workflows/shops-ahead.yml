@@ -1,0 +1,66 @@
+# 가게가 앞으로 닫을 확률을 한 달에 한 번 남기고, 석 달 뒤 실제로 닫았는지로 채점한다(part6_ahead/shops.py).
+# 결과는 비공개 저장소(STORE)의 ahead 브랜치에만 쌓는다. 이 실행의 기록은 누구나 보므로 가게 수만 찍는다.
+# 지난 예측이 채점의 근거라 기록을 이어 쌓는다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
+
+name: shops-ahead
+
+on:
+  workflow_run:
+    workflows: [licenses]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shops-ahead
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STORE: ${{ github.repository_owner }}/business-data
+      STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+    steps:
+      - name: 비공개 여부 확인
+        run: |
+          if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ]; then
+            echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1
+          fi
+
+      - name: ahead 브랜치를 열고 이번 달 것이 있는지 보기
+        id: month
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir out && cd out && git init -q -b ahead
+          git remote add origin "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
+          # 브랜치가 없는 것과 못 받은 것을 가른다
+          heads=$(git ls-remote --heads origin)
+          if grep -q 'refs/heads/ahead$' <<< "$heads"; then git fetch -q origin ahead && git reset -q --hard FETCH_HEAD; fi
+          if ls pred/"$(TZ=Asia/Seoul date -d '2 days ago' +%Y-%m)"-*.csv.gz >/dev/null 2>&1; then echo "done=true" >> "$GITHUB_OUTPUT"; echo "이번 달 것은 이미 있음"; fi
+
+      - uses: actions/checkout@v4
+        if: steps.month.outputs.done != 'true'
+        with: { path: code }
+
+      - uses: actions/setup-python@v5
+        if: steps.month.outputs.done != 'true'
+        with: { python-version: "3.12" }
+
+      - name: 배우고 예측하고 채점하기
+        if: steps.month.outputs.done != 'true'
+        run: |
+          pip install -q pandas numpy lightgbm
+          git clone -q --depth 1 --branch licenses "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" in
+          cd code && python -W ignore -m part6_ahead.shops --licenses ../in --out ../out
+
+      - name: 올리기
+        if: steps.month.outputs.done != 'true'
+        run: |
+          cd out && git add -A
+          git commit -qm "ahead: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          git push -q origin ahead
