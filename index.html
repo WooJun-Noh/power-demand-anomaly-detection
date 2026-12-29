@@ -85,6 +85,38 @@
     .go::after { transition: translate .2s; }
     .sky .halo.ping { animation: ping .9s ease-out 2; }
   }
+  /* 컴퓨터 화면: 왼쪽에 글, 오른쪽에 고른 분야의 그림(site/stage.js). 좁은 화면은 그림을 받지도 않는다 */
+  .stage { display: none; }
+  @media (min-width: 1100px) {
+    body:not(.solo) { display: grid; grid-template-columns: clamp(540px, 45vw, 780px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; --wide: 100%; }
+    body:not(.solo) > :is(.brand, .top, main) { grid-column: 1; min-width: 0; }
+    body:not(.solo) > main { width: 100%; }
+    body:not(.solo) :is(main, .top > div, .brand > div) { padding-inline: clamp(28px, 3vw, 52px); }
+    body:not(.solo) > .stage { display: flex; flex-direction: column; grid-column: 2; grid-row: 1 / 4; position: sticky; top: 0; height: 100vh; min-height: 560px; padding: 22px clamp(24px, 2.4vw, 44px) 18px; background: #0b1437; color: #eceefa; }
+  }
+  .stage h2 { font-size: clamp(1.5rem, 2vw, 2.1rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.25; margin: 0 0 6px; }
+  .stage p { margin: 0; }
+  .s-say { font-size: 1.0625rem; line-height: 1.55; min-height: 3.1em; max-width: 40em; color: #d3d8ee; font-variant-numeric: tabular-nums; }
+  .s-swap { display: flex; gap: 6px; } .s-swap:empty { display: none; }
+  .s-swap button { font: inherit; font-size: var(--note); color: #d3d8ee; background: none; border: 1px solid #55618f; border-radius: 22px; padding: 0 14px; min-height: 44px; cursor: pointer; }
+  .s-swap button[aria-pressed="true"] { background: #ffd23f; border-color: #ffd23f; color: #12152a; font-weight: 700; }
+  .s-plot { position: relative; flex: 1; min-height: 0; margin: 4px 0 8px; }
+  .s-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage .tip { background: #fff; border: 0; color: #12152a; line-height: 1.5; }
+  .stage .tip b { font-size: 1rem; } .stage .tip span { color: #50556f; } .stage .tip i { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .s-time { display: grid; grid-template-columns: 44px 11.5em 1fr; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .s-play { width: 44px; height: 44px; border: 0; border-radius: 50%; background: #ffd23f; padding: 0; cursor: pointer; }
+  .s-play svg { width: 20px; display: block; margin: auto; fill: #12152a; }
+  .s-when { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .s-time input { appearance: none; width: 100%; height: 44px; margin: 0; background: linear-gradient(90deg, #ffd23f var(--at, 0%), #3b4778 0) center / 100% 4px no-repeat; cursor: pointer; }
+  .s-time input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #ffd23f; border: 3px solid #0b1437; }
+  .s-time input::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: #ffd23f; border: 3px solid #0b1437; }
+  .s-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: var(--small); color: #d3d8ee; min-height: 24px; }
+  .s-legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .s-legend .band { gap: 10px; } .s-legend .band i { order: 1; width: 150px; height: 8px; border-radius: 4px; } .s-legend em { font-style: normal; } .s-legend em + em { order: 2; }
+  .s-note { font-size: var(--small); line-height: 1.5; color: #aeb4cf; min-height: 3em; margin-top: 6px !important; max-width: 60em; }
+  .stage.empty > :not(.s-say) { visibility: hidden; }
+  .stage :focus-visible { outline-color: #ffd23f; }
   @keyframes ping { from { opacity: .7; transform: scale(.4); } to { opacity: 0; transform: scale(2.2); } }
 </style>
 </head>
@@ -116,6 +148,15 @@
 
   <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보와 주식시세정보(한국거래소), 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국환경공단 에어코리아 미세먼지, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 국립환경과학원 대기질, 국가데이터처 인구동향, 국립중앙의료원 응급의료기관 정보, 경찰청 범죄 통계, 한국대학교육협의회 대학알리미, 국토교통부 지적기본통계. 전력수요와 도매가격, 아파트값, 태어날 아기 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
 </main>
+<aside class="stage empty" id="stage" aria-label="고른 분야의 그림">
+  <h2></h2>
+  <p class="s-say"></p>
+  <div class="s-swap" role="group" aria-label="볼 곳"></div>
+  <div class="s-plot"><canvas role="img"></canvas><div class="tip" hidden></div></div>
+  <div class="s-time"><button class="s-play" type="button"></button><span class="s-when"></span><input type="range" min="0" value="0" aria-label="시각"></div>
+  <div class="s-legend"></div>
+  <p class="s-note"></p>
+</aside>
 <script src="site/motion.js"></script>
 <script src="site/answer.js"></script>
 <script>
@@ -166,12 +207,22 @@ function asks(topic) {
   four();
   Motion.enter(all.filter(d => !d.hidden), side);
   Ask.prune(all).then(four);
+  scene(topic);
   if (topic === "지금") renew();
   else if (got) cards(topic);
   all.forEach(d => d.addEventListener("toggle", () => {
     if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine, Ask.ASKS[topic]); }
   }));
 }
+/* 컴퓨터 화면의 그림. 넓은 화면이 되었을 때 한 번만 받아 온다 */
+const WIDE = matchMedia("(min-width: 1100px)");
+let seen = null;
+function scene(topic, where) {
+  if (!WIDE.matches) return;
+  if (!seen) seen = new Promise(ok => { const s = document.createElement("script"); s.src = "site/stage.js"; s.onload = () => ok(Stage); s.onerror = () => document.body.classList.add("solo"); document.body.append(s); });
+  seen.then(s => s.show(topic, where));
+}
+WIDE.addEventListener("change", () => tab() && scene(tab().textContent));
 /* 직접 적은 질문. 새 답을 맨 위에 둔다 */
 function mine(q) {
   q = q.trim();
@@ -361,6 +412,7 @@ function homeCards(h, rent, ahead) {
       for (const b of pick.children) b.setAttribute("aria-pressed", String(b === e.target));
       while (pick.nextElementSibling) pick.nextElementSibling.remove();
       homeOf(all[homeAt], rent, ahead);
+      scene("집값", homeAt);
       $("status").textContent = NOW.집값(got)[1];
       side = 0;
       Motion.enter([...$("cards").children].slice([...$("cards").children].indexOf(pick) + 1));
