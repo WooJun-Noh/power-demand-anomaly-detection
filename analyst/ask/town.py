@@ -77,7 +77,7 @@ TAIL = re.compile(rf"(?:{PART}|쪽|지역|근처|주변|주민|사람|전체|중
 AND = re.compile(r"(?:이랑|랑|하고|와|과|이나|보다|,|·|vs|VS)$")
 MANY = r"많|최대|최고|높|1위|일등|큰"
 FEW = r"적은|적어|적을|적게|최소|최저|낮|작은"
-GREW = r"늘었|늘고|늘어|늘은|증가|불어"
+GREW = r"늘었|늘고|늘어|늘은|(?<![가-힣])는(?=\s*(?:도시|곳|데|동네|지역|시|군|구|동|읍|면)(?![가-힣]))|증가|불어"
 FAST = r"빨리|빠르게|빠른|가파르|비율|감소율|증가율|비해"
 SHRANK = r"줄었|줄고|줄어|줄은|(?<![가-힣])준(?=\s*(?:도시|곳|데|동네|지역|시|군|구|동|읍|면))|감소|빠졌|빠진|떠난"
 KEPT = r"(?<![가-힣])안\s*(줄|늘)(?:어든|어난|은|었\S*|어들\S*|어나\S*|고)?|(줄|늘)(?:어들|어나)?지\s*(?:는|도)?\s*(?:않|안)\S*"  # 「인구 줄지 않은 군」
@@ -635,6 +635,8 @@ def _plain(question, town):
     front = lead([w for w in left if not (ahead and re.search(AHEAD, w))])
     if ahead:
         front += "앞으로 어떻게 바뀔지는 이 자료로 알 수 없어 지금 수로 답합니다. "
+    if whats and re.search(r"(?<![가-힣])왜|이유|원인|까닭", q):
+        front += "왜 그런지는 이 자료로 알 수 없어 지금 수와 1년 사이의 변화로 답합니다. "
     if whats and whats[0][0] != "인구" and re.search(CHANGE, q):
         front += f"{_ga('가게' if whats[0][0] == '가게' else '일자리')} 늘었는지 줄었는지는 이 자료로 알 수 없어 지금 수만 답합니다. "
     elif whats and whats[0][0] == "인구" and whats[0][1] != "인구" and re.search(rf"{GREW}|{SHRANK}", q):
