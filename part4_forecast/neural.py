@@ -49,8 +49,8 @@ def prepare(t: pd.DataFrame, degrees: bool = False) -> pd.DataFrame:
     return x.drop(columns=["요일", "휴일 종류"])
 
 
-def fit_predict(train_rows: pd.DataFrame, rows: pd.DataFrame, degrees: bool = False) -> pd.Series:
-    """신경망 다섯의 평균 예측."""
+def fit_predict(train_rows: pd.DataFrame, rows: pd.DataFrame, degrees: bool = False, turn: int = 0) -> pd.Series:
+    """신경망 다섯의 평균 예측. turn을 바꾸면 시작 값이 다른 다섯이 된다."""
     known, new = prepare(train_rows, degrees), prepare(rows, degrees)
     scale = StandardScaler().fit(known)
     # 학습 때 못 본 크기의 값이 들어와도 예측이 튀지 않게 끝을 자른다
@@ -58,7 +58,7 @@ def fit_predict(train_rows: pd.DataFrame, rows: pd.DataFrame, degrees: bool = Fa
     y = train_rows["수요"] / train_rows[UNIT]
     target = ((y - y.mean()) / y.std()).to_numpy("float32")
     out = []
-    for seed in range(SEEDS):
+    for seed in range(SEEDS * turn, SEEDS * (turn + 1)):
         m = MLPRegressor(hidden_layer_sizes=(128, 64), alpha=0.1, batch_size=256, max_iter=40, n_iter_no_change=40,
                          random_state=seed)
         # 행렬이 작아 계산을 여러 갈래로 나누면 오히려 몇 배 느려진다

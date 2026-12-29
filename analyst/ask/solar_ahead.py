@@ -1,6 +1,6 @@
 """「내일 태양광 많이 나올까?」 「태양광 예측 잘 맞아?」에 답한다.
 
-예상은 part4_forecast/solar.py가 날마다 밤 10시 뒤에 내는 ask/solar.json의 것이고, 물을 때 받는다(live.Missing). 내일까지만 있다.
+예상은 part4_forecast/solar.py가 날마다 밤 10시 뒤에 내는 ask/solar.json의 것이고, 물을 때 받는다(live.Missing). 가장 최근 밤에 만든 것에서 엿새 뒤까지 있다.
 지난 발전량은 fuel.py가 답하므로, 앞날이나 예측을 묻는 말이 아니면 None을 돌려준다.
 """
 
@@ -13,9 +13,11 @@ OTHER = r"주가|주식|종목|설치|수익|요금|보조금|패널|가격|도�
 WILL = r"예상|예측|전망|까(?:요)?(?=$|[\s?.!])|나올|나와|될|만들\s*수|얼마나\s*(?:돼|되)|어때|어떨"
 TODAY = r"예상|예측|전망|(?:나올|될|할|많을|적을|낼|만들|생산할|발전할)까|나올|될"
 FAR = r"모레|글피|다음|내주|내달|내년|주말|이번\s*주|올해|앞으로|(?:사흘|나흘|닷새|엿새|이레|열흘|\d+\s*(?:일|주|달|개월|년))\s*(?:뒤|후)|[월화수목금토일]요일"
+NAMED = {"내일모레": 2, "모레": 2, "글피": 3, "사흘": 3, "나흘": 4, "닷새": 5, "엿새": 6}
+WEEK = "월화수목금토일"
 RIGHT = r"잘\s*맞|맞[아았히혀춰췄]|정확|틀[려렸리]|빗나|오차|믿을|성적|점수"
 CREDIT = "출처: 한국전력거래소(발전량), 미국 해양대기청과 유럽중기예보센터(ECMWF, CC BY 4.0)의 예보"
-ASKS = ["내일 태양광 많이 나올까?", "태양광 예측 잘 맞아?", "태양광 해마다 늘고 있어?"]
+ASKS = ["내일 태양광 많이 나올까?", "이번 주 태양광 예상", "태양광 예측 잘 맞아?", "태양광 해마다 늘고 있어?"]
 
 
 def _out(text, read, lines=(), charts=()):
@@ -32,18 +34,61 @@ def _how(w):
             f"최근 이레 평균으로 짐작하면 {w['이레 빗나감']:.0f}% 빗나갑니다.")
 
 
+def _r(v):
+    return round(v, -2)
+
+
+def _than(d):
+    """요즘 평균과 견준 말. 며칠 뒤 것은 네 주 평균과 견준다."""
+    name, base = ("최근 네 주", d["네 주"]) if "네 주" in d else ("최근 이레", d["이레"])
+    pct = (d["하루"] / base - 1) * 100 if base else 0
+    return f"{name} 평균({_r(base):,}MWh)" + ("과 비슷합니다" if abs(pct) < 5 else f"보다 {abs(pct):.0f}% {'많습니다' if pct > 0 else '적습니다'}")
+
+
+def _made(d):
+    return f"- {d['만든 시각'][:16]}에 햇빛 예보 {d['예보 수']}개를 섞어 AI가 만든 예상입니다."
+
+
+ONLY = "- 전력시장에 들어온 태양광만 셉니다. 집이나 공장에서 바로 쓰는 것은 들어 있지 않습니다."
+
+
 def _day(s, day, name, front=""):
     d = s["날"][f"{day}"]
     top = max(range(24), key=d["예상"].__getitem__)
-    r = lambda v: round(v, -2)  # noqa: E731
-    pct = (d["하루"] / d["이레"] - 1) * 100 if d["이레"] else 0
-    than = f"최근 이레 평균({r(d['이레']):,}MWh)" + ("과 비슷합니다" if abs(pct) < 5 else f"보다 {abs(pct):.0f}% {'많습니다' if pct > 0 else '적습니다'}")
-    text = (f"{front}{name}({day.month}월 {day.day}일) 태양광은 하루 {r(d['하루']):,}MWh쯤 나올 것으로 예상합니다. {than}. "
-            f"{top}시에서 {top + 1}시 사이에 평균 {round(d['예상'][top], -1):,}MW로 가장 많습니다. 열에 아홉은 {r(d['아래']):,}~{r(d['위']):,}MWh 안에 듭니다.")
-    lines = ["- 전력시장에 들어온 태양광만 셉니다. 집이나 공장에서 바로 쓰는 것은 들어 있지 않습니다.", f"- {_how(s['잰 것'])}",
-             f"- {d['만든 시각'][:16]}에 햇빛 예보 {d['예보 수']}개를 섞어 AI가 만든 예상입니다."]
+    text = (f"{front}{name}({day.month}월 {day.day}일) 태양광은 하루 {_r(d['하루']):,}MWh쯤 나올 것으로 예상합니다. {_than(d)}. "
+            f"{top}시에서 {top + 1}시 사이에 평균 {round(d['예상'][top], -1):,}MW로 가장 많습니다. 열에 아홉은 " + (f"{_r(d['아래']):,}~{_r(d['위']):,}MWh 안에 듭니다." if d["아래"] >= 500 else f"{_r(d['위']):,}MWh를 넘지 않습니다."))
+    how = f"미리 이만큼 앞서 낸 예상은 하루 발전량이 평균 {d['빗나감']:.0f}% 빗나갔습니다." if "빗나감" in d else _how(s["잰 것"])
     chart = {"꼴": "막대", "제목": f"{name} 태양광 예상", "단위": "MW", "x": [f"{h}시" for h in range(5, 21)], "값": [{"이름": "예상", "y": d["예상"][5:21]}]}
-    return _out(text, f"{day} 태양광 발전량 예상", lines, [chart])
+    return _out(text, f"{day} 태양광 발전량 예상", [ONLY, f"- {how}", _made(d)], [chart])
+
+
+def _days(s, days, front=""):
+    """여러 날을 나란히."""
+    got = {d: s["날"][f"{d}"] for d in days}
+    label = lambda d: f"{d.month}월 {d.day}일({WEEK[d.weekday()]})"  # noqa: E731
+    most, least = (f(got, key=lambda d: got[d]["하루"]) for f in (max, min))
+    text = (f"{front}{label(days[0])}부터 {label(days[-1])}까지 태양광은 {label(most)}에 하루 {_r(got[most]['하루']):,}MWh쯤으로 가장 많고, "
+            f"{label(least)}에 {_r(got[least]['하루']):,}MWh쯤으로 가장 적을 것으로 예상합니다. 뒤로 갈수록 더 빗나갑니다.")
+    lines = ["| 날 | 하루 예상(MWh) | 열에 아홉이 드는 범위 |", "| --- | --- | --- |"] + [f"| {label(d)} | {_r(v['하루']):,} | {_r(v['아래']):,}~{_r(v['위']):,} |" for d, v in got.items()]
+    chart = {"꼴": "막대", "제목": "하루 태양광 예상", "단위": "MWh", "x": [f"{d.month}/{d.day}" for d in got], "값": [{"이름": "예상", "y": [_r(v["하루"]) for v in got.values()]}]}
+    return _out(text, f"{days[0]}~{days[-1]} 태양광 발전량 예상", [*lines, "", ONLY, _made(got[days[-1]])], [chart])
+
+
+def _when(q, today):
+    """질문이 말한 날들. 여러 날이면 목록, 하루면 (날, 부르는 말), 엿새보다 멀면 None."""
+    if m := re.search(r"내일\s*모레|모레|글피|(?:사흘|나흘|닷새|엿새)(?=\s*(?:뒤|후))", q):
+        name = m[0].replace(" ", "")
+        return today + timedelta(days=NAMED[name]), "모레" if NAMED[name] == 2 else name if name == "글피" else f"{name} 뒤"
+    if m := re.search(r"(\d+)\s*일\s*(?:뒤|후)", q):
+        return (today + timedelta(days=int(m[1])), f"{m[1]}일 뒤") if 0 < int(m[1]) <= 6 else None
+    if re.search(r"다음|내주|내달|내년|올해|달|개월|년|열흘|이레", q):
+        return None
+    if m := re.search(r"([월화수목금토일])요일", q):
+        return today + timedelta(days=(WEEK.index(m[1]) - today.weekday()) % 7), f"{m[0]}"
+    if "주말" in q:
+        first = today + timedelta(days=(5 - today.weekday()) % 7 if today.weekday() < 6 else 0)
+        return [first, first + timedelta(days=1)] if first.weekday() == 5 else [first]
+    return [today + timedelta(days=k) for k in range(0 if "오늘" in q else 1, 7)]
 
 
 def _right(s):
@@ -73,9 +118,19 @@ def reply(question, data, today):
     if right:
         return _right(s)
     next_day, have = today + timedelta(days=1), s["날"]
-    if now and not tomorrow:
-        return _day(s, today, "오늘") if f"{today}" in have else _no("오늘 태양광 예상은 만들어지지 않았습니다. 예상은 날마다 밤 10시가 지나면 다음 날 것이 나옵니다.")
-    front = "태양광은 내일까지만 예상합니다. " if far and not tomorrow else ""
+    if now and not tomorrow and not far:
+        return _day(s, today, "오늘") if f"{today}" in have else _no("오늘 태양광 예상은 만들어지지 않았습니다. 예상은 날마다 밤 10시가 지나면 다음 날 것부터 나옵니다.")
+    front = ""
+    if far and not re.search(r"내일(?!\s*모레)", q):
+        when = _when(q, today)
+        if when is None:
+            front, when = "태양광은 엿새 뒤까지만 예상합니다. ", [today + timedelta(days=k) for k in range(1, 7)]
+        if isinstance(when, tuple) and f"{when[0]}" in have:
+            return _day(s, *when)
+        days = [d for d in when if f"{d}" in have] if isinstance(when, list) else []
+        if len(days) > 1:
+            return _days(s, days, front)
+        front = front or "말씀하신 날의 태양광 예상은 아직 없습니다. "
     if f"{next_day}" in have:
         return _day(s, next_day, "내일", front)
     wait = front + "내일 태양광 예상은 오늘 밤 10시가 지나면 나옵니다. "
