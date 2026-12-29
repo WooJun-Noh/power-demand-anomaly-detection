@@ -141,9 +141,12 @@ def load_fit():
 
 
 def latest(root):
-    """가장 최근에 받은 (날짜, 지점) × COLUMNS. 없으면 빈 표."""
+    """가장 최근에 받은 (날짜, 지점) × COLUMNS. 없으면 빈 표. 같은 날 낸 눈이 쌓일 확률(snow_ahead.py)이 있으면 「쌓임」 칸으로 붙인다."""
     files = sorted((Path(root) / "forecast" / "sky").glob("20*.csv"))
-    return pd.read_csv(files[-1], index_col=["날짜", "지점"], parse_dates=["날짜"]) if files else pd.DataFrame()
+    if not files:
+        return pd.DataFrame()
+    t, snow = pd.read_csv(files[-1], index_col=["날짜", "지점"], parse_dates=["날짜"]), Path(root) / "forecast" / "snow" / files[-1].name
+    return t.join(pd.read_csv(snow, index_col=["날짜", "지점"], parse_dates=["날짜"])["쌓임"]) if snow.exists() else t
 
 
 # ---------- 고칠 값 구하기 ----------
