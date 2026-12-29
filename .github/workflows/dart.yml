@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      PYTHONUNBUFFERED: "1"
       DART_KEY: ${{ secrets.DART_KEY }}
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       MINUTES: ${{ inputs.minutes || '40' }}
