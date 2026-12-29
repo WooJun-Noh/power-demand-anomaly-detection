@@ -388,7 +388,7 @@ power-demand-anomaly-detection/
 │                              #   price.py · price_live.py(내일 전력가격 예측 · 매일 채점),
 │                              #   holiday_hints.py(공휴일 힌트), neural.py(신경망), sun_hints.py(세 시간마다의 햇빛 · 습도 힌트, 매일 쓰는 방법), peak_tomorrow.py(건물의 내일 최대), error_range.py(빗나갈 범위),
 │                              #   compare_anomaly.py(이상탐지 방법 네 가지 비교)
-├── part6_ahead/               # 전기와 날씨 밖의 예측: homes.py(석 달 뒤 아파트값, 한 달에 한 번 예측 · 채점)
+├── part6_ahead/               # 전기와 날씨 밖의 예측: homes.py(석 달 뒤 아파트값, 한 달에 한 번 예측 · 채점) · shops.py(가게가 닫을 확률, 결과는 비공개)
 ├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
 ├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html), 질문 화면(ask.html · answer.js · worker.js)
 ├── tests/                     # analyst 시험(가짜 응답 · 가짜 자료). python -m pytest
