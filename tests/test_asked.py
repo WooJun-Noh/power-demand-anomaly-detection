@@ -1246,6 +1246,56 @@ class NightAskedTest(unittest.TestCase):
         for q in ("부평시장 근처 병원 몇개야", "부평시장역 병원 많아?"):
             self.assertEqual(landmark.NAME.search(q)[1], "부평시장", q)
 
+    def test_either_or(self):
+        """「A 아니면 B」는 둘을 비교하는 말로 고쳐 읽는다."""
+        for q, want in (("2월에 전기 많이 써 아니면 8월에 많이 써", "2월이랑 8월 중에 어느 게 전기 많이 써"), ("서울이 추워 아니면 인천이 추워?", "서울이랑 인천 중에 어느 게 추워"),
+                        ("부평 아니면 계양 어디가 싸", "부평이랑 계양 어디가 싸"), ("내일 우산 필요해 아니면 필요없어", "내일 우산 필요해"), ("내일 비 와?", "내일 비 와?")):
+            self.assertEqual(words.either(q), want)
+        for q, want in (("치킨집 할건데 사람 많은데", "치킨집 차리려는데 사람 많은데"), ("카페 차릴 건데 어디가 좋아", "카페 차리려는데 어디가 좋아"), ("이사할 건데 부평 전세", "이사할 건데 부평 전세")):
+            self.assertEqual(words.typo(q), want)
+
+    def test_bare_winter_is_a_whole_one(self):
+        """해를 말하지 않은 「겨울」은 며칠 안 지난 올겨울이 아니라 다 지난 겨울로 답한다."""
+        s = pd.Series(1.0, pd.date_range("2025-01-01", "2026-12-29", freq="h"))
+        for today, want in ((date(2026, 12, 29), "2025년 겨울"), (date(2027, 1, 20), "2025년 겨울")):
+            self.assertIn(want, words.plain("여름이랑 겨울 중 언제 전기 더 써?", today, s, s))
+        self.assertNotIn("2025년 겨울", words.plain("올겨울 전기 얼마나 썼어", date(2026, 12, 29), s, s))
+        self.assertNotIn("년 겨울", words.plain("겨울에 전기 얼마나 써", date(2026, 7, 1), s, s))
+
+    def test_same_time_last_year(self):
+        """「이번 달 … 작년 이맘때보다」를 지난해의 이레하고만 비교하지 않는다."""
+        s = pd.Series(1.0, pd.date_range("2025-01-01", "2026-12-29", freq="h"))
+        say = lambda q: words.plain(q, date(2026, 12, 29), s, s)  # noqa: E731
+        for q in ("이번달 전기 {}보다 많이 쓰나", "올해 도매가격 {}보다 비싸", "최근 전기 {}보다 많이 써", "이번 주 전기 {}보다 많이 썼어"):
+            self.assertEqual(say(q.format("작년 이맘때")), say(q.format("작년")), q)
+        self.assertIn("2025-12-23 ~ 2025-12-29", say("작년 이맘때 전기 얼마나 썼어"))
+
+    def test_day_of_most_power(self):
+        a = self.answer("전기 제일 많이 쓴 날 온도는 몇도였어")
+        self.assertRegex(a["한줄"], r"전기를 가장 많이 쓴 날은 .+이고, 이날 전국 평균기온은 -?[\d.]+°C였습니다")
+
+    def test_no_shop(self):
+        """「카페 없는 동네」는 가게가 몇 곳 있는지가 아니라, 한 곳도 없는 동네를 답한다."""
+        t = Places()
+        self.assertIn("전국에 카페가 한 곳도 없는 동네는 없습니다. ", town.reply("카페 없는 동네", t)["답"])
+        t.t.loc[t.t.index[1], "비알코올"] = 0.0
+        self.assertIn("전국에서 카페가 한 곳도 없는 동네는 읍, 면, 동 3곳 가운데 1곳입니다.", town.reply("카페 없는 동네", t)["답"])
+
+    def test_younger(self):
+        """「어디가 더 젊어」는 사람 수가 아니라 비율로 답하고, 두 비율이 엇갈리면 잘라 말하지 않는다."""
+        t = Places()
+        n = t.t.index
+        t.t["인구"] = 1000.0
+        for i, (young, old) in enumerate(((300, 200), (200, 300), (400, 300))):
+            t.t.loc[n[i], town.AGES] = 0.0
+            t.t.loc[n[i], ["20대", "60대"]] = [float(young), float(old)]
+        say = lambda q: town.reply(q, t)["답"]  # noqa: E731
+        self.assertTrue(say("수원이랑 전주 어디가 더 젊어").startswith("경기 수원시가 더 젊습니다. 60세 이상의 비율은 경기 수원시 20.0%, 전북 전주시 30.0%"))
+        self.assertIn("전북 전주시의 나이가 더 많은 편입니다", say("수원이랑 전주 어디가 나이 많아"))
+        self.assertIn("잘라 말하기 어렵습니다", say("수원이랑 천안 중에 어디가 더 젊어"))
+        self.assertIn("20~30대 비율이 가장 높은 시군구는 충남 천안시(40.0%)", say("가장 젊은 시군구"))
+        self.assertIn("60세 이상 비율이 가장 높은", say("어디가 제일 나이 많은 도시"))
+
 
 def Places():
     """시군구 셋만 있는 동네 자료."""

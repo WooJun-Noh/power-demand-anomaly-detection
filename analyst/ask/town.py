@@ -42,7 +42,7 @@ KINDS = [  # (질문의 말, 부르는 이름, 자료의 업종, 덧붙일 말)
     (r"음식점|식당|맛집|밥집", "음식점", ["음식"], "카페와 술집도 들어 있습니다."), (r"소매점", "소매점", ["소매"], ""),
 ]
 POP = r"사람(?:이|은|도|들이|들은)?\s*(?:(?:많이|계속|점점|자꾸|더|좀)\s*)*(?:늘(?=[어었고])|줄(?=[어었고])|빠지|빠져|빠졌|떠나|떠났)|인구|인구수|주민|거주자|(?:몇\s*명|사람)\S*\s*(?:이나|정도|쯤)?\s*(?:[가-힣]*\s*){0,3}(?:살|거주|있|많|적|돼|되)|(?:살|거주)\S*\s*(?:사람|주민)|(?:주민|사람|인원)\s*수|많이\s*(?:사는|살아)|적게\s*(?:사는|살아)"
-WHO = [(r"늙은|노인|어르신|고령\w*|노년\w*|할머니|할아버지|6[05]\s*[세살대]\s*이상", "60세 이상", AGES[6:]), (r"청년\w*|젊은\s*(?:사람|층|이)\w*|젊은이|젊은(?=\s*(?:동네|곳|도시|구|시|동|지역))", "20~30대", AGES[2:4]),
+WHO = [(r"늙은|노인|어르신|고령\w*|노년\w*|할머니|할아버지|6[05]\s*[세살대]\s*이상", "60세 이상", AGES[6:]), (r"청년\w*|젊은\s*(?:사람|층|이)\w*|젊은이|젊은(?=\s*(?:동네|곳|도시|구|시|동|지역|군|데|시군구|시도))|(?<![가-힣])젊(?:어|나|냐|니|지|습)\S*(?=\s*[?.!]*$)", "20~30대", AGES[2:4]), (r"(?<![가-힣])늙었\S*", "60세 이상", AGES[6:]),
        (r"청소년|학생|중고생", "10대", AGES[1:2]), (r"어린이|아이들?|아기|애들|유아|영유아|10\s*[세살]\s*미만", "10세 미만", AGES[:1]), (r"중장년\w*|중년\w*", "40~50대", AGES[4:6])]
 JOB = r"일자리|일하(?:는|고)|직장인|직장(?!\s*(?:까지|근처))|근로자|노동자|회사원|취업자|일하는\s*(?:사람|곳)|고용"
 SHOP = r"가게|상점|점포|매장|상가|업소|상권"
@@ -401,7 +401,7 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     only = unit == "시군구" and (m := re.search(r"(?:어느|무슨|어떤|[은는난든준])\s*([구군])(?=[가는은이의를에\s?.!]|$)", q)) and not re.search(r"시군구|구나\s*군|군이나\s*구", q) and m[1]
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
     pace = grew and re.search(FAST, q)  # 빨리 주는 곳은 줄어든 사람 수가 아니라 인구에 비해 줄어든 비율로
-    ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구)|늙은", q)
+    ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구|시|동|지역|군|데|시군구|시도)|(?<![가-힣])젊[어나냐니지습]|늙", q)
     vals = {}
     all_ = groups(town, rows, unit)
     for k, (lv, rs) in all_.items():
@@ -452,13 +452,34 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     return _out(text, f"{where}의 {thing}마다 {label}", lines, [_bar(f"{label}, {('낮은' if down else '높은') if ratio else '적은' if down and not grew else '많은'} 곳부터", u, [(k.split()[-1], n(x)) for k, x in v[:10] if not grew or (x < 0) == down])], [kind])
 
 
-def versus(town, places, whats):
+YOUNG = r"(?<![가-힣])젊[어나냐니지습은]|(?<![가-힣])늙[었은]|나이\S*\s*(?:더\s*)?(?:많|적|어[리려린])"
+
+
+def younger(town, vals, old):
+    """「구로구랑 금천구 어디가 더 젊어?」. 20~30대 비율과 60세 이상 비율이 같은 쪽을 가리킬 때만 어느 쪽인지 말한다."""
+    share = lambda rs, cols: town.total(rs, cols) / town.total(rs, ["인구"]) * 100  # noqa: E731
+    v = sorted(((k, share(rs, AGES[2:4]), share(rs, AGES[6:])) for k, _, rs in vals), key=lambda x: x[2] if not old else -x[2])
+    near = len(v) == 2 and max(abs(v[0][1] - v[1][1]), abs(v[0][2] - v[1][2])) < 1
+    top, pick = v[0], (max if not old else min)(v, key=lambda x: x[1])
+    lead_ = f"{top[0]}의 나이가 {'가장' if len(v) > 2 else '더'} {'많은' if old else '적은'} 편입니다. " if top is pick else "어느 쪽이 더 젊다고 잘라 말하기 어렵습니다. " if len(v) == 2 else ""
+    if top is pick and not old:
+        lead_ = f"{_ga(top[0])} {'가장' if len(v) > 2 else '더'} 젊습니다. "
+    lead_ = "두 곳의 나이대가 거의 같습니다. " if near else lead_
+    text = (lead_ + "60세 이상의 비율은 " + ", ".join(f"{k} {b:.1f}%" for k, _, b in v) + "이고, 20~30대의 비율은 " + ", ".join(f"{k} {a:.1f}%" for k, a, _ in v)
+            + f"입니다({when(town.month['인구'])} 말 기준). 평균 나이는 자료에 없어 나이대별 비율로 비교했습니다.")
+    return _out(text, " · ".join(x[0] for x in v) + "의 나이 비교", _table(["곳", "20~30대", "60세 이상"], [(k, f"{a:.1f}%", f"{b:.1f}%") for k, a, b in v]),
+                [_bar("60세 이상 비율", "%", [(k.split()[-1], round(b, 1)) for k, _, b in v])], ["인구"])
+
+
+def versus(town, places, whats, q=""):
     """두 곳 넘게 나란히."""
     kind, name, cols, note = whats[0]
     val = lambda rs: None if (x := town.total(rs, cols)) is None else town.total(rs, ["인구"]) - x if name == "여자" else x  # noqa: E731
     vals = [(town.label(lv, rs), val(rs), rs) for lv, rs in places]
     if any(x[1] is None for x in vals):
         return _no(NO_SHOP)
+    if kind == "인구" and re.search(YOUNG, q):
+        return younger(town, vals, bool(re.search(r"늙|나이\S*\s*(?:더\s*)?많", q)))
     v = sorted(vals, key=lambda x: -x[1])
     u, verb = COUNTED[kind], "사람이 {} 많이 삽니다" if name == "인구" else "일하는 사람이 {} 많습니다" if kind == "일자리" else (_ga(name) if kind == "가게" else f"{name} 인구가" if name not in ("남자", "여자") else f"{name}가") + " {} 많습니다"
     text = (f"{v[0][0]}에 {verb.format('가장' if len(v) > 2 else '더')}. " if v[0][1] > v[-1][1] else "수가 같습니다. ") + ", ".join(f"{eun(k)} {x:,.0f}{u}" for k, x, _ in v) + f"입니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})."
@@ -553,6 +574,9 @@ def _plain(question, town):
     q = re.sub(r"고령\s*(?:인구|층|자|화)", "노인 인구", question.strip())  # 「고령인구」를 경북 고령군으로 읽지 않게
     if re.search(OTHER, q):
         return None
+    q = re.sub(r"(?:나이|연령)(?:이|가|는)?\s*((?:제일|가장)\s*)?(?:많은|높은)\s*(?=(?:동네|곳|도시|구|시|군|동|지역|데|시군구|시도)(?=[은는이가의\s?.!]|$))", r"\1늙은 ", q)
+    q = re.sub(r"(?<=\s)(?:나이|연령)(?:이|가|는)?\s*((?:제일|가장|더)\s*)?(많|적|어[리려린])\S*\s*[?.!]*$", lambda m: (m[1] or "") + ("늙었어" if m[2] == "많" else "젊어"), q) if re.search(r"어디|어느|중에?", q) else q
+    q = re.sub(r"^\s*어디가\s+(?=(?:제일|가장)\s*(?:늙은|젊은)\s*(?:동네|곳|도시|구|시|군|동|지역|데))", "", q)
     kept = m[1] or m[2] if (m := re.search(KEPT, q)) else ""
     q = re.sub(KEPT, "늘어난" if kept == "줄" else "줄어든", q)
     whats = ask_what(q)
@@ -564,6 +588,8 @@ def _plain(question, town):
         return _no("동네 자료를 아직 받지 못했습니다.") if whats else None
     if why:
         return _no(f"「{' '.join(why[0].split())}」 때문에 이 질문에는 답하지 못합니다. {why[1]}")
+    none = bool(whats and whats[0][0] == "가게" and re.search(NONE, q))
+    q = re.sub(NONE, " 제일 적은 ", q) if none else q
     cut, gone, q = without(town, q)
     places, rest = town.find(q)
     if isinstance(places, str):
@@ -602,7 +628,7 @@ def _plain(question, town):
     where = said[0] if said else whole
     ranked = re.search(rf"(?:{MOST})[^?]*(?:{MANY}|{FEW}|{GREW}|{SHRANK}|사는|몰려|몰린|젊|늙)|(?:{MANY}|{FEW}|{GREW}|{SHRANK}|젊은|몰린)\S*\s*(?:있는\s*|사는\s*)?(?:동네|곳|동|구|시|군|도시|지역|시군구|시도)(?=[은는이가의\s?.!]|$)|(?:어느|어떤|무슨)\s*(?:동네|곳|동|구|시|군|도|도시|지역)|어디(?:가|에|야|지|인|예|일)?|순위|순서|(?:동|구|시도|지역|시군구|동네)\s*별", q) or bar(q) and re.search(r"(?:넘|이상|이하|미만|되|돼|많|적)\S*\s*(?:도시|시군구|동네|지역|곳|데|[시군구동](?![가-힣]))", q)
     if len(said) > 1:
-        a = versus(town, said, whats or [("인구", "인구", ["인구"], "")])
+        a = versus(town, said, whats or [("인구", "인구", ["인구"], "")], q)
         extra = whats[1:]
     elif about and said and (not whats or whats[0][1] == "가게" and "상권" in q):
         a, extra = summary(town, *where), []
@@ -618,11 +644,27 @@ def _plain(question, town):
         a = _out(" ".join(p[0] for p, _ in parts), f"{town.label(*where)}의 {', '.join(w[1] for _, w in parts)}", [x for p, _ in parts for x in [*p[1], ""]][:-1] if parts[0][0][1] else [],
                  [c for p, _ in parts for c in p[2]], list(dict.fromkeys(w[0] for _, w in parts)))
         extra = whats[3:]
+    if none and a["됨"] and ranked and where[0] != "동" and len(said) < 2:
+        a = empty(town, *where, whats[0], a)
     if extra:
         front = lead([w[1] for w in extra]) + front
     if a["됨"]:
         a["답"] = front + tell + a["답"]
     return a
+
+
+NONE = r"\s*(?:(?:하나|한\s*(?:곳|개))도\s*)?없는\s*(?=(?:동네|동|곳|데|지역)(?=[은는이가의\s?.!]|$))"
+
+
+def empty(town, level, rows, what, a):
+    """「약국 없는 동네」: 한 곳도 없는 동이 있으면 그 이름들로 답하고, 없으면 그렇다고 말한 뒤 가장 적은 곳(a)을 잇는다."""
+    v = {k: town.total(rs, what[2]) for k, (_, rs) in groups(town, rows, "동").items()}
+    zero, name, where = [k for k, x in v.items() if x == 0], what[1], town.label(level, rows)
+    if not zero:
+        return a | {"답": f"{where}에 {_ga(name)} 한 곳도 없는 동네는 없습니다. " + a["답"]}
+    text = (f"{where}에서 {_ga(name)} 한 곳도 없는 동네는 읍, 면, 동 {sum(x is not None for x in v.values()):,}곳 가운데 {len(zero):,}곳입니다. {', '.join(zero[:5])}{' 등입니다' if len(zero) > 5 else '입니다'}. "
+            f"{when(town.month['가게'])} 말 상가 자료로 셌고, 자료에 아직 오르지 않은 가게가 있을 수 있습니다." + (f" {what[3]}" if what[3] else ""))
+    return _out(text, f"{where}에서 {_ga(name)} 없는 동네", _table(["동네"], [(k,) for k in zero[:100]]), [], ["가게"])
 
 
 def passed(town, level, rows, q):

@@ -87,10 +87,30 @@ def _holidays(q, today, days):
 NOT_STOCK = r"(?<![가-힣])((?:남양|전|제|광|파|여|완|충|청|경|상|영|원|양|진|나|공|성|손)주)가(?=\s)"  # 「전주가 군산보다」 「손주가」의 「주가」는 주식이 아니다
 
 
+def either(q):
+    """「2월에 많이 써 아니면 8월에 많이 써」 「부평 아니면 계양 어디가 싸」를 「…이랑 … 중에 어느 게」로 고쳐 쓴다."""
+    q = re.sub(r"\s*[,?]?\s*(?:아니면|아님)\s+(?:안\s*\S+|\S*없\S*|\S*말까\S*|괜찮\S*)\s*[?.!]*$", "", q)  # 「우산 필요해 아니면 필요없어」
+    m = re.fullmatch(r"(.*?)\s*[,?]?\s*(?:아니면|아님)\s+(.+?)\s*[?.!]*", q)
+    if not m or re.search(r"아니면|아님", m[2]):
+        return q
+    a, b = m[1].split(), m[2].split()
+    rang = lambda w: w + ("이랑" if "가" <= w[-1] <= "힣" and (ord(w[-1]) - 0xAC00) % 28 else "랑")  # noqa: E731
+    bare = lambda w: re.sub(r"(?<=[가-힣]{2})(?:에|이|가|은|는)$|(?<=\d[월일시년])(?:에|이|은|는)$", "", w)  # noqa: E731
+    if len(a) == 1:  # 앞에 술어가 없다
+        return " ".join([rang(bare(a[0])), *b])
+    if len(a) > 1 and len(b) > 1 and re.sub(r"[요아어워와]*$", "", a[-1])[:2] == re.sub(r"[요아어워와]*$", "", b[-1])[:2]:  # 두 술어가 같다
+        rest = a[1:] if len(a) >= len(b) else b[1:]
+        return " ".join([rang(bare(a[0])), bare(b[0]), "중에 어느 게", *rest])
+    return q
+
+
 def typo(q):
     """받침 ㅆ을 ㅅ으로 적은 것(썻어 · 올랏어 · 추웟나)과 「됬」을 바로잡는다. 「못」 「옷」 「햇빛」은 건드리지 않는다. 「전기자동차」는 「전기차」로 읽는다."""
     q = re.sub(r"(?<![가-힣])해\s*뜨기\s*전(?:에는|에|엔)?(?=\s|[?.!]|$)", "새벽에", q)
     q = re.sub(r"(?<=\s)(어[떰떄떠])(?:요)?(?=\s*[?.!]*$)", "어때", q)
+    q = either(q)
+    q = re.sub(r"(?<=[가-힣]\s)할\s*(?:건데|거임|거야|거예요|예정인데|생각인데)(?:요)?(?=[,.]?\s)", "차리려는데", q) if re.search(r"(?:집|가게|카페|식당|미용실|편의점|학원)\s+할\s*[건거예생]", q) else q
+    q = re.sub(r"차릴\s*(?:건데|거임|거야|거예요|예정인데|생각인데)(?:요)?(?=[,.]?\s)", "차리려는데", q)
     q = re.sub(r"어디임(?=\s*[?.!]*$)", "어디야", re.sub(r"(?<=[운은싼은는])\s*데가(?=\s+어디)", " 곳이", q))
     q = re.sub(r"(?<![가-힣])맥주\s*(?:가게|집)", "술집", re.sub(NOT_STOCK, r"\1는", q))
     q = re.sub(r"(?<![가-힣])(이번|지난|저번|다음)주가(?=\s)", r"\1 주는", q)
@@ -234,6 +254,9 @@ def plain(q, today, demand, smp):
         n = 1 if m[1] != f"{today.year - 2}년" else 2
         if m[2] in ("오늘", "어제"):
             return str(_back(today - timedelta(days=m[2] == "어제"), n))
+        said = re.search(r"올해|금년|최근|요즘|요새|(?:지난|이번)\s*(?:주|달)|(?<!\d)\d+\s*월|올\s*(?:봄|여름|가을|겨울)", q)
+        if n == 1 and said and re.match(r"\s*(?:에|의)?\s*(?:보다|대비|에?\s*비해|(?:과|와|이?랑|하고)?\s*비교)", q[m.end():]):  # 「이번 달 작년 이맘때보다」는 「이번 달 작년보다」와 같은 말이다. 아래의 _than_last_year가 같은 날수끼리 비교한다
+            return m[1]
         a, b = last - timedelta(days=6), last
         then = _span(_back(a, n), _back(b, n))
         return f"{_span(a, b)} 비교 {then} " if re.search(r"보다|비교|대비|비해|차이", q) and not re.search(r"올해|최근|지난\s*주|이번", q) else then + " "
@@ -258,6 +281,10 @@ def plain(q, today, demand, smp):
     if today.month <= 2:
         q = re.sub(r"(?:올|이번)\s*겨울", _span(date(today.year - 1, 12, 1), today), q)
     q = re.sub(r"(?:올|이번)\s*(?=봄|여름|가을|겨울)", "올해 ", q)
+
+    # 해를 말하지 않은 「겨울에 전기 얼마나 써」. 아직 며칠 안 지난 올겨울이 아니라 다 지난 겨울로 본다
+    if today.month in (12, 1, 2) and not re.search(r"올해|금년|작년|지난|저번|이번|요즘|요새|최근|현재|지금|20\d\d|해마다|매년|\d\s*월|오늘|어제|내일", q):
+        q = re.sub(r"(?<![가-힣])겨울", f"{today.year - 1 - (today.month <= 2)}년 겨울", q)
 
     # 요일과 주말
     monday = today - timedelta(days=today.weekday())

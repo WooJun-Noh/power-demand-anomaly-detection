@@ -149,9 +149,9 @@ def cars(town, e):
     n = pd.Series(e["곳"], dtype=float)
     share = (n / town.t.groupby(facts.keys(town))["인구"].sum() * 100).dropna()
     whole = n.sum() / town.t["인구"].sum() * 100
-    y, m = facts.year(e["판"])
+    y, m, odd = *facts.year(e["판"]), facts.borrowed(share, whole)
     return {"해": y, "달": m, "전국": int(n.sum()), "몫": round(float(whole), 1), "시도": [[k, int(v)] for k, v in n.groupby(lambda k: k.split()[0]).sum().sort_values(ascending=False).items()],
-            "뺀 곳": int((share > whole * 2).sum()), "많은 곳": [[facts.show(k), round(float(v), 1), int(n[k])] for k, v in share[share <= whole * 2].nlargest(8).items()]}
+            "뺀 곳": len(odd), "많은 곳": [[facts.show(k), round(float(v), 1), int(n[k])] for k, v in share.drop(odd).nlargest(8).items()]}
 
 
 def record(root):

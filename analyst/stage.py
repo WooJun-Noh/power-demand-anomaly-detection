@@ -193,11 +193,12 @@ def rent(names, d):
 
 
 def cars(town, names, e):
-    """시군구마다 주민 100명에 전기차 몇 대. 전국 평균의 두 배가 넘는 곳은 다른 곳에서 타는 차가 등록된 것일 수 있어 뺀다."""
+    """시군구마다 주민 100명에 전기차 몇 대. 다른 곳에서 타는 차가 몰려 등록된 것으로 보이는 곳은 뺀다(facts.borrowed)."""
     n = pd.Series(e["곳"], dtype=float)
     share = (n / town.t.groupby(facts.keys(town))["인구"].sum() * 100).dropna()
     whole = n.sum() / town.t["인구"].sum() * 100
     y, m = facts.year(e["판"])
+    odd = set(facts.borrowed(share, whole))
     keys = town.t.assign(이름=(town.t["시도"] + " " + town.t["시군구"].fillna("")).str.strip(), 열쇠=facts.keys(town)).groupby("이름")["열쇠"].first()
     v = [share.get(keys[k]) for k in names]
     people = town.t.groupby(facts.keys(town))["인구"].sum()
@@ -205,8 +206,8 @@ def cars(town, names, e):
     def per(ids):
         k = list({keys[names[i]] for i in ids} & set(n.index))
         x = n[k].sum() / people[k].sum() * 100
-        return x if x <= whole * 2 else None
-    return {"도시": city(names, per), "때": [y, m], "평균": round(float(whole), 2), "값": [None if x is None or pd.isna(x) or x > whole * 2 else round(float(x), 2) for x in v]}
+        return None if set(k) & odd and x > whole * 2 else x
+    return {"도시": city(names, per), "때": [y, m], "평균": round(float(whole), 2), "값": [None if x is None or pd.isna(x) or keys[k] in odd else round(float(x), 2) for k, x in zip(names, v)]}
 
 
 def places(town, names):

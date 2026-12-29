@@ -124,6 +124,11 @@ class AnswerTest(unittest.TestCase):
         self.assertIn("전국의 구 가운데", a["답"])
         self.assertTrue(all(row.split("|")[1].strip().endswith("구") for row in a["줄"][2:] if row.startswith("| ")), a["줄"])
 
+    def test_cars_per_people(self):
+        """주민 수에 비한 대수. 다른 곳에서 타는 차가 몰려 등록된 곳은 빼고, 실제로 많이 타는 제주와 울릉도는 남긴다."""
+        self.check(True, ("전기차 비율 제일 높은 곳", "주민 수에 비해 전기차가 가장 많은 곳은"), ("인구 대비 전기차 많은 시군구", "주민 100명에"), ("주민 수에 비해 전기차가 많은 곳은?", "주민 100명에"), ("전기차 비율 높은 시도", "시도 "))
+        self.assertEqual(facts.borrowed({"부산 중구": 7.7, "제주 제주시": 5.9, "경북 울릉군": 7.3, "인천 연수구": 2.1}, 1.1), ["부산 중구"])
+
     def test_won(self):
         self.check(True, ("2025년 환율은 어땠어?", "2025년 원/달러 환율은"), ("코스피 급락했을 때 환율은 어땠어?", "가장 많이 떨어진"))
         self.check(False, ("지금 환율 얼마야?", "2025년 12월까지만"))
