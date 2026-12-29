@@ -24,9 +24,16 @@
   .tabs:empty { min-height: 49px; }
   #asks:empty { min-height: 260px; }
   .tabs button { position: relative; font: inherit; color: var(--sub); background: none; border: 0; padding: 10px clamp(5px, 7.1vw - 19.7px, 14px); min-height: 48px; min-width: 44px; white-space: nowrap; cursor: pointer; }
-  @media (max-width: 345px) { .tabs { margin-inline: -12px; } .day table { font-size: var(--small); } .day th, .day td { padding-inline: 3px; } }  /* 일곱 분야를 한 줄에 */
+  @media (max-width: 345px) { .tabs { margin-inline: -12px; } } @media (max-width: 375px) { .day table { font-size: var(--small); } .day th, .day td { padding-inline: 3px; } }  /* 일곱 분야를 한 줄에 */
   .tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
   .tabs i { position: absolute; left: 0; bottom: -1px; width: 1px; height: 3px; background: var(--accent); transform-origin: 0 0; }
+  /* 작은 갈래. 좁으면 다음 줄로 넘긴다 */
+  .subs { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 0 6px; }
+  .subs:empty { min-height: 64px; }
+  .subs button { font: inherit; font-size: var(--note); color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 22px; padding: 0 clamp(11px, 3.6vw, 16px); min-height: 44px; min-width: 44px; cursor: pointer; }
+  .subs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  .ai { display: inline-block; font-style: normal; font-size: var(--small); font-weight: 700; line-height: 1.5; color: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 0 6px; margin-left: 2px; white-space: nowrap; }
+  .jump { font: inherit; font-size: var(--note); color: var(--accent); background: none; border: 1px solid var(--edge); border-radius: 10px; padding: 8px 14px; min-height: 44px; margin-top: 14px; text-align: left; cursor: pointer; }
   .q { border-bottom: 1px solid var(--line); }
   .q > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; padding: 10px 2px; list-style: none; color: var(--ink); font-size: 1.0625rem; }
   .q > summary::-webkit-details-marker { display: none; }
@@ -97,7 +104,7 @@
   .stage h2 { font-size: clamp(1.5rem, 2vw, 2.1rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.25; margin: 0 0 6px; }
   .stage p { margin: 0; }
   .s-say { font-size: 1.0625rem; line-height: 1.55; min-height: 3.1em; max-width: 40em; color: #d3d8ee; font-variant-numeric: tabular-nums; }
-  .s-swap { display: flex; gap: 6px; } .s-swap:empty { display: none; }
+  .s-swap { display: flex; gap: 6px; margin-top: 8px; } .s-swap:empty { display: none; }
   .s-swap button { font: inherit; font-size: var(--note); color: #d3d8ee; background: none; border: 1px solid #55618f; border-radius: 22px; padding: 0 14px; min-height: 44px; cursor: pointer; }
   .s-swap button[aria-pressed="true"] { background: #ffd23f; border-color: #ffd23f; color: #12152a; font-weight: 700; }
   .s-plot { position: relative; flex: 1; min-height: 0; margin: 4px 0 8px; }
@@ -141,6 +148,7 @@
 <main>
   <div id="mine" aria-live="polite"></div>
   <div class="tabs" id="tabs" role="group" aria-label="분야"></div>
+  <div class="subs" id="subs" role="group" aria-label="작은 분야"></div>
   <div id="asks"></div>
 
   <h2 id="now">오늘은 이렇습니다</h2>
@@ -193,51 +201,69 @@ let got = null;  // 받은 today.json
 const called = x => typeof x === "string" ? x.replace(/전남광주 (?=[가-힣]+구(?![가-힣]))/g, "광주 ").replace(/전남광주 (?=[가-힣]+[시군](?![가-힣]))/g, "전남 ").replace(/^전남광주$/, "전남과 광주")
   : Array.isArray(x) ? x.map(called) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, called(v)])) : x;
 let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
-const renew = () => Ask.now().then(d => { live = d && d.지금; if (got && tab().textContent === "지금") cards("지금"); });
-let side = 0;  // 탭을 오른쪽으로 넘기면 새것도 오른쪽에서 들어온다
-$("tabs").innerHTML = Object.keys(Ask.ASKS).map(t => `<button type="button" aria-pressed="false">${t}</button>`).join("") + "<i></i>";
-const tab = () => $("tabs").querySelector("[aria-pressed=true]");
+const TREE = Ask.ASKS, kept = {};  // kept: 큰 갈래마다 마지막에 본 작은 갈래
+let big = "", small = "", side = 0;  // side: 오른쪽 갈래로 넘기면 새것도 오른쪽에서 들어온다
+const where = () => `${big}/${small}`, LIVE = p => p.startsWith("지금/") || p === "날씨/미세먼지";  // 지금 값이 있어야 그리는 갈래
+const renew = () => Ask.now().then(d => { live = d && d.지금; if (got && LIVE(where())) cards(); });
+$("tabs").innerHTML = Object.keys(TREE).map(t => `<button type="button" aria-pressed="false">${t}</button>`).join("") + "<i></i>";
 function underline() {
-  const b = tab();
+  const b = $("tabs").querySelector("[aria-pressed=true]");
   $("tabs").lastElementChild.style.transform = `translateX(${b.offsetLeft}px) scaleX(${b.offsetWidth})`;
 }
-function asks(topic) {
-  const tabs = [...$("tabs").querySelectorAll("button")], was = tabs.indexOf(tab()), now = tabs.findIndex(b => b.textContent === topic);
-  tabs.forEach((b, i) => b.setAttribute("aria-pressed", String(i === now)));
-  side = was < 0 || was === now ? 0 : now > was ? 36 : -36;
+const press = (box, name) => { for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.textContent === name)); };
+/* 갈래를 연다. sub가 없으면 그 큰 갈래에서 마지막에 본 것, 처음이면 첫째 */
+function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
+  const at = (list, a, b) => Math.sign(list.indexOf(b) - list.indexOf(a)) * 36;
+  side = !big ? 0 : topic === big ? at(Object.keys(TREE[big]), small, sub) : at(Object.keys(TREE), big, topic);
+  if (topic !== big) {
+    $("subs").innerHTML = Object.keys(TREE[topic]).map(t => `<button type="button">${t}</button>`).join("");
+    if (big) Motion.enter($("subs").children, side);
+  }
+  big = topic; small = kept[topic] = sub;
+  press($("tabs"), big); press($("subs"), small);
   underline();
-  $("asks").innerHTML = Ask.ASKS[topic].map(q => `<details class="q"><summary>${esc(q)}</summary><div></div></details>`).join("");
+  const list = TREE[big][small];
+  $("asks").innerHTML = list.map(q => `<details class="q"><summary>${esc(q)}</summary><div></div></details>`).join("");
   const all = [...$("asks").children], more = document.createElement("button");
   let open = false;
-  const four = () => {  // 넷만 먼저 보이고, 나머지는 「더 보기」를 누르면 나온다. 남는 것이 하나뿐이면 다 보인다
+  const few = () => {  // 셋만 먼저 보이고, 나머지는 「더 보기」를 누르면 나온다. 남는 것이 하나뿐이면 다 보인다
     const on = all.filter(d => d.isConnected);
-    on.forEach((d, i) => { d.hidden = !open && i > 3 && on.length > 5; });
-    more.hidden = open || on.length < 6;
-    more.textContent = `질문 ${on.length - 4}개 더 보기`;
+    on.forEach((d, i) => { d.hidden = !open && i > 2 && on.length > 4; });
+    more.hidden = open || on.length < 5;
+    more.textContent = `질문 ${on.length - 3}개 더 보기`;
   };
   more.type = "button";
   more.className = "more";
-  more.addEventListener("click", () => { const old = all.filter(d => !d.hidden); open = true; four(); Motion.enter(all.filter(d => d.isConnected && !old.includes(d))); all.filter(d => d.isConnected)[4].firstElementChild.focus(); });
+  more.addEventListener("click", () => { const old = all.filter(d => !d.hidden); open = true; few(); Motion.enter(all.filter(d => d.isConnected && !old.includes(d))); all.filter(d => d.isConnected)[3].firstElementChild.focus(); });
   $("asks").append(more);
-  four();
+  few();
   Motion.enter(all.filter(d => !d.hidden), side);
-  Ask.prune(all).then(four);
-  scene(topic);
-  if (topic === "지금") renew();
-  else if (got) cards(topic);
+  Ask.prune(all).then(few);
+  scene(where());
+  if (LIVE(where())) renew();
+  else if (got) cards();
   all.forEach(d => d.addEventListener("toggle", () => {
-    if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine, Ask.ASKS[topic]); }
+    if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine, list); }
   }));
 }
+/* 카드 안에서 다른 갈래로 건너간다 */
+const jump = to => `<button class="jump" type="button" data-to="${to}">「${to.replace("/", "」의 「")}」에서 더 보기</button>`;
+$("cards").addEventListener("click", e => {
+  const to = e.target.dataset && e.target.dataset.to;
+  if (!to) return;
+  go(...to.split("/"));
+  $("tabs").scrollIntoView({ block: "start", behavior: Motion.scroll() });
+  $("subs").querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+});
 /* 컴퓨터 화면의 그림. 넓은 화면이 되었을 때 한 번만 받아 온다 */
 const WIDE = matchMedia("(min-width: 1100px)");
 let seen = null;
-function scene(topic, where) {
+function scene(path, place) {
   if (!WIDE.matches) return;
   if (!seen) seen = new Promise(ok => { const s = document.createElement("script"); s.src = "site/stage.js"; s.onload = () => ok(Stage); s.onerror = () => document.body.classList.add("solo"); document.body.append(s); });
-  seen.then(s => s.show(topic, where));
+  seen.then(s => s.show(path, place));
 }
-WIDE.addEventListener("change", () => tab() && scene(tab().textContent));
+WIDE.addEventListener("change", () => big && scene(where()));
 /* 직접 적은 질문. 새 답을 맨 위에 둔다 */
 function mine(q) {
   q = q.trim();
@@ -247,14 +273,15 @@ function mine(q) {
   $("mine").prepend(el);
   Motion.fly(el.firstElementChild, $("q"));
   Motion.push([...$("mine").children, ...$("mine").parentElement.children].filter(x => x !== el && x.id !== "mine"), el.offsetHeight + 16);
-  Ask.show(el.lastElementChild, q, mine).then(t => {  // 물은 것에 맞춰 아래 소식과 옆 그림도 그 분야로 바꾼다. 그사이 다른 것을 물었으면 그대로 둔다
-    if (t && t !== tab().textContent && el === $("mine").firstElementChild) { asks(t); hint([t]); }
+  Ask.show(el.lastElementChild, q, mine).then(t => {  // 물은 것에 맞춰 아래 소식과 옆 그림도 그 갈래로 바꾼다. 그사이 다른 것을 물었으면 그대로 둔다
+    if (t && t !== where() && el === $("mine").firstElementChild) { go(...t.split("/")); hint([t]); }
   });
   el.scrollIntoView({ block: "start", behavior: Motion.scroll() });
 }
 $("form").addEventListener("submit", e => { e.preventDefault(); mine($("q").value); $("q").value = ""; $("q").blur(); });
 $("q").addEventListener("focus", Ask.warm, { once: true });
-$("tabs").addEventListener("click", e => { if (e.target.tagName === "BUTTON" && e.target !== tab()) { asks(e.target.textContent); hint([e.target.textContent]); } });
+$("tabs").addEventListener("click", e => { if (e.target.tagName === "BUTTON" && e.target.textContent !== big) { go(e.target.textContent); hint([where()]); } });
+$("subs").addEventListener("click", e => { if (e.target.tagName === "BUTTON" && e.target.textContent !== small) { go(big, e.target.textContent); hint([where()]); } });
 const at = (a, f) => a.indexOf(f(...a));
 
 /* 0~23시 꺾은선. lines: [{이름, 값[24], 색, 점선}] */
@@ -303,12 +330,12 @@ function spark(l) {
   return `<svg viewBox="0 0 104 46" aria-hidden="true"><path class="flow" d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"${l.점선 ? ' stroke-dasharray="5 4"' : ""}/>${l.점선 ? "" : `<circle class="pop" cx="${ex}" cy="${ey}" r="3" fill="var(--accent)"/>`}</svg>`;
 }
 
-/* 한 줄 요약을 누르면 펼쳐진다. line: 요약 아래 한 줄, say: 펼친 자리의 첫 문장, body: 덧붙일 HTML */
-function card({ title, big, line, say, notes = [], lines, unit, digits, mini, body = "" }) {
+/* 한 줄 요약을 누르면 펼쳐진다. line: 요약 아래 한 줄, say: 펼친 자리의 첫 문장, body: 덧붙일 HTML, ai: 직접 만든 모델의 예상이라는 표, to: 이어 볼 갈래 */
+function card({ title, big, line, say, notes = [], lines, unit, digits, mini, body = "", ai, to }) {
   const s = document.createElement("details");
   s.className = "day";
-  s.innerHTML = `<summary><span${mini ? "" : ' class="full"'}><small>${esc(title)}</small><strong>${tie(esc(big))}</strong></span>${mini ? spark(mini) : ""}<small class="wide">${tie(esc(line))}</small></summary>
-    <div class="body">${say ? `<p class="say">${esc(say)}</p>` : ""}${notes.filter(Boolean).map(n => `<p class="note">${esc(n)}</p>`).join("")}${body}<div></div></div>`;
+  s.innerHTML = `<summary><span${mini ? "" : ' class="full"'}><small>${esc(title)}${ai ? ' <em class="ai">AI 예상</em>' : ""}</small><strong>${tie(esc(big))}</strong></span>${mini ? spark(mini) : ""}<small class="wide">${tie(esc(line))}</small></summary>
+    <div class="body">${say ? `<p class="say">${esc(say)}</p>` : ""}${notes.filter(Boolean).map(n => `<p class="note">${esc(n)}</p>`).join("")}${body}${to ? jump(to) : ""}<div></div></div>`;
   if (lines) chart(s.lastElementChild.lastElementChild, lines, unit, digits);
   $("cards").append(s);
   if (mini) Motion.play(s.querySelector("summary > svg"));
@@ -363,7 +390,7 @@ function weekCard(rows) {
   const top = rows.reduce((m, r) => r[1] > m[1] ? r : m), round = v => num(Math.round(v / 100) * 100);
   const lo = Math.min(...rows.map(r => r[3])), hi = Math.max(...rows.map(r => r[4])), x = v => ((v - lo) / (hi - lo) * 112 + 4).toFixed(1);
   const last = `${+rows[rows.length - 1][0].slice(5, 7)}월 ${+rows[rows.length - 1][0].slice(8)}일`;
-  card({ title: "앞으로 며칠 동안의 전력 사용", big: `${dayName(top[0])}(${wd(top[0])})에 가장 많이`, line: `${last}까지 가장 많을 때가 약 ${round(top[1])}MW일 것으로 봅니다.`,
+  card({ ai: true, title: "앞으로 며칠 동안의 전력 사용", big: `${dayName(top[0])}(${wd(top[0])})에 가장 많이`, line: `${last}까지 가장 많을 때가 약 ${round(top[1])}MW일 것으로 봅니다.`,
     say: `${dayName(top[0])}(${wd(top[0])}) ${top[2]}시쯤 약 ${round(top[1])}MW로 가장 많이 쓸 것으로 봅니다.`, notes: ["막대는 실제 값이 열에 아홉은 들어올 범위입니다. 먼 날일수록 잘 맞지 않습니다."],
     mini: rows.length > 1 && { 값: rows.map(r => r[1]), 점선: true }, body: `<table><thead><tr><th>날</th><th>시각</th><th>최대(MW)</th><th><span class="sr">범위</span></th></tr></thead><tbody>${rows.map(r =>
       `<tr><td class="date">${short(r[0])}</td><td>${r[2]}시</td><td>${round(r[1])}</td><td class="span"><svg viewBox="0 0 120 14" role="img" aria-label="${round(r[3])}~${round(r[4])}MW"><title>${round(r[3])}~${round(r[4])}MW</title><line x1="${x(r[3])}" x2="${x(r[4])}" y1="7" y2="7" stroke="var(--base)" stroke-width="4" stroke-linecap="round" opacity=".45"/><circle cx="${x(r[1])}" cy="7" r="4.5" fill="var(--series-1)" stroke="var(--panel)" stroke-width="2"/></svg></td></tr>`).join("")}</tbody></table>` });
@@ -374,14 +401,13 @@ function priceCards(p) {
   const ends = d => `가장 비쌀 때는 ${at(d.값, Math.max)}시(${won(Math.max(...d.값))}), 가장 쌀 때는 ${at(d.값, Math.min)}시(${won(Math.min(...d.값))})`;
   const { 실제: a, 예측: f } = p;
   if (!a && !f) return;
-  $("cards").insertAdjacentHTML("beforeend", `<h3 class="part">전기 도매가격</h3><p class="note">집에서 내는 전기요금이 아니라, 발전소가 전기를 팔 때 받는 값(육지 SMP)입니다.</p>`);
   if (a) {
     const l = { 이름: "실제", 값: a.값, 색: "series-1" };
     card({ title: `${dayName(a.날짜)} 도매가격(1kWh)`, big: `평균 ${won(mean(a.값))}`, line: `${ends(a)}.`, lines: [l], unit: "원/kWh", digits: 1, mini: l });
   }
   if (f) {
     const l = { 이름: "예측", 값: f.값, 색: "base", 점선: true }, gap = a && mean(f.값) - mean(a.값);
-    card({ title: `${dayName(f.날짜)} 도매가격 예측(1kWh)`, big: `평균 ${won(mean(f.값))}`, line: `${ends(f)}로 예측합니다.`,
+    card({ ai: true, title: `${dayName(f.날짜)} 도매가격(1kWh)`, big: `평균 ${won(mean(f.값))}`, line: `${ends(f)}로 예측합니다.`,
       notes: [a && (Math.abs(gap) < 1 ? `${dayName(a.날짜)}과 비슷할 것으로 봅니다.` : `${dayName(a.날짜)}보다 평균 ${won(Math.abs(gap))} ${gap > 0 ? "비쌀" : "쌀"} 것으로 봅니다.`),
         p.채점 ? `${dayName(p.채점.날짜)} 예측은 시간마다 평균 ${won(p.채점.오차)} 빗나갔습니다.` : "아직 실제 가격과 비교해 본 날이 없습니다. 지난 자료로 시험했을 때는 시간마다 평균 8원쯤 빗나갔습니다."],
       lines: [l], unit: "원/kWh", digits: 1, mini: l });
@@ -395,6 +421,27 @@ function fuelCard(f) {
     notes: ["집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다. 출처: 한국전력거래소"], body: table(["발전원", dayName(f.날), "최근 4주"], f.비중.map(r => [r[0], `${num(r[1], 1)}%`, `${num(r[2], 1)}%`])) });
 }
 
+/* 내일 태양광. 날마다 밤 10시 뒤에 새 것이 나오므로, 그 전에는 오늘 것을 보인다 */
+function solarCard(s, to) {
+  const d = s && Object.keys(s.날).sort().filter(k => dayGap(k) >= 0).pop();
+  if (!d) return false;
+  const v = s.날[d], r = x => num(Math.round(x / 100) * 100), top = at(v.예상, Math.max), pct = v.이레 ? (v.하루 / v.이레 - 1) * 100 : 0, w = s["잰 것"], n = s.채점;
+  card({ ai: true, to, title: `${dayName(d)} 태양광 발전량`, big: `약 ${r(v.하루)}MWh`, line: `최근 이레 평균${Math.abs(pct) < 5 ? "과 비슷할" : `보다 ${num(Math.abs(pct))}% ${pct > 0 ? "많을" : "적을"}`} 것으로 봅니다. ${top}시와 ${top + 1}시 사이에 가장 많습니다.`,
+    notes: [`열에 아홉은 ${r(v.아래)}~${r(v.위)}MWh 안에 듭니다. 지난 ${num(w["날 수"])}일을 미리 예측한 것처럼 재 보니 하루 발전량이 평균 ${num(w["하루 빗나감"])}% 빗나갔습니다.${n["날 수"] ? ` 실제로 내놓은 예상은 ${n["날 수"]}일을 채점했고 시간마다 평균 ${num(n.모델)}MW 빗나갔습니다.` : ""}`, "전력시장에 들어온 태양광만 셉니다. 날마다 밤 10시가 지나면 다음 날 것이 나옵니다. 출처: 직접 만든 모델, 한국전력거래소, 미국 해양대기청과 유럽중기예보센터 예보"],
+    lines: [{ 이름: "예상", 값: v.예상, 색: "base", 점선: true }], unit: "MW", digits: 0, mini: { 값: v.예상, 점선: true } });
+  return true;
+}
+function carCards(c) {
+  if (!c) return;
+  const [top, next] = c.시도, from = `${c.해}년 ${c.달}월에 등록된 자가용만 셌습니다. 빌려주는 차는 회사가 등록한 곳에 몰려 있어 뺐습니다. 출처: 한국교통안전공단 시군구별 전기차 등록대수`;
+  card({ title: `전국에 등록된 전기차, ${c.해}년 ${c.달}월`, big: `${num(c.전국)}대`, line: `주민 100명에 ${num(c.몫, 1)}대꼴입니다. 가장 많은 곳은 ${top[0]}(${num(top[1])}대)이고, 그다음은 ${next[0]}(${num(next[1])}대)입니다.`,
+    notes: [from], body: table(["시도", "전기차"], c.시도.map(r => [r[0], `${num(r[1])}대`])) });
+  const [a, b] = c["많은 곳"];
+  card({ title: "주민 수에 비해 전기차가 많은 시군구", big: `${a[0]} 100명에 ${num(a[1], 1)}대`, line: `그다음은 ${b[0]}(${num(b[1], 1)}대)입니다. 전국은 ${num(c.몫, 1)}대입니다.`,
+    notes: [`전국 평균의 두 배가 넘는 ${c["뺀 곳"]}곳은 다른 곳에서 타는 차가 등록되어 있을 수 있어 뺐습니다.`, `${from}, 행정안전부 주민등록 인구`], body: table(["시군구", "100명에", "전기차"], c["많은 곳"].map(r => [r[0], `${num(r[1], 1)}대`, `${num(r[2])}대`])) });
+  $("cards").insertAdjacentHTML("beforeend", `<p class="note" style="margin-top:16px">지금 비어 있는 충전기는 다른 갈래에 있습니다.</p>${jump("지금/차와 자전거")}`);
+}
+
 const ended = v => Math.abs(v) < .05 ? "거의 그대로입니다" : `${num(Math.abs(v), 1)}% ${v > 0 ? "올랐습니다" : "내렸습니다"}`;
 const sign = v => v == null ? "–" : `${v > 0 ? "+" : ""}${num(v, 1)}%`;
 const ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? "이" : "가");
@@ -405,21 +452,8 @@ const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`
 const eok = v => [v >= 1e4 && `${num(Math.floor(v / 1e4))}억`, v % 1e4 && `${num(v % 1e4)}만`].filter(Boolean).join(" ") + " 원";
 let homeAt = "인천";  // 집값에서 보고 있는 시도
 const homes = h => ({ 인천: h, ...h["다른 곳"] });
-/* 시도끼리 비교한 카드를 먼저, 그 아래에 고른 시도의 카드를 둔다 */
-function homeCards(h, rent, ahead) {
-  const all = homes(h), names = Object.keys(all), P = "84㎡(만원)", L = "전세 84㎡(만원)";
-  const rows = names.filter(n => all[n][P]).sort((a, b) => all[b][P] - all[a][P]);
-  if (rows.length > 1) {
-    const [top, ...rest] = rows, low = rest[rest.length - 1], say = n => `${n} ${eok(all[n][P])}`;
-    card({ title: "84㎡(34평) 아파트 한 채 값", big: say(top), line: rest.length < 4 ? `${rest.map(say).join(", ")}입니다.` : `가장 싼 곳은 ${low}(${eok(all[low][P])})입니다.`,
-      notes: ["최근 1년 동안 실제로 거래된 전용면적 80~86㎡ 아파트의 중간값입니다. 출처: 국토교통부 실거래가"],
-      body: table(["곳", "매매(억 원)", "전세(억 원)", "집값 1년"], rows.map(n => [n, num(all[n][P] / 1e4, 2), all[n][L] ? num(all[n][L] / 1e4, 2) : "–", sign(all[n]["1년(%)"])])) });
-  }
-  if (rent && rent.시도.length > 1) {
-    const [top] = rent.시도, low = rent.시도[rent.시도.length - 1];
-    card({ title: "원룸 크기 오피스텔 월세", big: `${top[0]} ${num(top[1])}만 원`, line: `시도 가운데 가장 비쌉니다. 가장 싼 곳은 ${low[0]}(${num(low[1])}만 원)입니다.`,
-      notes: [ROOM], body: table(["곳", "오피스텔(만 원)", "빌라(만 원)"], rent.시도.map(won2)) });
-  }
+/* 시도를 고르는 단추. 고르면 그 아래의 카드와 옆 그림을 바꾼다 */
+function pickHome(names, draw) {
   if (names.length > 1) {
     $("cards").insertAdjacentHTML("beforeend", `<div class="pick" role="group" aria-label="집값을 볼 곳">${names.map(n => `<button type="button" aria-pressed="${n === homeAt}">${esc(n)}</button>`).join("")}</div>`);
     const pick = $("cards").lastElementChild;
@@ -428,24 +462,52 @@ function homeCards(h, rent, ahead) {
       homeAt = e.target.textContent;
       for (const b of pick.children) b.setAttribute("aria-pressed", String(b === e.target));
       while (pick.nextElementSibling) pick.nextElementSibling.remove();
-      homeOf(all[homeAt], rent, ahead);
-      scene("집값", homeAt);
-      $("status").textContent = NOW.집값(got)[1];
+      draw();
+      if (small === "매매") scene(where(), homeAt);
+      $("status").textContent = NOW[where()](got)[1];
       side = 0;
       Motion.enter([...$("cards").children].slice([...$("cards").children].indexOf(pick) + 1));
-      sky("집값", got);
+      sky(got);
     });
   }
-  homeOf(all[homeAt], rent, ahead);
+  draw();
+}
+const P84 = "84㎡(만원)", L84 = "전세 84㎡(만원)";
+/* 시도끼리 비교한 카드 하나와, 그 아래에 고른 시도의 카드 */
+function saleCards(h) {
+  const all = homes(h), names = Object.keys(all), rows = names.filter(n => all[n][P84]).sort((a, b) => all[b][P84] - all[a][P84]);
+  if (rows.length > 1) {
+    const [top, ...rest] = rows, low = rest[rest.length - 1], say = n => `${n} ${eok(all[n][P84])}`;
+    card({ title: "84㎡(34평) 아파트 한 채 값", big: say(top), line: rest.length < 4 ? `${rest.map(say).join(", ")}입니다.` : `가장 싼 곳은 ${low}(${eok(all[low][P84])})입니다.`,
+      notes: ["최근 1년 동안 실제로 거래된 전용면적 80~86㎡ 아파트의 중간값입니다. 출처: 국토교통부 실거래가"],
+      body: table(["곳", "매매(억 원)", "집값 1년"], rows.map(n => [n, num(all[n][P84] / 1e4, 2), sign(all[n]["1년(%)"])])) });
+  }
+  pickHome(names, () => homeOf(all[homeAt]));
+}
+function leaseCards(h, rent) {
+  const all = homes(h), names = Object.keys(all), rows = names.filter(n => all[n][L84]).sort((a, b) => all[b][L84] - all[a][L84]), share = n => num(all[n][L84] / all[n][P84] * 100);
+  if (rows.length) card({ title: "84㎡(34평) 아파트 전세금", big: `${rows[0]} ${eok(all[rows[0]][L84])}`, line: rows.length > 1 ? `${rows.slice(1).map(n => `${n} ${eok(all[n][L84])}`).join(", ")}입니다.` : "",
+    notes: ["최근 1년 동안 실제로 계약된 전용면적 80~86㎡ 아파트의 중간값입니다. 출처: 국토교통부 실거래가"], body: table(["곳", "전세(억 원)", "매매(억 원)", "전세/매매"], rows.map(n => [n, num(all[n][L84] / 1e4, 2), num(all[n][P84] / 1e4, 2), `${share(n)}%`])) });
+  if (rent && rent.시도.length > 1) {
+    const [top] = rent.시도, low = rent.시도[rent.시도.length - 1];
+    card({ title: "원룸 크기 오피스텔 월세", big: `${top[0]} ${num(top[1])}만 원`, line: `시도 가운데 가장 비쌉니다. 가장 싼 곳은 ${low[0]}(${num(low[1])}만 원)입니다.`,
+      notes: [ROOM], body: table(["곳", "오피스텔(만 원)", "빌라(만 원)"], rent.시도.map(won2)) });
+  }
+  pickHome(names, () => {
+    const gu = (all[homeAt].구 || []).filter(g => g[3] != null).sort((a, b) => b[3] - a[3]), unit = gu.some(g => /[시군]$/.test(g[0])) ? "시군구" : "구";
+    if (gu.length > 1) card({ title: `${homeAt}에서 집값에 비해 전세금이 비싼 ${unit}`, big: `${gu[0][0]} ${num(gu[0][3])}%`, line: `집값의 ${num(gu[0][3])}%가 전세금입니다. 가장 낮은 ${unit}는 ${gu[gu.length - 1][0]}(${num(gu[gu.length - 1][3])}%)입니다.`,
+      notes: ["이 비율이 높으면 집값이 내릴 때 전세금을 다 돌려받지 못할 위험이 커집니다. 출처: 국토교통부 실거래가"], body: table([unit, "전세금/집값", "전세 1년"], gu.map(g => [g[0], `${num(g[3])}%`, sign(g[2])])) });
+    if (rent) rentCard(rent.구[homeAt]);
+  });
 }
 const ROOM = "전용 40㎡ 이하인 집의 최근 1년 새 계약에서 가운데 있는 값(중간값)입니다. 보증금이 5,000만 원 이하인 계약만 썼습니다. 다가구나 단독주택의 원룸은 자료에 없습니다. 출처: 국토교통부 실거래가";
 const won2 = r => [r[0], num(r[1]), r[2] ? num(r[2]) : "–"];
 /* 석 달 뒤 아파트값. 방향까지 틀릴 수 있어, 지난 예상이 얼마나 빗나갔는지를 바로 아래 표로 보인다 */
-function aheadCard(s) {
+function aheadCard(s, homeAt) {
   const v = s.시도[homeAt];
   if (!v) return;
   const flat = Math.abs(v[0]) < .3, did = s.지난.filter(r => r[1][homeAt]).map(([when, r]) => [when, sign(r[homeAt][0]), sign(r[homeAt][1])]);
-  card({ title: `${homeAt} 아파트값, 앞으로 석 달 예상`, big: flat ? "거의 그대로" : `${num(Math.abs(v[0]), 1)}%쯤 ${v[0] > 0 ? "오름" : "내림"}`, line: Math.abs(v[0]) < s.폭.시도 ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "",
+  card({ ai: true, title: `${homeAt} 아파트값, 앞으로 석 달`, big: flat ? "거의 그대로" : `${num(Math.abs(v[0]), 1)}%쯤 ${v[0] > 0 ? "오름" : "내림"}`, line: Math.abs(v[0]) < s.폭.시도 ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "",
     notes: [`${s.앞}에 팔린 값과 ${s.뒤}에 팔릴 값을 비교한 예상입니다. 지난 ${s.해}년을 같은 방법으로 예상해 보니 열에 아홉은 실제와의 차이가 ${s.폭.시도}%p 안이었습니다. 사거나 팔라는 뜻이 아닙니다.`, "아래는 앞서 한 예상과 실제입니다. 출처: 직접 만든 모델, 국토교통부 실거래가"],
     body: table(["석 달", "예상", "실제"], did) + `<p class="note" style="margin-top:14px">구마다의 예상입니다. 구끼리의 차이보다 빗나가는 폭(${s.폭.구}%p)이 더 커서 순위는 매기지 않습니다.</p>` + table(["곳", "앞으로 석 달", "지난 석 달"], s.구[homeAt].map(r => [r[0], sign(r[1]), sign(r[2])])) });
 }
@@ -455,37 +517,37 @@ function rentCard(rows) {
   card({ title: `${homeAt}에서 오피스텔 월세가 가장 싼 ${unit}`, big: `${low[0]}${low.length > 1 ? ` 등 ${low.length}곳` : ""} ${num(rows[0][1])}만 원`, line: `가장 비싼 ${unit}는 ${top[0]}(${num(top[1])}만 원)입니다.`,
     notes: [ROOM], body: table([unit, "오피스텔(만 원)", "빌라(만 원)"], rows.map(won2)) });
 }
-function homeOf(h, rent, ahead) {
+function homeOf(h) {
   const gu = h.구 || [], dong = h.동 || [], unit = gu.some(g => /[시군]$/.test(g[0])) ? "시군구" : "구";
   if (h["1년(%)"] != null) card({ title: `${homeAt} 아파트값`, big: `1년 사이 ${ended(h["1년(%)"])}`, line: h["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(h["3달(%)"])}.`,
     notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, h["전세 1년(%)"] == null ? "" : `전세는 1년 사이 ${ended(h["전세 1년(%)"])}.`, "같은 단지, 같은 면적끼리 비교한 값입니다. 출처: 국토교통부 실거래가"], mini: h.흐름 && { 값: h.흐름 } });
-  if (ahead) aheadCard(ahead);
   if (gu.length) card({ title: `${homeAt}에서 1년 사이 가장 많이 오른 ${unit}`, big: `${gu[0][0]} ${sign(gu[0][1])}`, line: `가장 ${gu[gu.length - 1][1] < 0 ? "많이 내린" : "적게 오른"} ${unit}는 ${gu[gu.length - 1][0]}(${sign(gu[gu.length - 1][1])})입니다.`,
     body: table([unit, "집값 1년", "전세 1년", "전세금/집값"], gu.map(g => [g[0], sign(g[1]), sign(g[2]), g[3] == null ? "–" : `${num(g[3])}%`])) });
   if (dong.length) card({ title: `${homeAt}에서 1년 사이 가장 많이 오른 동`, big: `${dong[0][0]} ${sign(dong[0][1])}`, line: "거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다.",
     body: table(["동", "집값 1년", "1년 거래"], dong.map(r => [r[0], sign(r[1]), `${num(r[2])}건`])) });
-  if (rent) rentCard(rent.구[homeAt]);
 }
 
 function townCards(t, crowd) {
   const month = m => `${+m.slice(0, 4)}년 ${+m.slice(5)}월`, rows = (a, unit) => a.map(r => [r[0], `${num(r[1])}${unit}`]);
-  const up = t.변화, man = v => v >= 1e4 ? `${num(Math.round(v / 1e4))}만` : num(v);
+  const up = t.변화;
   card({ title: `전국 주민등록 인구, ${month(t.달.인구)}`, big: `${num(t.인구)}명`, line: up == null ? "" : `1년 전보다 ${num(Math.abs(up))}명 ${up > 0 ? "늘었습니다" : "줄었습니다"}.`,
     notes: ["아래는 사람이 많이 사는 도시입니다. 출처: 행정안전부 주민등록 인구"], body: table(["도시", "인구"], rows(t.도시, "명")) });
   if (t.늘어난.length) card({ title: "1년 사이 사람이 가장 많이 늘어난 도시", big: t.늘어난[0][0], line: `${num(t.늘어난[0][1])}명 늘었습니다. 그다음은 ${t.늘어난[1][0]}(${num(t.늘어난[1][1])}명)입니다.`,
     notes: ["출처: 행정안전부 주민등록 인구"], body: table(["도시", "1년 사이 늘어난 사람"], rows(t.늘어난, "명")) });
+  if (crowd) card({ title: "사람이 가장 빽빽하게 모여 사는 시군구", big: crowd[0][0], line: `1㎢에 ${num(crowd[0][1])}명꼴로 삽니다. 그다음은 ${crowd[1][0]}(${num(crowd[1][1])}명)입니다.`,
+    notes: ["출처: 국토교통부 지적기본통계집계, 행정안전부 주민등록 인구"], body: table(["시군구", "1㎢에 사는 사람"], rows(crowd, "명")) });
+}
+function workCards(t, u) {
+  const month = m => `${+m.slice(0, 4)}년 ${+m.slice(5)}월`, rows = (a, unit) => a.map(r => [r[0], `${num(r[1])}${unit}`]), man = v => v >= 1e4 ? `${num(Math.round(v / 1e4))}만` : num(v);
   card({ title: `가게가 가장 많은 시군구, ${month(t.달.가게)}`, big: t.가게[0][0], line: `${num(t.가게[0][1])}곳입니다. 음식점과 소매점뿐 아니라 학원, 병원, 사무소도 셌습니다.`,
     notes: ["출처: 소상공인시장진흥공단 상가(상권)정보"], body: table(["시군구", "가게"], rows(t.가게, "곳")) });
   card({ title: `일하는 사람이 가장 많은 시군구, ${month(t.달.일자리)}`, big: t.일자리[0][0], line: `그곳 직장의 국민연금 가입자가 약 ${man(t.일자리[0][1])} 명입니다.`,
     notes: ["직원이 적은 사업장과 공무원, 교사는 빠져 있어 실제 일자리는 더 많습니다. 본사 주소로 신고한 직장은 본사가 있는 곳으로 잡힙니다.", "출처: 국민연금공단 가입 사업장 내역"], body: table(["시군구", "일하는 사람"], rows(t.일자리, "명")) });
-  if (crowd) card({ title: "사람이 가장 빽빽하게 모여 사는 시군구", big: crowd[0][0], line: `1㎢에 ${num(crowd[0][1])}명꼴로 삽니다. 그다음은 ${crowd[1][0]}(${num(crowd[1][1])}명)입니다.`,
-    notes: ["출처: 국토교통부 지적기본통계집계, 행정안전부 주민등록 인구"], body: table(["시군구", "1㎢에 사는 사람"], rows(crowd, "명")) });
+  if (u) collegeCard(u);
 }
 
-/* 생활: 기름값, 환율, 태어난 아기, 응급실, 범죄, 대학. 자료마다 기준일이 달라 카드마다 적는다 */
-function lifeCards({ 기름값: o, 환율: w, 출생: b, "출생 예상": n, 응급실: e, 범죄: c, 대학: u }) {
-  const by = v => `${num(Math.abs(v), 1)}% ${v > 0 ? "늘었습니다" : "줄었습니다"}`, signed = (v, d = 1) => `${v > 0 ? "+" : ""}${num(v, d)}`;
-  if (o) {
+function oilCards(o) {
+  {
     const [gas, diesel] = o.전국, was = o["한 주 전"], d = was && gas - was[0];
     card({ title: `전국 휘발유값, ${day(o.날)}`, big: `1리터 ${num(gas)}원`, line: `${was ? (d ? `한 주 전보다 ${num(Math.abs(d))}원 ${d > 0 ? "올랐습니다" : "내렸습니다"}. ` : "한 주 전과 같습니다. ") : ""}경유는 ${num(diesel)}원입니다.`,
       notes: ["주유소 평균값이고, 아래는 휘발유가 싼 시도부터입니다. 출처: 한국석유공사 오피넷"], mini: o.흐름.length > 7 && { 값: o.흐름 }, body: table(["시도", "휘발유(원)", "경유(원)"], o.시도.map(r => [r[0], num(r[1]), num(r[2])])) });
@@ -494,25 +556,44 @@ function lifeCards({ 기름값: o, 환율: w, 출생: b, "출생 예상": n, 응
       notes: [`고속도로에 있는 주유소는 뺐습니다.${o["가장 싼 값"] < first[2] ? ` 고속도로까지 넣으면 가장 싼 값은 ${num(o["가장 싼 값"])}원입니다.` : ""} ${day(o["싼 곳"].map(r => r[3]).sort()[0])}부터 ${day(o.날)}까지 받은 값이라, 가기 전에 오피넷에서 확인해 보세요. 동네는 「부평구에서 제일 싼 주유소는?」처럼 물어보세요.`, "출처: 한국석유공사 오피넷"],
       body: table(["주유소", "휘발유(원)"], o["싼 곳"].map(r => [`${r[0]} ${r[1]}`, num(r[2])])) });
   }
-  if (w) {
+}
+function moneyCards(w) {
+  {
     const name = r => r[1] > 1 ? `${r[1]}${r[0]}` : `1${r[0]}`, [us] = w.돈, gap = (a, b) => Math.abs(a - b) < .05 ? "그대로입니다" : `${num(Math.abs(a - b), 1)}원 ${a > b ? "올랐습니다" : "내렸습니다"}`, y = +w.날.slice(0, 4) - 1;
     card({ title: `환율, ${day(w.날)}`, big: `1달러 ${num(us[2], 1)}원`, line: us[4] ? `${y}년 마지막 날보다 ${gap(us[2], us[4])}.`.replace("보다 그대로", "과 비교하면 그대로") : "",
       notes: [us[3] ? `바로 앞 날(${day(w.앞날)})과 비교하면 ${gap(us[2], us[3])}.` : "", "은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다. 출처: 한국수출입은행 환율정보(매매기준율)"], mini: w.흐름.length > 5 && { 값: w.흐름 },
       body: table(["돈", `${day(w.날)}(원)`, `${y}년 끝(원)`], w.돈.map(r => [name(r), num(r[2], 1), r[4] ? num(r[4], 1) : "–"])) });
+    for (const c of w.돈.slice(1)) card({ title: `${name(c)}, ${day(w.날)}`, big: `${num(c[2], 1)}원`, line: c[4] ? `${y}년 마지막 날보다 ${gap(c[2], c[4])}.`.replace("보다 그대로", "과 비교하면 그대로") : "",
+      notes: [c[3] ? `바로 앞 날(${day(w.앞날)})과 비교하면 ${gap(c[2], c[3])}.` : "", c[5] && c[5].length > 5 ? `선은 최근 ${c[5].length}달이고, 가장 비쌌던 달 끝에는 ${num(Math.max(...c[5]), 1)}원, 가장 쌌던 달 끝에는 ${num(Math.min(...c[5]), 1)}원이었습니다.` : "", "출처: 한국수출입은행 환율정보(매매기준율)"], mini: c[5] && c[5].length > 5 && { 값: c[5] } });
   }
+}
+const by = v => `${num(Math.abs(v), 1)}% ${v > 0 ? "늘었습니다" : "줄었습니다"}`, signed = (v, d = 1) => `${v > 0 ? "+" : ""}${num(v, d)}`;
+/* 태어난 아기, 앞으로 한 해의 예상, 결혼, 출산율 */
+function birthCards({ 출생: b, "출생 예상": n, 혼인: m, 출산율: f }) {
   if (b) card({ title: `${b.해}년 1월부터 ${b.달}월까지 태어난 아기`, big: `${num(b.전국[0])}명`, line: `지난해 같은 때보다 ${by(b.전국[1])}.`,
     notes: [`${b.출산율[0]}년 합계출산율은 ${num(b.출산율[1], 2)}명입니다. 여자 한 명이 평생 낳을 것으로 예상되는 아기 수입니다. 올해 값은 잠정치라 뒤에 조금 바뀔 수 있습니다.`.replace("올해", `${b.해}년`), "출처: 국가데이터처 인구동향조사"], body: table(["시도", "태어난 아기", "지난해보다"], b.시도.map(r => [r[0], `${num(r[1])}명`, sign(r[2])])) });
   if (n) {
     const [all] = n.곳, g = all[2], off = Math.abs(n.지난[0] - n.지난[1]) > n.폭;
-    card({ title: "앞으로 한 해 동안 태어날 아기 예상", big: `약 ${num(all[1])}명`, line: `${Math.abs(g) < .5 ? "지난 열두 달과 거의 같을" : `지난 열두 달보다 ${num(Math.abs(g), 1)}% ${g > 0 ? "많을" : "적을"}`} 것으로 봅니다.${Math.abs(g) < n.폭 ? " 늘지 줄지도 틀릴 수 있습니다." : ""}`,
+    card({ ai: true, title: "앞으로 한 해 동안 태어날 아기", big: `약 ${num(all[1])}명`, line: `${Math.abs(g) < .5 ? "지난 열두 달과 거의 같을" : `지난 열두 달보다 ${num(Math.abs(g), 1)}% ${g > 0 ? "많을" : "적을"}`} 것으로 봅니다.${Math.abs(g) < n.폭 ? " 늘지 줄지도 틀릴 수 있습니다." : ""}`,
       notes: [`${n.첫}부터 ${n.끝}까지입니다. 혼인과 출생의 흐름을 배워 낸 예상이고, 지난 ${n.해}년을 같은 방법으로 예상해 보니 열에 아홉은 실제와의 차이가 ${n.폭}%p 안이었습니다.${off ? ` 바로 앞 한 해는 ${signed(n.지난[0])}%로 예상했겠지만 실제로는 ${signed(n.지난[1])}%였습니다.` : ""}`, "출처: 직접 만든 모델, 국가데이터처 인구동향조사"],
       body: table(["곳", "태어날 아기", "변화 예상"], n.곳.map(r => [r[0], `${num(r[1])}명`, sign(r[2])])) });
   }
+  if (m) card({ title: `${m.해}년 1월부터 ${m.달}월까지 결혼`, big: `${num(m.전국[0])}건`, line: `지난해 같은 때보다 ${by(m.전국[1])}.`,
+    notes: ["혼인 신고를 한 달로 셌습니다. 올해 값은 잠정치라 뒤에 조금 바뀔 수 있습니다.".replace("올해", `${m.해}년`), "출처: 국가데이터처 인구동향조사"], body: table(["시도", "결혼", "지난해보다"], m.시도.map(r => [r[0], `${num(r[1])}건`, sign(r[2])])) });
+  if (f) {
+    const v = f.값, last = f.첫 + v.length - 1, at = y => v[y - f.첫], low = v.indexOf(Math.min(...v)), tens = [...new Set([f.첫, 1980, 1990, 2000, 2010, 2020, f.첫 + low, last - 1, last])].filter(y => at(y) != null).sort();
+    card({ title: `${last}년 합계출산율`, big: `${num(at(last), 2)}명`, line: `한 해 전(${num(at(last - 1), 2)}명)보다 ${at(last) > at(last - 1) ? "올랐습니다" : "내렸습니다"}. 가장 낮았던 해는 ${f.첫 + low}년(${num(v[low], 2)}명)입니다.`,
+      notes: ["여자 한 명이 평생 낳을 것으로 예상되는 아기 수입니다. 출처: 국가데이터처 인구동향조사"], mini: { 값: v }, body: table(["해", "합계출산율"], tens.map(y => [`${y}년`, `${num(at(y), 2)}명`])) + table(["시도", `${last}년`], f.시도.map(r => [r[0], `${num(r[1], 2)}명`])) });
+  }
+}
+function careCards({ 응급실: e, 범죄: c }) {
   if (e) card({ title: `전국의 응급실, ${day(e.날)}`, big: `${num(e.수)}곳`, line: `가장 가까운 응급실이 10km 넘게 떨어진 동네에 약 ${num(Math.round(e["먼 사람"] / 1e4))}만 명이 삽니다.`,
     notes: ["동마다 가게들이 모인 한가운데에서 지도 위의 곧은 거리로 쟀고, 섬으로 된 군은 거리에서 뺐습니다. 급할 때는 119에 전화하면 갈 수 있는 응급실을 알려 줍니다.", "출처: 국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가정보, 행정안전부 주민등록 인구"], body: table(["시도", "응급실", "10km 밖에 사는 사람"], e.시도.map(r => [r[0], `${num(r[1])}곳`, r[2] ? `${num(r[2])}명` : "없음"])) });
   if (c) card({ title: `${c.해}년에 일어난 범죄`, big: `주민 1,000명에 ${num(c.모두[1], 1)}건`, line: `모두 ${num(Math.round(c.모두[0] / 1e4))}만 건입니다. 가장 많은 것은 ${c.갈래[0][0].replace(/\(.*/, "")}로 ${num(c.갈래[0][1] / c.모두[0] * 100)}%입니다.`,
     notes: ["표에 없는 갈래도 있어 더해도 전체와 같지 않습니다. 이 자료로는 어느 동네가 위험한지 알 수 없습니다. 출처: 경찰청 범죄 발생 지역별 통계, 행정안전부 주민등록 인구"], body: table(["갈래", "건수", "1,000명에"], c.갈래.map(r => [r[0], num(r[1]), num(r[2], 1)])) });
-  if (u) card({ title: `4년제 대학 취업률, ${u.해}년 공시`, big: `${num(u.전국, 1)}%`, line: `지역마다 합치면 ${u.지역[0][0]}(${num(u.지역[0][1], 1)}%)이 가장 높고 ${u.지역[u.지역.length - 1][0]}(${num(u.지역[u.지역.length - 1][1], 1)}%)이 가장 낮습니다.`,
+}
+function collegeCard(u) {
+  card({ title: `4년제 대학 취업률, ${u.해}년 공시`, big: `${num(u.전국, 1)}%`, line: `지역마다 합치면 ${u.지역[0][0]}(${num(u.지역[0][1], 1)}%)이 가장 높고 ${u.지역[u.지역.length - 1][0]}(${num(u.지역[u.지역.length - 1][1], 1)}%)이 가장 낮습니다.`,
     notes: ["졸업생 가운데 진학하거나 입대한 사람 등을 뺀 취업 대상자에서 취업한 사람의 몫입니다. 대학은 「인하대 취업률은?」처럼 물어보세요. 출처: 한국대학교육협의회 대학알리미"], body: table(["지역", "취업률", "대학"], u.지역.map(r => [r[0], `${num(r[1], 1)}%`, `${num(r[2])}곳`])) });
 }
 
@@ -523,6 +604,14 @@ function bigStocks(s) {
     notes: ["배당은 넣지 않은 값입니다. 다른 회사는 「현대차 주가 어때?」처럼 물어보세요. 출처: 금융위원회 주식시세정보(한국거래소)"], body: table(["종목", "종가(원)", "1달", "1년"], s.종목.map(r => [r[0].replace(/(바이오|에너지|에어로)(?=.)/, "$1\u200b"), num(r[1]), sign(r[2]), sign(r[3])])) });
 }
 
+function breadth(s) {
+  const b = s && s.백;
+  if (!b || !b.위.length) return;
+  const row = r => [r[0], num(r[1]), sign(r[3])];
+  card({ title: "큰 회사 가운데 1년 사이 오른 곳", big: `${b.수}종목 가운데 ${b.오른}종목`, line: `가장 많이 오른 것은 ${b.위[0][0]}(${sign(b.위[0][3])}), 가장 많이 내린 것은 ${b.아래[b.아래.length - 1][0]}(${sign(b.아래[b.아래.length - 1][3])})입니다.`,
+    notes: ["시가총액이 큰 100종목 가운데 1년 전과 비교할 수 있는 것만 셌습니다. 배당은 넣지 않았습니다. 출처: 금융위원회 주식시세정보(한국거래소)"], body: table(["많이 오른 종목", "종가(원)", "1년"], b.위.map(row)) + table(["많이 내린 종목", "종가(원)", "1년"], [...b.아래].reverse().map(row)) });
+}
+
 function stockCards(m) {
   for (const [name, r] of Object.entries(m)) card({ title: `${name} ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
     notes: [r["하루(%)"] == null ? "" : `하루 전보다 ${ended(r["하루(%)"])}.`, r["1달(%)"] == null ? "" : `한 달 전보다 ${ended(r["1달(%)"])}.`, r["3달(%)"] == null ? "" : `석 달 전보다 ${ended(r["3달(%)"])}.`,
@@ -530,8 +619,8 @@ function stockCards(m) {
 }
 
 const clock = t => { const h = +t.slice(11, 13), m = +t.slice(14, 16); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`; };
-/* 지금 붐비는 곳, 미세먼지, 빈 충전기와 주차장, 출국장 대기, 남은 자전거, 도서관 자리, 민원실 대기. 값은 now 브랜치의 ready.json(analyst/ask/live.py의 board) */
-function liveCards({ 서울: s, 충전기: c, 주차장: p, 도서관: b, 민원실: o, 출국장: g, 자전거: k, 미세먼지: a }) {
+/* 아래 넷과 airCards의 값은 now 브랜치의 ready.json(analyst/ask/live.py의 board) */
+function crowdCards({ 서울: s }) {
   if (s) {
     const top = s["붐비는 곳"], n = Object.fromEntries(s.단계);
     card({ title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `약 ${num(top[0][2])}명이 있습니다. 그다음은 ${top[1][0]}, ${top[2][0]}입니다.`,
@@ -539,6 +628,8 @@ function liveCards({ 서울: s, 충전기: c, 주차장: p, 도서관: b, 민원
     card({ title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: n.붐빔 + n["약간 붐빔"] ? `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.` : "지금 붐비는 곳은 없습니다.",
       notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", `${clock(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
   }
+}
+function airCards(a) {
   if (a) {
     const n = Object.fromEntries(a.단계), bad = n["매우 나쁨"] + n.나쁨, top = a["높은 곳"][0], by = "출처: 한국환경공단 에어코리아";
     card({ title: "지금 초미세먼지", big: bad ? `나쁨 ${bad}곳` : "나쁨 없음", line: `전국 측정소 ${num(a.곳)}곳 가운데 「좋음」은 ${num(n.좋음)}곳, 「보통」은 ${num(n.보통)}곳입니다.${top ? ` 가장 높은 곳은 ${top[0]}(${top[1]}㎍/㎥)입니다.` : ""}`,
@@ -549,14 +640,20 @@ function liveCards({ 서울: s, 충전기: c, 주차장: p, 도서관: b, 민원
       line: dirty.length ? `${dirty.join(", ")}에서 미세먼지나 초미세먼지가 나쁠 것으로 예보됐습니다.` : `초미세먼지가 「좋음」으로 예보된 곳은 ${t.곳.length}곳 가운데 ${clear}곳입니다.`,
       notes: [`${+t.발표.slice(8, 10)}일 ${+t.발표.slice(11, 13)}시에 나온 예보이고, 하루 평균의 등급입니다. 출처: 국립환경과학원 대기질 예보(에어코리아)`], body: table(["곳", "초미세먼지", "미세먼지"], t.곳) });
   }
+}
+function rideCards({ 충전기: c, 주차장: p, 자전거: k }) {
   if (c) card({ title: "전국의 빈 전기차 충전기", big: `${num(c.합[0])}대`, line: `${num(c.합[1])}대는 충전 중이고, ${num(c.합[2])}대는 고장이거나 상태를 알 수 없습니다.`,
     notes: ["누구나 쓸 수 있는 충전기만 셌습니다. 아파트 안과 주민, 직원 전용은 뺐습니다.", `${clock(c.때)}의 값입니다. 출처: 한국환경공단 전기자동차 충전소 정보`], body: table(["곳", "빈 충전기", "전체"], c.시도.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}대`])) });
   if (p) card({ title: "전국의 주차장 빈자리", big: `${num(p.빈)}자리`, line: `빈자리 수를 실시간으로 알려 주는 주차장 ${num(p.곳)}곳을 더한 값입니다.`,
     notes: ["값이 실제로 바뀌는 주차장만 셌습니다. 요금과 운영 시간은 자료에 없습니다.", `${clock(p.때)}의 값입니다. 출처: 한국교통안전공단 주차정보`], body: table(["곳", "빈자리", "전체"], p.시도.map(r => [r[0], `${num(r[1])}자리`, `${num(r[2])}자리`])) });
-  if (g) card({ title: "인천공항 출국장에서 기다리는 시간", big: g.터미널[0][1], line: `${g.터미널[0][0]}터미널에서 지금 기다리는 시간입니다.${g.터미널[1] ? ` ${g.터미널[1][0]}터미널은 ${g.터미널[1][1]}입니다.` : ""}`,
-    notes: ["지금 열려 있는 출국장만 적었습니다. 체크인 줄은 자료에 없습니다.", `${clock(g.때)}의 값입니다. 출처: 인천국제공항공사 출국장 혼잡도`], body: table(["출국장", "기다리는 시간"], g.곳) });
   if (k) card({ title: "대여소에 남은 공영자전거", big: `${num(k.합)}대`, line: `남은 수가 요즘 실제로 바뀐 대여소 ${num(k.대여소)}곳을 더한 값입니다.`,
     notes: ["구, 동이나 역 이름을 넣어 「여의도에 자전거 남아 있어?」처럼 물어보세요.", `${clock(k.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 전국 공영자전거 실시간 정보`], body: table(["곳", "남은 자전거", "대여소"], k.도시.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}곳`])) });
+}
+function gateCards({ 출국장: g }) {
+  if (g) card({ title: "인천공항 출국장에서 기다리는 시간", big: g.터미널[0][1], line: `${g.터미널[0][0]}터미널에서 지금 기다리는 시간입니다.${g.터미널[1] ? ` ${g.터미널[1][0]}터미널은 ${g.터미널[1][1]}입니다.` : ""}`,
+    notes: ["지금 열려 있는 출국장만 적었습니다. 체크인 줄은 자료에 없습니다.", `${clock(g.때)}의 값입니다. 출처: 인천국제공항공사 출국장 혼잡도`], body: table(["출국장", "기다리는 시간"], g.곳) });
+}
+function deskCards({ 도서관: b, 민원실: o }) {
   if (b) card({ title: "도서관 열람실에 남은 자리", big: `${num(b.빈)}자리`, line: `남은 자리를 실시간으로 알려 주는 도서관 ${num(b.곳)}곳의 ${num(b.전체)}자리 가운데 비어 있는 자리입니다.`,
     notes: ["아래는 남은 자리가 많은 도서관입니다. 문 여는 시간은 자료에 없습니다.", `${clock(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
   const busy = o ? o.곳.filter(r => r[1]) : [], none = o ? o.곳.filter(r => !r[1]).map(r => r[0]) : [];  // 0명이 줄줄이 이어지지 않게 이름만 모아 적는다
@@ -576,11 +673,10 @@ function dustCard(m) {
   if (!m) return;
   const ys = m.해, last = ys[ys.length - 1], [top] = m.시도, low = m.시도[m.시도.length - 1];
   card({ title: `${last}년에 초미세먼지가 나빴던 날`, big: `${top[0]} ${num(top[1])}일`, line: `시도 가운데 가장 많습니다. 가장 적은 곳은 ${low[0]}(${num(low[1])}일)입니다.`,
-    notes: [`하루 평균이 35㎍/㎥를 넘은 날을 셌습니다. ${ys[0]}년부터 계속 잰 측정소만 썼고, 며칠 차이는 그해 날씨만으로도 생깁니다. 지금 값과 내일 예보는 「지금」 탭에 있습니다.`, "출처: 국립환경과학원 대기오염도 확정자료"],
+    notes: [`하루 평균이 35㎍/㎥를 넘은 날을 셌습니다. ${ys[0]}년부터 계속 잰 측정소만 썼고, 며칠 차이는 그해 날씨만으로도 생깁니다. `, "출처: 국립환경과학원 대기오염도 확정자료"],
     body: table(["시도", `${last}년`, `${ys[0]}~${ys[2].slice(2)}년 평균`, `${ys[ys.length - 3]}~${last.slice(2)}년 평균`], m.시도.map(r => [r[0], `${num(r[1])}일`, `${num(r[2])}일`, `${num(r[3])}일`])) });
 }
-function weatherCards(w, sun, dust) {
-  const [d, t, shine] = w.날[w.날.length - 1], gap = w.작년 == null ? null : t - w.작년, cold = w.날.reduce((m, r) => r[1] < m[1] ? r : m);
+function skyCards(w) {
   const from = kst(new Date()), ahead = (w.예상 || []).filter(r => r[0] >= from), next = ahead.find(r => r[0] > from);
   if (next) {
     const base = ahead[0][0] === from ? ahead[0] : null, up = base && next[1] - base[1];
@@ -608,51 +704,157 @@ function weatherCards(w, sun, dust) {
       notes: ["하루 평균기온이라 낮 기온보다 낮습니다. ±는 지난해 자료로 시험했을 때 열에 아홉이 들어온 폭입니다. 다른 시와 군은 「내일 강릉 추워?」처럼 물어보세요.", AHEAD_FROM],
       body: table(["도시", "평균기온 예상", "빗나가는 폭"], at.map(([n, [t, wide]]) => [n, `${num(t, 1)}°C`, `±${num(wide, 1)}°C`])) });
   }
-  sunCard(sun);
+}
+function pastCards(w, year) {
+  const [d, t, shine] = w.날[w.날.length - 1], gap = w.작년 == null ? null : t - w.작년, cold = w.날.reduce((m, r) => r[1] < m[1] ? r : m);
   card({ title: `${dayName(d)} 전국 평균기온`, big: `${num(t, 1)}°C`, line: shine == null ? "" : `햇빛이 난 시간은 ${num(shine, 1)}시간입니다.`,
     notes: [gap == null ? "" : `작년 같은 날(${num(w.작년, 1)}°C)${Math.abs(gap) < .5 ? "과 비슷했습니다." : `보다 ${num(Math.abs(gap), 1)}°C ${gap > 0 ? "높았습니다" : "낮았습니다"}.`}`, "전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)"] });
   if (w.날.length > 1) card({ title: "최근 날씨", big: `${ga(dayName(cold[0]))} 가장 추움`, line: `평균기온 ${num(cold[1], 1)}°C. 최근 두 주 가운데 자료가 있는 ${w.날.length}일을 비교했습니다.`,
     notes: ["하루 자료가 다 들어오지 않은 날은 뺐습니다."], body: table(["날", "평균기온", "햇빛"], [...w.날].reverse().map(r => [short(r[0]), `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}시간`])) });
-  dustCard(dust);
+  if (year) card({ title: `${year.해}년 평균기온`, big: `${num(year.평균, 1)}°C`, line: `${year.작년 == null ? "" : `${year.해 - 1}년 같은 때까지(${num(year.작년, 1)}°C)${Math.abs(year.평균 - year.작년) < .05 ? "와 같습니다. " : `보다 ${num(Math.abs(year.평균 - year.작년), 1)}°C ${year.평균 > year.작년 ? "높습니다. " : "낮습니다. "}`}`}가장 추웠던 날은 ${day(year.추운[0])}, 가장 더웠던 날은 ${day(year.더운[0])}입니다.`,
+    notes: [`하루 평균기온으로 ${day(year.추운[0])}은 ${num(year.추운[1], 1)}°C, ${day(year.더운[0])}은 ${num(year.더운[1], 1)}°C였습니다. ${day(year.날)}까지의 값이고 전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)`], mini: year.달.length > 2 && { 값: year.달.map(r => r[1]) },
+    body: table(["달", `${year.해}년`, `${year.해 - 1}년`], year.달.map(r => [`${r[0]}월`, `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}°C`])) });
+}
+function dayCard(n) {
+  if (!n) return;
+  const more = Math.abs(n["한 달"]), full = d => `${+d.slice(0, 4)}년 ${day(d)}`;
+  card({ title: "서울의 낮 길이", big: `오늘 ${n.오늘[1]}`, line: `한 달 뒤에는 ${more}분 ${n["한 달"] > 0 ? "길어집니다" : "짧아집니다"}. 앞으로 한 해 가운데 낮이 가장 긴 날은 ${full(n.긴[0])}(${n.긴[1]})입니다.`,
+    notes: [`가장 짧은 날은 ${full(n.짧은[0])}(${n.짧은[1]})입니다. 표는 달마다 15일의 값이고, 날짜와 위도, 경도로 계산했습니다.`], mini: { 값: n.분 }, body: table(["달", "뜨는 때", "지는 때"], n.달.map(r => r.slice(0, 3))) });
 }
 
-/* 분야마다 [제목, 자료가 언제 것인지, 그리기]. 자료가 없으면 null */
+/* 「예상」: 앞날의 값을 한자리에 모으고, 저마다 지난 예상이 얼마나 빗나갔는지를 함께 적는다. 자세한 것은 그 분야의 갈래에 있다 */
+const avg = (rows, i) => mean(rows.map(r => r[i]));
+function soonCards(d) {
+  const next = (d.앞으로 || []).filter(r => dayGap(r[0]) > 0), r = next[0], round = v => num(Math.round(v / 100) * 100), { 전력 = [], 가격 = [] } = d.기록 || {}, f = d.가격 && d.가격.예측;
+  if (r) card({ ai: true, to: "전기/사용량", title: `${dayName(r[0])} 전력 사용`, big: `최대 약 ${round(r[1])}MW`, line: `${r[2]}시쯤입니다. 열에 아홉은 ${round(r[3])}~${round(r[4])}MW 안에 듭니다.`,
+    notes: [전력.length ? `최근 ${전력.length}일의 예측은 시간마다 평균 ${num(avg(전력, 4), 1)}% 빗나갔습니다.` : "", "출처: 직접 만든 모델, 한국전력거래소"], mini: next.length > 1 && { 값: next.map(x => x[1]), 점선: true }, body: next.length > 1 ? table(["날", "최대(MW)"], next.map(x => [short(x[0]), round(x[1])])) : "" });
+  if (f) card({ ai: true, to: "전기/도매가격", title: `${dayName(f.날짜)} 전기 도매가격(1kWh)`, big: `평균 ${num(mean(f.값), 1)}원`, line: `가장 비쌀 때는 ${at(f.값, Math.max)}시(${num(Math.max(...f.값), 1)}원)로 봅니다.`,
+    notes: [가격.length ? `최근 ${가격.length}일의 예측은 시간마다 평균 ${num(avg(가격, 3), 1)}원 빗나갔습니다.` : "", "출처: 직접 만든 모델, 한국전력거래소"], mini: { 값: f.값, 점선: true } });
+  solarCard(d.태양광, "전기/발전원");
+  const t = d.날씨 && (d.날씨.예상 || []).filter(x => dayGap(x[0]) > 0);
+  if (t && t.length) card({ to: "날씨/예보", title: `${dayName(t[0][0])} 전국 평균기온`, big: `${num(t[0][1], 1)}°C`, line: `열에 아홉은 ${num(t[0][2], 1)}°C 넘게 빗나가지 않았습니다. 비와 지역별 기온은 「예보」에 있습니다.`,
+    notes: [AHEAD_FROM], mini: t.length > 1 && { 값: t.map(x => x[1]), 점선: true }, body: table(["날", "평균기온 예상"], t.map(x => [short(x[0]), `${num(x[1], 1)}°C`])) });
+}
+function farCards(h, n) {
+  if (h) {
+    const v = Object.entries(h.시도), say = ([k, x]) => `${k} ${sign(x[0])}`;
+    card({ ai: true, to: "집값/앞으로", title: `석 달 뒤 아파트값, ${h.뒤}`, big: say(v[0]), line: `${v.slice(1).map(say).join(", ")}입니다. 열에 아홉은 ±${num(h.폭.시도, 1)}%p 안이라, 방향도 틀릴 수 있습니다.`,
+      notes: [`${h.앞}에 팔린 값과 비교한 예상입니다. 사거나 팔라는 뜻이 아닙니다. 출처: 직접 만든 모델, 국토교통부 실거래가`], body: table(["곳", "앞으로 석 달", "지난 석 달"], v.map(([k, x]) => [k, sign(x[0]), sign(x[1])])) });
+  }
+  if (n) {
+    const [all] = n.곳;
+    card({ ai: true, to: "동네/출생", title: `앞으로 열두 달 동안 태어날 아기, ${n.끝}까지`, big: `약 ${num(all[1])}명`, line: `지난 열두 달과 비교하면 ${sign(all[2])}입니다. 열에 아홉은 ±${num(n.폭, 1)}%p 안이라, 늘지 줄지도 틀릴 수 있습니다.`,
+      notes: ["출처: 직접 만든 모델, 국가데이터처 인구동향조사"], body: table(["곳", "태어날 아기", "변화 예상"], n.곳.map(r => [r[0], `${num(r[1])}명`, sign(r[2])])) });
+  }
+}
+function recordCards(d) {
+  const { 전력: e = [], 가격: p = [] } = d.기록 || {}, h = d["집값 예상"], n = d.생활 && d.생활["출생 예상"], mw = v => v == null ? "–" : num(v);
+  if (e.length) {
+    const k = e.filter(r => r[3] != null), won = k.filter(r => r[1] < r[3]).length, week = e.filter(r => r[2] != null && r[1] < r[2]).length;
+    card({ title: `전력 사용 예측, 최근 ${e.length}일`, big: `평균 ${num(avg(e, 4), 1)}% 빗나감`, line: `지난주 같은 시각의 값을 그대로 쓴 것보다 덜 빗나간 날이 ${week}일, 전력거래소 예측보다 덜 빗나간 날이 ${won}일입니다.`,
+      notes: ["하루가 시작되기 전에 낸 예측만 채점했습니다. 표는 한 시간마다 빗나간 크기의 평균(MW)입니다. 출처: 직접 만든 모델, 한국전력거래소"], mini: e.length > 4 && { 값: e.map(r => r[4]) }, to: "전기/사용량",
+      body: table(["날", "우리 모델", "지난주 값", "전력거래소"], [...e].reverse().map(r => [short(r[0]), mw(r[1]), mw(r[2]), mw(r[3])])) });
+  }
+  if (p.length) {
+    const a = avg(p, 3), w = avg(p.filter(r => r[4] != null), 4);
+    card({ title: `전기 도매가격 예측, 최근 ${p.length}일`, big: `평균 ${num(a, 1)}원 빗나감`, line: `지난주 같은 시각의 값을 그대로 썼다면 ${num(w, 1)}원 빗나갔습니다. ${a < w ? "그보다 잘 맞혔습니다." : "아직 그보다 못합니다."}`,
+      notes: ["1kWh의 값이고, 한 시간마다 빗나간 크기의 평균입니다. 출처: 직접 만든 모델, 한국전력거래소"], to: "전기/도매가격", body: table(["날", "예상 평균", "실제 평균", "빗나감"], [...p].reverse().map(r => [short(r[0]), `${num(r[1], 1)}원`, `${num(r[2], 1)}원`, `${num(r[3], 1)}원`])) });
+  }
+  if (d.태양광) {
+    const w = d.태양광["잰 것"], c = d.태양광.채점;
+    card({ title: "태양광 발전량 예측", big: `하루에 평균 ${num(w["하루 빗나감"])}% 빗나감`, line: `최근 이레 평균으로 짐작하면 ${num(w["이레 빗나감"])}% 빗나갑니다.`, to: "전기/발전원",
+      notes: [`지난 ${num(w["날 수"])}일을 미리 예측한 것처럼 다시 잰 값입니다. ${c["날 수"] ? `실제로 내놓은 예상은 ${c["날 수"]}일을 채점했고 시간마다 평균 ${num(c.모델)}MW 빗나갔습니다.` : "실제로 내놓은 예상의 채점은 이제 쌓이기 시작했습니다."} 출처: 직접 만든 모델, 한국전력거래소`] });
+  }
+  if (h) {
+    const gaps = h.지난.flatMap(r => Object.values(r[1]).map(v => Math.abs(v[0] - v[1]))), sides = Object.keys(h.시도), one = v => v ? `${signed(v[0])} / ${signed(v[1])}` : "–";
+    card({ title: `아파트값 예상, 지난 ${h.지난.length}번`, big: `평균 ${num(mean(gaps), 1)}%p 다름`, line: `${sides.join(", ")}을 석 달 앞서 예상한 값과 실제의 차이입니다.`.replace("경기을", "경기를"), to: "집값/앞으로",
+      notes: ["표는 석 달 동안의 변화(%)이고, 앞이 예상, 뒤가 실제입니다. 그때까지의 자료만으로 다시 해 본 것입니다. 출처: 직접 만든 모델, 국토교통부 실거래가"], body: table(["석 달", ...sides], h.지난.map(([t, v]) => [t.slice(2), ...sides.map(k => one(v[k]))])) });
+  }
+  if (n && n["지난 예측"]) {
+    const v = n["지난 예측"];
+    card({ title: `태어날 아기 예상, 지난 ${v.length}번`, big: `평균 ${num(mean(v.map(r => Math.abs(r[1] - r[2]))), 1)}%p 다름`, line: "한 해 앞서 예상한 변화와 실제의 차이입니다.", to: "동네/출생",
+      notes: ["앞의 열두 달과 비교해 몇 % 늘거나 줄었는지입니다. 그때까지의 자료만으로 다시 해 본 것입니다. 출처: 직접 만든 모델, 국가데이터처 인구동향조사"], body: table(["열두 달의 끝", "예상", "실제"], [...v].reverse().map(r => [r[0], sign(r[1]), sign(r[2])])) });
+  }
+}
+
+/* 갈래마다 [제목, 자료가 언제 것인지, 그리기]. 자료가 없으면 null */
 const PAST = "지난 기록일 뿐, 예측이나 매매 권유가 아닙니다.";
+const life = (k, make) => d => d.생활 && d.생활[k] && make(d.생활);
+const LATER = "지금 값을 받지 못했습니다. 잠시 뒤에 다시 눌러 보세요.";
+const right = (names, title, more, draw) => d => {  // 지금 값. 받은 때를 함께 적는다
+  const at = names.map(k => d.지금 && d.지금[k] && d.지금[k].때).filter(Boolean).sort(), from = at[0], to = at[at.length - 1];
+  return from && [title, `${from.slice(0, 16) === to.slice(0, 16) ? clock(from) : `${clock(from)}에서 ${clock(to)} 사이`}의 값입니다. ${more}`, () => draw(d.지금)];
+};
 const NOW = {
-  "전기": d => ["오늘 전기는 이렇습니다", fresh(d), () => {
+  "전기/사용량": d => (d.수요 || d.예측) && ["오늘 전기는 이렇습니다", fresh(d), () => {
     demandCard(d);
     if (d.어제 && d.어제.이상) card({ title: "평소와 다르게 쓴 시간", big: `${dayName(d.어제.날짜)} ${d.어제.이상}시간`, line: "언제, 왜 달랐는지는 「매일 보고」에서 볼 수 있습니다." });
     weekCard(d.앞으로 || []);
-    fuelCard(d.발전원);
-    priceCards(d.가격);
   }],
-  "지금": d => {
-    const at = Object.values(d.지금 || {}).map(r => r && r.때).filter(Boolean).sort(), from = at[0], to = at[at.length - 1];
-    return from && ["지금은 이렇습니다", `${from.slice(0, 16) === to.slice(0, 16) ? clock(from) : `${clock(from)}에서 ${clock(to)} 사이`}의 값입니다. 다른 곳은 「잠실 붐벼?」, 「수원에 빈 주차장 있어?」처럼 물어보세요.`, () => liveCards(d.지금)];
-  },
-  "집값": d => d.집값 && ["요즘 집값은 이렇습니다", `${day(homes(d.집값)[homeAt]["마지막 거래"])} 거래까지. ${d["집값 예상"] ? "지난 기록과 예상일 뿐, 매매 권유가 아닙니다." : PAST}`, () => homeCards(d.집값, d.월세, d["집값 예상"])],
-  "동네": d => d.동네 && ["요즘 동네는 이렇습니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => townCards(d.동네, d.밀도)],
-  "생활": d => d.생활 && Object.values(d.생활).some(Boolean) && ["요즘 생활은 이렇습니다", "자료마다 나오는 때가 달라, 언제 값인지 카드에 적었습니다.", () => lifeCards(d.생활)],
-  "주가": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => { stockCards(d.주가); bigStocks(d.종목); }],
-  "날씨": d => d.날씨 && ["요즘 날씨는 이렇습니다", `지난 기록은 ${day(d.날씨.날[d.날씨.날.length - 1][0])}까지 있습니다.`, () => weatherCards(d.날씨, d.해, d.먼지)]
+  "전기/도매가격": d => d.가격 && (d.가격.실제 || d.가격.예측) && ["전기 도매가격은 이렇습니다", "집에서 내는 전기요금이 아니라, 발전소가 전기를 팔 때 받는 값(육지 SMP)입니다.", () => priceCards(d.가격)],
+  "전기/발전원": d => (d.발전원 || d.태양광) && ["전기는 이렇게 만듭니다", fresh(d), () => {
+    fuelCard(d.발전원);
+    if (!solarCard(d.태양광)) $("cards").insertAdjacentHTML("beforeend", `<p class="note" style="margin-top:16px">내일 태양광이 얼마나 나올지는 날마다 밤 10시가 지나면 여기에 나옵니다.</p>`);
+  }],
+  "전기/전기차": d => d.전기차 && ["전기차는 이만큼 있습니다", `${d.전기차.해}년 ${d.전기차.달}월에 등록된 차입니다. 다른 곳은 「수원에 전기차 몇 대야?」처럼 물어보세요.`, () => carCards(d.전기차)],
+  "집값/매매": d => d.집값 && ["요즘 집값은 이렇습니다", `${day(homes(d.집값)[homeAt]["마지막 거래"])} 거래까지. ${PAST}`, () => saleCards(d.집값)],
+  "집값/전월세": d => d.집값 && ["요즘 전세와 월세는 이렇습니다", "다른 곳은 「수원 원룸 월세 얼마야?」처럼 물어보세요.", () => leaseCards(d.집값, d.월세)],
+  "집값/앞으로": d => d["집값 예상"] && ["집값은 앞으로 이럴 것으로 봅니다", "직접 만든 모델의 예상입니다. 틀릴 수 있고, 매매 권유가 아닙니다.", () => Object.keys(d["집값 예상"].시도).forEach(k => aheadCard(d["집값 예상"], k))],
+  "경제/주가지수": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
+  "경제/회사 주가": d => d.종목 && ["회사마다의 주가는 이렇습니다", `${day(d.종목.날)} 종가까지. ${PAST}`, () => { bigStocks(d.종목); breadth(d.종목); }],
+  "경제/환율": life("환율", ({ 환율: w }) => ["요즘 환율은 이렇습니다", `${day(w.날)}의 값입니다. 토요일과 일요일, 공휴일에는 새 값이 나오지 않습니다.`, () => moneyCards(w)]),
+  "경제/기름값": life("기름값", ({ 기름값: o }) => ["요즘 기름값은 이렇습니다", `${day(o.날)}의 값입니다. 동네는 「부평구에서 제일 싼 주유소는?」처럼 물어보세요.`, () => oilCards(o)]),
+  "날씨/예보": d => d.날씨 && ["내일 날씨는 이럴 것으로 봅니다", "다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.", () => skyCards(d.날씨)],
+  "날씨/지난 날씨": d => d.날씨 && ["요즘 날씨는 이랬습니다", `${day(d.날씨.날[d.날씨.날.length - 1][0])}까지의 기록입니다.`, () => pastCards(d.날씨, d["올해 날씨"])],
+  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `${clock(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustCard(d.먼지); }],
+  "날씨/해 뜨는 때": d => d.해 && ["해는 이때 뜨고 집니다", "다른 곳은 「정동진 해 몇 시에 떠?」처럼 물어보세요.", () => { sunCard(d.해); dayCard(d.낮); }],
+  "동네/인구": d => d.동네 && ["사람은 여기에 많이 삽니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => townCards(d.동네, d.밀도)],
+  "동네/출생": life("출생", v => ["아기는 이만큼 태어납니다", `${v.출생.해}년 ${v.출생.달}월까지의 값입니다. 다른 시도는 「부산 출산율은?」처럼 물어보세요.`, () => birthCards(v)]),
+  "동네/가게와 일자리": d => d.동네 && ["가게와 일자리는 여기에 많습니다", "전국을 비교한 것입니다. 다른 동네는 「부평구에 카페 몇 곳이야?」처럼 물어보세요.", () => workCards(d.동네, d.생활 && d.생활.대학)],
+  "동네/병원과 안전": d => d.생활 && (d.생활.응급실 || d.생활.범죄) && ["병원과 안전은 이렇습니다", "급할 때는 119에 전화해 주세요. 동네는 「송도에서 가장 가까운 응급실은?」처럼 물어보세요.", () => careCards(d.생활)],
+  "지금/붐비는 곳": right(["서울"], "서울은 지금 이렇습니다", "다른 곳은 「잠실 붐벼?」처럼 물어보세요.", d => crowdCards(d)),
+  "지금/차와 자전거": right(["충전기", "주차장", "자전거"], "지금 남은 자리는 이렇습니다", "동네는 「수원에 빈 주차장 있어?」처럼 물어보세요.", d => rideCards(d)),
+  "지금/공항": right(["출국장"], "인천공항은 지금 이렇습니다", "주차장은 「인천공항 주차장 자리 있어?」처럼 물어보세요.", d => gateCards(d)),
+  "지금/도서관과 민원실": right(["도서관", "민원실"], "도서관과 민원실은 지금 이렇습니다", "다른 곳은 「성남 도서관에 자리 있어?」처럼 물어보세요.", d => deskCards(d)),
+  "예상/내일과 이번 주": d => [`${dayName(kst(Date.now() + 864e5))}은 이럴 것으로 봅니다`, "직접 만든 모델과 기상 예보로 낸 예상입니다. 틀릴 수 있습니다.", () => soonCards(d)],
+  "예상/몇 달 뒤": d => (d["집값 예상"] || d.생활 && d.생활["출생 예상"]) && ["몇 달 뒤는 이럴 것으로 봅니다", "직접 만든 모델의 예상입니다. 오르내리는 방향도 틀릴 수 있습니다.", () => farCards(d["집값 예상"], d.생활 && d.생활["출생 예상"])],
+  "예상/맞힌 기록": d => d.기록 && ["예상은 이만큼 맞았습니다", "빗나간 것도 그대로 적습니다. 숫자가 작을수록 잘 맞은 것입니다.", () => recordCards(d)]
 };
 const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)}에 받은 자료`;
 
-function cards(topic) {
-  const d = { ...got, 지금: live }, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[topic](d);
+function cards() {
+  const path = where(), d = { ...got, 지금: live }, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[path](d), instant = big === "지금";
   $("cards").textContent = "";
   $("cards").className = "";
-  $("now").textContent = now ? now[0] : `${topic} 자료`;
-  $("status").textContent = now ? now[1] : "이 분야의 자료를 아직 받지 못했습니다.";
-  if (old > 120 && topic !== "지금") warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
-  if (topic !== "지금") for (const p of d.문제) warn(p.제목, p.설명);
+  $("now").textContent = now ? now[0] : small;
+  $("status").textContent = now ? now[1] : instant ? LATER : "이 분야의 자료를 아직 받지 못했습니다.";
+  if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
+  if (["전기", "날씨", "예상"].includes(big)) for (const p of d.문제) warn(p.제목, p.설명);
   if (now) now[2]();
   Motion.enter($("cards").children, side);
-  sky(topic, d);
+  sky(d);
 }
 
-/* 머리 아래의 선. SKY[분야]는 { 점: [[가로, 값]], 별: 노란 점의 가로, 글, 나란히: 이름마다의 높이인지 } */
+/* 머리 아래의 선. 작은 갈래의 것이 없으면 큰 갈래의 것을 그린다. SKY[갈래]는 { 점: [[가로, 값]], 별: 노란 점의 가로, 글, 나란히: 이름마다의 높이인지 } */
+const steps = (rows, text) => rows && rows.length > 2 && { 점: rows.flatMap((r, i) => [[i, r[1]], [i + .96, r[1]]]), 별: .48, 나란히: true, 글: text(rows[0]) };
 const SKY = {
+  "전기/도매가격": d => {
+    const { 실제: a, 예측: f } = d.가격 || {};
+    return (a || f) && { 점: [...(a ? a.값 : []), ...(f ? f.값 : [])].map((v, i) => [i, v]), 별: a ? 23 : 0, 글: a ? `${dayName(a.날짜)} 도매가격 평균 ${num(mean(a.값), 1)}원${f ? `, 점선은 ${dayName(f.날짜)} 예측` : ""}` : `${dayName(f.날짜)} 도매가격 예측` };
+  },
+  "전기/전기차": d => d.전기차 && steps(d.전기차.시도, r => `시도마다 등록된 전기차. ${r[0]} ${num(r[1])}대`),
+  "집값/전월세": d => d.월세 && steps(d.월세.시도, r => `시도마다 원룸 크기 오피스텔 월세. ${r[0]} ${num(r[1])}만 원`),
+  "경제/환율": d => d.생활 && d.생활.환율 && d.생활.환율.흐름.length > 5 && { 점: d.생활.환율.흐름.map((v, i) => [i, v]), 글: `달러 환율, 최근 ${num(d.생활.환율.흐름.length / 12)}년. ${day(d.생활.환율.날)} ${num(d.생활.환율.돈[0][2], 1)}원` },
+  "날씨/지난 날씨": d => { const y = d["올해 날씨"]; return y && y.달.length > 2 && { 점: y.달.map(r => [r[0], r[1]]), 글: `${y.해}년 달마다의 평균기온. 가장 더운 날은 ${num(y.더운[1], 1)}°C` }; },
+  "날씨/미세먼지": d => d.먼지 && steps(d.먼지.시도, r => `${d.먼지.해[d.먼지.해.length - 1]}년에 초미세먼지가 나빴던 날. ${r[0]} ${num(r[1])}일`),
+  "날씨/해 뜨는 때": d => d.낮 && { 점: d.낮.분.map((v, i) => [i, v]), 별: new Date(TODAY).getUTCMonth(), 꽉: true, 글: `서울의 낮 길이, 1월부터 12월까지. 오늘 ${d.낮.오늘[1]}` },
+  "동네/출생": d => d.생활 && d.생활.출산율 && { 점: d.생활.출산율.값.map((v, i) => [i, v]), 글: `합계출산율, ${d.생활.출산율.첫}년부터. ${d.생활.출산율.첫 + d.생활.출산율.값.length - 1}년 ${num(d.생활.출산율.값.at(-1), 2)}명` },
+  "동네/가게와 일자리": d => d.동네 && steps(d.동네.일자리, r => `일하는 사람이 많은 시군구. ${r[0]} 약 ${num(Math.round(r[1] / 1e4))}만 명`),
+  "동네/병원과 안전": d => d.생활 && d.생활.응급실 && steps(d.생활.응급실.시도, r => `시도마다 응급실. ${r[0]} ${num(r[1])}곳`),
+  "예상": d => {
+    const w = (d.앞으로 || []).filter(r => dayGap(r[0]) > 0);
+    return w.length > 2 && { 점: w.map((r, i) => [i, r[1]]), 별: 0, 글: `날마다 전기를 가장 많이 쓸 때의 예상. ${dayName(w[0][0])} 약 ${num(Math.round(w[0][1] / 100) * 100)}MW` };
+  },
   "전기": d => {
     const f = d.예측;
     if (!f) return null;
@@ -669,11 +871,11 @@ const SKY = {
     return h && h.흐름 && { 점: h.흐름.map((v, i) => [i, v]), 글: `${homeAt} 아파트값, 최근 ${num(h.흐름.length / 4)}년` };
   },
   "동네": d => d.동네 && { 점: d.동네.도시.flatMap((r, i) => [[i, r[1]], [i + .96, r[1]]]), 별: .48, 나란히: true, 글: `사람이 많이 사는 도시. ${d.동네.도시[0][0]} ${num(Math.round(d.동네.도시[0][1] / 1e4))}만 명` },
-  "생활": d => {
+  "경제/기름값": d => {
     const o = d.생활 && d.생활.기름값;
     return o && o.흐름.length > 7 && { 점: o.흐름.map((v, i) => [i, v]), 글: `전국 휘발유값, 최근 ${num(o.흐름.length)}일. ${day(o.날)} ${num(o.전국[0])}원` };
   },
-  "주가": d => d.주가 && d.주가.코스피 && d.주가.코스피.흐름 && { 점: d.주가.코스피.흐름.map((v, i) => [i, v]), 글: `코스피, 최근 ${num(d.주가.코스피.흐름.length / 12)}년. ${day(d.주가.코스피.날)} ${num(d.주가.코스피.종가, 2)}` },
+  "경제": d => d.주가 && d.주가.코스피 && d.주가.코스피.흐름 && { 점: d.주가.코스피.흐름.map((v, i) => [i, v]), 글: `코스피, 최근 ${num(d.주가.코스피.흐름.length / 12)}년. ${day(d.주가.코스피.날)} ${num(d.주가.코스피.종가, 2)}` },
   "날씨": d => {
     if (!d.날씨) return null;
     const past = d.날씨.날, end = past[past.length - 1], ahead = (d.날씨.예상 || []).filter(r => r[0] > end[0]), at = r => [Date.parse(r[0]) / 864e5, r[1]];
@@ -691,7 +893,7 @@ function smooth(s) {
     const [x0, v0] = p[i], [x1, v1] = p[i + 1];
     y.push(((v0 + (v1 - v0) * Math.min(1, Math.max(0, (x - x0) / (x1 - x0 || 1)))) - lo) / (hi - lo || 1));
   }
-  return { y, 별: s.별 == null ? 1 : (s.별 - a) / (b - a), 끝: s.나란히 ? 1 : null };
+  return { y, 별: s.별 == null ? 1 : (s.별 - a) / (b - a), 끝: s.나란히 || s.꽉 ? 1 : null };
 }
 /* upto: 왼쪽에서 여기까지만 그린다(0~1). 처음 그을 때 노란 점이 선을 끌고 간다 */
 function paint(s, upto = 1) {
@@ -708,8 +910,8 @@ function paint(s, upto = 1) {
   dash.setAttribute("d", upto > cut && cut < 1 ? line(cut, upto) : "");
   for (const c of [halo, dot]) { c.setAttribute("cx", X(star)); c.setAttribute("cy", Y(val(star))); }
 }
-function sky(topic, d) {
-  const s = SKY[topic](d);
+function sky(d) {
+  const s = (SKY[where()] && SKY[where()](d)) || SKY[big](d);
   $("skyText").textContent = s ? s.글 : "";
   $("sky").setAttribute("aria-label", s ? `${s.글}. 자세한 값은 아래에 있습니다.` : "");
   $("sky").style.visibility = s ? "" : "hidden";
@@ -736,7 +938,7 @@ let hinting = 0;
 async function hint(topics) {
   const me = ++hinting, q = $("q"), nap = ms => new Promise(r => setTimeout(r, ms));
   for (const t of topics) {
-    const text = Ask.ASKS[t][t === "전기" ? 1 : 0];
+    const [a, b] = t.split("/"), text = TREE[a][b][t === "전기/사용량" ? 1 : 0];
     if (!Motion.on()) { q.placeholder = `예: ${text}`; return; }
     for (let i = 1; i <= text.length; i++) {
       if (me !== hinting) return;
@@ -748,11 +950,11 @@ async function hint(topics) {
 }
 $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금한 것을 적어 보세요"; });
 
-asks("전기");
+go("전기");
 requestAnimationFrame(() => $("tabs").lastElementChild.classList.add("set"));
 document.fonts.ready.then(underline);  // 글꼴이 바뀌면 탭의 너비도 달라진다
-setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금", "집값", "날씨", "동네"]); }, 1600);
-fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = called(d); cards(tab().textContent); })
+setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금/붐비는 곳", "집값/매매", "날씨/예보", "동네/인구"]); }, 1600);
+fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = called(d); cards(); })
   .catch(e => { $("cards").className = ""; $("cards").textContent = ""; $("status").textContent = `오늘 자료를 불러오지 못했습니다(${e.message}). 아래 다른 화면은 그대로 쓸 수 있습니다.`; });
 </script>
 </body>

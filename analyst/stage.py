@@ -9,6 +9,7 @@
 import argparse
 import json
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -16,7 +17,7 @@ import pandas as pd
 from part4_forecast import spots_sky
 
 from . import store
-from .ask import data as ask_data, facts, oil
+from .ask import births as ask_births, data as ask_data, facts, homes_ahead, oil, past, sun
 from .cards import FUELS
 from .sources.base import now_kst
 
@@ -25,6 +26,15 @@ AT = {"서울": "서울 종로구", "인천": "인천 제물포구", "대전": "
       "제주": "제주 제주시 건입동", "고산": "제주 제주시 한경면", "성산": "제주 서귀포시 성산읍", "대관령": "강원 평창군 대관령면", "추풍령": "충북 영동군 추풍령면", "백령도": "인천 옹진군 백령면",
       "흑산도": "전남광주 신안군 흑산면", "울릉도": "경북 울릉군", "북춘천": "강원 춘천시 신북읍", "북강릉": "강원 강릉시 사천면", "서청주": "충북 청주시 흥덕구", "창원": "경남 창원시 마산합포구",
       "북창원": "경남 창원시 의창구", "북부산": "부산 강서구"}
+
+
+CITY = {k: k for k in ("서울", "인천", "대전", "대구", "울산", "부산", "제주")} | {"광주": "전남광주"}  # 지도에 이름을 적는 도시. 광주는 전남과 합쳐졌으므로 구만 센다
+
+
+def city(names, f):
+    """이름을 적는 도시마다 f(그 도시에 든 시군구의 번호들). 구 하나의 값을 도시의 값처럼 적지 않게 한다."""
+    got = {c: f([i for i, n in enumerate(names) if n.split()[0] == side and (c != "광주" or n.endswith("구"))]) for c, side in CITY.items()}
+    return {c: None if v is None or pd.isna(v) else round(float(v), 2) for c, v in got.items()}
 
 
 def ground(root, sheet):
@@ -93,7 +103,9 @@ def fuel(names, s):
     at = {k: v for k, v in s["시군구"].items()}
     get = lambda n: (at.get(n) or at.get(whole(n)) or at.get(n + " 세종시") or {}).get("값", [None])[0]  # noqa: E731
     vals = [get(n) for n in names]
-    return {"날": max(v["날"] for v in at.values()), "값": [None if v is None else round(v) for v in vals]}
+    side = list(s["시도"].values())[-1] if s.get("시도") else {}  # 시도의 평균. 광주는 전남과 묶여 있어 구 다섯의 평균을 적는다
+    mean = lambda ids: (lambda x: round(sum(x) / len(x)) if x else None)([vals[i] for i in ids if vals[i] is not None])  # noqa: E731
+    return {"날": max(v["날"] for v in at.values()), "값": [None if v is None else round(v) for v in vals], "도시": city(names, mean) | {k: round(v[0]) for k, v in side.items() if k in CITY and v[0]}}
 
 
 def power(root):
@@ -113,6 +125,137 @@ def stocks(root):
     return {"달": months, "날": index["코스피"]["날"], **{k: [index[k]["달마다"][m] for m in months] for k in ("코스피", "코스닥")}}
 
 
+def grid(series, div):
+    """24시간이 다 찬 최근 네 주를 하루 한 줄로 [첫 날, 값들]. 값은 div로 나눠 담는다."""
+    d = series.dropna()
+    day = d.groupby(d.index.normalize())
+    full = day.size()[lambda n: n == 24].index[-28:]
+    return None if full.empty else {"날": [f"{x:%Y-%m-%d}" for x in full], "값": [[round(float(v) / div, 1 if div == 1 else 0) for v in day.get_group(x)] for x in full]}
+
+
+def used(root):
+    """시간마다의 전력 사용. 수집이 빠진 시간은 연간 파일로 메운다. 쌓인 자료가 없으면 옛 값만 보이지 않게 비운다."""
+    s = store.load_demand(root)
+    return store.with_history(s, store.load_history(ask_data.HISTORY.glob("kpx_20??.csv"))) if len(s) else s
+
+
+def guess(root):
+    """전력수요: 하루가 시작되기 전에 낸 예측 · 범위와 실제(최근 일주일까지), 그리고 앞으로 일주일의 예측. 시간마다 MW."""
+    folder, real = Path(root) / "forecast", store.load_demand(root)
+    rows = []
+    for f in sorted(folder.glob("20*.csv"))[-7:]:
+        d = pd.read_csv(f, index_col="시각", parse_dates=True)
+        if str(d["만든 시각"].iloc[0]) < f"{f.stem} 01":
+            rows.append(d.reindex(columns=["모델", "범위 아래", "범위 위"]))
+    old = pd.concat(rows).asfreq("h")
+    weeks = sorted((folder / "week").glob("20*.csv"))
+    ahead = pd.read_csv(weeks[-1], index_col="시각", parse_dates=True)["모델"] if weeks else old["모델"][:0]
+    ahead = ahead[ahead.index > old.index[-1]]
+    n = lambda x: [None if pd.isna(v) else round(float(v)) for v in x]  # noqa: E731
+    return {"시작": f"{old.index[0]:%Y-%m-%dT%H}", "예측": n(old["모델"]), "아래": n(old["범위 아래"]), "위": n(old["범위 위"]), "실제": n(real.reindex(old.index)),
+            "앞": {"시작": f"{ahead.index[0]:%Y-%m-%dT%H}", "값": n(ahead)} if len(ahead) else None}
+
+
+def heat(root):
+    """전국 평균기온: 올해와 지난해의 날마다."""
+    t = past.load(root)["기온"].groupby(level=0).mean()
+    new = store.load_weather(root)["기온"].dropna()
+    t = pd.concat([t, new[~new.index.isin(t.index)]]).sort_index()
+    y = t.index[-1].year
+    row = lambda k: [None if pd.isna(v) else round(float(v), 1) for v in t[t.index.year == k].groupby(lambda d: min(d.dayofyear - (d.is_leap_year and d.month > 2), 365)).mean().reindex(range(1, 366))]  # noqa: E731
+    return {"해": y, "날": f"{t.index[-1]:%Y-%m-%d}", "올해": row(y), "작년": row(y - 1)}
+
+
+def dust(names, d):
+    """시군구마다 해마다 초미세먼지가 「나쁨」이던 날 수. 시까지만 있는 곳은 구에도 그 시의 값을 쓴다. 내내 잰 측정소가 없는 시군구(「대신」)에는 시도의 값을 쓴다."""
+    at = {k: v["해"] for k, v in d["곳"].items()}
+    out, side = {}, []
+    for i, n in enumerate(names):
+        v = at.get(n) or at.get(re.sub(r"(\S+시) \S+구$", r"\1", n))
+        if not v:
+            side.append(i)
+            v = at.get(n.split()[0]) or {}
+        out[str(i)] = [(v.get(y) or [None])[0] for y in d["해"]]
+    own = [i for i in range(len(names)) if i not in side]
+    whole = lambda y, ids: (lambda v: round(sum(v) / len(v)) if v else None)([x for i in ids if (x := out[str(i)][y]) is not None])  # noqa: E731
+    return {"해": d["해"], "값": out, "대신": side, "도시": [city(names, lambda ids, y=y: whole(y, [i for i in ids if i in own] or ids)) for y in range(len(d["해"]))]}
+
+
+def rent(names, d):
+    """시군구마다 원룸 크기 오피스텔과 빌라의 월세 중간값(만 원)."""
+    got = {f"{k} {g}": v for k, x in d["시도"].items() for g, v in x["구"].items()} | {k: d["시도"][k]["모두"] for k in ("세종",) if k in d["시도"]}
+    other = lambda n: re.sub(r"^전남광주 (?=\S+구$)", "광주 ", n) if n.endswith("구") else re.sub(r"^전남광주 ", "전남 ", n)  # noqa: E731
+    tight = lambda n: re.sub(r"(\S+)시 (\S+구)$", r"\1 \2", n)  # noqa: E731
+    find = lambda n: next((got[k] for k in (n, other(n), tight(n)) if k in got), {})  # noqa: E731
+    pick = lambda v, c: (v.get(c) or [0, None])[1]  # noqa: E731
+    return {"날": max(x["날"] for x in d["시도"].values()), "값": {c: [pick(find(n), f"{c} 작은") for n in names] for c in ("오피스텔", "빌라")},
+            "도시": {c: {k: pick(d["시도"][k]["모두"], f"{c} 작은") for k in CITY if k in d["시도"]} for c in ("오피스텔", "빌라")}}
+
+
+def cars(town, names, e):
+    """시군구마다 주민 100명에 전기차 몇 대. 전국 평균의 두 배가 넘는 곳은 다른 곳에서 타는 차가 등록된 것일 수 있어 뺀다."""
+    n = pd.Series(e["곳"], dtype=float)
+    share = (n / town.t.groupby(facts.keys(town))["인구"].sum() * 100).dropna()
+    whole = n.sum() / town.t["인구"].sum() * 100
+    y, m = facts.year(e["판"])
+    keys = town.t.assign(이름=(town.t["시도"] + " " + town.t["시군구"].fillna("")).str.strip(), 열쇠=facts.keys(town)).groupby("이름")["열쇠"].first()
+    v = [share.get(keys[k]) for k in names]
+    people = town.t.groupby(facts.keys(town))["인구"].sum()
+
+    def per(ids):
+        k = list({keys[names[i]] for i in ids} & set(n.index))
+        x = n[k].sum() / people[k].sum() * 100
+        return x if x <= whole * 2 else None
+    return {"도시": city(names, per), "때": [y, m], "평균": round(float(whole), 2), "값": [None if x is None or pd.isna(x) or x > whole * 2 else round(float(x), 2) for x in v]}
+
+
+def places(town, names):
+    """시군구마다 주민 1,000명에 가게 몇 곳, 일하는 사람 몇 명인지."""
+    g = town.t.assign(이름=(town.t["시도"] + " " + town.t["시군구"].fillna("")).str.strip()).groupby("이름")[["인구", "가게", "일자리"]].sum()
+    return {"도시": {k: city(names, lambda ids, k=k: round(g.loc[[names[i] for i in ids], k].sum() / g.loc[[names[i] for i in ids], "인구"].sum() * 1000)) for k in ("가게", "일자리")},
+            "달": [town.month["가게"], town.month["일자리"]], **{k: [None if not g.at[n, "인구"] else round(float(g.at[n, k] / g.at[n, "인구"] * 1000)) for n in names] for k in ("가게", "일자리")}}
+
+
+def rooms(town, names, spots_, opened):
+    """시군구마다 가장 가까운 응급실까지의 거리(km). 동마다의 거리를 사는 사람 수로 평균했다. 섬으로 된 군은 뺀다."""
+    main = [h for h in opened["곳"] if h[1] != facts.SMALL]
+    d = facts.nearest(town, town.t.index, spots_, main)
+    d = d[~d["시군구"].isin(facts.ISLE)].assign(이름=lambda x: (x["시도"] + " " + x["시군구"].fillna("")).str.strip())
+    far = d.groupby("이름")[["거리", "인구"]].apply(lambda x: float((x["거리"] * x["인구"]).sum() / x["인구"].sum()))
+    return {"날": opened["날"], "수": len(main), "값": [None if n not in far.index else round(far[n], 1) for n in names], "자리": [[h[0], round(h[4], 3), round(h[5], 3)] for h in main]}
+
+
+def births(d, s):
+    """태어난 아기: 1981년부터 달마다 지난 열두 달을 더한 수(백 명)와, 앞으로 열두 달의 예상. 지난 예측은 [끝난 달, 예상(%), 실제(%)]."""
+    v = pd.Series(d["출생아"]["전국"]).sort_index()
+    year = v.rolling(12).sum().dropna()
+    a = s["곳"]["전국"]
+    return {"시작": year.index[0], "값": [round(x / 100) for x in year], "예상": [round(a["앞으로 열두 달"] / 100), s["폭"]["전국"], a["예상(%)"]], "기준": s["기준"], "끝": s["끝"], "지난": s["지난 예측"]}
+
+
+def money(d):
+    """돈마다 달 끝의 값(원). 마지막은 이번 달의 지금."""
+    got = {k: facts.won_months(d, k) for k in ("달러", "엔", "유로", "위안")}
+    months = sorted(set.intersection(*(set(s.index) for s in got.values())))[-61:]
+    return {"달": [str(m) for m in months], "날": max(d["날"]), **{k: [round(float(s[m]), 2) for m in months] for k, s in got.items()}}
+
+
+def big(d):
+    """시가총액이 큰 열두 종목의 한 해 변화(%)."""
+    return {"날": d["날"], "종목": [[k, x[1], x[5], x[3]] for k, x in d["종목"].items() if x[5] is not None][:12]}
+
+
+def homes_ahead_past(s):
+    """석 달 뒤 집값의 지난 예상과 실제, 그리고 이번 예상. 시도까지만 담는다(구끼리의 순위는 매기지 않는다)."""
+    return {"폭": s["폭"]["시도"], "지난": [[r["기준"], {k: v for k, v in r.items() if k != "기준"}] for r in s["지난 예측"]], "기준": s["기준"], "끝": s["끝"], "이번": {k: v[0] for k, v in s["시도"].items()}}
+
+
+def sunny(today):
+    """서울에서 한 해 동안 해가 뜨고 지는 때(자정부터 몇 분). 닷새마다."""
+    days = [date(today.year, 1, 1) + timedelta(days=n) for n in range(0, 366, 5)]
+    return {"해": today.year, "값": [[round(t) for t in sun.times(x, *sun.AT["서울"])] for x in days]}
+
+
 def build(root, now):
     root = Path(root)
 
@@ -122,8 +265,15 @@ def build(root, now):
         except Exception as err:  # noqa: BLE001 — 하나가 없거나 깨져도 나머지 그림은 낸다
             print(f"::warning::컴퓨터 화면의 그림 자료를 만들지 못함: {name} ({type(err).__name__}: {err})")
             return None
-    out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root))}
-    got = safe("땅", lambda: ground(root, json.loads((root / "ask" / "facts.json").read_text(encoding="utf-8"))))
+
+    def read(name):
+        return json.loads((root / name).read_text(encoding="utf-8"))
+    out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root)), "수요": safe("수요", lambda: grid(used(root), 10)), "가격": safe("가격", lambda: grid(store.load_smp(root)["SMP"], 1)),
+           "예측": safe("예측", lambda: guess(root)), "기온": safe("기온", lambda: heat(root)), "출생": safe("출생", lambda: births(read("facts/births_long.json"), read(ask_births.AHEAD))),
+           "환율": safe("환율", lambda: money(read("ask/open.json")["환율"])), "종목": safe("종목", lambda: big(read(facts.STOCKS))), "해": sunny(now.date()),
+           "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
+    sheet = safe("땅", lambda: read("ask/facts.json"))
+    got = sheet and safe("땅", lambda: ground(root, sheet))
     if not got:
         return out
     town, d, names = got
@@ -131,7 +281,9 @@ def build(root, now):
     return out | {"시군구": names, "땅": {"시군구": names, "동": [v for _, r in d.iterrows() for v in (round(r["경도"] * 1000), round(r["위도"] * 1000), at[r["곳"]], int(r["인구"]))]},
                   "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names)),
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names)}),
-                  "생활": safe("생활", lambda: fuel(names, json.loads((root / oil.SHEET).read_text(encoding="utf-8"))))}
+                  "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
+                  "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
+                  "가게": safe("가게", lambda: places(town, names)), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
 
 
 def main(argv=None):

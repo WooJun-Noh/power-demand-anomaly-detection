@@ -13,6 +13,7 @@
   @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
   .group { font-size: 1.0625rem; margin: 24px 0 0; }
   #chips > .group:first-child { margin-top: 0; }
+  .kind { font-size: .9375rem; font-weight: 500; color: var(--sub); margin: 14px 0 0; }
   #chips:empty { min-height: 100vh; }  /* 스크립트가 채우기 전에도 자리를 잡아 아래가 밀리지 않게 */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
   .chips button { font: inherit; font-size: var(--note); line-height: 1.4; text-align: left; color: var(--accent); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 13px; min-height: 44px; cursor: pointer; }
@@ -72,7 +73,10 @@ function submit(q) {
 const cover = d => { if (d) $("cover").innerHTML = d["기간"].map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join(""); };
 $("form").addEventListener("submit", e => { e.preventDefault(); submit($("q").value); });
 $("q").addEventListener("focus", Ask.warm, { once: true });
-$("chips").innerHTML = Object.entries(Ask.ASKS).map(([t, qs]) => `<h2 class="group">${t}</h2><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("");
+const twice = new Set();  // 두 갈래에 든 질문은 앞의 갈래에만 적는다
+const only = qs => qs.filter(q => !twice.has(q) && twice.add(q));
+$("chips").innerHTML = Object.entries(Ask.ASKS).map(([t, subs]) => [t, Object.entries(subs).map(([k, qs]) => [k, only(qs)]).filter(r => r[1].length)]).filter(r => r[1].length)
+  .map(([t, subs]) => `<h2 class="group">${t}</h2>${subs.map(([k, qs]) => `<h3 class="kind">${k}</h3><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("")}`).join("");
 $("chips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") submit(e.target.textContent); });
 Motion.enter(document.querySelectorAll(".chips"));
 Ask.prune([...document.querySelectorAll(".chips button")]);

@@ -21,7 +21,7 @@ class StageTest(unittest.TestCase):
     def test_nothing_yet(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
             got = stage.build(tmp, datetime(2027, 1, 5, 10))
-        self.assertEqual(got, {"전기": None, "주가": None})
+        self.assertEqual({k for k, v in got.items() if v}, {"해"})  # 해 뜨는 때는 계산이라 늘 있다
         self.assertIn("::warning::컴퓨터 화면의 그림 자료를 만들지 못함: 땅", said.getvalue())
 
     def test_weather_starts_today_and_splits_the_day(self):
@@ -36,7 +36,7 @@ class StageTest(unittest.TestCase):
     def test_gas_price_of_a_ward_is_the_city(self):
         s = {"시군구": {"경기 수원시": {"날": "2027-01-05", "값": [1800.4]}, "서울 중구": {"날": "2027-01-04", "값": [1999.6]}, "세종 세종시": {"날": "2027-01-05", "값": [1790]}}}
         got = stage.fuel(["경기 수원시 영통구", "서울 중구", "세종", "경기 화성시"], s)
-        self.assertEqual(got, {"날": "2027-01-05", "값": [1800, 2000, 1790, None]})
+        self.assertEqual([got["날"], got["값"], got["도시"]["서울"], got["도시"]["부산"]], ["2027-01-05", [1800, 2000, 1790, None], 2000, None])
 
     def test_homes_are_yearly_prices(self):
         """달마다의 지수로 낸 한 해의 오르내림은 카드의 값과 크게 다르다. 그림에는 해마다의 값을 쓴다."""
@@ -51,16 +51,28 @@ class StageTest(unittest.TestCase):
     def test_every_tab_has_a_picture(self):
         js = (ROOT / "site" / "stage.js").read_text(encoding="utf-8")
         tabs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site" / "answer.js").read_text(encoding="utf-8"), re.S)[1])
-        scenes = re.findall(r"(\S+): \w+", re.search(r"const SCENES = \{(.*?)\};", js)[1])
-        self.assertEqual(sorted(scenes), sorted(tabs))
+        scenes = re.findall(r'"([^"]+/[^"]+)": ', re.search(r"const SCENES = \{(.*?)\n\};", js, re.S)[1])
+        self.assertEqual(scenes, [f"{big}/{small}" for big, subs in tabs.items() for small in subs])
 
     def test_pictures_leave_time_to_read(self):
         """장면이 너무 빨리 넘어간다는 말을 들었다(2026-12-29). 보통 속도에서는 한 장면을 3초 이상 보인다."""
         js = (ROOT / "site" / "stage.js").read_text(encoding="utf-8")
         paces = [json.loads(p) for p in re.findall(r"pace: (\[[\d., ]+\])", js)]
-        self.assertEqual(len(paces), 3)
+        self.assertEqual(len(paces), 4)
         for slow, usual, fast in paces:
             self.assertTrue(slow > usual > fast and usual >= 3)
+
+    def test_only_full_days_make_the_grid(self):
+        s = pd.Series(range(72), index=pd.date_range("2027-01-01", periods=72, freq="h"), dtype=float)
+        s["2027-01-02 05:00"] = float("nan")
+        got = stage.grid(s, 1)
+        self.assertEqual([got["날"], len(got["값"]), got["값"][1][0]], [["2027-01-01", "2027-01-03"], 2, 48])
+
+    def test_city_label_is_the_whole_city(self):
+        """구 하나의 값을 도시 이름 밑에 적지 않는다."""
+        v = [10, 30, 5, 7]
+        got = stage.city(["서울 중구", "서울 종로구", "전남광주 동구", "전남광주 목포시"], lambda ids: sum(v[i] for i in ids) / len(ids) if ids else None)
+        self.assertEqual({k: x for k, x in got.items() if x is not None}, {"서울": 20, "광주": 5})
 
 
 if __name__ == "__main__":
