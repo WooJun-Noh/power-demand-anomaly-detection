@@ -52,7 +52,7 @@ jobs:
 
       - name: 받아서 줄이기
         if: steps.go.outputs.go == 'true'
-        run: python -m facts.openapi --old old.json --out open.json --minutes "$MINUTES"
+        run: python -m facts.openapi --old old.json --out open.json --long births_long.json --minutes "$MINUTES"
 
       - name: data 브랜치에 올리기
         if: always() && hashFiles('open.json') != ''
@@ -62,7 +62,8 @@ jobs:
           git fetch -q --depth 1 origin data
           git worktree add -q store FETCH_HEAD
           cd store && git checkout -q -B data
-          mkdir -p ask && cp ../open.json ask/open.json && git add ask/open.json
+          mkdir -p ask facts && cp ../open.json ask/open.json && git add ask/open.json
+          if [ -f ../births_long.json ]; then cp ../births_long.json facts/births_long.json && git add facts/births_long.json; fi  # 예측이 배우는 데 씀
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git commit -qm "openapi: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
           for i in 1 2 3 4 5; do
