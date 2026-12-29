@@ -344,14 +344,10 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"^(.+[?.!])\s*여기(?:는)?\s*([가-힣]{2,6})[.!]?$", r"\2 \1", bare.strip())
     bare = re.sub(r"^여기(?:는)?\s+(?=[가-힣]{2,6}\s+(?:오늘|내일|모레|글피|지금|주말|이번|다음)(?![가-힣]*역))", "", bare)  # 「여기 춘천 내일 눈 와?」
     bare = " ".join(bare.split()) or q
-<<<<<<< Updated upstream
     for pat, to, say in WORTH:
         if re.search(pat, bare) and (r := facts.reply(re.sub(pat, to, bare), data, today)):
             return r | {"답": say + r["답"]}
-    r = (sun.reply(bare, today, data.town) or solar_ahead.reply(bare, data, today) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
-=======
     r = (sun.reply(bare, today, data.town) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
->>>>>>> Stashed changes
     if r:
         return r
     return again(bare) if bare != question.strip() else None
