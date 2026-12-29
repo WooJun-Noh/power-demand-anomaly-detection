@@ -916,7 +916,11 @@ def stock(q, d, power=None):
         text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + (f"다른 기간으로는 {', '.join(p for p in parts if not p.startswith(word + ' '))}입니다. " if len(parts) > 1 else "")
     else:
         text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + (f"{', '.join(parts)}입니다. " if parts else "")
-    text += f"시가총액은 {x[2] / 1e4:,.1f}조 원입니다. " if x[2] >= 1e4 else f"시가총액은 {x[2]:,}억 원입니다. "
+    cap = f"{x[2] / 1e4:,.1f}조 원입니다" if x[2] >= 1e4 else f"{x[2]:,}억 원입니다"
+    if re.search(r"시가\s*총액|시총", q):
+        text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + text.replace(f" {date}는 {x[1]:,}원입니다.", "")
+    else:
+        text += f"시가총액은 {cap}. "
     return out(front + text + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
 
 

@@ -47,6 +47,15 @@ class FiguresTest(unittest.TestCase):
             self.assertIn(said, got["답"], q)
             self.assertIn("KOSIS", json.dumps(got, ensure_ascii=False), q)
 
+    def test_the_month_that_was_asked(self):
+        """「8월 물가」에 말없이 11월 값을, 「12월 실업률」에 한 해 전 12월 값을 답하던 것."""
+        self.assertTrue(self.ask("8월 물가 얼마나 올랐어")["답"].startswith("2026년 8월 소비자물가는 1년 전보다"))
+        self.assertTrue(self.ask("2025년 3월 물가")["답"].startswith("2025년 3월 소비자물가는"))
+        for q in ("12월 물가 얼마나 올랐어", "이번 달 실업률"):
+            self.assertTrue(self.ask(q)["답"].startswith("12월 값은 아직 나오지 않아 가장 최근인 2026년 11월 값으로 답합니다. "), q)
+        self.assertTrue(self.ask("작년 12월 실업률")["답"].startswith("2025년 12월 실업률은"))
+        self.assertFalse(self.ask("2003년 5월 물가")["됨"])
+
     def test_says_when_it_answers_wider(self):
         self.assertTrue(self.ask("혼자 사는 사람이 가장 많은 동은?")["답"].startswith("시와 군, 구까지 나눈 값은 없어 시도로 답합니다"))
         self.assertIn("앞날은 예상하지 않아", self.ask("내년에 실업률 오를까?")["답"])

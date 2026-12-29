@@ -44,6 +44,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .top p { margin: 0; color: #dbe2ff; max-width: 36em; }
 .top form { display: flex; background: #fff; border-radius: 10px; padding: 5px; margin-top: 18px; }
 .top input { flex: 1; min-width: 0; font: inherit; color: #12152a; background: none; border: 0; padding: 11px 12px; }
+.top input:placeholder-shown { text-overflow: ellipsis; }
 .top input::placeholder { color: #666c88; opacity: 1; }
 .top form button { font: inherit; font-weight: 700; border: 0; border-radius: 7px; background: #ffd23f; color: #12152a; padding: 0 20px; min-height: 48px; cursor: pointer; }
 

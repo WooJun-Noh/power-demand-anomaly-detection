@@ -12,7 +12,14 @@
 <style>
   @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
   .group { font-size: 1.0625rem; margin: 24px 0 0; }
-  #chips > .group:first-child { margin-top: 0; }
+  .group { scroll-margin-top: 62px; }
+  /* 백 개 가까운 질문을 끝까지 밀지 않게, 분야로 바로 간다. 아래로 내려가도 위에 붙어 있다 */
+  .jumps { position: sticky; top: 0; z-index: 2; display: flex; gap: clamp(0px, 1vw - 4px, 4px); margin: -10px 0 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .jumps:empty { min-height: 49px; }
+  .jumps a { display: flex; align-items: center; justify-content: center; min-height: 48px; min-width: 44px; padding: 0 clamp(5px, 7.1vw - 19.7px, 14px); color: var(--sub); text-decoration: none; white-space: nowrap; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .jumps a[aria-current] { color: var(--ink); font-weight: 700; border-color: var(--accent); }
+  @media (max-width: 345px) { .jumps { margin-inline: -12px; } }
+  @media (hover: hover) { .jumps a:hover { color: var(--ink); } }
   .kind { font-size: .9375rem; font-weight: 500; color: var(--sub); margin: 14px 0 0; }
   #chips:empty { min-height: 100vh; }  /* 스크립트가 채우기 전에도 자리를 잡아 아래가 밀리지 않게 */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
@@ -37,6 +44,7 @@
 </div></section>
 <main>
   <div id="answers" aria-live="polite"></div>
+  <nav class="jumps" id="jumps" aria-label="질문 분야"></nav>
   <div id="chips"></div>
 
   <article class="panel">
@@ -76,9 +84,18 @@ $("q").addEventListener("focus", Ask.warm, { once: true });
 const twice = new Set();  // 두 갈래에 든 질문은 앞의 갈래에만 적는다
 const only = qs => qs.filter(q => !twice.has(q) && twice.add(q));
 $("chips").innerHTML = Object.entries(Ask.ASKS).map(([t, subs]) => [t, Object.entries(subs).map(([k, qs]) => [k, only(qs)]).filter(r => r[1].length)]).filter(r => r[1].length)
-  .map(([t, subs]) => `<h2 class="group">${t}</h2>${subs.map(([k, qs]) => `<h3 class="kind">${k}</h3><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("")}`).join("");
+  .map(([t, subs]) => `<h2 class="group" id="${t}">${t}</h2>${subs.map(([k, qs]) => `<h3 class="kind">${k}</h3><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("")}`).join("");
 $("chips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") submit(e.target.textContent); });
 Motion.enter(document.querySelectorAll(".chips"));
+const heads = [...document.querySelectorAll(".group")], links = heads.map(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.id; return a; });
+$("jumps").append(...links);
+// 주소는 물은 말(?q=)을 담는 자리라 바꾸지 않고, 화면만 옮긴다
+$("jumps").addEventListener("click", e => { const h = e.target.closest("a") && $(e.target.textContent); if (h) { e.preventDefault(); h.scrollIntoView({ block: "start", behavior: Motion.scroll() }); } });
+/* 지금 보는 분야에 밑줄을 긋는다. 질문이 끝난 아래에서는 마지막 분야다 */
+let marking = 0;
+const mark = () => { marking = 0; const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4, at = end ? heads.length - 1 : Math.max(0, heads.findLastIndex(h => h.getBoundingClientRect().top < 90)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
+addEventListener("scroll", () => { marking ||= requestAnimationFrame(mark); }, { passive: true });
+mark();
 Ask.prune([...document.querySelectorAll(".chips button")]);
 Ask.ready.then(cover);
 Ask.onReady(cover);

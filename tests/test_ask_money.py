@@ -55,6 +55,11 @@ class MoneyAskTest(unittest.TestCase):
             self.assertTrue(all(len(s["y"]) == len(g["x"]) for s in g["값"]), q)
         return r
 
+    def test_index_since_the_end_of_last_year(self):
+        """「작년 말보다」에 작년 한 해 동안 오른 만큼을 답하던 것."""
+        for q in ("코스피 작년 말보다 얼마나 올랐어", "코스피 지난해 연말 대비 얼마나 올랐어"):
+            self.assertIn("올해 들어 28.0% 올랐습니다", self.ask(q)["답"], q)
+
     def test_picks_the_right_answer(self):
         for q, want in (("인천 집값 요즘 어때?", "인천 아파트 집값"), ("청라동 아파트 얼마야?", "서해구 청라동"), ("청라 집값", "서해구 청라동"),
                         ("서울 집값", "서울 아파트"), ("강남 아파트 얼마나 올랐어?", "강남구 아파트"), ("대치동 집값", "강남구 대치동"),

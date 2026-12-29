@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, births, data, ever, facts, fuel, habit, landmark, left, live, money, past, planner, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, births, data, easy, ever, facts, fuel, habit, landmark, left, live, money, past, planner, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -947,6 +947,26 @@ class ComingDayTest(unittest.TestCase):
         self.assertIn("6시, 81,000MW", a)
         self.assertIn("9,000MW(10.0%) 적습니다", a)
         self.assertIsNone(ever.record("역대 최대수요는 언제야", SimpleNamespace(demand=x), date(2026, 12, 28)))
+
+    def test_usual_winter_is_the_last_one(self):
+        """「울릉도 겨울에 눈 많이 와?」에 오늘 눈이 올지로 답하던 것."""
+        ask = lambda x: {"됨": True, "답": x, "알림": ""}  # noqa: E731
+        self.assertTrue(aside.snowy("울릉도 겨울에 눈 많이 와?", ask)["답"].endswith("답합니다. 울릉도 지난겨울에 눈 많이 와?"))
+        for q in ("올겨울 눈 많이 와?", "울릉도 내일 눈 많이 와?", "작년 겨울에 눈 많이 왔어?", "겨울에 전기 많이 써?", "이번 겨울에 눈 많이 올까"):
+            self.assertIsNone(aside.snowy(q, ask), q)
+
+    def test_students_are_counted_by_age(self):
+        """동네마다 학생을 센 자료는 없다. 10대로 답하면서 그 말을 하지 않던 것."""
+        for q, age in (("수원 학생 몇 명 살아", "10대"), ("고등학생 많은 도시", "10대"), ("대학생 많은 도시", "20대")):
+            a = town.reply(q, Places())["답"]
+            self.assertTrue(a.startswith(f"학교에 다니는 학생을 센 자료는 동네마다 없어 그곳에 사는 {age}로 답합니다. "), (q, a))
+        self.assertNotIn("학교에 다니는", town.reply("수원 10대 몇 명 살아", Places())["답"])
+
+    def test_next_asks_stay_in_the_field(self):
+        """미세먼지를 물은 사람에게 「지금 홍대 붐벼?」를 권하던 것."""
+        for note, mean, want in (("출처: 에어코리아", "미세먼지", "미세먼지"), ("출처: 서울 실시간 도시데이터", "붐비는 곳", "붐비|붐벼|한산")):
+            for q in easy.next_asks({"메모": [note], "읽은 뜻": mean})[:2]:
+                self.assertRegex(q, want)
 
     def test_won_over_a_line(self):
         months = [str(p) for p in pd.period_range("2024-01", "2025-12", freq="M")]

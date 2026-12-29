@@ -1112,6 +1112,7 @@ def stock(q, m, today=None):
     """주가지수 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     if a := pandemic(q, m):
         return a
+    q = re.sub(r"(?<![가-힣])(?:작년|지난해)\s*(?:연?말|마지막\s*날|12월\s*말)\s*(?:보다|대비|이랑|과|와|하고|에\s*비해서?|부터)는?", "올해 들어", q)  # 지난 한 해의 변화가 아니라 그 뒤의 변화를 물은 것이다
     from .left import THEN, lead, money_left
     a = _stock(q, m, today)
     left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])

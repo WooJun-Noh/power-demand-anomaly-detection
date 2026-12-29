@@ -34,6 +34,11 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(list(cards.solar(s, date(2027, 1, 5))["날"]["2027-01-05"]), ["예상", "하루", "이레", "아래", "위"])
         self.assertIsNone(cards.solar(s, date(2027, 1, 6)))  # 지난 날의 예상은 내지 않는다
 
+    def test_coming_dust_drops_days_gone_by(self):
+        s = {"날": {f"2027-01-0{n}": {"서울": [20, 10, 35, 5]} for n in (4, 5, 6)}, "빗나감": [3.8, 3.7], "만든 날": "2027-01-04"}
+        self.assertEqual(list(cards.coming_dust(s, date(2027, 1, 5))["날"]), ["2027-01-05", "2027-01-06"])
+        self.assertIsNone(cards.coming_dust(s, date(2027, 1, 6)))  # 멈춘 예측은 카드에 올리지 않는다
+
     def test_one_broken_file_leaves_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "ask").mkdir()

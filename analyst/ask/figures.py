@@ -234,11 +234,16 @@ def uses(d, key, year, front):
     return out(key, front + text, f"{y}년 용도별로 팔린 전기", _table(["쓰는 곳", "전기", "비중"], [(n, f"{x:,.0f}GWh", share(x)) for n, x in v]), [_bar(f"{y}년 용도별로 팔린 전기", "GWh", v), line])
 
 
-def prices(d, key, year, n, q, front):
+def prices(d, key, year, n, q, front, month=None):
     """물가는 지수의 크기가 아니라 얼마나 올랐는지로 말한다."""
     s = d[key]["전국"]
     name, note = ABOUT[key][1], ABOUT[key][3]
     rise = {t: round((v / s[back(t, 1)] - 1) * 100, 1) for t, v in s.items() if back(t, 1) in s}
+    at = max((t for t in s if int(t[4:]) == month and (not year or t[:4] == year)), default=None) if month else max(s)
+    if at not in rise:
+        return _no(f"그달의 {eun(name)} 자료에 없습니다. {when(min(rise), '월')}부터 {when(max(s), '월')}까지 답할 수 있습니다.") | {"예시": ["물가 작년보다 얼마나 올랐어?"]}
+    if month:
+        year = None
     if year:
         a, b = in_year(key, s, year)[0], in_year(key, s, back(year, 1))[0]
         if a is None and year == max(s)[:4]:
@@ -251,7 +256,7 @@ def prices(d, key, year, n, q, front):
             if last[:4] != year:
                 text += f"그 뒤로 {when(last, '월')}까지는 {move(key, s[last], a, '지수', True) or '거의 그대로입니다'}. "
     if not year:
-        t = max(s)
+        t = at
         text = f"{when(t, '월')} {eun(name)} 1년 전보다 {move(key, s[t], s[back(t, 1)], '지수', True) or '거의 오르지 않았습니다'}. "
         far = [k for k in dict.fromkeys([n] if n else [5, 10]) if k != 1 and back(t, k) in s]
         text += "".join(f"{k}년 전보다는 {move(key, s[t], s[back(t, k)], '지수', True)}. " for k in far)
@@ -454,6 +459,12 @@ def reply(q, data, today):
     m = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월(?!\s*급)", q)
     n = re.search(r"(?<!\d)(\d{1,2}|십|오)\s*년\s*(?:간|동안|사이|새|전|치|만에)", q)
     n = {"십": 10, "오": 5}.get(n[1]) or max(int(n[1]), 1) if n else None
+    month = int(m[1]) if m else today.month if re.search(r"(?<![가-힣])(?:이번\s*달|이달)", q) else None
+    last = max(x["전국"])
+    if month and not year and x["때"] == "월" and len(last) == 6 and last < f"{today.year}{month:02d}" and month in (today.month, (today.month - 2) % 12 + 1):
+        if month <= today.month:  # 「12월 물가」를 12월에 물으면 한 해 전의 12월이 아니라 요즘 값을 물은 것이다
+            front += f"{month}월 값은 아직 나오지 않아 가장 최근인 {when(last, '월')} 값으로 답합니다. "
+            month = None
     if ABOUT[key][0] == POWER and key != "1인당 전력소비":
         return uses(d, key, year, front + ("용도별 전기는 지역마다 나눈 값이 없어 전국으로 답합니다. " if names else ""))
     if names and "시도" not in x:
@@ -469,7 +480,7 @@ def reply(q, data, today):
     if not names and len(years) < 2 and (r := gap(d, key, q, front)):
         return r
     if key in PRICE and len(years) < 2:
-        return prices(d, key, year, n, q, front)
+        return prices(d, key, year, n, q, front, month)
     place = re.search(WHERE + r"|[시도군구](?=[은는이가\s?]|$)|(?<=[은한른]\s)동(?=[은는이가\s?]|$)", q)
     if place and not names and re.search(TOP + r"|(?:많|높|적|낮|넓|좁|잘|못)\S*\s*(?:사는\s*)?(?:시도|도시|지역|곳|동네|데)|시도\s*별|지역\s*별|어디", q) and not re.search(r"언제|(?:어느|무슨)\s*해", q):
         if "시도" in x:
@@ -481,4 +492,4 @@ def reply(q, data, today):
         return r
     if names and re.search(r"동네|(?:어느|무슨|어떤|[은는한른던])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q) and "따로" not in front:
         front += f"시와 군, 구까지 나눈 값은 없어 {side} 전체로 답합니다. "
-    return basic(d, key, side, year, int(m[1]) if m else None, n, q, front)
+    return basic(d, key, side, year, month, n, q, front)

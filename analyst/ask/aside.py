@@ -39,7 +39,7 @@ def clothes(q, today, ask):
 
 ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
 WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|여자|남자|친구|"
-       r"군대|신병|훈련병|신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|농사|짓|배달|택배|운전|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
+       r"군대|신병|훈련병|신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|농사|짓|배달|배송|택배|운동|조깅|러닝|달리기|출근|퇴근|등교|하교|장사|운전|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
        r"간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|캠핑|낚시|등산|골프|스키|산책|나들이|소풍|가야|가려|갈|해돋이|일출|여행|출장|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
 
 
@@ -108,6 +108,16 @@ def usually(q, today, ask):
     if wet and not r["됨"]:  # 쌓인 눈은 지난해 자료가 없다. 오늘 눈이 올지로 답하지 않고 그렇다고 말한다
         return r
     front = f"때를 말하지 않아 {today.year - 1}년 한 해로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
+def snowy(q, ask):
+    """「울릉도 겨울에 눈 많이 와?」. 늘 그런지를 물은 것이므로 오늘 눈이 올지가 아니라 지난겨울로 답한다."""
+    m = re.search(r"(?<![가-힣])겨울(?:철)?(?:에는|에|엔|이면)?(?=\s.*(?:눈|비)(?:이|가|도|은|는)?\s*(?:많이|자주|얼마나|잘)\s*(?:오|와|내|온))", q)
+    if not m or re.search(rf"{WHEN}|지금|현재|요즘|어제|지난|저번|이번|올해|작년|재작년|올\s*겨울|\d|어디|곳|전기", q):
+        return None
+    r = ask(f"{q[:m.start()]}지난겨울에{q[m.end():]}")
+    front = "늘 그런지는 자료에 없어 지난겨울이 어땠는지로 답합니다. "
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
@@ -208,7 +218,7 @@ def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q:
         return ask(bare)
-    if r := nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or turned(q, ask) or far_month(q, today, ask) or commute(q, ask):
+    if r := nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or commute(q, ask):
         return r
     if "시골" in q and (r := ask(re.sub(r"시골\s*(?:동네|마을)?", "동네", q)))["됨"]:
         front = "시골인지를 가른 자료는 없어 모든 읍, 면, 동에서 찾았습니다. "
