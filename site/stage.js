@@ -451,6 +451,18 @@ function shops(where) {
     legend: bandLegend(lut, [`${n0(job ? 100 : 35)}${unit}`, `${n0(hi)}${unit} 이상`]), note: `${+m.slice(0, 4)}년 ${+m.slice(5)}월 자료를 사는 사람 수로 나눈 값입니다. ${job ? "직원이 적은 사업장과 공무원, 교사는 빠져 있고, 본사 주소로 신고한 직장은 본사가 있는 곳으로 잡힙니다. 출처: 국민연금공단 가입 사업장" : "학원, 병원, 사무소도 셌습니다. 출처: 소상공인시장진흥공단 상가정보"}, 행정안전부 주민등록 인구`,
   });
 }
+/* 구와 시, 군의 살림. 인천의 새 구는 옛 구의 값이다(analyst/stage.py의 purse) */
+function purse(where) {
+  const p = D.예산;
+  if (!p) return null;
+  const s = swaps(["자립", "복지", "한 사람"], where), k = s.picked, v = p.값[k], got = order(v), pct = k !== "한 사람", [lo, hi] = { 자립: [5, 55], 복지: [10, 70], "한 사람": [200, 2000] }[k], lut = { 자립: BLUE, 복지: WARM, "한 사람": GREEN }[k], unit = x => pct ? `${n0(x, 1)}%` : `${n0(x)}만 원`, low = got[got.length - 1];
+  return map({
+    ...s, swap: [["자립", "재정자립도"], ["복지", "복지의 몫"], ["한 사람", "한 사람에"]], value: t => v[t], lut, lo, hi, names: () => cities(p.도시[k], g => pct ? `${n0(g)}%` : `${n0(g)}만`), tip1: t => [[v[t] == null ? "자료 없음" : unit(v[t]), { 자립: "재정자립도", 복지: "예산에서 복지의 몫", "한 사람": "주민 한 사람의 예산" }[k]]],
+    title: { 자립: "살림을 스스로 꾸리는 곳은 어디일까", 복지: "예산을 복지에 많이 쓰는 곳은 어디일까", "한 사람": "주민 한 사람에게 돌아가는 예산" }[k],
+    say: () => ({ 자립: `스스로 거둔 돈의 비율이 가장 높은 곳은 ${called(got[0][0])}(${unit(got[0][1])}), 가장 낮은 곳은 ${called(low[0])}(${unit(low[1])})입니다.`, 복지: `복지의 몫이 가장 큰 곳은 ${called(got[0][0])}(${unit(got[0][1])}), 가장 작은 곳은 ${called(low[0])}(${unit(low[1])})입니다. 사람이 많이 사는 큰 도시의 구에서 높습니다.`, "한 사람": `${called(got[0][0])}(${unit(got[0][1])})이 가장 많고 ${called(low[0])}(${unit(low[1])})가 가장 적습니다. 사람이 적은 군일수록 많습니다.` })[k],
+    legend: bandLegend(lut, [unit(lo).replace(".0", ""), `${unit(hi).replace(".0", "")} 이상`]), note: `${p.해}년 본예산이고, 도시 이름 밑의 값은 시청의 것입니다. ${{ 자립: "지방세와 세외수입이 일반회계 예산에서 차지하는 비율입니다.", 복지: "기초연금과 보육료처럼 법으로 정해진 돈이 대부분입니다.", "한 사람": "일반회계 예산을 주민 수로 나눈 값입니다." }[k]} 구가 있는 시는 시 전체의 값이고, 인천의 새 구는 옛 구의 값, 제주는 제주도의 값입니다. 출처: 지방재정365`,
+  });
+}
 function clinics() {
   const p = D.응급실;
   if (!p) return null;
@@ -486,12 +498,30 @@ function bars({ rows, tip1, ...rest }) {
 }
 const key = (c, t, dash) => `<span><svg width="18" height="8" aria-hidden="true"><path d="M1 4h16" stroke="${c}" stroke-width="3" stroke-linecap="round"${dash ? ' stroke-dasharray="5 5"' : ""}/></svg>${t}</span>`;
 const chip = (c, t) => `<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${c}"/></svg>${t}</span>`;
-function firms() {
+/* 회사: 한 해의 주가, 올해 영업이익, 지난해 배당을 지금 주가로 나눈 값 */
+function firms(where) {
+  const c = D.회사, s = swaps(["주가", ...(c && c.이익.length ? ["영업이익"] : []), ...(c && c.배당.length ? ["배당"] : [])], where), last = "출처: 금융감독원 전자공시(DART)";
+  if (s.picked === "영업이익") {
+    const rows = [...c.이익].sort((a, b) => b[1] - a[1]).map(r => ({ n: r[0], v: r[1], t: `${n0(r[1], 1)}조`, c: r[1] < 0 ? "#5a9bff" : "#14a88c", all: r })), up = rows.filter(r => r.all[1] > r.all[2]).length;
+    return bars({
+      ...s, rows, tip1: r => [[`${n0(r.all[1], 1)}조 원`, `${c.올해}년 ${r.all[3]}`], [`${n0(r.all[2], 1)}조 원`, "한 해 전 같은 때"]],
+      title: `큰 회사들은 ${c.올해}년에 얼마나 벌었을까`, say: () => `${rows[0].n}의 영업이익이 ${n0(rows[0].v, 1)}조 원으로 가장 많습니다. ${rows.length}곳 가운데 ${up}곳이 한 해 전 같은 때보다 더 벌었습니다.`,
+      legend: chip("#14a88c", `${c.올해}년 ${rows[0].all[3]} 영업이익`) + (rows.some(r => r.v < 0) ? chip("#5a9bff", "손실") : ""), note: `시가총액이 큰 회사들입니다. 자회사까지 더한 값입니다. ${last}`,
+    });
+  }
+  if (s.picked === "배당") {
+    const rows = c.배당.map(r => ({ n: r[0], v: r[1], t: `${n0(r[1], 1)}%`, c: "#c29208", all: r }));
+    return bars({
+      ...s, rows, tip1: r => [[`${n0(r.all[2])}원`, `${c["배당 해"]}년 몫, 한 주에`], [`${n0(r.all[1], 1)}%`, "지금 주가로 나눈 값"]],
+      title: "큰 회사들은 배당을 얼마나 줬을까", say: () => `시가총액이 가장 큰 ${rows[0].n}는 ${c["배당 해"]}년 몫으로 한 주에 ${n0(rows[0].all[2])}원을 나눠 줬고, 지금 주가의 ${n0(rows[0].v, 1)}%입니다.`,
+      legend: chip("#c29208", `${c["배당 해"]}년 배당을 지금 주가로 나눈 값`), note: `시가총액이 큰 차례이고, 배당하지 않은 회사는 뺐습니다. 앞으로도 그만큼 준다는 뜻도, 사라는 뜻도 아닙니다. ${last}, 금융위원회 주식시세정보(한국거래소)`,
+    });
+  }
   const p = D.종목;
   if (!p) return null;
   const rows = [...p.종목].sort((a, b) => b[2] - a[2]).map(r => ({ n: r[0], v: r[2], t: `${pm(r[2])}%`, c: r[2] < 0 ? "#5a9bff" : "#e2643a", all: r })), up = rows.filter(r => r.v > 0).length;
   return bars({
-    rows, tip1: r => [[`${n0(r.all[1])}원`, "종가"], [`${pm(r.all[2])}%`, "1년"], [`${pm(r.all[3])}%`, "1달"]],
+    ...s, rows, tip1: r => [[`${n0(r.all[1])}원`, "종가"], [`${pm(r.all[2])}%`, "1년"], [`${pm(r.all[3])}%`, "1달"]],
     title: "시가총액이 큰 회사들의 한 해", say: () => `${rows.length}종목 가운데 ${up}종목이 한 해 전보다 올랐습니다. 가장 많이 오른 것은 ${rows[0].n}(${pm(rows[0].v)}%)입니다.`,
     legend: chip("#e2643a", "올랐습니다") + chip("#5a9bff", "내렸습니다"), note: `${dayOf(p.날)} 종가까지이고, 배당은 넣지 않았습니다. 지난 기록일 뿐 매매를 권유하는 것이 아닙니다. 출처: 금융위원회 주식시세정보(한국거래소)`,
   });
@@ -720,7 +750,7 @@ const SCENES = {
   "집값/매매": homes, "집값/전월세": rents, "집값/앞으로": ahead,
   "경제/주가지수": stocks, "경제/회사 주가": firms, "경제/환율": won4, "경제/기름값": fuel, "경제/일과 물가": living,
   "날씨/예보": weather, "날씨/지난 날씨": heat, "날씨/미세먼지": dust, "날씨/해 뜨는 때": sunup,
-  "동네/인구": towns, "동네/출생": babies, "동네/가게와 일자리": shops, "동네/병원과 안전": clinics,
+  "동네/인구": towns, "동네/출생": babies, "동네/가게와 일자리": shops, "동네/병원과 안전": clinics, "동네/예산": purse,
   "지금/붐비는 곳": seoul, "지금/차와 자전거": spare, "지금/공항": gates, "지금/도서관과 민원실": seats,
   "예상/내일과 이번 주": () => guess(false), "예상/몇 달 뒤": cradle, "예상/맞힌 기록": () => guess(true)
 };

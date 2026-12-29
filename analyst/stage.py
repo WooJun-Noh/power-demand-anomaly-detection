@@ -17,7 +17,7 @@ import pandas as pd
 from part4_forecast import spots_sky
 
 from . import store
-from .ask import births as ask_births, data as ask_data, facts, figures, homes_ahead, oil, past, sun
+from .ask import births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, sun
 from .cards import FUELS
 from .sources.base import now_kst
 
@@ -244,6 +244,31 @@ def nation(d):
     return {"물가": lines({"소비자물가": "소비자물가", "생활물가": "생활물가"}, rise), "실업률": lines({"모두": "실업률", "청년": "청년 실업률"}), "월급": lines({"정규직": "정규직 월급", "비정규직": "비정규직 월급"}, figures.same_month)}
 
 
+def purse(names, d):
+    """시군구마다 재정자립도(%), 예산에서 복지의 몫(%), 주민 한 사람의 예산(만 원). 구가 있는 시는 시의 값을 쓰고, 도시 이름 밑에는 시청의 값을 적는다.
+    2026년 7월에 새로 생긴 인천의 구는 옛 구의 값이고, 제물포구는 옛 중구와 동구의 평균이다."""
+    s = budget.Sheet(d)
+    pick = {"자립": lambda k: s.at[k][1][-1], "복지": lambda k: round(s.part(k, "사회복지", s.years[-1]) / s.total(k) * 100, 1), "한 사람": lambda k: round(s.at[k][8] / 10)}
+
+    def find(n):
+        side, *gu = n.split()
+        if side == "제주":  # 제주시와 서귀포시는 예산을 따로 짜지 않는다
+            return ["제주"]
+        if side == "전남광주":
+            side = "광주" if gu[0].endswith("구") else "전남"
+        return [k for k in (budget.SPLIT.get(gu[0]) if side == "인천" and gu and gu[0] in budget.SPLIT else [" ".join([side, *gu[:1]])]) if k in s.at]
+    at = [find(n) for n in names]
+    return {"해": s.years[-1], "값": {w: [round(sum(map(f, ks)) / len(ks), 1) if ks else None for ks in at] for w, f in pick.items()}, "도시": {w: {c: f(c) for c in CITY if c in s.at} for w, f in pick.items()}}
+
+
+def firms(d, prices):
+    """시가총액이 큰 열두 회사의 올해 영업이익과 한 해 전 같은 때(조 원), 지난해 배당을 지금 주가로 나눈 값(%)."""
+    f = company.Firms(d, prices)
+    top = [n for n in f.price if n in f.at]
+    gain = [[n, *(round(x / 1e4, 1) for x in p[2]), company.SPAN.get(p[0])] for n in top if (p := f.at[n][3]) and None not in p[2]]
+    return {"올해": d["올해"], "이익": gain[:12], "배당 해": d["해"], "배당": [[n, round(r, 2), f.pay(n)[2][0]] for n in top if (r := f.rate(n))][:12], "날": prices["날"]}
+
+
 def money(d):
     """돈마다 달 끝의 값(원). 마지막은 이번 달의 지금."""
     got = {k: facts.won_months(d, k) for k in ("달러", "엔", "유로", "위안")}
@@ -282,7 +307,7 @@ def build(root, now):
     out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root)), "수요": safe("수요", lambda: grid(used(root), 10)), "가격": safe("가격", lambda: grid(store.load_smp(root)["SMP"], 1)),
            "예측": safe("예측", lambda: guess(root)), "기온": safe("기온", lambda: heat(root)), "출생": safe("출생", lambda: births(read("facts/births_long.json"), read(ask_births.AHEAD))),
            "환율": safe("환율", lambda: money(read("ask/open.json")["환율"])), "종목": safe("종목", lambda: big(read(facts.STOCKS))), "해": sunny(now.date()),
-           "통계": safe("통계", lambda: nation(read(figures.SHEET)["지표"])), "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
+           "회사": safe("회사", lambda: firms(read(company.SHEET), read(facts.STOCKS))), "통계": safe("통계", lambda: nation(read(figures.SHEET)["지표"])), "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
     sheet = safe("땅", lambda: read("ask/facts.json"))
     got = sheet and safe("땅", lambda: ground(root, sheet))
     if not got:
@@ -293,7 +318,7 @@ def build(root, now):
                   "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names)),
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names)}),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
-                  "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
+                  "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
                   "가게": safe("가게", lambda: places(town, names)), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
 
 

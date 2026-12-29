@@ -1,0 +1,60 @@
+# 상장회사의 배당 · 매출 · 이익을 작은 표로 줄여 data 브랜치 ask/dart.json에 낸다(facts/dart.py, 질문 화면이 읽음).
+# 분기 · 반기보고서는 석 달마다, 사업보고서는 3월 말에 나온다. 배당은 이미 받은 회사를 건너뛰어 두 번째부터는 금방 끝난다.
+
+name: dart
+
+on:
+  schedule:
+    - cron: "20 20 * * 1,4"  # 화 · 금 05:20 KST
+  workflow_dispatch:
+    inputs:
+      minutes: { description: "배당을 받는 데 쓸 시간(분)", default: "40" }
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dart
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      DART_KEY: ${{ secrets.DART_KEY }}
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      MINUTES: ${{ inputs.minutes || '40' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas holidays
+
+      - name: 받아서 줄이기
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:dashboard/stocks.json > stocks.json
+          git show FETCH_HEAD:ask/dart.json > old.json 2>/dev/null || rm -f old.json
+          git show FETCH_HEAD:facts/codes.json > codes.json 2>/dev/null || rm -f codes.json
+          python -m facts.dart --stocks stocks.json --codes codes.json --old old.json --out dart.json --minutes "$MINUTES"
+
+      - name: data 브랜치에 올리기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask facts && cp ../dart.json ask/dart.json && cp ../codes.json facts/codes.json && git add ask/dart.json facts/codes.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "dart: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

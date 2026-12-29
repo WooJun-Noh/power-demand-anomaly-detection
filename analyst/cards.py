@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import store
-from .ask import births, college, data as ask_data, facts, figures, homes_ahead, oil, past, solar_ahead, sun
+from .ask import births, budget, college, company, data as ask_data, facts, figures, homes_ahead, oil, past, solar_ahead, sun
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -252,6 +252,33 @@ def nation(d):
             "미분양": one("미분양"), "용도": safe(use), "사고": one("교통사고 사망자"), "사고 수": one("교통사고")}
 
 
+
+def purse(d):
+    """시도와 시군구의 예산(억 원)과 재정자립도(%), 시 · 군 · 구가 어디에 쓰는지(%), 행사와 축제에 쓰는 돈. 값은 질문의 답(ask/budget.py)과 같은 표에서 온다."""
+    s = budget.Sheet(d)
+    kinds = {k: [n for n in s.at if budget.kind(n) == k] for k in ("시도", "시", "군", "구")}
+    local = [n for k in ("시", "군", "구") for n in kinds[k]]
+    own = sorted(local, key=lambda n: -s.at[n][1][-1])
+    y = str(s.years[-1])
+    use = lambda ns, f: round(sum(s.part(n, f, y) for n in ns) / sum(s.total(n) for n in ns) * 100, 1)  # noqa: E731
+    fields = sorted((f for f in d["칸"] if f not in ("기타", "예비비")), key=lambda f: -use(local, f))[:8]
+    fest = sorted(local, key=lambda n: -s.at[n][3][-1])
+    return {"해": s.years[-1], "첫": s.years[0], "시도": [[budget.show(n), round(s.total(n) / 100), s.at[n][1][-1], round(s.total(n, 0) / 100)] for n in sorted(kinds["시도"], key=lambda n: -s.total(n))],
+            "시군구": [[n, round(s.total(n) / 100)] for n in sorted(local, key=lambda n: -s.total(n))[:10]], "자립": [[n, s.at[n][1][-1]] for n in own[:8]], "못 자립": [[n, s.at[n][1][-1]] for n in own[:-9:-1]],
+            "평균": round(sum(s.at[n][1][-1] for n in local) / len(local), 1), "수": len(local), "쓰는 곳": [[budget.PLAIN[f], *(use(kinds[k], f) for k in ("구", "시", "군"))] for f in fields], "축제": [[n, round(s.at[n][3][-1] / 100)] for n in fest[:10]]}
+
+
+def firms(d, prices):
+    """시가총액이 큰 열두 회사의 배당과 영업이익. 순위를 매겨 사라는 것으로 읽히지 않게 배당수익률 순으로 줄 세우지 않는다."""
+    f = company.Firms(d, prices)
+    top = [n for n in f.price if n in f.at][:12]
+    pay = [[n, p[2][0], p[2][1], None if (r := f.rate(n)) is None else round(r, 1)] for n in top if (p := f.pay(n))]
+    done = [p[0] for _, _, _, p in f.at.values() if p]
+    part = max(set(done), key=done.count) if done else None
+    rows = sorted(([n, *v[3][2]] for n, v in f.at.items() if v[3] and v[3][0] == part and v[3][2][0] is not None), key=lambda r: -r[1])
+    return {"날": prices["날"], "배당 해": d["해"], "배당": pay, "올해": d["올해"], "때": company.SPAN.get(part), "이익": rows[:12], "곳": len(rows), "손실": sum(r[1] < 0 for r in rows)}
+
+
 def build(root, now):
     """{이름: 값}. 파일이 없거나 하나가 깨져도 나머지는 낸다. 없는 것은 None이고, 화면은 그 카드를 빼고 보인다."""
     def read(name):
@@ -274,6 +301,7 @@ def build(root, now):
             "전기차": safe("전기차", cars, town, sheet.get("전기차")), "기록": safe("기록", record, root), "태양광": safe("태양광", lambda s: solar(s, now.date()), read(solar_ahead.SHEET)),
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
+            "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
             "먼지": safe("먼지", dust, sheet.get("미세먼지")), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),
