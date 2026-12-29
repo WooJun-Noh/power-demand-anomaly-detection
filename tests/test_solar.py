@@ -1,0 +1,105 @@
+"""내일 태양광 예측: 앞날을 미리 보지 않는지, 예측을 고치지 않는지, 화면의 답이 자료와 맞는지."""
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "part4_forecast")]
+from analyst.ask import solar_ahead  # noqa: E402
+from analyst.ask.live import Files, Missing  # noqa: E402
+
+try:
+    import sklearn  # noqa: F401
+
+    import solar
+except ImportError:
+    solar = None
+
+
+@unittest.skipIf(solar is None, "scikit-learn이 없음")
+class Predict(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.day, cls.weather = pd.Timestamp("2026-06-10"), solar.load_weather()["2026-01-01":"2026-06-10"]
+        cls.real = solar.load_real()["2026-01-01":"2026-06-12"]
+
+    def test_does_not_see_yesterday_or_later(self):
+        """전날과 그 뒤의 발전량이 있든 없든 예측이 같다."""
+        full = solar.predict(solar.make_table(self.real, self.weather, "2026-06-12"), self.day)
+        cut = solar.predict(solar.make_table(self.real[:"2026-06-08"], self.weather, self.day), self.day)
+        # 배우는 줄은 전날(6월 9일)까지 들어갈 수 있으므로 힌트만 견준다
+        a, b = (solar.inputs(solar.make_table(r, self.weather, self.day)).loc["2026-06-10"] for r in (self.real, self.real[:"2026-06-08"]))
+        pd.testing.assert_frame_equal(a, b)
+        self.assertEqual(len(full), len(cut))
+        r = self.real["2026-06-10"]
+        self.assertLess((cut["모델"] - r).abs().mean(), (cut["최근 이레 평균"] - r).abs().mean() * 3)
+
+    def test_run_keeps_old_and_scores(self):
+        with tempfile.TemporaryDirectory() as d:
+            store, keep = Path(d), (solar.load_real, solar.load_weather)
+            solar.load_real, solar.load_weather = lambda s=None: self.real, lambda new=None: self.weather
+            try:
+                solar.run(store, self.day, pd.Timestamp("2026-06-09 22:30"))
+                p = store / "solar_forecast" / "2026-06-10.csv"
+                old = p.read_bytes()
+                solar.run(store, self.day, pd.Timestamp("2026-06-10 03:00"))
+                self.assertEqual(p.read_bytes(), old)
+            finally:
+                solar.load_real, solar.load_weather = keep
+            s = json.loads((store / "ask" / "solar.json").read_text(encoding="utf-8"))
+            g = pd.read_csv(p, index_col="시각", parse_dates=True)
+            self.assertEqual(len(g), 24)
+            self.assertEqual(g["모델"].iloc[0], 0)
+            self.assertEqual(s["채점"]["날 수"], 1)
+            self.assertAlmostEqual(s["채점"]["모델"], (g["모델"] - self.real["2026-06-10"].fillna(0)).abs().mean(), delta=1)
+
+    def test_sun_of_six_hours_is_split(self):
+        f = np.array([10, 40, 100, 150, 80, 50.])[:, None]
+        self.assertEqual(solar.split(f)[:, 0].tolist(), [10, 70, 100, 200, 80, 20])
+        self.assertEqual(solar.climb(np.array([0, 1, 3, 3, 4, 4.])[:, None] * 10800)[:, 0].tolist(), [0, 1, 2, 0, 1, 0])
+
+
+class Answer(unittest.TestCase):
+    def setUp(self):
+        day = lambda k: {"예상": [0] * 8 + [k, 3 * k, 5 * k, 6 * k, 7 * k, 6 * k, 5 * k, 3 * k, k] + [0] * 7, "하루": 37 * k, "아래": 27 * k, "위": 47 * k, "이레": 18500, "예보 수": 3, "만든 시각": "2026-12-28 22:30"}  # noqa: E731
+        self.sheet = {"날": {"2026-12-29": day(500), "2026-12-30": day(1000)}, "잰 것": {"날 수": 530.0, "오차": 172.0, "비례 오차": 204.0, "하루 빗나감": 11.6, "이레 빗나감": 50.0}, "채점": {"날 수": 0}}
+        self.data = SimpleNamespace(live=Files())
+        self.data.live.put("ask/solar.json", json.dumps(self.sheet))
+
+    def ask(self, q):
+        return solar_ahead.reply(q, self.data, date(2026, 12, 29))
+
+    def test_answers(self):
+        for q, want in (("내일 태양광 많이 나올까?", "내일(12월 30일) 태양광은 하루 37,000MWh쯤"), ("내일 태양광 많이 나올까?", "보다 100% 많습니다"), ("내일 몇 시에 태양광이 제일 많아?", "12시에서 13시 사이에 평균 7,000MW"),
+                        ("오늘 태양광 얼마나 나올까", "오늘(12월 29일)"), ("오늘 태양광 얼마나 나올까", "과 비슷합니다"), ("모레 태양광은 어떨까?", "내일까지만 예상합니다. 내일(12월 30일)"),
+                        ("태양광 예측 잘 맞아?", "평균 12% 빗나갔습니다"), ("태양광 예측 잘 맞아?", "이제 쌓이기 시작")):
+            r = self.ask(q)
+            self.assertTrue(r["됨"], q)
+            self.assertIn(want, r["답"], q)
+
+    def test_before_tonight(self):
+        del self.sheet["날"]["2026-12-30"]
+        self.data.live.put("ask/solar.json", json.dumps(self.sheet))
+        self.assertIn("밤 10시가 지나면 나옵니다. 먼저 오늘 것", self.ask("내일 태양광 많이 나올까?")["답"])
+        self.data.live.put("ask/solar.json", json.dumps(self.sheet | {"날": {"2026-12-20": self.sheet["날"]["2026-12-29"]}}))
+        self.assertFalse(self.ask("내일 태양광 많이 나올까?")["됨"])
+
+    def test_leaves_others_alone(self):
+        for q in ("어제 태양광 얼마나 나왔어?", "태양광 해마다 늘고 있어?", "내일 태양광 때문에 가격 내려갈까?", "내일 비 와?", "작년과 올해 태양광 비교", "오늘 태양광 비중", "태양광 주가 전망", "태양광이 제일 많이 나오는 달"):
+            self.assertIsNone(self.ask(q), q)
+
+    def test_asks_for_the_file(self):
+        with self.assertRaises(Missing):
+            solar_ahead.reply("내일 태양광 많이 나올까?", SimpleNamespace(live=Files()), date(2026, 12, 29))
+
+
+if __name__ == "__main__":
+    unittest.main()
