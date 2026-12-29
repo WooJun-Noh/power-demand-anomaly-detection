@@ -1,7 +1,7 @@
-"""지난 한 해의 지점별 시간 기온과 강수(기상청 ASOS 시간자료). 앞날의 비 · 최저 · 최고기온 예상을 맞추고 채점할 실측으로 쓴다.
+"""지난 한 해의 지점별 시간 기온 · 강수 · 바람 · 습도 · 쌓인 눈(기상청 ASOS 시간자료). 앞날의 날씨 예상을 맞추고 채점할 실측으로 쓴다.
 
 매일 수집(analyst/sources/kma_asos.py)은 2026년 11월부터라 지난 자료가 없다. 같은 서비스에서 지점마다 한 달씩(744줄) 받는다.
-data 브랜치 history/asos_<해>_기온.csv.gz · _강수.csv.gz(시각 × 지점 번호). 비가 없는 시간은 빈 칸, 받지 못한 달은 줄이 비어 있어 다시 돌리면 그 달만 받는다.
+data 브랜치 history/asos_<해>_기온.csv.gz · _강수 · _바람(m/s) · _습도(%) · _적설(cm).csv.gz(시각 × 지점 번호). 비가 없는 시간은 빈 칸, 받지 못한 달은 줄이 비어 있어 다시 돌리면 그 달만 받는다.
 
     DATA_GO_KR_KEY=… python -m part4_forecast.asos_history 2025 store/history
 """
@@ -16,7 +16,7 @@ import pandas as pd
 from analyst.sources import kma_asos
 from analyst.sources.base import fetch_all_pages, now_kst, service_key
 
-COLS = {"ta": "기온", "rn": "강수"}
+COLS = {"ta": "기온", "rn": "강수", "ws": "바람", "hm": "습도", "dsnw": "적설"}
 
 
 def month(key, stn, first, last):
@@ -39,7 +39,7 @@ def main(year, folder):
     hours = pd.date_range(f"{year}-01-01", end + pd.Timedelta(hours=23), freq="h", name="시각")
     out = {c: (pd.read_csv(p, index_col="시각", parse_dates=True) if p.exists() else pd.DataFrame()).reindex(index=hours, columns=kma_asos.stations()).astype(float)
            for c, p in paths.items()}
-    have = out["ta"].notna().groupby(out["ta"].index.month).any()
+    have = (out["ta"].notna() & out["ws"].notna()).groupby(out["ta"].index.month).any()  # 바람은 나중에 더했다
     jobs = [(s, a, min(a + pd.offsets.MonthEnd(0), end)) for a in pd.date_range(hours[0], end, freq="MS") for s in out["ta"] if not have.at[a.month, s]]
     key, lost = service_key(), 0
     with ThreadPoolExecutor(6) as ex:
