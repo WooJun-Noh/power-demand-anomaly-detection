@@ -17,9 +17,22 @@ class CardsTest(unittest.TestCase):
     def test_nothing_yet(self):
         with tempfile.TemporaryDirectory() as tmp:
             got = cards.build(Path(tmp), datetime(2027, 1, 5, 10))
-        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해"})  # 해 뜨는 때는 계산이라 늘 있다
+        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해", "낮", "기록"})  # 해 뜨는 때와 낮의 길이는 계산이라 늘 있다
+        self.assertEqual(got["기록"], {"전력": [], "가격": []})
         self.assertFalse(any(got["생활"].values()))
         json.dumps(got, allow_nan=False)
+
+    def test_record_counts_only_what_was_said_before_the_day(self):
+        """하루가 시작된 뒤에 다시 낸 예측을 섞으면 실제보다 잘 맞는 것처럼 보인다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "forecast").mkdir()
+            pd.DataFrame({"날짜": ["2027-01-03", "2027-01-04"], "만든 시각": ["2027-01-03 00:12", "2027-01-04 09:30"], "모델": [1500.4, 300.0], "지난주 같은 시각": [2000.0, 2000.0], "전력거래소 예측": [None, 900.0], "모델 오차율(%)": [2.1, 0.4]}).to_csv(Path(tmp) / "forecast" / "scores.csv", index=False)
+            self.assertEqual(cards.record(tmp), {"전력": [["2027-01-03", 1500.4, 2000.0, None, 2.1]], "가격": []})
+
+    def test_solar_waits_for_its_day(self):
+        s = {"날": {"2027-01-05": dict.fromkeys(("예상", "하루", "이레", "아래", "위", "딴것"), 1)}, "잰 것": {}, "채점": []}
+        self.assertEqual(list(cards.solar(s, date(2027, 1, 5))["날"]["2027-01-05"]), ["예상", "하루", "이레", "아래", "위"])
+        self.assertIsNone(cards.solar(s, date(2027, 1, 6)))  # 지난 날의 예상은 내지 않는다
 
     def test_one_broken_file_leaves_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:

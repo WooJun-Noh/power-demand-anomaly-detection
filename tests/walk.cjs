@@ -34,12 +34,16 @@ const log = (...a) => console.log(...a);
   const tabs = await p.$$eval("#tabs button", a => a.map(x => x.textContent));
   for (const t of tabs) {
     await p.click(`#tabs button:text-is("${t}")`);
-    await p.waitForTimeout(700);
-    for (const s of await p.$$("#asks details:not([hidden]) > summary, #cards details.day > summary")) { await s.click(); await p.waitForTimeout(250); }
-    await p.waitForTimeout(500);
-    await wide(t);
-    await p.screenshot({ path: `${out}/탭_${t}.png`, fullPage: true, scale: "css" });
-    log(`\n===== 탭 ${t}\n` + (await p.innerText("main")).replace(/\n{2,}/g, "\n"));
+    await p.waitForTimeout(400);
+    for (const k of await p.$$eval("#subs button", a => a.map(x => x.textContent))) {
+      await p.click(`#subs button:text-is("${k}")`);
+      await p.waitForTimeout(700);
+      for (const s of await p.$$("#asks details:not([hidden]) > summary, #cards details.day > summary")) { await s.click(); await p.waitForTimeout(250); }
+      await p.waitForTimeout(500);
+      await wide(`${t} ${k}`);
+      await p.screenshot({ path: `${out}/탭_${t}_${k}.png`, fullPage: true, scale: "css" });
+      log(`\n===== 탭 ${t} › ${k}\n` + (await p.innerText("main")).replace(/\n{2,}/g, "\n"));
+    }
   }
   for (const [i, q] of (qfile ? fs.readFileSync(qfile, "utf8").split("\n").map(s => s.trim()).filter(Boolean) : []).entries()) {
     const t = Date.now();

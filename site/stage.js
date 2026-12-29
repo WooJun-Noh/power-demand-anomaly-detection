@@ -26,6 +26,9 @@ function ramp(...stops) {
 const HEAT = ramp([0, "#3f5bff"], [.22, "#6f9bff"], [.34, "#a9c6ff"], [.5, "#dfe3ee"], [.68, "#ffc46b"], [.84, "#ff8f45"], [1, "#f0532d"]);  // -15~35°C
 const BOTH = ramp([0, "#5a9bff"], [.25, "#3f6fd0"], [.5, "#56608a"], [.75, "#c9683c"], [1, "#ff9152"]);  // 내림 파랑, 그대로 회색, 오름 주황
 const BLUE = ramp([0, "#26387a"], [.45, "#3f74e6"], [.75, "#8fb6ff"], [1, "#f2f6ff"]);
+const WARM = ramp([0, "#222d63"], [.35, "#7a4a86"], [.65, "#e2643a"], [1, "#ffdf6b"]);  // 비싸거나 심할수록 밝다
+const GREEN = ramp([0, "#20405c"], [.45, "#14a88c"], [.75, "#7fdcc0"], [1, "#effff8"]);
+const FAR = ramp([0, "#1f7f78"], [.3, "#4f6f9a"], [.6, "#b06a4a"], [1, "#ffb067"]);
 const CHEAP = ramp([0, "#ffdf6b"], [.3, "#d9b04a"], [.62, "#7f7a6e"], [1, "#34437c"]);  // 쌀수록 밝다
 
 /* ── 땅 ── */
@@ -231,7 +234,7 @@ function fuel() {
     say: () => `시군구 평균으로 가장 싼 곳은 ${called(low[0])}(${n0(low[1])}원), 가장 비싼 곳은 ${called(top[0])}(${n0(top[1])}원)입니다.`,
     legend: bandLegend(CHEAP, [`${n0(lo)}원`, `${n0(hi)}원`]),
     note: `${dayOf(p.날)} 시군구마다 주유소의 휘발유 1리터 평균값입니다. 출처: 한국석유공사 오피넷`,
-    draw(now) { paint(v, c => p.값[c.t], CHEAP, lo, hi, flat, now); labels(v, Object.entries(CITY).map(([n, k]) => [town(k), n, p.값[town(k)] ? n0(p.값[town(k)]) : ""]), now); },
+    draw(now) { paint(v, c => p.값[c.t], CHEAP, lo, hi, flat, now); labels(v, cities(p.도시, g => n0(g)), now); },
     hit(x, y) { const c = nearest(v, x, y), g = c && p.값[c.t]; return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[g == null ? "자료 없음" : `${n0(g)}원`, "휘발유 1리터"]] }; },
   };
 }
@@ -310,7 +313,8 @@ function flow({ n, lo, hi, step, axis, ticks, body, rows, ...rest }) {
       const g = still ? 1 : clamp((now - born) / 1600, 0, 1), e = g < .5 ? 2 * g * g : 1 - (2 - 2 * g) ** 2 / 2, edge = X(e * (n - 1));
       ctx.font = FONT(12.5); ctx.lineWidth = 1;
       for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) { ctx.strokeStyle = LINE; ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(W - m.r, Y(v)); ctx.stroke(); ctx.fillStyle = SUB; ctx.textAlign = "right"; ctx.fillText(axis(v), m.l - 8, Y(v) + 4); }
-      for (const [i, t] of ticks) { ctx.fillStyle = SUB; ctx.textAlign = i ? "center" : "left"; ctx.fillText(t, X(i), H - 10); }
+      const gap = ticks.length > 1 ? X(ticks[1][0]) - X(ticks[0][0]) : 1, skip = Math.ceil((Math.max(...ticks.map(t => ctx.measureText(t[1]).width)) + 10) / gap);  // 폭이 좁아 글이 붙으면 하나 걸러 적는다
+      for (const [i, t] of ticks.filter((_, j) => (ticks.length - 1 - j) % skip === 0)) { ctx.fillStyle = SUB; ctx.textAlign = i ? "center" : "left"; ctx.fillText(t, X(i), H - 10); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, edge + (g < 1 ? 1 : 12), H); ctx.clip(); body(X, Y, "그림", e); ctx.restore();
       if (g < 1) { ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(edge, m.t); ctx.lineTo(edge, H - m.b); ctx.stroke(); }
       ctx.globalAlpha = still ? 1 : clamp((now - born - 1400) / 300, 0, 1); body(X, Y, "이름"); ctx.globalAlpha = 1;
@@ -344,6 +348,331 @@ function power() {
     rows: i => ({ head: hour(i), rows: [[`${n0(sum[i])}MW`, "모두"], ...kinds.map(k => [p.값[k][i] == null ? "없음" : n0(p.값[k][i]), k, FUEL[k]]).reverse()] }),
   });
 }
+/* 하루 스물네 시간이 가로, 날이 세로인 색칠한 표. 언제 많고 비싼지가 한눈에 보인다 */
+function hours({ p, lo, hi, lut, say1, tip1, ...rest }) {
+  const m = { l: 96, r: 18, t: 12, b: 36 }, n = p.날.length, w = () => (W - m.l - m.r) / 24, h = () => (H - m.t - m.b) / n;
+  return {
+    frames: 1, start: 0, when: () => "", ...rest,
+    draw(now) {
+      const cw = w(), ch = h();
+      p.값.forEach((row, j) => {
+        const g = still ? 1 : ease(clamp((now - born - j * 26) / 420, 0, 1));
+        if (!g) return;
+        ctx.globalAlpha = g;
+        row.forEach((v, i) => { ctx.fillStyle = lut[Math.round(clamp((v - lo) / (hi - lo), 0, 1) * 63)]; ctx.fillRect(m.l + i * cw + 1, m.t + j * ch + 1, cw - 2, ch - 2); });
+        if (ch > 15 || (n - 1 - j) % 2 === 0) { const red = [0, 6].includes(new Date(p.날[j] + "T00:00Z").getUTCDay()); ctx.fillStyle = red ? "#ffb08a" : SUB; ctx.font = FONT(12.5, red ? 700 : 400); ctx.textAlign = "right"; ctx.fillText(dayOf(p.날[j]).replace("월 ", "/").replace("일", ""), m.l - 9, m.t + j * ch + ch / 2 + 4.5); }
+      });
+      ctx.globalAlpha = 1; ctx.fillStyle = SUB; ctx.font = FONT(12.5); ctx.textAlign = "center";
+      for (let i = 0; i < 24; i += 3) ctx.fillText(`${i}시`, m.l + (i + .5) * cw, H - 12);
+      if (hover != null) { const j = Math.floor(hover / 24), i = hover % 24; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(m.l + i * cw, m.t + j * ch, cw, ch); }
+    },
+    hit(x, y) {
+      const i = Math.floor((x - m.l) / w()), j = Math.floor((y - m.t) / h());
+      return i < 0 || j < 0 || i > 23 || j >= n ? null : { key: j * 24 + i, x: m.l + (i + .5) * w(), y: m.t + (j + .5) * h(), head: `${dayOf(p.날[j])} ${i}시`, rows: [tip1(p.값[j][i])] };
+    },
+  };
+}
+function demand() {
+  const p = D.수요;
+  if (!p || p.날.length < 7) return null;
+  const all = p.값.flat(), hi = Math.max(...all), lo = Math.min(...all), k = all.indexOf(hi), q = all.indexOf(lo), when = i => `${dayOf(p.날[Math.floor(i / 24)])} ${i % 24}시`;
+  return hours({
+    p, lo, hi, lut: BLUE, tip1: v => [`${n0(v * 10)}MW`, "전국 전력 사용"],
+    title: p.날.length === 28 ? "네 주 동안의 전력 사용" : `${p.날.length}일의 전력 사용`, say: () => `가장 많이 쓴 때는 ${when(k)}(${n0(hi * 10)}MW), 가장 적게 쓴 때는 ${when(q)}(${n0(lo * 10)}MW)입니다.`,
+    legend: bandLegend(BLUE, [`${n0(lo * 10)}MW`, `${n0(hi * 10)}MW`], "<span>밝을수록 많이 씀</span>"), note: "한 줄이 하루이고, 토요일과 일요일은 주황색으로 적었습니다. 하루가 다 찬 날만 있습니다. 출처: 한국전력거래소",
+  });
+}
+function smp() {
+  const p = D.가격;
+  if (!p || p.날.length < 7) return null;
+  const all = p.값.flat(), sort = [...all].sort((a, b) => a - b), lo = sort[Math.floor(sort.length * .02)], hi = sort[Math.floor(sort.length * .98)], top = Math.max(...all), k = all.indexOf(top);
+  const hour = Array.from({ length: 24 }, (_, i) => p.값.reduce((s, r) => s + r[i], 0) / p.날.length), dear = hour.indexOf(Math.max(...hour)), cheap = hour.indexOf(Math.min(...hour));
+  return hours({
+    p, lo, hi, lut: WARM, tip1: v => [`${n0(v, 1)}원`, "1kWh 도매가격"],
+    title: "전기 도매가격은 언제 비쌀까", say: () => `평균하면 ${dear}시가 가장 비싸고(${n0(hour[dear])}원) ${cheap}시가 가장 쌉니다(${n0(hour[cheap])}원). 가장 비쌌던 때는 ${dayOf(p.날[Math.floor(k / 24)])} ${k % 24}시(${n0(top)}원)입니다.`,
+    legend: bandLegend(WARM, [`${n0(lo)}원`, `${n0(hi)}원`], "<span>밝을수록 비쌈</span>"), note: "한 줄이 하루입니다. 집에서 내는 전기요금이 아니라 발전소가 전기를 팔 때 받는 값(육지 SMP)입니다. 출처: 한국전력거래소",
+  });
+}
+
+/* 시군구마다의 값 하나를 칠한 전국 지도 */
+const NAMED = t => /구$/.test(D.시군구[t]) ? called(t).replace(/^경\S (\S+)시 /, "$1 ") : D.시군구[t].split(" ").slice(1).join(" ") || D.시군구[t];
+function map({ value, lut, lo, hi, tip1, names, size = flat, over, ...rest }) {
+  const v = view(null, { x: 60, y: H * .025 + 8 });
+  return {
+    frames: 1, start: 0, when: () => "", ...rest,
+    draw(now, a) { paint(v, c => value(c.t, a), lut, lo, hi, size, now); if (over) over(v, now); labels(v, names(a), now); },
+    hit(x, y, f) { const c = nearest(v, x, y); return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: tip1(c.t, f) }; },
+  };
+}
+const cities = (own, say) => Object.entries(CITY).map(([n, k]) => { const g = (own || {})[n]; return [town(k), n, g == null ? "" : say(g)]; });  // 도시 전체의 값. 구 하나의 값을 도시 이름 밑에 적지 않는다
+const order = a => a.map((g, t) => [t, g]).filter(r => r[1] != null).sort((x, y) => y[1] - x[1]);
+const swaps = (list, where) => ({ swap: list.map(k => [k, k]), picked: list.includes(where) ? where : list[0] });
+function cars() {
+  const p = D.전기차;
+  if (!p) return null;
+  const got = order(p.값);
+  return map({
+    value: t => p.값[t], lut: GREEN, lo: 0, hi: 2.2, names: () => cities(p.도시, g => n0(g, 1)), tip1: t => [[p.값[t] == null ? "뺀 곳" : `${n0(p.값[t], 1)}대`, "주민 100명에"]],
+    title: "전기차는 어디에 많을까", say: () => `주민 100명에 ${n0(p.평균, 1)}대꼴입니다. 가장 많은 곳은 ${called(got[0][0])}(${n0(got[0][1], 1)}대), 가장 적은 곳은 ${called(got[got.length - 1][0])}(${n0(got[got.length - 1][1], 1)}대)입니다.`,
+    legend: bandLegend(GREEN, ["0대", "2.2대"]), note: `${p.때[0]}년 ${p.때[1]}월에 등록된 자가용만 셌습니다. 전국 평균의 두 배가 넘는 ${p.값.length - got.length}곳은 다른 곳에서 타는 차가 등록되어 있을 수 있어 비워 뒀습니다. 출처: 한국교통안전공단, 행정안전부 주민등록 인구`,
+  });
+}
+function rents(where) {
+  const p = D.월세;
+  if (!p) return null;
+  const s = swaps(["오피스텔", "빌라"], where), v = p.값[s.picked], got = order(v), ends = i => `${called(got[i][0])}(${n0(got[i][1])}만 원)`;
+  return map({
+    ...s, value: t => v[t], lut: BLUE, lo: 25, hi: 90, names: () => cities(p.도시[s.picked], g => `${n0(g)}만`), tip1: t => [[v[t] == null ? "계약이 적음" : `${n0(v[t])}만 원`, `원룸 크기 ${s.picked} 월세`]],
+    title: `원룸 크기 ${s.picked} 월세`, say: () => `시군구 가운데 가장 비싼 곳은 ${ends(0)}, 가장 싼 곳은 ${ends(got.length - 1)}입니다.`,
+    legend: bandLegend(BLUE, ["25만 원", "90만 원"]), note: "전용 40㎡ 이하인 집의 최근 1년 새 계약에서 가운데 있는 값(중간값)이고, 보증금이 5,000만 원 이하인 계약만 썼습니다. 계약이 적은 곳은 비워 뒀습니다. 출처: 국토교통부 실거래가",
+  });
+}
+function dust() {
+  const p = D.먼지;
+  if (!p) return null;
+  const n = p.해.length, val = (t, f) => (p.값[t] || [])[f] ?? null, own = Object.keys(p.값).map(Number).filter(t => !p.대신.includes(t));
+  const avg = f => { const a = own.map(t => val(t, f)).filter(x => x != null); return a.reduce((x, y) => x + y, 0) / a.length; };
+  return {
+    ...map({
+      value: val, lut: WARM, lo: 0, hi: 50, names: f => cities(p.도시[f], g => `${n0(g)}일`), tip1: (t, f) => [[val(t, f) == null ? "자료 없음" : `${val(t, f)}일`, p.대신.includes(t) ? "시도의 값" : "나쁨인 날"]],
+      title: "초미세먼지가 나빴던 날", when: f => `${p.해[f]}년`,
+      say: f => { const got = own.map(t => [t, val(t, f)]).filter(r => r[1] != null).sort((a, b) => b[1] - a[1]); return `시군구마다 평균 ${n0(avg(f))}일이었습니다. 가장 많은 곳은 ${called(got[0][0])}(${got[0][1]}일)입니다.`; },
+      legend: bandLegend(WARM, ["0일", "50일"]), note: `하루 평균이 35㎍/㎥를 넘은 날입니다. ${p.해[0]}년부터 계속 잰 측정소만 썼고, 그런 측정소가 없는 곳은 시도의 값으로 칠했습니다. 출처: 국립환경과학원 대기오염도 확정자료`,
+    }), frames: n, pace: [6, 4, 2], rest: n - 1,
+  };
+}
+function shops(where) {
+  const p = D.가게;
+  if (!p) return null;
+  const s = swaps(["일자리", "가게"], where), v = p[s.picked], got = order(v), job = s.picked === "일자리", hi = job ? 800 : 110, lut = job ? BLUE : GREEN, unit = job ? "명" : "곳", m = p.달[job ? 1 : 0];
+  return map({
+    ...s, value: t => v[t], lut, lo: job ? 100 : 35, hi, names: () => cities(p.도시[s.picked], g => n0(g)), tip1: t => [[v[t] == null ? "자료 없음" : `${n0(v[t])}${unit}`, `주민 1,000명에 ${s.picked}`]],
+    title: job ? "일하러 가는 곳은 어디일까" : "가게는 어디에 모여 있을까", say: () => `주민 1,000명에 ${job ? "일하는 사람" : "가게"}가 가장 많은 곳은 ${called(got[0][0])}(${n0(got[0][1])}${unit})이고, 그다음은 ${called(got[1][0])}(${n0(got[1][1])}${unit})입니다.`.replace("사람가", "사람이"),
+    legend: bandLegend(lut, [`${n0(job ? 100 : 35)}${unit}`, `${n0(hi)}${unit} 이상`]), note: `${+m.slice(0, 4)}년 ${+m.slice(5)}월 자료를 사는 사람 수로 나눈 값입니다. ${job ? "직원이 적은 사업장과 공무원, 교사는 빠져 있고, 본사 주소로 신고한 직장은 본사가 있는 곳으로 잡힙니다. 출처: 국민연금공단 가입 사업장" : "학원, 병원, 사무소도 셌습니다. 출처: 소상공인시장진흥공단 상가정보"}, 행정안전부 주민등록 인구`,
+  });
+}
+function clinics() {
+  const p = D.응급실;
+  if (!p) return null;
+  const got = order(p.값);
+  return map({
+    value: t => p.값[t], lut: FAR, lo: 0, hi: 25, names: () => [], tip1: t => [[p.값[t] == null ? "섬으로 된 군" : `${n0(p.값[t], 1)}km`, "가장 가까운 응급실까지"]],
+    over(v, now) { const g = still ? 1 : clamp((now - born - 700) / 500, 0, 1); ctx.globalAlpha = g; for (const [, lng, lat] of p.자리) { const [x, y] = v.put(...km(lng, lat)); ctx.beginPath(); ctx.arc(x, y, 3.4, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = GROUND; ctx.lineWidth = 1.4; ctx.stroke(); } ctx.globalAlpha = 1; },
+    title: "응급실은 얼마나 가까울까", say: () => `시군구 가운데 가장 먼 곳은 ${called(got[0][0])}(평균 ${n0(got[0][1], 1)}km)입니다. 흰 점은 응급실 ${n0(p.수)}곳입니다.`,
+    legend: bandLegend(FAR, ["가까움", "25km 이상"]), note: "동마다 가게들이 모인 한가운데에서 지도 위의 곧은 거리로 재어, 사는 사람 수로 평균한 값입니다. 실제로 가는 길은 더 멉니다. 급할 때는 119에 전화해 주세요. 출처: 국립중앙의료원, 소상공인시장진흥공단, 행정안전부",
+  });
+}
+
+/* 가로 막대. rows: { n: 이름, v: 값, t: 막대 끝의 글, of: 뒤에 깔 전체, from: 시작(걸리는 시간의 폭처럼), c: 색 }. 0보다 작으면 왼쪽으로 뻗는다 */
+function bars({ rows, tip1, ...rest }) {
+  const lo = Math.min(0, ...rows.map(r => r.v)), hi = Math.max(...rows.map(r => r.of || r.v)), n = rows.length;
+  ctx.font = FONT(14); const L = Math.min(230, Math.max(...rows.map(r => ctx.measureText(r.n).width)) + 20), m = { l: L + (lo < 0 ? 62 : 0), r: 130, t: 10, b: 10 };
+  const X = v => m.l + (v - lo) / (hi - lo || 1) * (W - m.l - m.r), row = Math.min(54, (H - m.t - m.b) / n), top = (H - row * n) / 2, Y = i => top + (i + .5) * row, th = Math.min(24, row * .56);
+  return {
+    frames: 1, start: 0, when: () => "", ...rest,
+    draw(now) {
+      rows.forEach((r, i) => {
+        const g = still ? 1 : ease(clamp((now - born - i * 45) / 620, 0, 1)), y = Y(i), a = X(r.from || 0), b = mix(a, X(r.v), g), box = (p, q, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(Math.min(p, q), y - th / 2, Math.max(2, Math.abs(q - p)), th, 4); ctx.fill(); };
+        if (hover === i) { ctx.fillStyle = "rgba(255,255,255,.06)"; ctx.fillRect(0, y - row / 2, W, row); }
+        if (r.of) box(X(0), X(r.of), NONE);
+        box(a, b, r.c);
+        ctx.font = FONT(14); ctx.fillStyle = INK; ctx.textAlign = "right"; ctx.fillText(r.n, L - 12, y + 5);
+        ctx.globalAlpha = g; ctx.font = FONT(14, 700); ctx.textAlign = r.v < 0 ? "right" : "left"; ctx.fillText(r.t, r.v < 0 ? b - 8 : Math.max(b, r.of ? X(r.of) : b) + 9, y + 5); ctx.globalAlpha = 1;
+      });
+      if (lo < 0) { ctx.strokeStyle = "#5a668f"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(0), top); ctx.lineTo(X(0), top + row * n); ctx.stroke(); }
+    },
+    hit(x, y) { const i = Math.floor((y - top) / row); return rows[i] ? { key: i, x: Math.min(x, W - 210), y: Y(i), head: rows[i].n, rows: tip1(rows[i]) } : null; },
+  };
+}
+const key = (c, t, dash) => `<span><svg width="18" height="8" aria-hidden="true"><path d="M1 4h16" stroke="${c}" stroke-width="3" stroke-linecap="round"${dash ? ' stroke-dasharray="5 5"' : ""}/></svg>${t}</span>`;
+const chip = (c, t) => `<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${c}"/></svg>${t}</span>`;
+function firms() {
+  const p = D.종목;
+  if (!p) return null;
+  const rows = [...p.종목].sort((a, b) => b[2] - a[2]).map(r => ({ n: r[0], v: r[2], t: `${pm(r[2])}%`, c: r[2] < 0 ? "#5a9bff" : "#e2643a", all: r })), up = rows.filter(r => r.v > 0).length;
+  return bars({
+    rows, tip1: r => [[`${n0(r.all[1])}원`, "종가"], [`${pm(r.all[2])}%`, "1년"], [`${pm(r.all[3])}%`, "1달"]],
+    title: "시가총액이 큰 회사들의 한 해", say: () => `${rows.length}종목 가운데 ${up}종목이 한 해 전보다 올랐습니다. 가장 많이 오른 것은 ${rows[0].n}(${pm(rows[0].v)}%)입니다.`,
+    legend: chip("#e2643a", "올랐습니다") + chip("#5a9bff", "내렸습니다"), note: `${dayOf(p.날)} 종가까지이고, 배당은 넣지 않았습니다. 지난 기록일 뿐 매매를 권유하는 것이 아닙니다. 출처: 금융위원회 주식시세정보(한국거래소)`,
+  });
+}
+
+/* 지금 값(now 브랜치)으로 그리는 것들. 40분이 지난 것은 첫 화면과 똑같이 쓰지 않는다 */
+const at0 = t => `${+t.slice(11, 13) < 12 ? "오전" : "오후"} ${+t.slice(11, 13) % 12 || 12}시 ${+t.slice(14, 16)}분`;
+async function spare(where) {
+  const d = await Ask.now(), l = d && d.지금;
+  if (!l) return null;
+  const s = swaps(["충전기", "주차장"].filter(k => l[k]), where), p = l[s.picked];
+  if (!p) return null;
+  const car = s.picked === "충전기", got = new Map(p.시도.map(r => [r[0], r[1] / r[2] * 100])), num = new Map(p.시도.map(r => [r[0], r])), side = t => D.시군구[t].split(" ")[0], list = [...got].sort((a, b) => b[1] - a[1]), lo = Math.floor(list[list.length - 1][1] / 10) * 10, hi = Math.ceil(list[0][1] / 10) * 10;
+  const say = k => k === "전남광주" ? "전남과 광주" : k;
+  return map({
+    ...s, value: t => got.get(side(t)) ?? null, lut: GREEN, lo, hi, names: () => cities(Object.fromEntries(Object.entries(CITY).map(([n, k]) => [n, got.get(k.split(" ")[0])])), g => `${n0(g)}%`),
+    tip1: t => { const r = num.get(side(t)); return r ? [[`${n0(r[1])}${car ? "대" : "자리"}`, `${say(r[0])}에서 비어 있음`], [`${n0(r[2])}${car ? "대" : "자리"}`, "전체"]] : [["자료 없음", ""]]; },
+    title: car ? "지금 비어 있는 전기차 충전기" : "지금 비어 있는 주차장 자리", say: () => `${at0(p.때)}에 빈 곳의 비율이 가장 높은 시도는 ${say(list[0][0])}(${n0(list[0][1])}%), 가장 낮은 시도는 ${say(list[list.length - 1][0])}(${n0(list[list.length - 1][1])}%)입니다.`,
+    legend: bandLegend(GREEN, [`${lo}%`, `${hi}% 비어 있음`]), note: car ? "시도마다 누구나 쓸 수 있는 충전기 가운데 비어 있는 몫입니다. 고장 난 것도 전체에 넣었습니다. 출처: 한국환경공단 전기자동차 충전소 정보" : "시도마다 빈자리 수를 실시간으로 알려 주는 주차장만 셌습니다. 그런 주차장이 몇 곳뿐인 시도도 있습니다. 출처: 한국교통안전공단 주차정보",
+  });
+}
+async function gates() {
+  const d = await Ask.now(), g = d && d.지금 && d.지금.출국장;
+  if (!g || !g.곳.length) return null;
+  const rows = g.곳.map(([n, t]) => { const v = (t.match(/\d+/g) || [0]).map(Number), hi = v[v.length - 1]; return { n, v: hi, from: v.length > 1 ? v[0] : 0, t, c: hi > 40 ? "#ff6b3d" : hi > 20 ? "#f2b63c" : "#14a88c" }; }), best = [...rows].sort((a, b) => a.v - b.v)[0];
+  return bars({
+    rows, tip1: r => [[r.t, "기다리는 시간"]], title: "인천공항 출국장에서 기다리는 시간", say: () => `${at0(g.때)}에 열려 있는 출국장 ${rows.length}곳 가운데 ${best.n}이 가장 짧습니다(${best.t}).`,
+    legend: chip("#14a88c", "20분까지") + chip("#f2b63c", "40분까지") + chip("#ff6b3d", "40분 넘게"), note: "막대는 가장 짧게 걸릴 때부터 가장 오래 걸릴 때까지입니다. 체크인 줄은 자료에 없습니다. 출처: 인천국제공항공사 출국장 혼잡도",
+  });
+}
+async function seats() {
+  const d = await Ask.now(), b = d && d.지금 && d.지금.도서관;
+  if (!b || !b["많은 곳"].length) return null;
+  const rows = b["많은 곳"].map(r => ({ n: r[0], v: r[2], of: r[3], t: `${n0(r[2])}자리`, c: "#14a88c", all: r }));
+  return bars({
+    rows, tip1: r => [[`${n0(r.v)}자리`, "비어 있음"], [`${n0(r.of)}자리`, "전체"], [r.all[1], ""]], title: "열람실 자리가 많이 남은 도서관", say: () => `${at0(b.때)}에 도서관 ${n0(b.곳)}곳의 ${n0(b.전체)}자리 가운데 ${n0(b.빈)}자리가 비어 있습니다.`,
+    legend: chip("#14a88c", "남은 자리") + chip(NONE, "앉은 자리"), note: "남은 자리를 실시간으로 알려 주는 도서관만 셌습니다. 문 여는 시간은 자료에 없습니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보",
+  });
+}
+
+/* 선 몇 개가 흐르는 그림. lines: [{ n: 이름, c: 색, v: 값들, dash }], band: [아래들, 위들] */
+function trail({ lines, band, end, ...rest }) {
+  return flow({
+    ...rest,
+    body(X, Y, part) {
+      if (part === "이름") {
+        const tags = lines.map(l => { const i = l.v.findLastIndex(v => v != null); return { l, i, y: Y(l.v[i]) }; }).sort((a, b) => a.y - b.y);
+        tags.forEach((t, k) => { if (k && t.y - tags[k - 1].y < 18) t.y = tags[k - 1].y + 18; });
+        ctx.textAlign = "left"; for (const { l, i, y } of tags) { if (l.mute) continue; ctx.fillStyle = INK; ctx.font = FONT(13, 700); ctx.fillText(end ? end(l, i) : l.n, X(i) + 11, y + 4); }
+        return;
+      }
+      const run = (v, f) => { let on = false; v.forEach((y, i) => { if (y == null) { on = false; return; } f(i, y, on); on = true; }); };
+      if (band) { const at = band[0].map((v, i) => v == null || band[1][i] == null ? null : i).filter(i => i != null); if (at.length) { ctx.beginPath(); at.forEach((i, k) => ctx[k ? "lineTo" : "moveTo"](X(i), Y(band[1][i]))); [...at].reverse().forEach(i => ctx.lineTo(X(i), Y(band[0][i]))); ctx.closePath(); ctx.fillStyle = "rgba(174,180,207,.2)"; ctx.fill(); } }
+      for (const l of lines) {
+        ctx.beginPath(); run(l.v, (i, y, on) => ctx[on ? "lineTo" : "moveTo"](X(i), Y(y))); ctx.strokeStyle = l.c; ctx.lineWidth = l.w || 2.4; ctx.lineJoin = "round"; ctx.setLineDash(l.dash ? [6, 5] : []); ctx.stroke(); ctx.setLineDash([]);
+        const i = l.v.findLastIndex(v => v != null); if (!l.mute && i >= 0) { ctx.beginPath(); ctx.arc(X(i), Y(l.v[i]), 4.5, 0, 7); ctx.fillStyle = l.c; ctx.fill(); ctx.strokeStyle = GROUND; ctx.lineWidth = 2; ctx.stroke(); }
+      }
+    },
+  });
+}
+const later = (t, h) => new Date(Date.parse(t + ":00:00Z") + h * 36e5).toISOString();
+/* 전력수요의 예측. past: 지난 며칠의 예측과 실제, 아니면 앞으로 일주일 */
+function guess(past) {
+  const p = D.예측;
+  if (!p) return null;
+  const n1 = p.예측.length, gap = p.앞 ? Math.round((Date.parse(p.앞.시작 + ":00:00Z") - Date.parse(p.시작 + ":00:00Z")) / 36e5) : n1, cut = past ? 0 : Math.max(0, n1 - 48), n = (past ? n1 : gap + (p.앞 ? p.앞.값.length : 0)) - cut;
+  const fill = v => Array.from({ length: n }, (_, i) => v[i + cut] ?? null), real = fill(p.실제), model = Array.from({ length: n }, (_, i) => p.예측[i + cut] ?? (p.앞 && !past ? p.앞.값[i + cut - gap] : null) ?? null), low = fill(p.아래), high = fill(p.위);
+  const all = [...real, ...model, ...low, ...high].filter(v => v != null), lo = Math.floor(Math.min(...all) / 1e4) * 1e4, hi = Math.ceil(Math.max(...all) / 1e4) * 1e4, when = i => later(p.시작, i + cut), hour = i => `${dayOf(when(i))} ${+when(i).slice(11, 13)}시`;
+  const both = real.map((v, i) => v == null || model[i] == null ? null : Math.abs(v - model[i]) / v * 100).filter(v => v != null), miss = both.reduce((a, b) => a + b, 0) / (both.length || 1), today = kstDay(), ahead = model.map((v, i) => when(i).slice(0, 10) > today ? v ?? 0 : 0), top = ahead.indexOf(Math.max(...ahead));
+  const inside = real.map((v, i) => v == null || low[i] == null ? null : v >= low[i] && v <= high[i]).filter(v => v != null);
+  return trail({
+    n, lo, hi, step: 1e4, axis: v => `${v / 1e4}만`, ticks: Array.from({ length: n }, (_, i) => i).filter(i => +when(i).slice(11, 13) === 12).map(i => [i || 1, dayOf(when(i)).replace(/^\d+월 /, "")]),
+    lines: [{ n: "AI 예상", c: "#ffd23f", v: model, dash: true, mute: past }, { n: "실제", c: "#4d8dff", v: real, w: 2.8, mute: !past }], band: [low, high],
+    title: past ? "전력 예측은 얼마나 맞았을까" : "앞으로 일주일, 전기를 얼마나 쓸까",
+    say: () => past ? `실제 값이 들어온 ${both.length}시간을 비교하면 시간마다 평균 ${n0(miss, 1)}% 빗나갔습니다.${inside.length ? ` 실제 값의 ${n0(inside.filter(Boolean).length / inside.length * 100)}%가 띠 안에 들었습니다.` : ""}` : `${hour(top)}에 약 ${n0(Math.round(model[top] / 100) * 100)}MW로 가장 많이 쓸 것으로 봅니다. 먼 날일수록 잘 맞지 않습니다.`,
+    legend: key("#4d8dff", "실제") + key("#ffd23f", "AI 예상", true) + `<span><svg width="18" height="12" aria-hidden="true"><rect width="18" height="12" rx="2" fill="rgba(174,180,207,.35)"/></svg>열에 아홉이 들 것으로 본 범위</span>`,
+    note: `하루가 시작되기 전에 낸 예측만 그렸습니다. ${low.some((v, i) => v == null && model[i] != null) ? "띠가 없는 날은 범위를 내지 않은 날입니다. " : ""}단위 MW. 출처: 직접 만든 모델, 한국전력거래소`,
+    rows: i => ({ head: hour(i), rows: [...(real[i] == null ? [] : [[`${n0(real[i])}MW`, "실제", "#4d8dff"]]), ...(model[i] == null ? [] : [[`${n0(model[i])}MW`, "예상", "#ffd23f"]]), ...(low[i] == null ? [] : [[`${n0(low[i])}~${n0(high[i])}`, "범위"]])] }),
+  });
+}
+function heat() {
+  const p = D.기온;
+  if (!p) return null;
+  const n = 365, date = i => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(5, 10), both = p.올해.map((v, i) => v == null || p.작년[i] == null ? null : v - p.작년[i]), live = both.filter(v => v != null), warm = live.filter(v => v > 0).length, md = i => `${+date(i).slice(0, 2)}월 ${+date(i).slice(3)}일`;
+  const cold = p.올해.reduce((m, v, i) => v != null && (m < 0 || v < p.올해[m]) ? i : m, -1), hot = p.올해.reduce((m, v, i) => v != null && (m < 0 || v > p.올해[m]) ? i : m, -1);
+  return trail({
+    n, lo: -15, hi: 35, step: 10, axis: v => `${v}°C`, ticks: [0, 2, 4, 6, 8, 10].map(m => [Math.round((Date.UTC(2025, m, 1) - Date.UTC(2025, 0, 1)) / 864e5), `${m + 1}월`]),
+    lines: [{ n: `${p.해 - 1}년`, c: "#7a86b3", v: p.작년, w: 1.6, mute: true }, { n: `${p.해}년`, c: "#ff8f45", v: p.올해, w: 2.2 }],
+    title: `${p.해}년 기온, 지난해와 나란히`, say: () => `${p.해}년에 가장 추운 날은 ${md(cold)}(${n0(p.올해[cold], 1)}°C), 가장 더운 날은 ${md(hot)}(${n0(p.올해[hot], 1)}°C)이었습니다. 지난해 같은 날보다 따뜻한 날이 ${live.length}일 가운데 ${warm}일입니다.`,
+    legend: key("#ff8f45", `${p.해}년`) + key("#7a86b3", `${p.해 - 1}년`), note: `전국 97개 지점의 하루 평균기온이고, ${dayOf(p.날)}까지입니다. 출처: 기상청 종관기상관측(ASOS)`,
+    rows: i => ({ head: md(i), rows: [[p.올해[i] == null ? "아직" : `${n0(p.올해[i], 1)}°C`, `${p.해}년`, "#ff8f45"], [p.작년[i] == null ? "없음" : `${n0(p.작년[i], 1)}°C`, `${p.해 - 1}년`, "#7a86b3"]] }),
+  });
+}
+function won4() {
+  const p = D.환율;
+  if (!p) return null;
+  const C = [["달러", "#4d8dff"], ["엔", "#e2643a"], ["유로", "#14a88c"], ["위안", "#c29208"]], n = p.달.length, rel = Object.fromEntries(C.map(([k]) => [k, p[k].map(v => v / p[k][0] * 100)])), all = C.flatMap(([k]) => rel[k]), lo = Math.floor(Math.min(...all) / 10) * 10, hi = Math.ceil(Math.max(...all) / 10) * 10, month = m => `${m.slice(0, 4)}년 ${+m.slice(5)}월`, moved = k => rel[k][n - 1] - 100, unit = k => k === "엔" ? "100엔" : `1${k}`;
+  return trail({
+    n, lo, hi, step: 10, axis: v => n0(v), ticks: p.달.map((m, i) => [i, m]).filter(([i, m]) => m.endsWith("-01")).map(([i, m]) => [i, `${m.slice(0, 4)}년`]), lines: C.map(([k, c]) => ({ n: k, c, v: rel[k] })),
+    title: "네 나라 돈의 다섯 해", say: () => `${month(p.달[0])} 말과 비교하면 ${C.map(([k]) => `${k} ${pm(moved(k))}%`).join(", ")}입니다. 오르면 그 나라 돈이 비싸진 것입니다.`,
+    legend: C.map(([k, c]) => key(c, k)).join("") + `<span>${month(p.달[0])} 말을 100으로 봄</span>`, note: `달마다 마지막 날의 값이고, ${dayOf(p.날)}까지입니다. 은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다. 출처: 한국수출입은행 환율정보(매매기준율)`,
+    rows: i => ({ head: `${month(p.달[i])} 말`, rows: C.map(([k, c]) => [`${n0(p[k][i], 1)}원`, unit(k), c]) }),
+  });
+}
+function sunup() {
+  const p = D.해;
+  if (!p) return null;
+  const n = p.값.length, hm = t => `${Math.floor(t / 60) < 12 ? "오전" : "오후"} ${Math.floor(t / 60) % 12 || 12}시 ${Math.round(t % 60)}분`, date = i => new Date(Date.UTC(p.해, 0, 1 + i * 5)).toISOString().slice(0, 10), long = p.값.map(([a, b]) => b - a), hi = long.indexOf(Math.max(...long)), lo = long.indexOf(Math.min(...long)), span = v => `${Math.floor(v / 60)}시간 ${Math.round(v % 60)}분`, today = (Date.parse(kstDay()) - Date.UTC(p.해, 0, 1)) / 864e5 / 5;
+  return flow({
+    n, lo: 240, hi: 1260, step: 120, axis: v => `${v / 60}시`, ticks: [0, 2, 4, 6, 8, 10].map(m => [(Date.UTC(p.해, m, 1) - Date.UTC(p.해, 0, 1)) / 864e5 / 5, `${m + 1}월`]),
+    title: "서울의 낮은 언제 길까", say: () => `낮은 6월에 가장 길어 ${span(long[hi])}쯤이고, 12월에 가장 짧아 ${span(long[lo])}쯤입니다. 노란 선은 오늘입니다.`,
+    legend: chip("#c29208", "해가 떠 있는 동안"), note: "해의 윗부분이 수평선에 닿는 때입니다. 산이나 건물에 가린 곳은 다릅니다. 날짜와 위도, 경도로 계산한 값입니다.",
+    body(X, Y, part) {
+      if (part === "이름") { if (today >= 0 && today <= n - 1) { ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(today), Y(1230)); ctx.lineTo(X(today), Y(260)); ctx.stroke(); ctx.fillStyle = "#ffd23f"; ctx.font = FONT(13, 700); ctx.textAlign = today > n * .9 ? "right" : "left"; ctx.fillText("오늘", X(today) + (today > n * .9 ? -7 : 7), Y(1215)); } ctx.fillStyle = INK; ctx.font = FONT(13, 700); ctx.textAlign = "left"; ctx.fillText("해 지는 때", X(n - 1) + 10, Y(p.값[n - 1][1]) + 4); ctx.fillText("해 뜨는 때", X(n - 1) + 10, Y(p.값[n - 1][0]) + 4); return; }
+      const g = ctx.createLinearGradient(0, Y(1200), 0, Y(300)); g.addColorStop(0, "#8a5a1c"); g.addColorStop(.5, "#ffdf6b"); g.addColorStop(1, "#8a5a1c");
+      ctx.beginPath(); p.값.forEach(([, b], i) => ctx[i ? "lineTo" : "moveTo"](X(i), Y(b))); for (let i = n - 1; i >= 0; i--) ctx.lineTo(X(i), Y(p.값[i][0])); ctx.closePath(); ctx.fillStyle = g; ctx.globalAlpha = .85; ctx.fill(); ctx.globalAlpha = 1;
+    },
+    rows: i => ({ head: dayOf(date(i)), rows: [[hm(p.값[i][0]), "해 뜸"], [hm(p.값[i][1]), "해 짐"], [span(long[i]), "낮"]] }),
+  });
+}
+function babies() {
+  const p = D.출생;
+  if (!p) return null;
+  const n0y = +p.시작.slice(0, 4), m0 = +p.시작.slice(4), n = p.값.length + 12, month = i => { const m = m0 - 1 + i; return `${n0y + Math.floor(m / 12)}년 ${m % 12 + 1}월`; }, last = p.값[p.값.length - 1], [want, wide, pct] = p.예상, man = v => `${n0(v / 100, 1)}만`;
+  const next = Array(n).fill(null), up = Array(n).fill(null), dn = Array(n).fill(null);
+  for (let i = 0; i <= 12; i++) { const k = p.값.length - 1 + i, t = i / 12; next[k] = mix(last, want, t); up[k] = next[k] * (1 + wide / 100 * t); dn[k] = next[k] * (1 - wide / 100 * t); }
+  const real = [...p.값, ...Array(12).fill(null)], low = p.값.indexOf(Math.min(...p.값));
+  return trail({
+    n, lo: 0, hi: 9000, step: 2000, axis: v => v ? `${v / 100}만` : "0", ticks: Array.from({ length: n }, (_, i) => i).filter(i => (m0 - 1 + i) % 60 === 12 * ((5 - n0y % 5) % 5)).map(i => [i, month(i).slice(0, 5)]),
+    lines: [{ n: "실제", c: "#4d8dff", v: real, mute: true }, { n: "예상", c: "#ffd23f", v: next, dash: true }], band: [dn, up], end: () => `${man(want)} 명`,
+    title: "한 해에 태어나는 아기, 1981년부터", say: () => `${month(p.값.length - 1)}까지 열두 달 동안 약 ${man(last)} 명이 태어났습니다. 가장 적었던 때는 ${month(low)}까지의 열두 달(${man(p.값[low])} 명)입니다. 앞으로 열두 달은 ${n0(Math.abs(pct), 1)}% ${pct > 0 ? "많을" : "적을"} 것으로 봅니다.`,
+    legend: key("#4d8dff", "지난 열두 달을 더한 수") + key("#ffd23f", "AI 예상", true), note: `예상의 띠는 지난 예상이 열에 아홉 들어온 폭(±${n0(wide, 1)}%)이고, 늘지 줄지도 틀릴 수 있습니다. 출처: 국가데이터처 인구동향조사, 직접 만든 모델`,
+    rows: i => ({ head: `${month(i)}까지 열두 달`, rows: [[`${man(real[i] ?? next[i])} 명`, real[i] == null ? "예상" : "태어난 아기", real[i] == null ? "#ffd23f" : "#4d8dff"]] }),
+  });
+}
+/* 몇 달 뒤를 본 예상이 얼마나 맞았는지. rows: [언제, 예상(%), 실제(%) 또는 null] */
+function honest({ rows, wide, ...rest }) {
+  const all = rows.flatMap(r => [r[1], r[2] ?? r[1] + wide, r[2] ?? r[1] - wide]), lo = Math.floor(Math.min(0, ...all) / 2) * 2, hi = Math.ceil(Math.max(...all) / 2) * 2, m = { l: 58, r: 26, t: 26, b: 40 }, n = rows.length, X = i => m.l + (i + .5) * (W - m.l - m.r) / n, Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b), step = hi - lo > 16 ? 5 : 2;
+  return {
+    frames: 1, start: 0, when: () => "", ...rest,
+    legend: chip("#4d8dff", "실제") + `<span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#ffd23f" stroke-width="2.4"/></svg>AI 예상</span><span>옅은 띠는 열에 아홉이 든 폭</span>`,
+    draw(now) {
+      ctx.font = FONT(12.5); ctx.lineWidth = 1;
+      for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { ctx.strokeStyle = v ? LINE : "#5a668f"; ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(W - m.r, Y(v)); ctx.stroke(); ctx.fillStyle = SUB; ctx.textAlign = "right"; ctx.fillText(`${pm(v, 0)}%`, m.l - 9, Y(v) + 4); }
+      rows.forEach(([t, a, b], i) => {
+        const g = still ? 1 : ease(clamp((now - born - i * 110) / 600, 0, 1)), x = X(i), w = Math.min(34, (W - m.l - m.r) / n * .42), next = b == null;
+        if (hover === i) { ctx.fillStyle = "rgba(255,255,255,.06)"; ctx.fillRect(X(i) - (W - m.l - m.r) / n / 2, m.t - 8, (W - m.l - m.r) / n, H - m.t - m.b + 16); }
+        ctx.globalAlpha = g;
+        if (next) { ctx.fillStyle = "rgba(255,210,63,.18)"; ctx.fillRect(x - w / 2, Y(a + wide), w, Y(a - wide) - Y(a + wide)); }
+        else { ctx.fillStyle = "#4d8dff"; ctx.beginPath(); ctx.roundRect(x - w / 2, Math.min(Y(0), Y(b * g)), w, Math.max(2, Math.abs(Y(b * g) - Y(0))), 4); ctx.fill(); }
+        ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, Y(a), 7, 0, 7); ctx.fillStyle = GROUND; ctx.fill(); ctx.stroke();
+        ctx.fillStyle = next ? "#ffd23f" : SUB; ctx.font = FONT(12.5, next ? 700 : 400); ctx.textAlign = "center"; ctx.fillText(t, x, H - 14);
+        ctx.fillStyle = INK; ctx.font = FONT(13, 700); if (next) ctx.fillText(`${pm(a)}%`, x, Y(a) - 14);
+        ctx.globalAlpha = 1;
+      });
+    },
+    hit(x) { const i = Math.floor((x - m.l) / ((W - m.l - m.r) / n)); return rows[i] ? { key: i, x: X(i), y: H * .4, head: rows[i][3] || rows[i][0], rows: [[`${pm(rows[i][1])}%`, "예상", "#ffd23f"], [rows[i][2] == null ? "아직 모름" : `${pm(rows[i][2])}%`, "실제", "#4d8dff"]] } : null; },
+  };
+}
+const ym = t => `${t.slice(2, 4)}년 ${+t.slice(5)}월`;
+function ahead(where) {
+  const p = D.예상;
+  if (!p) return null;
+  const s = swaps(Object.keys(p.이번), where), k = s.picked, plus = (t, n) => { const m = +t.slice(0, 4) * 12 + +t.slice(5) - 1 + n; return `${Math.floor(m / 12)}-${String(m % 12 + 1).padStart(2, "0")}`; };
+  const past = p.지난.filter(r => r[1][k]), off = past.reduce((a, r) => a + Math.abs(r[1][k][0] - r[1][k][1]), 0) / past.length;
+  return honest({
+    ...s, rows: [...past.map(([t, v]) => [ym(plus(t, 3)), ...v[k], `${ym(plus(t, 3))}까지 석 달`]), [ym(p.끝), p.이번[k], null, `${ym(p.끝)}까지 석 달`]], wide: p.폭,
+    title: `${k} 아파트값, 석 달 뒤 예상은 맞았을까`, say: () => `지난 여섯 번의 예상은 실제와 평균 ${n0(off, 1)}%p 달랐습니다. 앞으로 석 달은 ${n0(Math.abs(p.이번[k]), 1)}% ${p.이번[k] > 0 ? "오를" : "내릴"} 것으로 보지만, 열에 아홉이 든 폭이 ±${n0(p.폭, 1)}%p라 방향도 틀릴 수 있습니다.`.replace("지난 여섯 번", `지난 ${past.length}번`),
+    note: "지난 예상은 그때까지의 자료만으로 다시 해 본 것입니다. 사거나 팔라는 뜻이 아닙니다. 출처: 직접 만든 모델, 국토교통부 실거래가",
+  });
+}
+function cradle() {
+  const p = D.출생;
+  if (!p) return null;
+  const off = p.지난.reduce((a, r) => a + Math.abs(r[1] - r[2]), 0) / p.지난.length;
+  return honest({
+    rows: [...p.지난.map(r => [ym(r[0]), r[1], r[2], `${ym(r[0])}까지 열두 달`]), [ym(p.끝), p.예상[2], null, `${ym(p.끝)}까지 열두 달`]], wide: p.예상[1],
+    title: "한 해 뒤 아기 수, 예상은 맞았을까", say: () => `지난 ${p.지난.length}번의 예상은 실제와 평균 ${n0(off, 1)}%p 달랐습니다. 앞으로 열두 달은 ${n0(Math.abs(p.예상[2]), 1)}% ${p.예상[2] > 0 ? "늘" : "줄"} 것으로 보지만, 방향도 틀릴 수 있습니다.`,
+    note: "앞의 열두 달과 비교해 태어난 아기가 몇 % 늘거나 주는지입니다. 지난 예상은 그때까지의 자료만으로 다시 해 본 것입니다. 출처: 직접 만든 모델, 국가데이터처 인구동향조사",
+  });
+}
 function stocks() {
   const p = D.주가;
   if (!p) return null;
@@ -367,7 +696,16 @@ function stocks() {
   });
 }
 
-const SCENES = { 전기: power, 지금: seoul, 집값: homes, 동네: towns, 생활: fuel, 주가: stocks, 날씨: weather };
+/* 큰 갈래/작은 갈래마다 그림 하나. answer.js의 ASKS와 이름이 같아야 한다(tests/test_stage.py가 확인) */
+const SCENES = {
+  "전기/사용량": demand, "전기/도매가격": smp, "전기/발전원": power, "전기/전기차": cars,
+  "집값/매매": homes, "집값/전월세": rents, "집값/앞으로": ahead,
+  "경제/주가지수": stocks, "경제/회사 주가": firms, "경제/환율": won4, "경제/기름값": fuel,
+  "날씨/예보": weather, "날씨/지난 날씨": heat, "날씨/미세먼지": dust, "날씨/해 뜨는 때": sunup,
+  "동네/인구": towns, "동네/출생": babies, "동네/가게와 일자리": shops, "동네/병원과 안전": clinics,
+  "지금/붐비는 곳": seoul, "지금/차와 자전거": spare, "지금/공항": gates, "지금/도서관과 민원실": seats,
+  "예상/내일과 이번 주": () => guess(false), "예상/몇 달 뒤": cradle, "예상/맞힌 기록": () => guess(true)
+};
 const kstDay = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
 
 /* ── 돌리기 ── */
