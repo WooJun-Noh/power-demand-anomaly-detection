@@ -329,7 +329,7 @@ def main():
     except (OSError, StopIteration, KeyError) as e:
         print(f"다른 예보를 섞지 못함: {e!r}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    t.round({k: 0 if k in ("비", *PARTS) else 1 for k in COLUMNS}).to_csv(path, encoding="utf-8")
+    t.round({k: 0 if k in ("비", "큰비", *PARTS) else 1 for k in t}).to_csv(path, encoding="utf-8")
     print(f"비와 최저 · 최고기온 예상: {path.name}")
 
 
