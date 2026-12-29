@@ -74,7 +74,7 @@ def asked(town, q):
 
 AIR = r"미세\s*먼지|초미세|대기\s*질|공기\s*(?:질|가|는|좋|나[쁘빠쁜]|깨끗|맑|제일|가장)|황사"
 AIR_CREDIT = "국립환경과학원 대기오염도 확정자료(공공데이터포털)"
-AIR_ASKS = ["인천에서 미세먼지가 심한 날이 예전보다 늘었어?", "미세먼지가 가장 심한 시도는?", "부평구 미세먼지 어때?"]
+AIR_ASKS = ["인천에서 미세먼지가 심한 날이 예전보다 늘었어?", "미세먼지가 가장 심한 시도는?", "부평구 미세먼지 줄었어?"]
 
 
 SEASON = {"봄": (3, 4, 5), "여름": (6, 7, 8), "가을": (9, 10, 11), "겨울": (12, 1, 2)}
@@ -233,7 +233,7 @@ def air(q, town, sheet, today):
     ys, at = d["해"], d["곳"]
     last = ys[-1]
     if re.search(r"지금|오늘|내일|모레|이번\s*[주달]|지난\s*[주달]|저번\s*[주달]|실시간|어제|마스크", q):
-        return _no(f"지금이나 앞으로의 미세먼지는 답하지 못합니다. {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
+        return _no(f"최근에 지나간 날의 미세먼지는 답하지 못합니다. 지금 값과 내일 예보, {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
     said = [y for y in re.findall(r"(20\d\d)\s*년", q)] + ([str(today.year - 2)] if "재작년" in q else []) + ([str(today.year - 1)] if re.search(r"(?<!재)작년|지난해", q) else []) + ([str(today.year)] if re.search(r"올해", q) else [])
     if any(y not in ys for y in said):
         bad = next(y for y in said if y not in ys)
