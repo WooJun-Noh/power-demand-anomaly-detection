@@ -1,4 +1,4 @@
-"""오늘과 내일의 전기를 무엇으로 만들지 시간마다 예측한다: 석탄 · 가스 · 원자력 · 신재생 · 태양광. 매일 자정 뒤 수요 예측 다음에 돌린다.
+"""오늘과 내일(--far는 모레부터 엿새 뒤까지)의 전기를 무엇으로 만들지 시간마다 예측한다: 석탄 · 가스 · 원자력 · 신재생 · 태양광. 매일 자정 뒤 수요 예측 다음에 돌린다.
 
 석탄과 가스를 태우는 몫이 하루 안에서도 10%포인트 넘게 달라진다. 그 몫이 가장 낮을 때를 미리 알려 주려는 것이다.
 - 발전량은 다음 날 새벽에 들어오므로 자정에는 그제 것까지만 안다. 오늘은 이틀 앞, 내일은 사흘 앞의 자료로 낸다
@@ -10,6 +10,8 @@
 data 브랜치 gen_forecast/<만든 날>.csv(고치지 않음) · scores.csv, 질문 화면이 읽는 ask/gen_mix.json에 남긴다.
 
     python part4_forecast/gen_mix.py --store store [--date 2026-12-30]
+    python part4_forecast/gen_mix.py --store store --far          # 모레부터 엿새 뒤까지. gen_forecast/far/ · far_scores.csv
+    python part4_forecast/gen_mix.py --check-far later.csv         # 모레부터의 점수와 폭을 다시 구함, 10분쯤
     python part4_forecast/gen_mix.py --check later.csv --sun 폴더   # 폴더는 solar.py --check-far와 같다. 지난 기간의 점수와 폭을 다시 구함, 15분쯤
 """
 
@@ -35,6 +37,7 @@ from analyst import store as collected  # noqa: E402
 KINDS = ["가스", "석탄", "원자력", "신재생", "태양광"]
 REST = "그 밖"  # 수력과 유류. 작아서 최근 이레의 같은 시각 평균을 그대로 쓴다
 AHEAD = (1, 2)  # 1이 오늘, 2가 내일
+FAR = (3, 4, 5, 6, 7)  # 모레부터 엿새 뒤까지. 오늘과 내일을 낸 뒤 따로 낸다
 FILE = Path(__file__).with_name("gen_mix.csv")
 CHOSEN, KEPT = ("2024-07", "2025-12"), ("2026-01", "2026-12")  # 고른 기간과 한 번만 본 기간
 # 발전원을 더한 값이 합계와 어긋나는 때(README)
@@ -77,8 +80,9 @@ def make_table(g: pd.DataFrame, own: pd.DataFrame, near: pd.DataFrame, ahead: in
     for c in ("햇빛", "이슬점"):
         x[c + " 하루"] = np.repeat(own.filter(like=c + "_").mean(axis=1, skipna=False).to_numpy(), 24)
     was = near[names].mean(axis=1)
-    for q in (last, 7):
-        x[f"기온 차이 {'지난주' if q == 7 else '아는 날'}"] = x["평균 기온"] - was.reindex(day - pd.Timedelta(days=q)).to_numpy()
+    before = 7 if last <= 7 else 14  # 엿새 뒤에서 보면 지난주 같은 요일의 발전량은 아직 들어오지 않았다
+    for name, q in (("아는 날", last), ("지난주", 7)):
+        x[f"기온 차이 {name}"] = x["평균 기온"] - was.reindex(day - pd.Timedelta(days=q)).to_numpy()
     full = g.assign(합=g.sum(axis=1, min_count=6))
     daily = full.resample("D").mean()
     back = lambda c, q: full[c].reindex(ix - pd.Timedelta(days=q)).to_numpy()  # noqa: E731
@@ -88,7 +92,7 @@ def make_table(g: pd.DataFrame, own: pd.DataFrame, near: pd.DataFrame, ahead: in
         x[f"{c} 이레"] = np.where(known >= 3, np.nansum(week, axis=0) / np.maximum(known, 1), np.nan)
         if c == REST:
             continue
-        x[f"{c} 아는 날"], x[f"{c} 지난주"] = back(c, last), back(c, 7)
+        x[f"{c} 아는 날"], x[f"{c} 지난주"] = back(c, last), back(c, before)
         x[f"{c} 하루"], x[f"{c} 그 전날"] = (daily[c].reindex(day - pd.Timedelta(days=q)).to_numpy() for q in (last, last + 1))
         x[f"{c} 이레 하루"] = daily[c].shift(last).rolling(7, min_periods=3).mean().reindex(day).to_numpy()
     return pd.DataFrame(x, index=ix)
@@ -157,11 +161,11 @@ def load_near(new: Path | None = None) -> pd.DataFrame:
     return near["2023":]
 
 
-def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame | None = None) -> pd.DataFrame:
-    """day의 자정에 본 오늘과 내일. weather는 며칠 뒤마다의 예보 한 줄, sun은 섞은 햇빛 예보(solar.load_weather의 꼴)."""
+def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame | None = None, leads=AHEAD) -> pd.DataFrame:
+    """day의 자정에 본 leads의 날들. weather는 며칠 뒤마다의 예보 한 줄, sun은 섞은 햇빛 예보(solar.load_weather의 꼴)."""
     g = g[g.index < day - pd.Timedelta(days=1)]
     jobs, rows = [], []
-    for a in AHEAD:
+    for a in leads:
         x, y = ready(make_table(g, near[(near.index >= g.index[0]) & (near.index < day - pd.Timedelta(days=1))].dropna(how="all"), near, a), g, day - pd.Timedelta(days=1))
         z = make_table(g, weather[a], near, a)[x.columns]
         when = day + pd.Timedelta(days=a - 1)
@@ -189,23 +193,56 @@ def sheet(p: pd.DataFrame, day: pd.Timestamp) -> dict:
             "빗나감": t["비중 오차"].round(1).tolist(), "지난주로 짐작": t["지난주"].round(1).tolist(), "폭": t["폭"].round(1).tolist()}
 
 
-def score(folder: Path, g: pd.DataFrame) -> pd.DataFrame:
+def score(folder: Path, g: pd.DataFrame, first=1) -> pd.DataFrame:
     real, rows = burned(g), []
     for f in sorted(folder.glob("20*.csv")):
         p = pd.read_csv(f, index_col="시각", parse_dates=True)["비중"]
         for i, (d, q) in enumerate(p.groupby(p.index.normalize())):
-            r, last = real.reindex(q.index), real.reindex(q.index - pd.Timedelta(days=7)).set_axis(q.index)
+            r, last = real.reindex(q.index), real.reindex(q.index - pd.Timedelta(days=7 if i + first < 7 else 14)).set_axis(q.index)
             if r.isna().any() or last.isna().any():
                 continue
-            rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": i + 1, "비중 오차": round((q - r).abs().mean(), 2), "지난주와 같다면": round((last - r).abs().mean(), 2)})
+            rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": i + first, "비중 오차": round((q - r).abs().mean(), 2), "지난주와 같다면": round((last - r).abs().mean(), 2)})
     return pd.DataFrame(rows)
 
 
 def load_sun(store: Path) -> pd.DataFrame:
-    """solar.py가 받아 둔 하루 뒤 예보에 내일치를 잇는다. 내일치는 어젯밤에 새로 받은 것일 때만."""
+    """solar.py가 받아 둔 하루 뒤 예보에 내일부터의 것을 잇는다. 어젯밤에 새로 받은 것일 때만."""
     near, file = solar.load_weather(store / "solar_forecast" / "weather.csv"), store / "solar_forecast" / "far_weather.csv"
     far = pd.read_csv(file, index_col="날짜", parse_dates=True) if file.exists() else near.iloc[:0]
-    return pd.concat([near, far[far.index == near.index[-1] + pd.Timedelta(days=1)]]).asfreq("D")
+    fresh = near.index[-1] + pd.Timedelta(days=1) in far.index
+    return pd.concat([near, far[far.index > near.index[-1]]] if fresh else [near]).asfreq("D")
+
+
+def check_far(path):
+    """석 달마다 그 앞까지로 배워 모레부터 엿새 뒤까지를 맞힌다. 지난 햇빛 예보는 나흘 · 엿새 앞 것뿐이라 햇빛 힌트 없이 잰다."""
+    g, near = load_gen(), load_near()
+    later = pd.read_csv(path, index_col="날짜", parse_dates=True).sort_index()["2024-07":]
+    near, jobs, tags = near[near.index >= g.index[0].normalize()].dropna(how="all"), [], []
+    for a in FAR:
+        x, new = make_table(g, near, near, a), make_table(g, later[later["며칠 뒤"] == a], near, a)
+        new = new[new[[f"{k} 이레" for k in [*KINDS, REST]]].notna().all(axis=1)]
+        for q in pd.period_range(CHOSEN[0], KEPT[1], freq="Q"):
+            if len(z := new[new.index.to_period("Q") == q][x.columns]):
+                jobs += [(kind, *ready(x, g, q.start_time - pd.Timedelta(days=a)), z) for kind in ("나무", "신경망")]
+                tags.append((a, z))
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        got = list(pool.map(_part, jobs))
+    save_far(tags, got, burned(g))
+
+
+def save_far(tags, got, real):
+    out = []
+    for i, (a, z) in enumerate(tags):
+        week = real.reindex(z.index - pd.Timedelta(days=7 if a < 7 else 14)).set_axis(z.index)
+        out.append(pd.DataFrame({"며칠 뒤": a, "예측": burned(finish(got[2 * i], got[2 * i + 1], z)), "실제": real.reindex(z.index), "지난주": week}))
+    d = pd.concat(out).dropna()
+    miss = d[["예측", "지난주"]].sub(d["실제"], axis=0).abs()
+    by = miss.groupby([d["며칠 뒤"], np.where(d.index < KEPT[0], "고른 기간", "2026년")]).mean()
+    day = d.groupby(["며칠 뒤", d.index.normalize()])[["예측", "지난주", "실제"]].mean()
+    print(by.round(2).to_string(), day[["예측", "지난주"]].sub(day["실제"], axis=0).abs().groupby(level=0).mean().round(2).rename(columns=lambda c: f"하루 평균: {c}").to_string(), sep="\n")
+    m = miss.groupby(d["며칠 뒤"]).mean()
+    far = pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2)
+    pd.concat([pd.read_csv(FILE, index_col="며칠 뒤").loc[list(AHEAD)], far]).rename_axis("며칠 뒤").to_csv(FILE, encoding="utf-8")
 
 
 def check(path, folder) -> pd.DataFrame:
@@ -254,8 +291,28 @@ def report(d: pd.DataFrame) -> pd.DataFrame:
         print(name, a, "고른 세 시간의 손해(%p)", {k: round(float(np.mean(v)), 2) for k, v in lose.items()})
     few = d["며칠 뒤"] == 2  # 내일의 햇빛 예보는 사흘에 하루씩만 받아 두어 2026년이 스무 날도 안 된다. 두 기간을 함께 쓴다
     m = miss[test | few].groupby(d["며칠 뒤"]).mean()
-    pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2).to_csv(FILE, encoding="utf-8")
+    new = pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2)
+    pd.concat([new, pd.read_csv(FILE, index_col="며칠 뒤").loc[list(FAR)]]).rename_axis("며칠 뒤").to_csv(FILE, encoding="utf-8")
     return d
+
+
+def run_far(store: Path, day: pd.Timestamp):
+    """모레부터 엿새 뒤까지. 오늘과 내일의 것(main)이 있어야 하고, 화면이 읽는 파일에 잇는다."""
+    folder = store / "gen_forecast" / "far"
+    folder.mkdir(parents=True, exist_ok=True)
+    g, path, first = load_gen(store), folder / f"{day:%Y-%m-%d}.csv", store / "gen_forecast" / f"{day:%Y-%m-%d}.csv"
+    if not path.exists() and first.exists():
+        _, gfs = live.known(collected.load_demand(store), store / "forecast" / "gfs.csv")
+        later = pd.read_csv(store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv", index_col="날짜", parse_dates=True)
+        ahead = {a: later[later.index == day + pd.Timedelta(days=a - 1)] for a in FAR}
+        p = predict(g, gfs["2023":], ahead, day, load_sun(store), [a for a in FAR if len(ahead[a])])
+        p.to_csv(path, index_label="시각", encoding="utf-8")
+        both = pd.concat([pd.read_csv(first, index_col="시각", parse_dates=True), p])
+        (store / "ask" / "gen_mix.json").write_text(json.dumps(sheet(both, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"며칠 뒤 발전원 예측: {path.name}")
+    s = score(folder, g, FAR[0])
+    if len(s):
+        s.to_csv(store / "gen_forecast" / "far_scores.csv", index=False, encoding="utf-8")
 
 
 def main():
@@ -264,11 +321,17 @@ def main():
     ap.add_argument("--date", help="예측을 만드는 날(기본: 오늘, KST)")
     ap.add_argument("--check", help="지난 며칠 뒤 예보를 모은 CSV로 점수를 다시 잰다")
     ap.add_argument("--sun", help="--check가 볼 지난 이틀 뒤 햇빛 예보의 폴더")
+    ap.add_argument("--far", action="store_true", help="모레부터 엿새 뒤까지를 낸다")
+    ap.add_argument("--check-far", help="지난 며칠 뒤 예보를 모은 CSV로 모레부터의 점수를 다시 잰다")
     args = ap.parse_args()
+    if args.check_far:
+        return check_far(args.check_far)
     if args.check:
         check(args.check, args.sun)
         return
     day = pd.Timestamp(args.date) if args.date else pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize()
+    if args.far:
+        return run_far(args.store, day)
     folder = args.store / "gen_forecast"
     folder.mkdir(exist_ok=True)
     g, path = load_gen(args.store), folder / f"{day:%Y-%m-%d}.csv"
