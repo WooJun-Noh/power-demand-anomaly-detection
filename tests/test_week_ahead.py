@@ -48,6 +48,7 @@ class TableTest(unittest.TestCase):
             self.assertEqual(one["어제 같은 시각"].iloc[5], x[known + pd.Timedelta(hours=5)])
 
     def test_shares(self):
+        import week_ahead
         for way in week_ahead.WAYS:
             for a in week_ahead.DAYS:
                 self.assertAlmostEqual(sum(week_ahead.shares(way, a).values()), 1)
