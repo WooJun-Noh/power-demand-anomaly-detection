@@ -75,6 +75,14 @@ class Answer(unittest.TestCase):
             with self.subTest(q):
                 self.assertIn(want, self.ask(q)["답"])
 
+    def test_which_day(self):
+        """「이번 주 체감온도 제일 낮은 날」에 날을 말하지 않고, 「낮은」을 한낮으로 읽던 것."""
+        got = self.ask("이번 주 체감온도 제일 낮은 날 언제야")["답"]
+        self.assertTrue(got.startswith("2026-12-30~2027-01-03 전국에서 체감온도가 가장 낮을 날은 2026-12-30("), got)
+        self.assertIn("그날 체감온도가 가장 낮을 곳은 대관령(-15.0°C)입니다.", got)
+        self.assertIn("바람이 가장 셀 날은 2027-01-03(", self.ask("이번 주말 바람 제일 센 날")["답"])
+        self.assertTrue(self.ask("내일 아침 출근할 때 서울 체감온도")["답"].startswith("낮과 밤을 나눈 값은 없어"))
+
     def test_leaves_other_questions(self):
         for q in ("풍력 발전 비중", "바람 쐬러 갈 만한 곳", "체감 물가", "내일 비 와?", "건조기 전기 얼마나 써?", "내일 미세먼지 어때?", "습도가 높으면 전기를 더 써?", "내일 비 오고 바람 불어?"):
             with self.subTest(q):

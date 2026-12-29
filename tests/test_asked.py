@@ -1491,6 +1491,22 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(words.typo("10년 전엔 얼마였어"), "10년 전에는 얼마였어")
         self.assertEqual(words.typo("미용실 하려는데 부평 어때"), "미용실 차리려는데 부평 어때")
 
+    def test_does_not_suggest_what_was_just_asked(self):
+        from analyst.ask import easy
+        r = {"됨": True, "답": "휘발유는 내렸습니다.", "메모": [], "예시": ["기름값 지난달보다 내렸어?", "휘발유 요즘 얼마야?"]}
+        self.assertEqual(easy.finish(r, "기름값 지난 달보다 내렸어")["예시"], ["휘발유 요즘 얼마야?"])
+
+    def test_my_time_of_day_and_alone(self):
+        """「새벽에 배달하는데 내일 추워?」는 내일 새벽을, 「할머니 혼자 사시는데 … 춥나요」는 날씨를 물은 것이다."""
+        from types import SimpleNamespace
+        from analyst.ask import aside
+        data = SimpleNamespace(town=SimpleNamespace(at={"제천": [0]}))
+        ask = lambda q: {"됨": True, "답": q, "알림": "", "출처": "기상청"}  # noqa: E731
+        for q, want in (("새벽에 배달하는데 내일 추워?", "내일 새벽에 추워?"), ("저녁에 산책하는데 부산 추워?", "오늘 저녁에 부산 추워?"), ("새벽에 배달하는데 내일 새벽에 추워?", "내일 새벽에 추워?")):
+            self.assertEqual(aside.alone(q, data, ask)["답"], want)
+        plain = lambda q: {"됨": True, "답": "혼자 사는 집의 비율", "알림": "", "출처": "KOSIS"}  # noqa: E731
+        self.assertEqual(aside.answer("할머니 혼자 사시는데 제천 많이 춥나요", data, ask, plain, date(2026, 12, 30))["출처"], "기상청")
+
 
 if __name__ == "__main__":
     unittest.main()

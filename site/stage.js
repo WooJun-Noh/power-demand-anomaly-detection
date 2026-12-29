@@ -360,7 +360,7 @@ function hours({ p, lo, hi, lut, say1, tip1, ...rest }) {
         if (!g) return;
         ctx.globalAlpha = g;
         row.forEach((v, i) => { ctx.fillStyle = lut[Math.round(clamp((v - lo) / (hi - lo), 0, 1) * 63)]; ctx.fillRect(m.l + i * cw + 1, m.t + j * ch + 1, cw - 2, ch - 2); });
-        if (ch > 15 || (n - 1 - j) % 2 === 0) { const red = [0, 6].includes(new Date(p.날[j] + "T00:00Z").getUTCDay()); ctx.fillStyle = red ? "#ffb08a" : SUB; ctx.font = FONT(12.5, red ? 700 : 400); ctx.textAlign = "right"; ctx.fillText(dayOf(p.날[j]).replace("월 ", "/").replace("일", ""), m.l - 9, m.t + j * ch + ch / 2 + 4.5); }
+        if (ch > 15 || (n - 1 - j) % 2 === 0) { const red = [0, 6].includes(new Date(p.날[j] + "T00:00Z").getUTCDay()) || (p.쉬는날 || []).includes(p.날[j]); ctx.fillStyle = red ? "#ffb08a" : SUB; ctx.font = FONT(12.5, red ? 700 : 400); ctx.textAlign = "right"; ctx.fillText(dayOf(p.날[j]).replace("월 ", "/").replace("일", ""), m.l - 9, m.t + j * ch + ch / 2 + 4.5); }
       });
       ctx.globalAlpha = 1; ctx.fillStyle = SUB; ctx.font = FONT(12.5); ctx.textAlign = "center";
       for (let i = 0; i < 24; i += 3) ctx.fillText(`${i}시`, m.l + (i + .5) * cw, H - 12);
@@ -379,7 +379,7 @@ function demand() {
   return hours({
     p, lo, hi, lut: BLUE, tip1: v => [`${n0(v * 10)}MW`, "전국 전력 사용"],
     title: p.날.length === 28 ? "네 주 동안의 전력 사용" : `${p.날.length}일의 전력 사용`, say: () => `가장 많이 쓴 때는 ${when(k)}(${n0(hi * 10)}MW), 가장 적게 쓴 때는 ${when(q)}(${n0(lo * 10)}MW)입니다.`,
-    legend: bandLegend(BLUE, [`${n0(lo * 10)}MW`, `${n0(hi * 10)}MW`], "<span>밝을수록 많이 씀</span>"), note: "한 줄이 하루이고, 토요일과 일요일은 주황색으로 적었습니다. 하루가 다 찬 날만 있습니다. 출처: 한국전력거래소",
+    legend: bandLegend(BLUE, [`${n0(lo * 10)}MW`, `${n0(hi * 10)}MW`], "<span>밝을수록 많이 씀</span>"), note: "한 줄이 하루이고, 주말과 공휴일은 주황색으로 적었습니다. 하루가 다 찬 날만 있습니다. 출처: 한국전력거래소",
   });
 }
 function smp() {

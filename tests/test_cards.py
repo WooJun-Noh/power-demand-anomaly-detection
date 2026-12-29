@@ -48,6 +48,14 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(list(cards.coming_dust(s, date(2027, 1, 5))["날"]), ["2027-01-05", "2027-01-06"])
         self.assertIsNone(cards.coming_dust(s, date(2027, 1, 6)))  # 멈춘 예측은 카드에 올리지 않는다
 
+    def test_wind_keeps_the_coming_days(self):
+        s = {"만든 날": "2027-01-04", "지점": ["서울", "흑산도"], "날": ["2027-01-04", "2027-01-05", "2027-01-06"], "빗나감": {"최저 체감": [1.4, 1.5]},
+             "예상": {"최저 체감": [[-5.0, 1.0]] * 3, "최대 바람": [[3.0, 9.0]] * 3, "습도": [[50, 80]] * 3}}
+        got = cards.wind(s, date(2027, 1, 5))
+        self.assertEqual(got["날"][0], ["2027-01-05", "최저 체감", 1, ["흑산도", 9.0], {"서울": [-5.0, 3.0, 50]}])
+        self.assertEqual((len(got["날"]), got["곳"], got["빗나감"]), (2, 2, {"최저 체감": 1.5}))
+        self.assertIsNone(cards.wind(s, date(2027, 1, 6)))  # 멈춘 예상은 카드에 올리지 않는다
+
     def test_one_broken_file_leaves_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "ask").mkdir()

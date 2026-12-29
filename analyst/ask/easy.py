@@ -82,6 +82,8 @@ def finish(r, question, kinds=(), demand=None):
         return r | {"예시": [q for q in r.get("예시") or suggest(question) if q != question]}
     notice, head, body = split(r["답"])
     source = ", ".join(dict.fromkeys(x for k in kinds for x in SOURCE.get(k, "한국전력거래소").split(", ")))
+    same = lambda q: re.sub(r"[\s?.!,]", "", q)  # noqa: E731
+    r = r | {"예시": [q for q in r["예시"] if same(q) != same(question)]} if r.get("예시") else r  # 방금 물은 것을 다시 권하지 않는다
     source = source or next((m[4:] for m in r["메모"] if m.startswith("출처: ")), "")
     return {"풀이": glossary(r["답"], demand)} | r | {"알림": notice, "한줄": head, "본문": body, "출처": source,
                                                 "메모": [m for m in r["메모"] if not m.startswith("출처: ")]}

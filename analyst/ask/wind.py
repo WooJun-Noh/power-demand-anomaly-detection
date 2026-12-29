@@ -15,7 +15,7 @@ OTHER = (r"풍력|전력|전기|발전|수요(?!일)|요금|미세|먼지|황사
          r"태풍|파도|인구|충전|붐비|한산|때문|이유|왜|관계|상관")
 FAR_PAST = r"작년|지난해|재작년|지난\s*달|지난달|이번\s*달|올해|해마다|\d{4}\s*년|평년|예년|역대|보통|평소|가장\s*.{0,8}달(?=\s|$|[은이?])|몇\s*월"
 LAST = r"그저께|그제|어제|지난\s*주말|지난\s*주|최근|요즘"
-FILL = r"정도|얼마나|얼마|몇\s*(?:도|%|퍼센트|미터|m/s|m)\S*|많이|심하\S*|심할\S*|심해\S*|세\S*|센|강하\S*|강할\S*|강해\S*|약\S*|불\S*|부나\S*|부는\S*|부니\S*|부냐\S*|높\S*|낮\S*|어때\S*|어떨\S*|어떻\S*|어땠\S*|날씨|기온|온도|예보|예상|알려\S*|궁금\S*|좀|너무|엄청|꽤|혹시|밖에|하루|종일|전국\S*|우리나라\S*|지금|현재|오늘|이따\S*|될까\S*|돼\S*|일까\S*|이야|야|인가\S*|있\S*|없\S*|춥\S*|추[워운울웠]\S*|덥\S*|더[워운울웠]\S*|아침\S*|오전\S*|오후\S*|저녁\S*|밤\S*|새벽\S*|낮\S*|최저|최고|날|언제|안|더|덜|가장|제일|순위"
+FILL = r"정도|얼마나|얼마|몇\s*(?:도|%|퍼센트|미터|m/s|m)\S*|많이|심하\S*|심할\S*|심해\S*|세\S*|센|셀\S*|셌\S*|강하\S*|강할\S*|강해\S*|약\S*|불\S*|부나\S*|부는\S*|부니\S*|부냐\S*|높\S*|낮\S*|어때\S*|어떨\S*|어떻\S*|어땠\S*|날씨|기온|온도|예보|예상|알려\S*|궁금\S*|좀|너무|엄청|꽤|혹시|밖에|하루|종일|전국\S*|우리나라\S*|지금|현재|오늘|이따\S*|될까\S*|돼\S*|일까\S*|이야|야|인가\S*|있\S*|없\S*|춥\S*|추[워운울웠]\S*|덥\S*|더[워운울웠]\S*|아침\S*|오전\S*|오후\S*|저녁\S*|밤\S*|새벽\S*|낮\S*|최저|최고|날|언제|며칠|요일|출근\S*|퇴근\S*|등교\S*|하교\S*|때|길\S*|안|더|덜|가장|제일|순위"
 CREDIT = "출처: 기상청 종관기상관측(ASOS), 미국 해양대기청 예보(GFS · GEFS)와 유럽중기예보센터 예보(ECMWF, CC BY 4.0)를 섞고 기상청 관측에 맞춰 고친 값"
 ASKS = ["내일 바람 세?", "내일 서울 습해?", "내일 체감온도는?"]
 MAX = 7  # 한 번에 말할 곳의 수
@@ -138,6 +138,8 @@ def reply(question, data, today):
     if not got:
         return _no("바람과 습도, 체감온도는 지난 두 주와 엿새 뒤까지만 답할 수 있습니다.")
     a, b, past, rest = got
+    if not past and a == today + timedelta(days=1) and re.search(r"(?:이번\s*주|금주)(?!\s*말|\s*[월화수목금토일]요일)", q):
+        a = today  # 이번 주에는 오늘도 든다
     at = {s: i for i, s in enumerate(d["지점"])}
     said, rest = spots.find(rest, list(at))
     where = bool(re.search(spots.WHERE, rest))
@@ -152,7 +154,7 @@ def reply(question, data, today):
     v = _values(d, "실제" if past else "예상", key, days, at)
     if not v:
         if past:
-            seen = [x for x in d.get("지난 날") or []]
+            seen = sorted(_values(d, "실제", key, d.get("지난 날") or [], at))  # 값이 다 빈 날은 아직 없는 날이다
             return _no(f"그날의 바람과 습도는 자료에 없습니다. 지금은 {seen[0]}부터 {seen[-1]}까지 있습니다. 어제 값은 오전 10시쯤 들어옵니다." if seen else "지난 바람과 습도를 아직 받지 못했습니다.")
         return _no(f"그날의 예상은 아직 없습니다. 지금은 {d['날'][-1]}까지 있습니다. 엿새 뒤까지만 답할 수 있습니다.")
     have = sorted(v)
@@ -167,7 +169,7 @@ def reply(question, data, today):
     title = f"{NAME[key]} {'실제' if past else '예상'}"
     out = lambda text, chart: {"됨": True, "답": text, "읽은 뜻": f"{when} {title}", "메모": _memo(d, key, i, past), "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
     bar = lambda pairs: {"꼴": "막대", "제목": f"{when} {title}", "단위": UNIT[key], "x": [k for k, _ in pairs], "값": [{"이름": "실제" if past else "예상", "y": [round(x, 0 if UNIT[key] == "%" else 1) for _, x in pairs]}]}  # noqa: E731
-    front = "낮과 밤을 나눈 값은 없어 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|(?<![가-힣])(?:한|대)?낮(?=[에은\s?]|$)", q) else ""
+    front = "낮과 밤을 나눈 값은 없어 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|출근|퇴근|등교|하교|(?<![가-힣])(?:한|대)?낮(?=에|\s|\?|$)", q) else ""
     front += "불쾌지수 대신 체감온도로 답합니다. " if "불쾌" in q else ""
     if len(said) > 1:
         pairs = sorted(((k, x) for k, s in said if (x := _mean(whole, s)) is not None), key=lambda p: p[1], reverse=not low)
@@ -175,7 +177,8 @@ def reply(question, data, today):
         gap = abs(pairs[0][1] - pairs[-1][1])
         text += " 거의 같습니다." if gap < {"%": 3}.get(UNIT[key], .5) else f" {pairs[0][0]}{'이' if (ord(pairs[0][0][-1]) - 0xAC00) % 28 else '가'} {'가장' if len(pairs) > 2 else '더'} {'약' if low and kind == '바람' else '낮' if low else '셉니다' if kind == '바람' else '높'}{'합니다' if low and kind == '바람' else '' if kind == '바람' else '습니다'}."
         return out(front + text, bar(pairs))
-    if where or not said or len(said[0][1]) > 1:
+    which = len(have) > 1 and not where and re.search(r"언제|며칠|무슨\s*요일|(?:어느|무슨|[은는한른던센할])\s*날", q)  # 어디가 아니라 어느 날인지를 물었다
+    if not which and (where or not said or len(said[0][1]) > 1):
         pool = said[0][1] if said else list(whole)
         order = sorted(((short(s), whole[s]) for s in pool if s in whole), key=lambda p: p[1], reverse=not low)
         first = order[0]
@@ -192,7 +195,7 @@ def reply(question, data, today):
             big = [(c, whole[c]) for c in spots.CITIES if c in whole]
             text += " 큰 도시는 " + ", ".join(f"{c} {fmt(key, x)}" for c, x in big[:MAX]) + ("였습니다." if past else "쯤입니다.")
         return out(front + " ".join(text.split()), bar(order[:10]))
-    name, stations = said[0]
+    name, stations = said[0] if said else ("전국", list(at))
     line = [(x, m) for x in have if (m := _mean(v[x], stations)) is not None]
     if len(line) == 1:
         x, m = line[0]
@@ -208,6 +211,9 @@ def reply(question, data, today):
     text = f"{when} {name}에서 {most(key, low, past)} 날은 {pick[0]}({fmt(key, pick[1])}){'입니다' if past else '로 예상합니다'}."
     rest_ = sorted(m for x, m in line if x != pick[0])
     text += f" 나머지 {'날은' if len(rest_) > 1 else '하루는'} {fmt(key, rest_[0])}" + (f"에서 {fmt(key, rest_[-1])} 사이입니다." if len(rest_) > 1 else "입니다.")
+    if len(stations) > 1 and (spot := sorted((v[pick[0]][s], short(s)) for s in stations if s in v[pick[0]])):
+        far = spot[0 if low else -1]
+        text += f" 관측 지점 {len(spot)}곳의 평균이고, 그날 {most(key, low, past)} 곳은 {far[1]}({fmt(key, far[0])})입니다."
     text += " 먼 날일수록 잘 맞지 않습니다." if not past and len(line) > 3 else ""
     return out(front + text, {"꼴": "막대", "제목": f"{name} {title}", "단위": UNIT[key], "x": [x[5:] for x, _ in line], "값": [{"이름": "실제" if past else "예상", "y": [round(m, 1) for _, m in line]}]})
 

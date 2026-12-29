@@ -12,6 +12,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
+import holidays
 import pandas as pd
 
 from part4_forecast import spots_sky
@@ -20,6 +21,8 @@ from . import store
 from .ask import births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, sun
 from .cards import FUELS
 from .sources.base import now_kst
+
+OFF = holidays.country_holidays("KR")
 
 # 기상청 지점의 자리. 여기 없는 지점은 이름이 같은 시군구의 한가운데로 본다
 AT = {"서울": "서울 종로구", "인천": "인천 제물포구", "대전": "대전 유성구", "대구": "대구 동구", "광주": "전남광주 북구", "울산": "울산 중구", "부산": "부산 중구", "세종": "세종",
@@ -130,7 +133,7 @@ def grid(series, div):
     d = series.dropna()
     day = d.groupby(d.index.normalize())
     full = day.size()[lambda n: n == 24].index[-28:]
-    return None if full.empty else {"날": [f"{x:%Y-%m-%d}" for x in full], "값": [[round(float(v) / div, 1 if div == 1 else 0) for v in day.get_group(x)] for x in full]}
+    return None if full.empty else {"날": [f"{x:%Y-%m-%d}" for x in full], "쉬는날": [f"{x:%Y-%m-%d}" for x in full if x in OFF], "값": [[round(float(v) / div, 1 if div == 1 else 0) for v in day.get_group(x)] for x in full]}
 
 
 def used(root):
