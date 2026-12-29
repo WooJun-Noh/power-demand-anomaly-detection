@@ -1,0 +1,258 @@
+"""오늘과 내일의 전기를 무엇으로 만들지 시간마다 예측한다: 석탄 · 가스 · 원자력 · 신재생 · 태양광. 매일 자정 뒤 수요 예측 다음에 돌린다.
+
+석탄과 가스를 태우는 몫이 하루 안에서도 10%포인트 넘게 달라진다. 그 몫이 가장 낮을 때를 미리 알려 주려는 것이다.
+- 발전량은 다음 날 새벽에 들어오므로 자정에는 그제 것까지만 안다. 오늘은 이틀 앞, 내일은 사흘 앞의 자료로 낸다
+- 날씨는 수요 예측이 받아 둔 예보(data 브랜치 forecast/gfs.csv · forecast/weather/)를 그대로 쓴다. 새로 받는 것이 없다
+- 나무 모델과 신경망 넷이 「최근 이레의 같은 시각 평균」에서 얼마나 달라질지를 배우고, 둘을 평균한다
+- 원자력은 거의 일정해 마지막으로 아는 하루의 평균이 더 잘 맞는다. 그것을 쓰고, 달라진 만큼은 석탄과 가스가 메운다고 본다
+
+data 브랜치 gen_forecast/<만든 날>.csv(고치지 않음) · scores.csv, 질문 화면이 읽는 ask/gen_mix.json에 남긴다.
+
+    python part4_forecast/gen_mix.py --store store [--date 2026-12-30]
+    python part4_forecast/gen_mix.py --check later.csv     # 지난 기간의 점수와 폭을 다시 구함, 15분쯤
+"""
+
+import argparse
+import json
+import os
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import holidays
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
+import live  # noqa: E402
+import sun_hints  # noqa: E402
+import train  # noqa: E402
+from analyst import store as collected  # noqa: E402
+
+KINDS = ["가스", "석탄", "원자력", "신재생", "태양광"]
+REST = "그 밖"  # 수력과 유류. 작아서 최근 이레의 같은 시각 평균을 그대로 쓴다
+AHEAD = (1, 2)  # 1이 오늘, 2가 내일
+FILE = Path(__file__).with_name("gen_mix.csv")
+CHOSEN, KEPT = ("2024-07", "2025-12"), ("2026-01", "2026-12")  # 고른 기간과 한 번만 본 기간
+# 발전원을 더한 값이 합계와 어긋나는 때(README)
+BROKEN = [("2025-12-19", "2025-12-31"), ("2026-11-19", "2026-11-23")]
+
+
+def load_gen(root: Path | None = None) -> pd.DataFrame:
+    """시간마다의 발전량(MW). root를 주면 그동안 쌓인 것을 잇는다."""
+    parts = []
+    for f in sorted((ROOT / "analyst" / "history").glob("gen_20??.json")):
+        t = json.loads(f.read_text(encoding="utf-8"))
+        parts.append(pd.DataFrame(t["칸"], dtype=float, index=pd.date_range(t["시작"], periods=len(t["칸"]["원자력"]), freq="h")))
+    g = pd.concat(parts)
+    if root is not None:
+        new = collected.load_gen(root)
+        g = pd.concat([g.dropna(how="all"), new[~new.index.isin(g.dropna(how="all").index)]]).sort_index()
+    g = g.asfreq("h")
+    for a, b in BROKEN:
+        g[(g.index >= a) & (g.index < b)] = np.nan
+    return pd.DataFrame({"가스": g["가스"], "석탄": g["유연탄"] + g["국내탄"], "원자력": g["원자력"], "신재생": g["신재생"], "태양광": g["태양광"], REST: g["수력"] + g["유류"]})
+
+
+def make_table(g: pd.DataFrame, own: pd.DataFrame, near: pd.DataFrame, ahead: int) -> pd.DataFrame:
+    """own에 있는 날의 시각마다 한 줄. own은 그날의 예보, near는 지난날의 하루 뒤 예보."""
+    last, days = ahead + 1, own.index  # 며칠 전까지의 발전량을 아는가
+    ix = pd.DatetimeIndex([d + pd.Timedelta(hours=h) for d in days for h in range(24)])
+    day, hour = ix.normalize(), ix.hour.to_numpy()
+    red = pd.to_datetime(list(holidays.KR(years=range(2022, days[-1].year + 2))))
+    off = lambda d: ((d.dayofweek >= 5) | d.isin(red)).astype(int)  # noqa: E731
+    w = 2 * np.pi * ix.dayofyear.to_numpy() / 365.25
+    x = {"시": hour, "요일": ix.dayofweek, "쉼": off(day), "어제 쉼": off(day - pd.Timedelta(days=1)), "내일 쉼": off(day + pd.Timedelta(days=1)), "s": np.sin(w), "c": np.cos(w)}
+    names = [c for c in own if c.startswith("기온_")]
+    temp, n = np.repeat(own[names].to_numpy(), 24, axis=0), np.arange(len(ix))
+    at = np.minimum(hour / 3, 7)
+    low = np.floor(at).astype(int)
+    now = temp[n, low] * (1 - at + low) + temp[n, np.minimum(low + 1, 7)] * (at - low)
+    x |= {"기온": now, "평균 기온": temp.mean(axis=1), "난방": np.maximum(12 - now, 0), "냉방": np.maximum(now - 22, 0)}
+    for c in own.filter(like="일사_"):
+        x[c] = np.repeat(own[c].to_numpy(), 24)
+    for c in ("햇빛", "이슬점"):
+        x[c + " 하루"] = np.repeat(own.filter(like=c + "_").mean(axis=1, skipna=False).to_numpy(), 24)
+    was = near[names].mean(axis=1)
+    for q in (last, 7):
+        x[f"기온 차이 {'지난주' if q == 7 else '아는 날'}"] = x["평균 기온"] - was.reindex(day - pd.Timedelta(days=q)).to_numpy()
+    full = g.assign(합=g.sum(axis=1, min_count=6))
+    daily = full.resample("D").mean()
+    back = lambda c, q: full[c].reindex(ix - pd.Timedelta(days=q)).to_numpy()  # noqa: E731
+    for c in [*KINDS, REST, "합"]:
+        week = np.array([back(c, q) for q in range(last, last + 7)])
+        known = np.isfinite(week).sum(axis=0)
+        x[f"{c} 이레"] = np.where(known >= 3, np.nansum(week, axis=0) / np.maximum(known, 1), np.nan)
+        if c == REST:
+            continue
+        x[f"{c} 아는 날"], x[f"{c} 지난주"] = back(c, last), back(c, 7)
+        x[f"{c} 하루"], x[f"{c} 그 전날"] = (daily[c].reindex(day - pd.Timedelta(days=q)).to_numpy() for q in (last, last + 1))
+        x[f"{c} 이레 하루"] = daily[c].shift(last).rolling(7, min_periods=3).mean().reindex(day).to_numpy()
+    return pd.DataFrame(x, index=ix)
+
+
+def _part(job) -> np.ndarray:
+    """(모델, 배울 입력, 정답, 예측할 입력) → KINDS의 값. 최근 이레 평균에서 달라지는 몫을 배운다."""
+    import warnings
+
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    from sklearn.neural_network import MLPRegressor
+    from sklearn.preprocessing import StandardScaler
+    from threadpoolctl import threadpool_limits
+    kind, x, y, z = job
+    base = [f"{k} 이레" for k in KINDS]
+    miss, start = y.to_numpy() - x[base].to_numpy(), z[base].to_numpy()
+    with threadpool_limits(1), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if kind == "나무":
+            return start + np.column_stack([HistGradientBoostingRegressor(max_iter=300, learning_rate=.05, max_leaf_nodes=31, min_samples_leaf=40, l2_regularization=5, max_features=.5, random_state=0).fit(x, m).predict(z) for m in miss.T])
+        middle = x.median()
+        wide = lambda t: t.fillna(middle).assign(**{f"h{h}": t["시"] == h for h in range(24)}, **{f"d{d}": t["요일"] == d for d in range(7)}).astype(float)  # noqa: E731
+        scale = StandardScaler().fit(wide(x))
+        see = lambda t: np.clip(scale.transform(wide(t)), -4, 4).astype("f4")  # noqa: E731
+        sd = miss.std(axis=0)
+        net = [MLPRegressor(hidden_layer_sizes=(128, 64), alpha=1, learning_rate_init=2e-3, max_iter=20, batch_size=256, random_state=r).fit(see(x), miss / sd).predict(see(z)) for r in range(4)]
+        return start + np.mean(net, axis=0) * sd
+
+
+def ready(x: pd.DataFrame, g: pd.DataFrame, before) -> tuple:
+    """before보다 앞의 줄 가운데 배울 수 있는 것."""
+    y = g[KINDS].reindex(x.index)
+    ok = (x.index < before) & y.notna().all(axis=1) & x[[f"{k} 이레" for k in KINDS]].notna().all(axis=1)
+    return x[ok], y[ok]
+
+
+def finish(tree, net, z: pd.DataFrame) -> pd.DataFrame:
+    p = pd.DataFrame((tree + net) / 2, z.index, KINDS).clip(lower=0)
+    steady = z["원자력 하루"].fillna(p["원자력"])
+    gap, gas = steady - p["원자력"], p["가스"] / (p["가스"] + p["석탄"])
+    p["가스"], p["석탄"], p["원자력"] = (p["가스"] - gap * gas).clip(lower=0), (p["석탄"] - gap * (1 - gas)).clip(lower=0), steady
+    p[REST] = z[f"{REST} 이레"]
+    return p
+
+
+def burned(p: pd.DataFrame) -> pd.Series:
+    """석탄과 가스의 비중(%). 물을 끌어 올리는 양수는 뺀 합으로 나눈다."""
+    return (p["가스"] + p["석탄"]) / p[[*KINDS, REST]].sum(axis=1, min_count=6) * 100
+
+
+def load_near(new: Path | None = None) -> pd.DataFrame:
+    near = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D").join(sun_hints.load())
+    return near["2023":]
+
+
+def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp) -> pd.DataFrame:
+    """day의 자정에 본 오늘과 내일. weather는 며칠 뒤마다의 예보 한 줄."""
+    g = g[g.index < day - pd.Timedelta(days=1)]
+    jobs, rows = [], []
+    for a in AHEAD:
+        x, y = ready(make_table(g, near[(near.index >= g.index[0]) & (near.index < day - pd.Timedelta(days=1))].dropna(how="all"), near, a), g, day - pd.Timedelta(days=1))
+        z = make_table(g, weather[a], near, a)[x.columns]
+        if z[[f"{k} 이레" for k in [*KINDS, REST]]].isna().any(axis=None) or z["기온"].isna().any():
+            raise SystemExit(f"예측 못 함 — 최근 발전량이나 예보가 빠져 있음({z.index[0]:%Y-%m-%d})")
+        rows.append(z)
+        jobs += [(kind, x, y, z) for kind in ("나무", "신경망")]
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        got = list(pool.map(_part, jobs))
+    p = pd.concat([finish(got[2 * i], got[2 * i + 1], z) for i, z in enumerate(rows)])
+    return p.assign(비중=burned(p)).round(1)
+
+
+def sheet(p: pd.DataFrame, day: pd.Timestamp) -> dict:
+    """질문 화면이 읽는 것."""
+    t = pd.read_csv(FILE, index_col="며칠 뒤")
+    return {"만든 날": f"{day:%Y-%m-%d}", "날": {f"{d:%Y-%m-%d}": {"비중": q["비중"].tolist()} | {k: (q[k] / 1000).round(1).tolist() for k in ("가스", "석탄", "원자력")} for d, q in p.groupby(p.index.normalize())},
+            "빗나감": t["비중 오차"].round(1).tolist(), "지난주로 짐작": t["지난주"].round(1).tolist(), "폭": t["폭"].round(1).tolist()}
+
+
+def score(folder: Path, g: pd.DataFrame) -> pd.DataFrame:
+    real, rows = burned(g), []
+    for f in sorted(folder.glob("20*.csv")):
+        p = pd.read_csv(f, index_col="시각", parse_dates=True)["비중"]
+        for i, (d, q) in enumerate(p.groupby(p.index.normalize())):
+            r, last = real.reindex(q.index), real.reindex(q.index - pd.Timedelta(days=7)).set_axis(q.index)
+            if r.isna().any() or last.isna().any():
+                continue
+            rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": i + 1, "비중 오차": round((q - r).abs().mean(), 2), "지난주와 같다면": round((last - r).abs().mean(), 2)})
+    return pd.DataFrame(rows)
+
+
+def check(path) -> pd.DataFrame:
+    """달마다 그 앞까지로 배워 그달을 맞힌다. 내일은 지난 이틀 뒤 예보(path)가 있는 날만."""
+    g, near = load_gen(), load_near()
+    later = pd.read_csv(path, index_col="날짜", parse_dates=True).query("`며칠 뒤` == 2").sort_index()
+    near = near[near.index >= g.index[0].normalize()].dropna(how="all")
+    jobs, tags = [], []
+    for a in AHEAD:
+        x = make_table(g, near, near, a)
+        new = x if a == 1 else make_table(g, later[later.index >= "2024-07"], near, a)[x.columns]
+        for name, (first, end) in (("고른 기간", CHOSEN), ("2026년", KEPT)):
+            for m in pd.period_range(first, end, freq="M"):
+                z = new[(new.index.to_period("M") == m)]
+                z = z[z[[f"{k} 이레" for k in [*KINDS, REST]]].notna().all(axis=1)]
+                if len(z):
+                    jobs += [(kind, *ready(x, g, m.start_time - pd.Timedelta(days=1)), z) for kind in ("나무", "신경망")]
+                    tags.append((name, a, z))
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        got = list(pool.map(_part, jobs))
+    out = []
+    for i, (name, a, z) in enumerate(tags):
+        p, real = finish(got[2 * i], got[2 * i + 1], z), g.reindex(z.index)
+        week = burned(g).reindex(z.index - pd.Timedelta(days=7)).set_axis(z.index)
+        out.append(pd.DataFrame({"기간": name, "며칠 뒤": a, "예측": burned(p), "실제": burned(real), "지난주": week, "이레 평균": burned(z[[f"{k} 이레" for k in [*KINDS, REST]]].set_axis([*KINDS, REST], axis=1))} | {k: (p[k] - real[k]).abs() for k in KINDS}))
+    return report(pd.concat(out).dropna().rename_axis("때").reset_index())
+
+
+def report(d: pd.DataFrame) -> pd.DataFrame:
+    """점수를 찍고, 매일 쓸 폭을 FILE에 쓴다."""
+    miss = d[["예측", "지난주", "이레 평균"]].sub(d["실제"], axis=0).abs()
+    print(miss.join(d[["기간", "며칠 뒤", *KINDS]]).groupby(["기간", "며칠 뒤"]).mean().round(2).join(d.groupby(["기간", "며칠 뒤"]).size().rename("시간 수") / 24).to_string())
+    old = miss["예측"][d["기간"] == "고른 기간"].groupby(d["며칠 뒤"]).quantile(.9)
+    test = d["기간"] == "2026년"
+    print("고른 기간으로 정한 폭", old.round(2).to_dict(), "2026년에 든 비율", (miss["예측"] <= d["며칠 뒤"].map(old))[test].groupby(d["며칠 뒤"]).mean().round(3).to_dict())
+    # 가장 낮을 때라고 고른 세 시간이 실제로는 그날 가장 낮은 세 시간보다 얼마나 높았나
+    for (name, a), q in d.groupby(["기간", "며칠 뒤"]):
+        lose = {k: [] for k in ("예측", "지난주", "이레 평균")}
+        for _, t in q.groupby(q["때"].dt.normalize()):
+            if len(t) == 24:
+                t3 = t[["예측", "지난주", "이레 평균", "실제"]].rolling(3).mean().iloc[2:]
+                for k in lose:
+                    lose[k].append(t3["실제"][t3[k].idxmin()] - t3["실제"].min())
+        print(name, a, "고른 세 시간의 손해(%p)", {k: round(float(np.mean(v)), 2) for k, v in lose.items()})
+    m = miss[test].groupby(d["며칠 뒤"]).mean()
+    pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2).to_csv(FILE, encoding="utf-8")
+    return d
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
+    ap.add_argument("--date", help="예측을 만드는 날(기본: 오늘, KST)")
+    ap.add_argument("--check", help="지난 며칠 뒤 예보를 모은 CSV로 점수를 다시 잰다")
+    args = ap.parse_args()
+    if args.check:
+        check(args.check)
+        return
+    day = pd.Timestamp(args.date) if args.date else pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize()
+    folder = args.store / "gen_forecast"
+    folder.mkdir(exist_ok=True)
+    g, path = load_gen(args.store), folder / f"{day:%Y-%m-%d}.csv"
+    if not path.exists():
+        _, gfs = live.known(collected.load_demand(args.store), args.store / "forecast" / "gfs.csv")
+        near = gfs["2023":]
+        tomorrow = pd.read_csv(args.store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv", index_col="날짜", parse_dates=True)
+        if day not in near.index:
+            raise SystemExit("오늘 예보가 아직 없음")
+        p = predict(g, near, {1: near.loc[[day]], 2: tomorrow.iloc[:1]}, day)
+        p.to_csv(path, index_label="시각", encoding="utf-8")
+        (args.store / "ask").mkdir(exist_ok=True)
+        (args.store / "ask" / "gen_mix.json").write_text(json.dumps(sheet(p, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"발전원 예측: {path.name}")
+    s = score(folder, g)
+    if len(s):
+        s.to_csv(folder / "scores.csv", index=False, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
