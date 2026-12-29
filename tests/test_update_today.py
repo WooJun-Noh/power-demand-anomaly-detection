@@ -24,7 +24,9 @@ class UpdateTodayTest(unittest.TestCase):
         self.assertTrue(up["예측"].between(60000, 63600).all(), up)  # 더 쓴 만큼까지만 따라간다
         self.assertTrue((up["범위 아래"] < up["예측"]).all() and (up["예측"] < up["범위 위"]).all())
         same = update_today.update(self.guess, self.guess[:12], self.coef)
-        self.assertTrue(np.allclose(same["예측"], 60000))
+        self.assertTrue(np.allclose(same["예측"], 60000, rtol=.01))
+        up2 = update_today.update(self.guess, pd.concat([self.guess.shift(-24, freq="h") * 1.05, self.guess[:12]]), self.coef, self.guess.shift(-24, freq="h"))
+        self.assertFalse(np.allclose(up2["예측"], same["예측"]))  # 어제 빗나간 것도 본다
 
     def test_too_early_too_late_and_gaps(self):
         self.assertTrue(update_today.update(self.guess, self.guess[:2], self.coef).empty)

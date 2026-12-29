@@ -70,7 +70,10 @@ def updated(root, demand):
     files = sorted((Path(root) / "forecast").glob("20*.csv"))
     if not files:
         return pd.DataFrame()
-    return update_today.update(pd.read_csv(files[-1], index_col="시각", parse_dates=True)["모델"].astype(float), demand, update_today.load())
+    read = lambda f: pd.read_csv(f, index_col="시각", parse_dates=True)["모델"].astype(float)  # noqa: E731
+    guess = read(files[-1])
+    yesterday = files[-1].with_name(f"{guess.index[0] - pd.Timedelta(days=1):%Y-%m-%d}.csv")
+    return update_today.update(guess, demand, update_today.load(), read(yesterday) if yesterday.exists() else None)
 
 
 def keep_noon(root, new):
