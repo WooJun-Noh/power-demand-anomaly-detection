@@ -36,6 +36,24 @@ NO_FORECAST = "앞으로의 날씨는 기온과 비 올 확률을 엿새 뒤까�
 ENDS = r"최[저고]\s*(?:기온|온도)?|영하|영상|일교차"
 
 
+def swing_ahead(question, data, today):
+    """「내일 일교차 큰 곳 어디야」. 그날의 최저 · 최고기온 예상으로 지점을 줄 세운다."""
+    m = re.search(r"오늘|내일|모레|글피", question)
+    if "일교차" not in question or not m or not re.search(r"곳|도시|지역|지방|데(?=\s|$|[?.])|동네|어디", question) or not len(data.sky) or re.search(OTHER, question):
+        return None
+    day = pd.Timestamp(today) + pd.Timedelta(days=["오늘", "내일", "모레", "글피"].index(m[0]))
+    if day not in data.sky.index.get_level_values(0) or spots.find(question, spots.names(data))[0]:
+        return None
+    d = data.sky.loc[day]
+    small = bool(re.search(r"작[은을]|적[은을]", question))
+    v = (d["최고"] - d["최저"]).sort_values(ascending=small)
+    k = v.index[0]
+    text = (f"{day:%Y-%m-%d} 일교차가 가장 {'작을' if small else '클'} 곳은 {spots.short(k)}({v.iloc[0]:.1f}°C)로 예상합니다. 최저기온은 {d.at[k, '최저']:.1f}°C, 최고기온은 {d.at[k, '최고']:.1f}°C쯤입니다. "
+            f"그다음은 {', '.join(f'{spots.short(n)}({x:.1f}°C)' for n, x in v.iloc[1:4].items())}입니다. 기상청 지점 {len(v)}곳을 비교했고, 이 지점들의 일교차는 평균 {v.mean():.1f}°C입니다.")
+    chart = {"꼴": "막대", "제목": "일교차 예상", "단위": "°C", "x": [spots.short(n) for n in v.index[:10]], "값": [{"이름": "일교차", "y": [round(float(x), 1) for x in v.iloc[:10]]}]}
+    return _ok(text, f"일교차 예상 순위 {day:%Y-%m-%d}", ["내일 일교차는?", "어제 일교차가 가장 컸던 곳은?"], 그래프=[chart], 메모=[sky.CREDIT])
+
+
 def outlook(question, data, today):
     """오늘부터 엿새 뒤까지의 평균기온. 곳을 말했으면 그곳, 아니면 전국. 앞날을 묻지 않았거나 예상이 없으면 None."""
     if not re.search(rf"{WEATHER}|따뜻|따듯|몇\s*도|영하|일교차", question) or re.search(OTHER, question):
@@ -461,4 +479,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return sky.rain(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

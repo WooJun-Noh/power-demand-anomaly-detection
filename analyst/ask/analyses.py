@@ -65,7 +65,7 @@ def _stats(s):
 def summary(data, a, b, **_):
     s = _slice(data.demand, a, b).dropna()
     if s.empty:
-        return None, [f"{a}~{b}에는 수요 자료가 없습니다."]
+        return None, ["물으신 때의 수요 자료는 아직 들어오지 않았습니다." if pd.Timestamp(b) >= data.demand.dropna().index[-1].normalize() else f"{a}~{b}에는 수요 자료가 없습니다."]
     f = _stats(s) | {"마지막 시각": f"{s.index[-1]:%Y-%m-%d %H}시", "마지막 값": round(s.iloc[-1])}
     if a == b and s.index[-1].hour < data.demand.index.hour.max():  # 하루의 한때만 남긴 자료(only_part)면 그때까지가 다 찬 것이다. 아직 다 지나지 않은 날은 지금까지가 많은 편인지 한 주 전 같은 시각들과 견준다
         before = data.demand.reindex(s.index - pd.Timedelta(days=7)).to_numpy()
