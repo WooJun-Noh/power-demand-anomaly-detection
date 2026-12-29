@@ -162,6 +162,15 @@ class AnswerTest(unittest.TestCase):
         self.check(False, ("2022년 휘발유 얼마였어", "아직 자료에 없습니다"), ("내일 기름값 오를까", "알 수 없습니다"), ("기름값 왜 내렸어", "왜 움직였는지는"))
         self.check(True, ("휘발유 1850원 넘은 적 있어?", "61일 있습니다. 마지막은 2026년 11월 30일"), ("휘발유 2000원 넘은 적 있어?", "날은 없습니다"), ("기름 5만원 넣으면 몇 리터야", "휘발유 약 27.8리터"), ("디젤 가격", "경유는 평균 1리터에 1,790원"))
 
+    def test_diesel_above_petrol(self):
+        s = {"처음": "2026-12-01", "나라": {f"2026-12-{n:02}": [1800, 1790 + (20 if n == 7 else 0), 0, 0, 0] for n in range(1, 20)}}
+        with mock.patch.object(oil, "solid", return_value="2026-12-01"), mock.patch.object(oil, "line", return_value=None):
+            self.assertIn("경유가 휘발유보다 비싼 날은 1일 있습니다. 마지막은 2026년 12월 7일입니다", oil.crossed("", s)["답"])
+            s["나라"]["2026-12-07"][1] = 1795
+            self.assertIn("없었습니다", (got := oil.crossed("", s)["답"]))
+            self.assertIn("가장 가까웠던 날은 2026년 12월 7일로, 경유가 5원 쌌습니다", got)
+        self.check(True, ("경유가 휘발유보다 비싼 적 있어?", "경유가 휘발유보다 비싼 날은"))
+
     def test_is_it_over_that_price(self):
         """「2000원」을 2000년으로 읽지 않고, 넘는지를 먼저 말한다."""
         self.check(True, ("휘발유 1600원 넘어?", "평균은 1리터에 1,800원으로 1,600원을 넘습니다"), ("휘발유 2000원 넘어?", "2,000원을 넘지 않습니다"), ("휘발유 1900원 아래야?", "1,900원보다 쌉니다"),

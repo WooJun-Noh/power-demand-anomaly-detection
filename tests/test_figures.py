@@ -56,6 +56,12 @@ class FiguresTest(unittest.TestCase):
         self.assertTrue(self.ask("작년 12월 실업률")["답"].startswith("2025년 12월 실업률은"))
         self.assertFalse(self.ask("2003년 5월 물가")["됨"])
 
+    def test_year_of_the_biggest_rise(self):
+        """「물가 제일 많이 오른 해」에 달을 답하던 것."""
+        got = self.ask("물가 제일 많이 오른 해는?")["답"]  # 해마다 2씩 오르므로 첫해의 오름폭이 가장 크다
+        self.assertTrue(got.startswith("한 해 전체로 소비자물가가 가장 많이 오른 해는 2015년(+2.0%)입니다. 그다음은 2016년(+2.0%), 2017년(+1.9%)입니다."), got)
+        self.assertIn("가장 적게 오른 해는 2025년", self.ask("물가 제일 적게 오른 해는?")["답"])  # 다 차지 않은 2026년은 넣지 않는다
+
     def test_says_when_it_answers_wider(self):
         self.assertTrue(self.ask("혼자 사는 사람이 가장 많은 동은?")["답"].startswith("시와 군, 구까지 나눈 값은 없어 시도로 답합니다"))
         self.assertIn("앞날은 예상하지 않아", self.ask("내년에 실업률 오를까?")["답"])

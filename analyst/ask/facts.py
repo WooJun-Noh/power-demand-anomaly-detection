@@ -6,6 +6,7 @@
 
 import re
 from collections import Counter
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
@@ -278,7 +279,13 @@ def air(q, town, sheet, today):
         return _no(f"{name}에는 여섯 해를 모두 잰 측정소가 없습니다.") | {"예시": AIR_ASKS}
     v, n = v["해"], v["측정소"]
     two = sorted(set(said))
-    if len(two) > 1:
+    if len(two) < 2 and re.search(r"(?:작년|지난해|1\s*년\s*전)\s*(?:보다|대비|에\s*비|이랑|하고|과)", q) and two in ([], [last]) and len(where) < 2:
+        a, b = ys[-2:]
+        gap = v[b][0] - v[a][0]
+        text = (f"{int(last) + 1}년 값은 아직 확정되지 않아 {b}년과 {a}년을 비교합니다. {name}에서 초미세먼지가 「나쁨」인 날은 {b}년에 {v[b][0]}일로, {a}년({v[a][0]}일)" + ("과 같습니다. " if not gap else f"보다 {abs(gap)}일 {'많' if gap > 0 else '적'}습니다. ")
+                + f"한 해 평균 농도는 {b}년 {v[b][2]}㎍/㎥, {a}년 {v[a][2]}㎍/㎥입니다. 며칠 차이는 그해 날씨만으로도 생깁니다. ")
+        said = True
+    elif len(two) > 1:
         a, b = two[0], two[-1]
         gap = v[b][0] - v[a][0]
         text = (f"{name}에서 초미세먼지가 「나쁨」인 날은 {b}년에 {v[b][0]}일로, {a}년({v[a][0]}일)" + ("과 같습니다. " if not gap else f"보다 {abs(gap)}일 {'많' if gap > 0 else '적'}습니다. ")
@@ -767,6 +774,27 @@ def won(q, sheet, market, today, fresh=None):
                 gap = s.iloc[-1] - s[t]
                 rest = a["답"] if t.month != 12 else re.sub(r"지난해 마지막 날\([\d,.]+원\)보다는 .*?습니다\. ", "", a["답"])  # 같은 비교를 두 번 말하지 않는다
                 return a | {"답": f"{coin} 환율은 {t.year}년 {t.month}월 마지막 날({s[t]:,.1f}원)보다 {abs(gap):,.1f}원({abs(gap / s[t]) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다. " + rest}
+        q = re.sub(r"(?:지난|저번)\s*주\s*(?:보다|대비|에\s*비해)", "이번주", q)
+        if re.search(r"(?:지난|저번)\s*주(?!말)", q) and not re.search(r"\d|년|월|왜", q):  # 「지난주 달러 올랐어?」. 그 앞 주의 마지막 날과 비교한다
+            monday = today - timedelta(days=today.weekday())
+            ends = [max((d for d in fresh["날"] if d < (monday - timedelta(days=n)).isoformat() and fresh["날"][d].get(coin)), default=None) for n in (7, 0)]
+            if all(ends) and ends[0] != ends[1]:
+                old, new = (fresh["날"][d][coin] for d in ends)
+                gap = new - old
+                how = "과 거의 같습니다" if abs(gap) < .1 else f"보다 {abs(gap):,.1f}원({abs(gap / old) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다"
+                a = won_now("환율", fresh["날"], won_months(fresh, coin, more), coin, unit, today)
+                return a | {"답": f"지난주 마지막 날({ends[1]})의 {coin} 환율은 {new:,.1f}원으로, 그 앞 주 마지막 날({old:,.1f}원){how}. " + a["답"]}
+        if re.search(r"올랐|올라|오른|내렸|내려|내린|떨어[졌진]|뛰었|뛴|[싸높낮]아?졌", q) and not re.search(r"\d|년|월|달(?!러)|(?<!이번)(?<!이번\s)(?<![가-힣])주|저번\s*주|언제|때|제일|가장|최고|최저|올해|금년|작년|지난|어제|오늘|추이|흐름|그동안|계속|해마다|[을를오내릴]까", q):
+            s = won_months(fresh, coin, more)  # 언제보다인지 말하지 않으면 요즘을 물은 것이다. 2019년부터의 변화를 내밀지 않는다
+            start, now = today - timedelta(days=today.weekday()), max(fresh["날"])
+            before = max((d for d in fresh["날"] if d < start.isoformat() and fresh["날"][d].get(coin)), default=None)
+            week = re.search(r"이번\s*주", q) and before and now >= start.isoformat()
+            if this - 1 in s.index and s.index[-1] == this and (week or not re.search(r"이번\s*주", q)):
+                was, base = (fresh["날"][before][coin], f"지난주 마지막 날({fresh['날'][before][coin]:,.1f}원)") if week else (s[this - 1], f"지난달 마지막 날({s[this - 1]:,.1f}원)")
+                gap, a = s[this] - was, won_now("환율", fresh["날"], s, coin, unit, today)
+                how = "과 거의 같습니다" if abs(gap) < .1 else f"보다 {abs(gap):,.1f}원({abs(gap / was) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다"
+                why = bool(re.search(r"왜|이유|때문", q))
+                return a | {"됨": not why, "답": ("환율이 왜 움직였는지는 이 자료로 알 수 없습니다. " if why else "") + f"{coin} 환율은 {base}{how}. " + a["답"]}
         q = re.sub(r"(?:지난|저번)\s*달", f"{(this - 1).year}년 {(this - 1).month}월", q)
     if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로|전망|예측|[을를오내릴]까|\d[\d,]{2,}\s*원", q) and (re.search(r"지금|오늘|현재|어제|\d\s*일(?![가-힣])", q) or not re.search(r"년|월|올해|요즘|최근|언제|때|제일|가장|최고|최저|[랐렸올내]|추이|추세|변화|흐름|높|낮|비[싸쌌]", q)):
         return won_now(q, fresh["날"], won_months(fresh, coin, more), coin, unit, today)

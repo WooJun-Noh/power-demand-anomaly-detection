@@ -251,6 +251,17 @@ def passed(q, s, kind, m):
     return _out(text, f"{kind} 값이 {won(n)} {word} 날", [], [line(s, [kind], min(v))])
 
 
+def crossed(q, s):
+    """「경유가 휘발유보다 비싼 적 있어?」. 이어서 받아 둔 기간의 전국 평균에서 찾는다."""
+    first = solid(s)
+    v = {d: x[1] - x[0] for d, x in s["나라"].items() if d >= first and x[0] and x[1]}
+    full = lambda x: f"{x[:4]}년 {md(x)}"  # noqa: E731
+    hit, near = [d for d, x in v.items() if x > 0], max(v, key=v.get)
+    text = (f"전국 평균으로 보면 경유가 휘발유보다 비싼 날은 {f'{len(hit)}일 있습니다. 마지막은 {full(hit[-1])}입니다' if hit else '없었습니다'}. {full(min(v))}부터 {full(max(v))}까지의 값에서 찾았고, 그 앞의 값은 날마다 조금씩 채우고 있습니다. "
+            + (f"차이가 가장 컸던 날은 {full(near)}로, 경유가 {won(v[near])} 비쌌습니다." if hit else f"두 값이 가장 가까웠던 날은 {full(near)}로, 경유가 {won(-v[near])} 쌌습니다."))
+    return _out(text, "경유가 휘발유보다 비쌌던 날", [], [line(s, ["휘발유", "경유"], min(v))])
+
+
 def beyond(q, r, v, name, kind, m):
     """「휘발유 1600원 넘어?」. 지금 평균값이 그 값을 넘는지를 먼저 말한다."""
     n, low = int(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어|안", m[2]))
@@ -340,6 +351,8 @@ def reply(q, data, today):
     if re.search(r"내일|모레|앞으로|다음\s*(?:주|달)|내년|전망|예측|(?:오를|내릴|떨어질|비싸질|싸질)까|언제\s*(?:내리|내려|떨어|오르)", q):
         r = now_price(q, s, town, [], kinds, today)
         return _no(f"기름값이 앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. {r['답']}") | {k: r[k] for k in ("줄", "그래프", "예시")}
+    if {"휘발유", "경유"} <= set(said) and re.search(r"적(?:이|은)?\s*(?:있|없)|언제|역전", q) and re.search(rf"{HIGH}|{LOW}|비싸|싸|역전", q):
+        return crossed(q, s)
     m = re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)
     if m and re.search(r"적|언제|때|날|있", q):
         return passed(q, s, kinds[0], m)

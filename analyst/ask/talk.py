@@ -274,6 +274,9 @@ def rain(question, data, today):
     """비 · 눈이 온 곳과 양. 전기와 엮은 질문이거나 비를 묻지 않았으면 None."""
     from .planner import _periods, cannot, winters
     question = rain_last(question)
+    few = bool(re.search(r"(?<![가-힣])(?:비|눈)\S*\s*(?:제일|가장)\s*(?:적게|안|덜|조금)\s*(?:온|왔던|내린)\s*달", question))
+    if few:
+        question = re.sub(r"(제일|가장)\s*(?:적게|안|덜|조금)", r"\1 많이", question)
     if not re.search(RAIN, question) or re.search(OTHER.replace("|쓰|쓴|썼|써|쓸", ""), question):
         return None
     if re.search(rf"{AHEAD}|(?:비|눈)\S*\s*(?:오나|올|와(?:요)?\s*(?:[?.!]|$))", question):
@@ -318,6 +321,11 @@ def rain(question, data, today):
         text += f" 절반이 넘는 곳에 비나 눈이 온 날은 {int((d['비온곳'] >= d['곳'] / 2).sum())}일입니다."
         text += f" 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""
         month = d["강수"].groupby(d.index.to_period("M")).sum()
+        if len(month) > 1 and re.search(r"달(?=[은는이가을\s?.!]|$)|몇\s*월|무슨\s*달", question) and re.search(rf"{words.MOST}", question):
+            sort = month.sort_values(ascending=few)
+            say = lambda m: f"{m.year}년 {m.month}월" if a.year != b.year else f"{m.month}월"  # noqa: E731
+            text = (f"{a}~{b}에 비나 눈이 가장 {'적게' if few else '많이'} 온 달은 {say(sort.index[0])}입니다. 전국 평균으로 {sort.iloc[0]:,.0f}mm 왔습니다. "
+                    f"그다음은 {', '.join(f'{say(m)}({v:,.0f}mm)' for m, v in sort.iloc[1:3].items())}입니다. {amount}")
         chart = ({"꼴": "막대", "제목": "달마다 비와 눈의 양", "단위": "mm", "x": [f"{m.year}-{m.month:02d}" for m in month.index], "값": [{"이름": "전국 평균", "y": [round(float(v), 1) for v in month]}]} if len(month) > 2 else
                  {"꼴": "막대", "제목": "날마다 비와 눈의 양", "단위": "mm", "x": [f"{t:%m-%d}" for t in d.index], "값": [{"이름": "전국 평균", "y": [round(float(v), 1) for v in d["강수"]]}]})
         return _ok(lead + text, f"비 · 눈 {a}~{b}", ["어제 날씨 어땠어?"], 그래프=[chart], **credit)
