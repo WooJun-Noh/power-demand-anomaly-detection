@@ -398,6 +398,7 @@ def run(store: Path, day: pd.Timestamp, now, only_score=False) -> None:
             print(f"예측함: {path.name} · 하루 {guess['모델'].sum():,.0f}MWh · 예보 {int(weather.loc[day, '예보 수'])}개")
             later = far_days(day - pd.Timedelta(days=1))
             if len(later):
+                later.to_csv(out / "far_weather.csv", index_label="날짜")  # 자정 뒤 발전원 예측이 내일의 햇빛으로 쓴다
                 near = load_weather(live)
                 parts = [whole(predict_far(real, near, later, d, a)).assign(**{"며칠 뒤": a}) for a, d in zip(FAR, later.index)]
                 (out / "far").mkdir(exist_ok=True)
@@ -486,20 +487,26 @@ def check() -> None:
     pd.Series(wide, name="값").rename_axis("무엇").round(4).to_csv(WIDTH)
 
 
+def past_far(folder: Path, ahead: int) -> tuple:
+    """사흘에 하루씩 받아 둔 ahead일 뒤 예보를 하루 뒤 예보의 그날 자리에 넣은 표와 그 날들. 습도와 기온은 하루 뒤 예보 그대로다."""
+    near, fit = load_weather(), load_fit()
+    got = {k: np.load(folder / f"far{k}_{ahead}.npz") for k in ("sun", "ge", "ec")}
+    days = pd.DatetimeIndex(got["sun"]["days"])
+    x = {k: v["x"].reshape(len(days), 6, -1).astype(float) for k, v in got.items()}
+    for i in range(1, 5):
+        x["ec"][:, i] = np.where(np.isnan(x["ec"][:, i]), (x["ec"][:, i - 1] + x["ec"][:, i + 1]) / 2, x["ec"][:, i])
+    far = near.reindex(near.index.union(days)).copy()
+    far.loc[days, COLUMNS[:48]] = narrow(split(x["sun"]), [split(x["ge"]), climb(x["ec"]) * fit[1][:, None]], fit).reshape(len(days), -1)
+    return far, days
+
+
 def _far_job(job):
     """사흘에 하루씩 받아 둔 ahead일 뒤 예보로 first부터 end 앞까지를 예측한다."""
     import sklearn.ensemble  # noqa: F401
     from threadpoolctl import threadpool_limits
     folder, ahead, first, end = job
     with threadpool_limits(1):
-        real, near, fit = load_real(), load_weather(), load_fit()
-        got = {k: np.load(folder / f"far{k}_{ahead}.npz") for k in ("sun", "ge", "ec")}
-        days = pd.DatetimeIndex(got["sun"]["days"])
-        x = {k: v["x"].reshape(len(days), 6, -1).astype(float) for k, v in got.items()}
-        for i in range(1, 5):
-            x["ec"][:, i] = np.where(np.isnan(x["ec"][:, i]), (x["ec"][:, i - 1] + x["ec"][:, i + 1]) / 2, x["ec"][:, i])
-        far = near.reindex(near.index.union(days)).copy()
-        far.loc[days, COLUMNS[:48]] = narrow(split(x["sun"]), [split(x["ge"]), climb(x["ec"]) * fit[1][:, None]], fit).reshape(len(days), -1)
+        real, near, (far, days) = load_real(), load_weather(), past_far(folder, ahead)
         learn, ask = (make_table(real, w, None, ahead + LATEST - 1) for w in (near, far))
         ask = ask[(ask.index >= first) & (ask.index < end) & ask.index.normalize().isin(days)]
         return predict(pd.concat([learn[learn.index < first], ask]), first, end)[["모델", BASE, "네 주"]].assign(**{"며칠 뒤": ahead})
