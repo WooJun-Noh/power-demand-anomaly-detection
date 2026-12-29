@@ -12,6 +12,7 @@ from analyst.ask import live, topic, town, web
 from part5_money import realty
 from tests.test_ask_money import money
 from tests.test_ask_page import TODAY, full
+from tests.test_company import SHEET as DART
 from tests.test_facts import STOCKS, sheet
 from tests.test_live import FILES
 from tests.test_live import T as NOW
@@ -34,6 +35,7 @@ class TopicTest(unittest.TestCase):
             cls.data.live.put(k, "")
         cls.data.live.put("ask/facts.json", json.dumps(sheet(cls.data.town)))
         cls.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))
+        cls.data.live.put("ask/dart.json", json.dumps(DART))
         cls.data.live.put("ask/open.json", json.dumps(opened()))
         cls.data.live.put("ask/rent.json", json.dumps(rents()))
         cls.real, web.now_kst = web.now_kst, lambda: NOW
@@ -87,7 +89,7 @@ class TopicTest(unittest.TestCase):
 
     def test_missing_data_is_named(self):
         self.check(False, ("우리 구 복지 예산 적절해?", "어느 곳의 예산인지"), ("대학 등록금 비교해 줘", "등록금과 입학 점수"),
-                   ("배당 많이 주는 회사", "자료를 받지 못했습니다"),
+                   ("배당 언제 들어와?", "어느 회사인지"),
                    ("지금 송도에 사람 많이 몰려?", "실시간 인구는 서울시가"), ("지금 부평역 사람 많아?", "실시간 인구는 서울시가"))
 
     def test_offered_questions_are_answered(self):

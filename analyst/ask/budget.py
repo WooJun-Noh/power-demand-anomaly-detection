@@ -363,7 +363,7 @@ def versus(q, s, what, names, n, front):
 
 
 def reply(q, data, today):
-    if data.live is None or data.town is None or not re.search(MONEY, q) or re.search(NOT, q):
+    if data.town is None or not re.search(MONEY, q) or re.search(NOT, q):
         return None
     if re.search(r"교육청", q):
         return _no("교육청의 예산은 자료에 없습니다. 시청과 도청, 구청과 군청의 예산은 답할 수 있습니다.") | {"예시": ASKS[:3]}
@@ -382,7 +382,7 @@ def reply(q, data, today):
         if re.search(r"우리\s*(?:구|시|군|동네|지역)|얼마|몇|어때|어떻|적절|써|쓰|어디|늘|줄|재정|비중", q) or re.fullmatch(rf"(?:{MONEY}|\s|[?.!은는이가도])+", q):
             return _no("어느 곳의 예산인지 구나 시, 군 이름을 함께 적어 주세요.") | {"예시": ASKS[:3]}
         return None
-    d = load() or data.live.get(SHEET)
+    d = load() or (data.live.get(SHEET) if data.live else None)
     if not d:
         return _no(WAIT)
     s = Sheet(d)

@@ -20,7 +20,7 @@ OWE = r"부채\s*(?:비율|총계)?|빚|재무\s*(?:상태|구조|건전)"
 EARN = r"실적|매출|영업\s*(?:이익|손실)|순이익|순손실|당기\s*순|(?<![가-힣])[적흑]자(?!동)|얼마\s*(?:를\s*)?(?:벌|남)|돈\s*(?:을\s*)?(?:얼마나?\s*|많이\s*|잘\s*|제일\s*|가장\s*)*벌"
 FIRM = r"회사|기업|종목|상장사|주식|(?<![가-힣])곳"
 RANK = r"가장|제일|젤|순위|상위|1위|(?:많|높|큰|적|낮|잘|좋은|늘)\S*\s*(?:주는|버는|번|내는|낸)?\s*(?:회사|기업|종목|주식|상장사|곳|데)|톱|top|TOP"
-LOW = r"적은|적게|낮은|최하위|하위|꼴찌|적자|손실|못\s*(?:번|버는)"
+LOW = r"몇\s*(?:곳|개|군데)|적은|적게|낮은|최하위|하위|꼴찌|적자|손실|못\s*(?:번|버는)"
 AHEAD = r"앞으로|내년|전망|예상|예측|될까|할까|줄까|늘까|오를까|나올까|받을\s*수|추천|사야|살까|사면\s*좋|유망"
 NO_TIP = "지난 기록을 그대로 옮긴 것이고, 사거나 팔라는 뜻이 아닙니다."
 METRIC = {"매출": 1, "영업이익": 2, "순이익": 3}
@@ -226,7 +226,7 @@ def earn_one(q, f, name, today, front):
                 text += f"한 해 전 같은 때({won(old)})보다 {c}. ".replace("보다 거의 같습니다", "와 거의 같습니다") if v > 0 and old > 0 else f"한 해 전 같은 때에는 {' '.join(told(key, old))}이었습니다. "
         if a and a[k][0] is not None:
             word, say = told(key, a[k][0])
-            text += f"{a[0]}년 한 해로는 {say}{'의 ' + word if word != key else ''}입니다. ".replace("원의", "원의") if text else f"{n}의 {a[0]}년 {word}은 {say}입니다. " + (f"{a[0] - 1}년에는 {won(a[k][1])}이었습니다. " if a[k][1] is not None else "")
+            text += f"{a[0]}년 한 해로는 {f'{word} {say}' if word != key or p[k][0] < 0 else say}입니다. " if text else f"{n}의 {a[0]}년 {word}은 {say}입니다. " + (f"{a[0] - 1}년에는 {won(a[k][1])}이었습니다. " if a[k][1] is not None else "")
     if not text:
         return _no(f"{n}의 {key}은 보고서에 따로 적혀 있지 않습니다." + (" 은행과 보험, 증권 회사는 매출액을 적지 않습니다. 영업이익과 순이익은 답할 수 있습니다." if key == "매출" else "")) | {"예시": [f"{n} 영업이익은?", *ASKS[:2]]}
     if a and key == "영업이익" and a[1][0] and a[2][0] and y is None:
@@ -257,8 +257,10 @@ def earn_many(q, f, names, today, front):
     if len(v) < 2:
         return _no("두 회사의 실적을 나란히 놓을 자료가 모자랍니다." + (" 은행과 보험, 증권 회사는 매출액을 적지 않습니다." if key == "매출" else "")) | {"예시": ASKS[:3]}
     v.sort(key=lambda r: -r[1])
-    text = f"{when} {key}은 {josa(v[0][0], '이', '가')} {'더' if len(v) == 2 else '가장'} 많습니다. " + ", ".join(f"{josa(n, '은', '는')} {won(a)}" for n, a, _ in v) + "입니다. "
-    text += "한 해 전 같은 때보다 " .replace("같은 때", "같은 때" if part else "") + ", ".join(f"{josa(n, '은', '는')} {moved(a, b).removesuffix('습니다').replace('늘었', '늘었고').replace('줄었', '줄었고').replace('돌아섰', '돌아섰고')}" for n, a, b in v if moved(a, b)).rstrip("고") + "습니다. " if all(moved(a, b) and "같" not in moved(a, b) for _, a, b in v) else ""
+    top = "더" if len(v) == 2 else "가장"
+    text = f"{when}에는 모두 {'영업' if key == '영업이익' else '순'}손실을 냈고, {v[0][0]}의 손실이 {top} 작습니다. " if v[0][1] < 0 else f"{when} {key}은 {josa(v[0][0], '이', '가')} {top} 많습니다. "
+    text += ", ".join(f"{josa(n, '은', '는')} {won(a) if a >= 0 else won(-a) + ' 손실'}" for n, a, _ in v) + "입니다. "
+    text += ("한 해 전 같은 때보다 " if part else "한 해 전보다 ") + ", ".join(f"{josa(n, '은', '는')} {moved(a, b).removesuffix('습니다').replace('늘었', '늘었고').replace('줄었', '줄었고').replace('돌아섰', '돌아섰고')}" for n, a, b in v if moved(a, b)).rstrip("고") + "습니다. " if all(moved(a, b) and "같" not in moved(a, b) for _, a, b in v) else ""
     big = max(abs(r[1]) for r in v) >= 1e4
     return out(front + text + "자회사까지 더한 연결 재무제표의 값입니다.", f"{', '.join(r[0] for r in v)}의 {when} {key}", CREDIT, _table(["회사", when, "한 해 전"], [(n, won(a), won(b) if b is not None else "-") for n, a, b in v]),
                [_bar(f"{when} {key}", "조 원" if big else "억 원", [(n, round(a / 1e4, 1) if big else round(a)) for n, a, _ in v])], [f"{v[0][0]} 배당 얼마야?", ASKS[3]])
@@ -280,7 +282,15 @@ def earn_rank(q, f, today, front):
         y = y if y is not None and 0 <= f.d["해"] - y <= 1 else f.d["해"]
         when, i = f"{y}년", f.d["해"] - y
         v = [(n, a[k][i], a[k][i + 1]) for n, a, _ in a_ if a and a[0] == f.d["해"] and a[k][i] is not None]
+    if m := re.search(r"늘어난|늘은|늘린|증가|성장|좋아진|커진|(줄어든|줄은|감소|나빠진)", q):
+        top = set(list(f.price)[:TOP_N])
+        v = sorted(((n, a, b) for n, a, b in v if b is not None and n in top), key=lambda r: r[1] - r[2], reverse=not m[1])
+        word = "줄어든" if m[1] else "늘어난"
+        text = f"시가총액 {TOP_N}위 안에서 {when} {key}이 한 해 전보다 가장 많이 {word} 회사는 {v[0][0]}입니다({won(v[0][2])}에서 {won(v[0][1])}). 그다음은 {', '.join(f'{n}({won(b)}에서 {won(a)})' for n, a, b in v[1:4])}입니다. 몇 배가 됐는지가 아니라 {word} 금액으로 줄 세웠습니다. 작은 이익이 조금만 커져도 몇십 배가 되기 때문입니다. "
+        big = max(abs(a - b) for _, a, b in v[:10]) >= 1e4
+        return out(front + text + NO_TIP, f"{when} {key}이 많이 {word} 회사", CREDIT, _table(["회사", when, "한 해 전"], [(n, won(a), won(b)) for n, a, b in v[:20]]), [_bar("한 해 전과의 차이", "조 원" if big else "억 원", [(n, round((a - b) / (1e4 if big else 1), 1 if big else None)) for n, a, b in v[:10]])], ASKS[:3])
     v.sort(key=lambda r: r[1], reverse=not low)
+    big = max(abs(r[1]) for r in v[:10]) >= 1e4
     if low:
         loss = sum(r[1] < 0 for r in v)
         word = "손실이 가장 큰" if v[0][1] < 0 else f"{key}이 가장 적은"
@@ -289,7 +299,7 @@ def earn_rank(q, f, today, front):
         text = f"{when} {key}이 가장 많은 회사는 {v[0][0]}입니다({won(v[0][1])}). 그다음은 {', '.join(f'{n}({won(a)})' for n, a, _ in v[1:5])}입니다. 상장회사 {len(v):,}곳을 비교했습니다. "
         if key == "매출":
             text += "은행과 보험, 증권 회사는 매출액을 적지 않아 빠져 있습니다. "
-    return out(front + text + "지주회사는 자회사의 것까지 더해져 있습니다. " + NO_TIP, f"{when} {key} 순위", CREDIT, _table(["회사", when, "한 해 전"], [(n, won(a), won(b) if b is not None else "-") for n, a, b in v[:20]]), [_bar(f"{when} {key}", "조 원", [(n, round(a / 1e4, 1)) for n, a, _ in v[:10]])], ASKS[:3])
+    return out(front + text + "지주회사는 자회사의 것까지 더해져 있습니다. " + NO_TIP, f"{when} {key} 순위", CREDIT, _table(["회사", when, "한 해 전"], [(n, won(a), won(b) if b is not None else "-") for n, a, b in v[:20]]), [_bar(f"{when} {key}", "조 원" if big else "억 원", [(n, round(a / 1e4, 1) if big else round(a)) for n, a, _ in v[:10]])], ASKS[:3])
 
 
 # ── 주가와 견준 값, 빚 ──
@@ -357,7 +367,7 @@ def reply(q, data, today):
         return out("배당은 회사가 번 돈의 일부를 주주에게 나눠 주는 것입니다. 한 주에 얼마를 주는지로 말하고, 그것을 주가로 나눈 비율이 배당수익률입니다. 회사 이름을 붙여 물으시면 최근 세 해의 배당을 답합니다.", "배당의 뜻", CREDIT, [], [], ASKS[:3])
     stocks = data.live.get(STOCKS)
     names = named(q, stocks["종목"]) if stocks else []
-    ranked = re.search(RANK, q) and (kind == "배당" or re.search(FIRM, q))
+    ranked = re.search(RANK + r"|(?<![가-힣])[적흑]자|손실|늘어난|줄어든|늘린|올린|증가|감소", q) and (kind == "배당" or re.search(FIRM, q))
     if not names and not ranked:
         if re.search(BIG, q) or kind == "배당" or re.search(r"회사|기업|종목|상장사", q):
             return _no(WAIT) if not stocks else _no("어느 회사인지 상장된 이름을 그대로 적어 주세요. 최근 세 해의 배당과 매출, 영업이익, 순이익을 답할 수 있습니다.") | {"예시": ASKS[:3]}
