@@ -38,6 +38,22 @@ class Predict(unittest.TestCase):
             changed[changed.index >= self.day - pd.Timedelta(days=1)] = 9e4
             pd.testing.assert_frame_equal(gen_mix.make_table(self.g, own, self.near, a), gen_mix.make_table(changed, own, self.near, a))
 
+    def test_sun_hint_does_not_see_unknown_days(self):
+        real, sun = self.g["태양광"], gen_mix.solar.load_weather()
+        for a in gen_mix.AHEAD:
+            when = self.day + pd.Timedelta(days=a - 1)
+            changed = real.where(real.index < self.day - pd.Timedelta(days=1), 9e4)
+            old, new = (gen_mix.sun_guess(r, sun, a, when)[f"{when:%Y-%m-%d}"] for r in (real, changed))
+            pd.testing.assert_series_equal(old, new)
+            self.assertEqual(len(old), 24)
+            self.assertEqual(old.iloc[0], 0)
+            self.assertGreater(old.iloc[12], 1000)
+
+    def test_sun_hint_is_empty_without_forecast(self):
+        sun = gen_mix.solar.load_weather()
+        sun = sun[sun.index < self.day]
+        self.assertTrue(gen_mix.sun_guess(self.g["태양광"][:"2026-06-08"], sun, 1, self.day)[f"{self.day:%Y-%m-%d}"].isna().all())
+
     def test_nuclear_gap_is_filled(self):
         z = gen_mix.make_table(self.g, self.near.loc[[self.day]], self.near, 1)
         p = np.tile([20000.0, 20000, 15000, 4000, 1000], (24, 1))
