@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
+          pip install -q pandas holidays
           python3 -m analyst.collect check || exit 0
           python3 - <<'P'
           import json
