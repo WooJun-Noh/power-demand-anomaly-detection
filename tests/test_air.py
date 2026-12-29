@@ -117,7 +117,7 @@ def say(q, **kw):
 class Ours(unittest.TestCase):
     """우리 모델의 숫자(part4_forecast/dust.py)를 공식 예보 뒤에 붙인다."""
     DAY = {"인천": [21.4, 12, 34, 4], "서울": [40.2, 24, 61, 63], "부산": [12, 7, 20, 0], "경기": [18, 10, 30, 1]}
-    SHEET = FILES | {air.OURS: {"만든 날": "2026-12-29", "빗나감": [3.8, 3.7, 3.8, 4.1], "날": {f"2026-12-{d}": DAY for d in (29, 30, 31)} | {"2027-01-01": DAY}}}
+    SHEET = FILES | {air.OURS: {"만든 날": "2026-12-29", "빗나감": [3.8, 3.7, 3.8, 4.1], "날": dict.fromkeys(["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"], DAY)}}
 
     def test_after_the_official_grade(self):
         text = say("내일 인천 미세먼지 어때?", files=self.SHEET)
