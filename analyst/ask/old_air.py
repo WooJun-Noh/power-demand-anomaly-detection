@@ -73,6 +73,16 @@ def _bars(title, col, pairs, unit=None):
     return {"꼴": "막대", "제목": title, "단위": unit or SAY[col][4], "x": [k for k, _ in pairs], "값": [{"이름": "실제", "y": [round(float(v), 0 if col in ("습도", "건조") else 1) for _, v in pairs]}]}
 
 
+def both_years(q, ps, today, last):
+    """「작년이랑 재작년」처럼 해 둘만 말하면 기간도 둘이다(planner._periods는 앞의 것 하나만 준다)."""
+    ys = list(dict.fromkeys(int(y) if y else today.year - (w != "올해") for y, w in re.findall(r"(20\d\d)년|(작년|지난해|올해)", q)))
+    whole = len(ps) == 1 and (ps[0][0].month, ps[0][0].day, ps[0][1].month, ps[0][1].day) == (1, 1, 12, 31)
+    if not whole or len(ys) != 2:
+        return ps
+    end = (last.month, min(last.day, 28) if last.month == 2 else last.day) if today.year in ys else (12, 31)  # 아직 안 끝난 올해가 있으면 두 해 모두 같은 날까지만 본다
+    return [(date(y, 1, 1), date(y, *end)) for y in ys]
+
+
 def column(kind, q, a, b):
     if kind != "체감":
         return "건조" if kind == "습도" and re.search(r"건조|최저", q) and re.search(rf"{spots.WHERE}|최저", q) else kind
@@ -158,7 +168,7 @@ def reply(q, kind, data, today):
     hours = pd.Series(0.0, index=pd.date_range(first, last))
     bare = words.plain("날씨 " + re.sub(rf"{MONTH}|{EVER}", " ", bare), today, hours, hours)
     try:
-        ps = _periods(bare, today, last)
+        ps = both_years(bare, _periods(bare, today, last), today, last)
     except ValueError:
         return None
     words_ = re.sub("|".join([spots.WHERE, words.MOST, FILL, r"셌\S*|셀\S*|잔잔\S*|중에?서?|사이|이랑|비교|차이|나요|났"]), " ", bare)

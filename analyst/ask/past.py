@@ -42,30 +42,31 @@ def join(root, new):
     return both(old, new), both(past, nation)
 
 
-AIR = 1  # ask/air_<해>.json의 꼴이 바뀌면 올린다
+AIR = 2  # ask/air_<해>.json의 꼴이 바뀌면 올린다
 
 
 def recent_hours(root, after):
-    """매일 모은 것(raw/kma_asos)에서 after 뒤의 시간자료 → {기온 · 바람 · 습도 · 적설 · 강수: 시각 × 지점 번호}."""
+    """매일 모은 것(raw/kma_asos)에서 after 뒤의 시간자료 → {기온 · 바람 · 습도 · 적설 · 강수 · 일조 · 시정: 시각 × 지점 번호}."""
     got = {}
     for f in sorted((Path(root) / "raw" / "kma_asos").glob("*.jsonl")):
         if f.stem > f"{after:%Y-%m-%d}":  # 파일 이름은 관측한 날이다
             for line in f.read_text(encoding="utf-8").splitlines():
-                got |= {(r["tm"], str(st["stnId"])): (r.get("ta"), r.get("ws"), r.get("hm"), r.get("dsnw"), r.get("rn")) for st in json.loads(line)["stations"] for r in st.get("items", [])}
+                got |= {(r["tm"], str(st["stnId"])): (r.get("ta"), r.get("ws"), r.get("hm"), r.get("dsnw"), r.get("rn"), r.get("ss"), r.get("vs")) for st in json.loads(line)["stations"] for r in st.get("items", [])}
     if not got:
         return {}
-    t = pd.DataFrame(list(got.values()), index=pd.MultiIndex.from_tuples(list(got)), columns=["기온", "바람", "습도", "적설", "강수"]).apply(pd.to_numeric, errors="coerce")
+    t = pd.DataFrame(list(got.values()), index=pd.MultiIndex.from_tuples(list(got)), columns=["기온", "바람", "습도", "적설", "강수", "일조", "시정"]).apply(pd.to_numeric, errors="coerce")
     return {k: (x := t[k].unstack().rename(index=pd.Timestamp).sort_index())[x.index > after + pd.Timedelta(hours=23)] for k in t}
 
 
 def write_air(root, folder):
-    """지난 해들의 바람 · 습도 · 체감온도 · 쌓인 눈을 해마다 한 파일로(ask/old_air.py가 읽는다). 다 지나간 해는 한 번만 만든다."""
-    from part4_forecast import snow_ahead, wind_damp
+    """지난 해들의 바람 · 습도 · 체감온도 · 쌓인 눈 · 볕이 난 시간 · 안개가 낀 시간을 해마다 한 파일로(ask/old_air.py가 읽는다). 다 지나간 해는 한 번만 만든다."""
+    from part4_forecast import clear_ahead, snow_ahead, wind_damp
     names = pd.read_csv(wind_damp.sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
     files = {int(f.name[5:9]): f for f in sorted((Path(root) / "history").glob("asos_20??_바람.csv.gz"))}
     if not files:
         return
-    read = lambda y, k: pd.read_csv(files[y].with_name(f"asos_{y}_{k}.csv.gz"), index_col="시각", parse_dates=True).astype(float)  # noqa: E731
+    read = lambda y, k: pd.read_csv(files[y].with_name(f"asos_{y}_{k}.csv.gz"), index_col="시각", parse_dates=True).astype(float) if files[y].with_name(f"asos_{y}_{k}.csv.gz").exists() else None  # noqa: E731
+    lat = clear_ahead.lat_of()
     end = read(max(files), "바람").index.max().normalize()
     new = recent_hours(root, end)
     for y in sorted({*files, *([] if not new else new["기온"].index.year)}):
@@ -73,7 +74,8 @@ def write_air(root, folder):
         old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if old.get("판") == AIR and len(old["칸"]["바람"]) >= 365 and y < end.year:
             continue
-        x = {k: pd.concat([t for t in (read(y, k) if y in files else None, new[k][new[k].index.year == y] if new else None) if t is not None and len(t)]).rename(columns=names) for k in ("기온", "바람", "습도", "적설", "강수")}
+        parts = {k: [t for t in (read(y, k) if y in files else None, new[k][new[k].index.year == y] if new else None) if t is not None and len(t)] for k in ("기온", "바람", "습도", "적설", "강수", "일조", "시정")}
+        x = {k: pd.concat(v).rename(columns=names) if v else pd.DataFrame() for k, v in parts.items()}
         before = read(y - 1, "적설").tail(24).rename(columns=names) if y - 1 in files else None  # 1월 1일에 새로 쌓인 눈은 전날 마지막 깊이를 빼야 한다
         whole = pd.date_range(f"{y}-01-01", x["기온"].index.max(), freq="h")
         x = {k: t.reindex(whole) for k, t in x.items()}
@@ -88,9 +90,9 @@ def write_air(root, folder):
         warm = x["기온"][rec].resample("D").min() > 3
         depth = depth.mask(pd.DataFrame(np.isin(depth.index.month, range(5, 11))[:, None] | (warm & (depth.shift(1).fillna(0) == 0)).to_numpy(), depth.index, rec), 0).where(depth.notna())  # 눈이 있을 수 없는 날의 튄 값
         out = {"바람": d[wind_damp.WIND], "습도": d[wind_damp.DAMP].round(), "건조": d[wind_damp.DRY], "체감": d[wind_damp.COLD].combine_first(d[wind_damp.HOT]),
-               "눈": depth, "새눈": added}
+               "눈": depth, "새눈": added, "해": clear_ahead.hours(x["일조"], x["기온"].notna()), "안개": clear_ahead.foggy(x["시정"], x["습도"])}
         cell = lambda v: None if pd.isna(v) else int(v) if v == int(v) else round(float(v), 1)  # noqa: E731
-        path.write_text(json.dumps({"판": AIR, "시작": f"{y}-01-01", "지점": cols, "칸": {k: [[cell(v) for v in row] for row in t.reindex(columns=cols).to_numpy()] for k, t in out.items()}}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        path.write_text(json.dumps({"판": AIR, "시작": f"{y}-01-01", "지점": cols, "위도": [lat.get(c, 36.5) for c in cols], "칸": {k: [[cell(v) for v in row] for row in t.reindex(columns=cols).to_numpy()] for k, t in out.items()}}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 def write_years(spots, folder):
