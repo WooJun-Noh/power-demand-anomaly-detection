@@ -145,6 +145,25 @@ class CollectTest(unittest.TestCase):
         get = lambda url, p: json.dumps({"response": {"header": {"resultCode": "00"}, "body": {"totalCount": 3, "items": {"item": rows[(p["pageNo"] - 1) * 2:p["pageNo"] * 2]}}}})  # noqa: E731
         self.assertEqual(openapi.kosis("k", 1, 9, get), {"전국": {"0": 0, "1": 1000, "2": 2000}})
 
+    def test_long_births_leave_the_screen_table_short(self):
+        """예측이 배울 달마다 값은 처음부터 모두 담고, 화면이 읽는 표에는 최근 세 해만 둔다."""
+        months = [f"{y}{m:02d}" for y in range(2015, 2026) for m in range(1, 13)]
+        sides = ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"]
+
+        def get(url, ask):
+            n, many = ask["STAT_JIPYO_ID"], ask["SRV_RN"]
+            monthly = {i for pair in openapi.MONTHLY.values() for i in pair}
+            whole = {p[0] for p in openapi.MONTHLY.values()} | set(openapi.YEARLY.values())
+            when = (months if n in monthly else [str(y) for y in range(2000, 2026)])[-many:]
+            items = [{"itmNm": s, "prdDe": w, "val": "0.8" if n == 13 else "100"} for s in (["전국"] if n in whole else sides) for w in when]
+            return json.dumps({"response": {"header": {"resultCode": "00"}, "body": {"totalCount": len(items), "items": {"item": items}}}})
+
+        long = {}
+        out = openapi.people("열쇠", get, long)
+        self.assertEqual({k: len(v["서울"]) for k, v in long.items()}, {"출생아": 132, "혼인": 132})
+        self.assertEqual(out, openapi.people("열쇠", get))
+        self.assertEqual(sorted(out["달"]["출생아"]["전국"])[0], "202301")
+
     def test_college_goes_on_after_the_daily_limit(self):
         left = [4]
         school = "".join(f"<item><schlId>{n}</schlId><schlKrnNm>가{n}대학교</schlKrnNm><schlDivCd>02</schlDivCd><schlDivNm>대학</schlDivNm><znNm>인천</znNm><estbDivNm>사립</estbDivNm><clgcpDivNm>본교</clgcpDivNm><schlKndNm>대학교</schlKndNm></item>" for n in range(3))

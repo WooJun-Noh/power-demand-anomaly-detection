@@ -36,6 +36,7 @@ YEARLY = {"합계출산율": 13, "출생아": 161, "혼인": 135, "이혼": 152,
 YEARLY_SIDE = {"합계출산율": 160, "출생아": 162, "혼인": 2311, "초혼 남": 139, "초혼 여": 141}
 MONTHLY = {"출생아": (1364, 1366), "혼인": (1374, 1376), "이혼": (1378, 1380), "사망": (1368, 1372)}  # 전국, 시도
 MONTHS = 36
+LONG = ("출생아", "혼인")  # 예측이 배우는 데 쓰려고 처음 값부터 모두 받는 것(part6_ahead). 화면에는 최근 MONTHS달만 낸다
 # 「전년동월대비 증감률」 지표(1375 등)는 건수와 똑같은 값이 와서 쓰지 않는다. 늘고 준 것은 건수로 계산한다
 
 
@@ -55,14 +56,19 @@ def kosis(key, number, many, get=http_get):
             return out
 
 
-def people(key, get=http_get):
+def people(key, get=http_get, long=None):
+    """long에 dict를 주면 LONG의 달마다 값을 처음부터 모두 거기에 담는다."""
     one = lambda n, many: kosis(key, n, many, get)  # noqa: E731
     out = {"해": {k: {"전국": one(n, 100)["전국"]} for k, n in YEARLY.items()}, "달": {}}
     for k, n in YEARLY_SIDE.items():
         out["해"][k] |= {s: v for s, v in one(n, 100).items() if s != "전국"}
     for k, (whole, side) in MONTHLY.items():
-        got = {"전국": one(whole, MONTHS)["전국"]} | {s: v for s, v in one(side, MONTHS).items() if s != "전국"}
+        many = 1000 if long is not None and k in LONG else MONTHS
+        got = {"전국": one(whole, many)["전국"]} | {s: v for s, v in one(side, many).items() if s != "전국"}
         last = max(got["전국"])
+        if many > MONTHS:
+            long[k] = got
+            got = {s: dict(sorted(v.items())[-MONTHS:]) for s, v in got.items()}
         out["달"][k] = {s: v for s, v in got.items() if last in v}  # 합쳐져 없어진 시도는 뺀다
     if not 0.4 < list(out["해"]["합계출산율"]["전국"].values())[-1] < 2 or len(out["달"]["출생아"]) < 16:
         raise ValueError("출산율이나 시도 수가 이상함")
@@ -231,6 +237,7 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--old", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--long", type=Path, help="출생과 혼인의 처음부터의 달마다 값을 낼 파일")
     p.add_argument("--minutes", type=float, default=40, help="대학 자료를 받는 데 쓸 시간")
     a = p.parse_args(argv)
     key = service_key()
@@ -248,7 +255,11 @@ def main(argv=None):
             failed = 1
             print(scrub(f"::warning::{name}: {type(e).__name__} {e}"[:400], key), flush=True)
 
-    step("인구동향", lambda: people(key))
+    long = {}
+    step("인구동향", lambda: people(key, long=long if a.long else None))
+    if set(LONG) <= set(long):
+        a.long.write_text(json.dumps(long, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print({k: (min(v["전국"]), max(v["전국"]), len(v)) for k, v in long.items()})
     step("응급실", lambda: hospitals(key))
 
     def school():
