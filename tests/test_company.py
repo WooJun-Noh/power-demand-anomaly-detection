@@ -1,8 +1,10 @@
 """회사의 배당과 실적. 값은 지어냈다."""
 
+import io
 import json
 import tempfile
 import unittest
+import zipfile
 from datetime import date
 from unittest import mock
 
@@ -87,6 +89,35 @@ class BuildTest(unittest.TestCase):
         row = lambda fs, sj, name, v, cur="KRW": {"corp_code": "1", "fs_div": fs, "sj_div": sj, "account_nm": name, "thstrm_amount": v, "frmtrm_amount": "", "currency": cur}  # noqa: E731
         got = dart.account([row("OFS", "IS", "매출액", "100,000,000"), row("CFS", "IS", "매출액", "300,000,000"), row("CFS", "IS", "영업이익(손실)", "-50,000,000"), row("CFS", "BS", "자본총계", "1,000,000,000"), row("CFS", "BS", "부채총계", "9", "USD")], ("thstrm_amount", "frmtrm_amount"))["1"]
         self.assertEqual((got["매출액"], got["영업이익"], got["자본총계"], got["부채총계"]), ([3, None], [-.5, None], 10, None))
+
+    def test_build_asks_only_what_is_missing(self):
+        """두 번째부터는 이미 받은 보고서를 다시 받지 않는다. 해가 바뀌어도 새 사업보고서가 나올 때까지는 앞의 것을 그대로 둔다."""
+        names = {f"회사{i}": f"{i:06d}" for i in range(2100)}
+        page = io.BytesIO()
+        with zipfile.ZipFile(page, "w") as z:
+            z.writestr("CORPCODE.xml", "<result>" + "".join(f"<list><corp_code>{c}</corp_code><stock_code>{c}</stock_code></list>" for c in names.values()) + "</result>")
+        asked = []
+
+        def get(path, key, **ask):
+            asked.append((path, ask.get("bsns_year"), ask.get("reprt_code"), len(ask.get("corp_code", "").split(","))))
+            if path == "corpCode.xml":
+                return page.getvalue()
+            if path == "alotMatter.json":
+                return json.dumps({"status": "000", "list": [{"se": "주당 현금배당금(원)", "stock_knd": "보통주", "thstrm": "100", "frmtrm": "90", "lwfr": "80", "stlm_dt": "2025-12-31"}, {"se": "현금배당금총액(백만원)", "thstrm": "100", "frmtrm": "90", "lwfr": "80", "stlm_dt": "2025-12-31"}]})
+            if (ask["bsns_year"], ask["reprt_code"]) not in ((2025, "11011"), (2026, "11012")):
+                return json.dumps({"status": "013"})
+            return json.dumps({"status": "000", "list": [{"corp_code": c, "fs_div": "CFS", "sj_div": "IS", "account_nm": "매출액", "thstrm_amount": "300,000,000", "thstrm_add_amount": "200,000,000", "currency": "KRW"} for c in ask["corp_code"].split(",")]})
+        stocks = {"날": "2026-08-20", "종목": dict.fromkeys(names)}
+        first, _ = dart.build("k", stocks, names, {}, date(2026, 8, 20), get, rest=0)
+        self.assertEqual((first["해"], first["올해"], first["회사"]["회사7"][2][1][0], first["회사"]["회사7"][3][:2]), (2025, 2026, 3, ["반기", [2, None]]))
+        self.assertEqual(first["회사"]["회사7"][1][:3], [2025, 12, [100, 90, 80]])
+        asked.clear()
+        again, _ = dart.build("k", stocks, names, first, date(2026, 8, 24), get, rest=0)
+        self.assertEqual(again["회사"], first["회사"])
+        self.assertEqual({a[2] for a in asked if a[0] == "fnlttMultiAcnt.json"}, {"11014"})  # 더 새 보고서가 나왔는지만 묻는다
+        self.assertFalse([a for a in asked if a[0] == "alotMatter.json"])
+        january, _ = dart.build("k", stocks, names, first, date(2027, 1, 5), get, rest=0)
+        self.assertEqual((january["해"], january["올해"], january["회사"]), (2025, 2026, first["회사"]))
 
     def test_no_key_is_skipped(self):
         with mock.patch.dict("os.environ", {"DART_KEY": ""}), tempfile.TemporaryDirectory() as d:

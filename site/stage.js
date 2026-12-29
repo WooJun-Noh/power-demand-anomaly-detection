@@ -505,7 +505,7 @@ function firms(where) {
     const rows = [...c.이익].sort((a, b) => b[1] - a[1]).map(r => ({ n: r[0], v: r[1], t: `${n0(r[1], 1)}조`, c: r[1] < 0 ? "#5a9bff" : "#14a88c", all: r })), up = rows.filter(r => r.all[1] > r.all[2]).length;
     return bars({
       ...s, rows, tip1: r => [[`${n0(r.all[1], 1)}조 원`, `${c.올해}년 ${r.all[3]}`], [`${n0(r.all[2], 1)}조 원`, "한 해 전 같은 때"]],
-      title: "큰 회사들은 올해 얼마나 벌었을까", say: () => `${rows[0].n}의 영업이익이 ${n0(rows[0].v, 1)}조 원으로 가장 많습니다. ${rows.length}곳 가운데 ${up}곳이 한 해 전 같은 때보다 더 벌었습니다.`,
+      title: `큰 회사들은 ${c.올해}년에 얼마나 벌었을까`, say: () => `${rows[0].n}의 영업이익이 ${n0(rows[0].v, 1)}조 원으로 가장 많습니다. ${rows.length}곳 가운데 ${up}곳이 한 해 전 같은 때보다 더 벌었습니다.`,
       legend: chip("#14a88c", `${c.올해}년 ${rows[0].all[3]} 영업이익`) + (rows.some(r => r.v < 0) ? chip("#5a9bff", "손실") : ""), note: `시가총액이 큰 회사들입니다. 자회사까지 더한 값입니다. ${last}`,
     });
   }

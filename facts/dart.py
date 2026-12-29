@@ -3,11 +3,12 @@
     python -m facts.dart --stocks stocks.json --codes codes.json --old old.json --out dart.json
 
 자료: 금융감독원 전자공시시스템 OPEN DART의 사업보고서와 분기 · 반기보고서. 인증키(DART_KEY)가 있어야 한다.
-배당은 회사마다 한 번씩 불러야 하므로(상장 2,800곳쯤), 이번 해 것을 이미 받은 회사는 다시 부르지 않는다. 실적은 100곳씩 묶어 부르고 늘 새로 받는다.
+배당은 회사마다 한 번씩 불러야 하고(상장 2,800곳쯤) 실적은 100곳씩 묶어 부른다. 어느 쪽이든 이미 받은 보고서는 다시 받지 않는다. 처음부터 새로 받으려면 data 브랜치의 ask/dart.json을 지우고 돌린다.
 주가 자료(stocks.py)에는 종목 코드가 없다. 포털에서 그날의 코드를 받아 이름과 잇고, 포털에 안 닿으면 지난번에 받은 것(--codes)을 쓴다.
 """
 
 import argparse
+import gzip
 import io
 import json
 import os
@@ -43,8 +44,9 @@ def http_get(path, key, tries=4, **ask):
     full, last = API + path + "?" + urllib.parse.urlencode({"crtfc_key": key} | ask), ""
     for i in range(tries):
         try:
-            with urllib.request.urlopen(full, timeout=30) as r:
-                return r.read()
+            with urllib.request.urlopen(urllib.request.Request(full, headers={"Accept-Encoding": "gzip"}), timeout=60) as r:  # 나라 밖에서는 1초에 100KB쯤이라 줄여 받는다
+                body = r.read()
+                return gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip" else body
         except (urllib.error.URLError, OSError) as e:
             last = f"{type(e).__name__} {e}".replace(key, "***")
         time.sleep(2 * 2 ** i)
@@ -122,7 +124,7 @@ def account(items, fields):
     return out
 
 
-def many(key, codes, year, report, get=http_get, workers=6):
+def many(key, codes, year, report, get=http_get, workers=8):
     begin, some = time.monotonic(), [codes[i:i + 100] for i in range(0, len(codes), 100)]
     with ThreadPoolExecutor(workers) as ex:
         got = list(ex.map(lambda c: rows("fnlttMultiAcnt.json", key, get, corp_code=",".join(c), bsns_year=year, reprt_code=report), some))
@@ -149,24 +151,29 @@ def build(key, stocks, codes, old, today, get=http_get, workers=6, rest=.1, minu
         raise RuntimeError(f"이름을 이은 회사가 적음: {len(named)}")
     ids = sorted(set(named.values()))
     print(f"이름을 이은 회사 {len(named)}곳", flush=True)
-    year = today.year - 1  # 사업보고서는 이듬해 3월 말까지 낸다
-    annual = account(many(key, ids, year, YEAR, get), ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount"))
-    if len(annual) < .6 * len(ids):
-        before = account(many(key, ids, year - 1, YEAR, get), ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount"))
-        annual = {c: v | {"해": year} for c, v in annual.items()} | {c: v | {"해": year - 1} for c, v in before.items() if c not in annual}
-    part = {}
-    for report, name, _ in PARTS:
-        for c, v in account(many(key, ids, today.year, report, get), ("thstrm_add_amount", "frmtrm_add_amount") if report != "11013" else ("thstrm_amount", "frmtrm_amount")).items():
-            part.setdefault(c, (name, v))
-    had = {v[0]: v[1] for v in (old.get("회사") or {}).values()} if old else {}
-    pay, until, stop = {c: h for c, h in had.items() if h}, time.monotonic() + minutes * 60, []
+    this = today.year if today.month >= 4 else today.year - 1  # 사업보고서는 이듬해 3월 말까지 낸다. 그 전에는 앞선 해의 3분기까지가 가장 새 것이다
+    year = this - 1
+    was = {v[0]: v for v in (old.get("회사") or {}).values()} if old else {}
+    cell = lambda v: dict(zip(("매출액", "영업이익", "당기순이익", "자본총계", "부채총계"), v[1:]))  # noqa: E731
+    annual = {c: cell(v[2]) | {"해": year} for c in ids if (v := was.get(c)) and v[2] and v[2][0] == year}
+    if need := [c for c in ids if c not in annual]:
+        annual |= {c: v | {"해": year} for c, v in account(many(key, need, year, YEAR, get), ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount")).items()}
+    annual = {c: cell(v[2]) | {"해": v[2][0]} for c, v in was.items() if v[2]} | annual  # 아직 내지 않은 회사는 앞의 해 것
+    part, order = {}, [name for _, name, _ in PARTS]
+    for k, (report, name, _) in enumerate(PARTS):
+        have = {c: v[3] for c in ids if (v := was.get(c)) and v[3] and old.get("올해") == this}
+        part |= {c: (v[0], cell(v)) for c, v in have.items() if c not in part and order.index(v[0]) == k}
+        if need := [c for c in ids if c not in part]:
+            fields = ("thstrm_add_amount", "frmtrm_add_amount") if report != "11013" else ("thstrm_amount", "frmtrm_amount")
+            part |= {c: (name, v) for c, v in account(many(key, need, this, report, get), fields).items()}
+    pay, until, stop = {c: v[1] for c, v in was.items() if v[1]}, time.monotonic() + minutes * 60, []
 
     def one(c):
         if stop or time.monotonic() > until or (pay.get(c) or [0])[0] >= annual.get(c, {}).get("해", year):
             return
         try:
             time.sleep(rest)
-            for y in dict.fromkeys((annual.get(c, {}).get("해", year), year - 1)):
+            for y in dict.fromkeys((annual.get(c, {}).get("해", year), year - 1)) if pay.get(c) is None else (year,):
                 if d := dividend(rows("alotMatter.json", key, get, corp_code=c, bsns_year=y, reprt_code=YEAR)):
                     pay[c] = [y, *d]
                     return
@@ -186,7 +193,7 @@ def build(key, stocks, codes, old, today, get=http_get, workers=6, rest=.1, minu
         out[n] = [c, pay.get(c),
                   [a.get("해", year), a["매출액"], a["영업이익"], a["당기순이익"], a["자본총계"], a["부채총계"]] if a else None,
                   [p[0], p[1]["매출액"], p[1]["영업이익"], p[1]["당기순이익"], p[1]["자본총계"], p[1]["부채총계"]] if p else None]
-    return {"만든 때": now_kst().isoformat(timespec="minutes"), "출처": SOURCE, "해": year, "올해": today.year, "회사": out}, stop
+    return {"만든 때": now_kst().isoformat(timespec="minutes"), "출처": SOURCE, "해": year, "올해": this, "회사": out}, stop
 
 
 def check(out):
