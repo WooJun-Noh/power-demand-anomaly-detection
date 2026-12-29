@@ -84,7 +84,7 @@ def reply(question, data, today):
     q = re.sub(STAR, "하늘 맑아", q) if star else q
     if data.live is None or not re.search(ASK, q) or re.search(OTHER, q):
         return None
-    if re.search(PAST_YEAR, q):
+    if re.search(rf"{PAST_YEAR}|{old_air.MONTH}", q):
         return years(q, data, today)
     d = data.live.get(SHEET)
     if not d or not d.get("날"):
