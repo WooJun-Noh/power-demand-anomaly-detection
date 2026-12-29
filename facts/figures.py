@@ -9,6 +9,7 @@
 import argparse
 import json
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,14 +33,16 @@ WANT = {
     "유치원생": ("명", 961, 962, 1), "초등학생": ("명", 967, 968, 1), "중학생": ("명", 973, 974, 1), "고등학생": ("명", 979, 980, 1), "초등학교": ("곳", 965, 966, 1),
     "흡연율": ("%", 832, None, 1), "남자 흡연율": ("%", 833, None, 1), "여자 흡연율": ("%", 834, None, 1), "음주율": ("%", 841, None, 1), "비만율": ("%", 751, None, 1), "고혈압": ("%", 754, None, 1), "당뇨병": ("%", 757, None, 1), "암 환자": ("명", 775, 776, 1),
     "교통사고 사망자": ("명", 2322, 944, 1), "교통사고": ("건", 2320, 945, 1),
-    "외국인": ("명", 2347, 2301, 1), "기초생활수급자": ("명", 853, 854, 1), "자동차": ("대", 2273, 889, 1), "쌀 소비량": ("kg", 505, None, 1),
+    "외국인": ("명", 2347, 2301, 1), "기초생활수급자": ("명", 853, 854, 1), "자동차": ("대", 2273, None, 1), "쌀 소비량": ("kg", 505, None, 1),
     "1인당 전력소비": ("kWh", 649, None, 1), "전력판매": ("GWh", 650, None, 1), "주택용 전력": ("GWh", 651, None, 1), "산업용 전력": ("GWh", 653, None, 1), "상업용 전력": ("GWh", 656, None, 1),
     "교육용 전력": ("GWh", 652, None, 1), "농사용 전력": ("GWh", 654, None, 1), "가로등 전력": ("GWh", 657, None, 1), "심야 전력": ("GWh", 655, None, 1),
 }
+QUARTER = ("가구 소득", "가구 소비", "경제성장률")  # 때의 뒤 두 자리가 달이 아니라 분기인 것
 KEEP, SIDE_KEEP = 264, 37  # 달마다의 값은 전국 스물두 해, 시도 세 해까지
 
 
-def one(key, unit, whole, side, times, get=None):
+def one(key, name, get=None):
+    unit, whole, side, times = WANT[name]
     more = {"get": get} if get else {}
     fix = lambda v: round(v * times, 4) if times != 1 else v  # noqa: E731
     tidy = lambda s, n: {t: int(x) if (x := fix(v)) == int(x) else x for t, v in sorted(s.items())[-n:]}  # noqa: E731
@@ -49,6 +52,7 @@ def one(key, unit, whole, side, times, get=None):
         at = kosis(key, side, SIDE_KEEP, **more)
         last = max(t for s in at.values() for t in s)
         out["시도"] = {k: tidy(s, SIDE_KEEP) for k, s in at.items() if k not in ("전국", "계", "합계", "총계") and last in s}
+    out["때"] = "분기" if name in QUARTER else "년" if len(max(out["전국"])) == 4 else "월"
     return out
 
 
@@ -65,12 +69,15 @@ def main(argv=None):
     out, bad = dict(old.get("지표", {})), []
 
     def step(name):
-        try:
-            return name, one(key, *WANT[name])
-        except Exception as e:  # noqa: BLE001 — 하나가 실패해도 나머지는 낸다
-            bad.append(name)
-            print(scrub(f"::warning::{name}: {type(e).__name__} {e}"[:300], key), flush=True)
-            return name, None
+        for again in range(3):  # 이 서버는 가끔 대답 없이 연결을 끊는다
+            try:
+                return name, one(key, name)
+            except Exception as e:  # noqa: BLE001 — 하나가 실패해도 나머지는 낸다
+                why = scrub(f"::warning::{name}: {type(e).__name__} {e}"[:300], key)
+                time.sleep(3 * again + 2)
+        bad.append(name)
+        print(why, flush=True)
+        return name, None
 
     with ThreadPoolExecutor(4) as ex:
         out |= {k: v for k, v in ex.map(step, WANT) if v}

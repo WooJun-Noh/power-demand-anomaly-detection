@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import store
-from .ask import births, college, data as ask_data, facts, homes_ahead, oil, past, solar_ahead, sun
+from .ask import births, college, data as ask_data, facts, figures, homes_ahead, oil, past, solar_ahead, sun
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -214,6 +214,44 @@ def sunrise(today):
     return out
 
 
+def nation(d):
+    """실업률 · 물가 · 월급 · 살림 · 1인 가구 · 미분양 · 용도별 전기 · 교통사고. 값은 질문의 답(ask/figures.py)과 같은 표에서 온다. 없는 것은 None."""
+    def one(key, keep=120):
+        x = d.get(key)
+        if not x:
+            return None
+        s, side = x["전국"], x.get("시도", {})
+        t = max(s)
+        old = figures.back(t, 1)
+        return {"때": figures.when(t, x["때"]), "값": s[t], "작년": s.get(old), "흐름": [s[k] for k in sorted(s)[-keep:]], "첫": figures.when(sorted(s)[-keep:][0], x["때"]),
+                "시도": sorted(([k, v[max(v)]] for k, v in side.items()), key=lambda r: -r[1])}
+
+    def price():
+        s, near = d["소비자물가"]["전국"], d["생활물가"]["전국"]
+        rise = lambda s, t, n=1: round((s[t] / s[figures.back(t, n)] - 1) * 100, 1)  # noqa: E731
+        t = max(s)
+        months = sorted(k for k in s if figures.back(k, 1) in s)[-120:]
+        return {"때": figures.when(t, "월"), "값": rise(s, t), "다섯 해": rise(s, t, 5), "열 해": rise(s, t, 10), "생활": rise(near, t), "흐름": [rise(s, k) for k in months], "첫": figures.when(months[0], "월"),
+                "달": [[figures.when(k, "월"), rise(s, k), rise(near, k)] for k in months[-1:-14:-1]]}
+
+    def pay():
+        a, b, c = (d[k]["전국"] for k in ("월급", "정규직 월급", "비정규직 월급"))
+        s = figures.same_month(a)
+        return one("월급") | {"흐름": list(s.values()), "첫": figures.when(min(s), "월"), "정규직": b[max(a)], "비정규직": c[max(a)], "표": [[figures.when(t, "월"), a[t], b.get(t), c.get(t)] for t in sorted(s, reverse=True)[:12]]}
+
+    def use():
+        whole, y = d["전력판매"]["전국"], max(d["전력판매"]["전국"])
+        return {"해": int(y), "전체": whole[y], "값": sorted(([n, d[k]["전국"][y], round(d[k]["전국"][y] / whole[y] * 100, 1)] for n, k in figures.FAMILY[-1][1].items() if k in d), key=lambda r: -r[1])}
+
+    def safe(f):
+        try:
+            return f()
+        except (KeyError, ValueError, TypeError):
+            return None
+    return {"물가": safe(price), "실업률": one("실업률"), "청년": one("청년 실업률"), "월급": safe(pay), "소득": one("가구 소득"), "소비": one("가구 소비"), "혼자": one("1인가구 비율"), "혼자 수": one("1인가구"),
+            "미분양": one("미분양"), "용도": safe(use), "사고": one("교통사고 사망자"), "사고 수": one("교통사고")}
+
+
 def build(root, now):
     """{이름: 값}. 파일이 없거나 하나가 깨져도 나머지는 낸다. 없는 것은 None이고, 화면은 그 카드를 빼고 보인다."""
     def read(name):
@@ -236,7 +274,7 @@ def build(root, now):
             "전기차": safe("전기차", cars, town, sheet.get("전기차")), "기록": safe("기록", record, root), "태양광": safe("태양광", lambda s: solar(s, now.date()), read(solar_ahead.SHEET)),
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
-            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
+            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),
                    "응급실": safe("응급실", lambda t, o, _: rooms_er(t, sheet, o), town, opened.get("응급실"), sheet.get("동")),

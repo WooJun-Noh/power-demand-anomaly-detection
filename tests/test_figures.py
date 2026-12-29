@@ -1,0 +1,88 @@
+"""나라의 통계(KOSIS 지표): 받는 것과 답하는 것."""
+
+import json
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+from analyst import cards, stage
+from analyst.ask import figures
+from facts import figures as fetch
+
+TODAY = date(2026, 12, 29)
+SIDES = ("서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주")
+
+
+def months(first, last):
+    return [f"{y}{m:02d}" for y in range(first, last + 1) for m in range(1, 13) if (y, m) <= (2026, 11)]
+
+
+def sheet():
+    """값을 알아보기 쉽게 지어낸 표."""
+    T, Y = months(2014, 2026), [str(y) for y in range(2016, 2026)]
+    row = lambda unit, kind, whole, side=None: {"단위": unit, "전국": whole, "때": kind} | ({"시도": side} if side else {})  # noqa: E731
+    jobs = dict.fromkeys(T, 3.0) | {"202511": 2.2, "202611": 2.0}
+    price = {t: 100 + 2 * (int(t[:4]) - 2014) for t in T}
+    d = {"실업률": row("%", "월", jobs, {k: {"202611": 2.7 if k in ("서울", "경북") else 1 + n / 20} for n, k in enumerate(SIDES)}), "청년 실업률": row("%", "월", dict.fromkeys(T, 5.0)),
+         "소비자물가": row("지수", "월", price), "생활물가": row("지수", "월", price), "교통사고 사망자": row("명", "년", dict(zip(Y, (4292, 4185, 3781, 3349, 3081, 2916, 2735, 2551, 2521, 2549))), {k: {"2025": 100 + n} for n, k in enumerate(SIDES)}),
+         "1인가구 비율": row("%", "년", dict(zip(Y, range(27, 37))), {k: {"2024": 30, "2025": 30 + n} for n, k in enumerate(SIDES)}), "1인가구": row("가구", "년", dict.fromkeys(Y, 8_000_000), {k: {"2025": 100_000 + n} for n, k in enumerate(SIDES)}),
+         "전력판매": row("GWh", "년", {"2024": 100, "2025": 100}), "산업용 전력": row("GWh", "년", {"2024": 50, "2025": 51}), "상업용 전력": row("GWh", "년", {"2024": 26, "2025": 25}), "주택용 전력": row("GWh", "년", {"2024": 24, "2025": 24})}
+    for n, k in enumerate(("월급", "정규직 월급", "비정규직 월급")):
+        d[k] = row("만원", "월", {f"{y}08": [300, 400, 200][n] + y - 2020 for y in range(2014, 2027)})
+    return {"본 날": "2026-12-29", "지표": d}
+
+
+class FiguresTest(unittest.TestCase):
+    def ask(self, q):
+        return figures.reply(q, SimpleNamespace(live={figures.SHEET: sheet()}, town=None), TODAY)
+
+    def test_first_sentence_is_the_answer(self):
+        for q, said in (("요즘 실업률 얼마야?", "2026년 11월 실업률은 2.0%입니다. 1년 전(2.2%)보다 0.2%p 내렸습니다"), ("물가 작년보다 얼마나 올랐어?", "소비자물가는 1년 전보다 1.6% 올랐습니다"), ("월급 평균 얼마야?", "2026년 8월 월급 평균은 306만 원입니다"),
+                        ("교통사고 사망자가 줄었어?", "2025년 교통사고 사망자는 2,549명으로, 2024년(2,521명)보다 1.1% 늘었습니다"), ("실업률이 가장 높은 시도는?", "가장 높은 시도는 서울, 경북 2곳(2.7%)입니다"),
+                        ("전기를 어디에 가장 많이 써?", "산업용으로 전체의 51.0%")):
+            got = self.ask(q)
+            self.assertTrue(got["됨"], q)
+            self.assertIn(said, got["답"], q)
+            self.assertIn("KOSIS", json.dumps(got, ensure_ascii=False), q)
+
+    def test_says_when_it_answers_wider(self):
+        self.assertTrue(self.ask("혼자 사는 사람이 가장 많은 동은?")["답"].startswith("시와 군, 구까지 나눈 값은 없어 시도로 답합니다"))
+        self.assertIn("앞날은 예상하지 않아", self.ask("내년에 실업률 오를까?")["답"])
+        self.assertFalse(self.ask("1990년 실업률 얼마였어?")["됨"])
+        for q in ("집값 얼마야?", "전기 요금 얼마야?", "삼성전자 주가 올랐어?"):  # 다른 자료가 답할 것
+            self.assertIsNone(self.ask(q), q)
+
+    def test_waits_for_the_file(self):
+        self.assertIsNone(figures.reply("실업률 얼마야?", SimpleNamespace(live=None, town=None), TODAY))
+        self.assertFalse(figures.reply("실업률 얼마야?", SimpleNamespace(live={}, town=None), TODAY)["됨"])
+
+    def test_every_topic_is_fetched(self):
+        self.assertLessEqual({k for _, k in figures.TOPICS}, set(fetch.WANT))
+        self.assertLessEqual({k for _, k in figures.TOPICS}, set(figures.ABOUT))
+
+    def test_one_keeps_only_whole_country_and_sides(self):
+        """「천명」은 명으로 바꾸고, 시도의 합계 줄은 버린다."""
+        rows = {248: {"전국": {"202610": 28000, "202611": 28500}}, 249: {"계": {"202611": 28500}, "서울": {"202611": 5000.5}, "없어진 곳": {"202001": 1}}}
+        real, fetch.kosis = fetch.kosis, lambda key, number, many: rows[number]
+        try:
+            got = fetch.one("열쇠", "취업자")
+        finally:
+            fetch.kosis = real
+        self.assertEqual(got, {"단위": "명", "전국": {"202610": 28_000_000, "202611": 28_500_000}, "시도": {"서울": {"202611": 5_000_500}}, "때": "월"})
+
+    def test_cards_and_picture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ask").mkdir()
+            (Path(tmp) / figures.SHEET).write_text(json.dumps(sheet()), encoding="utf-8")
+            got = cards.build(Path(tmp), datetime(2026, 12, 29, 17))["통계"]
+        self.assertEqual((got["물가"]["값"], got["실업률"]["값"], got["실업률"]["작년"], got["월급"]["정규직"], got["사고"]["작년"]), (1.6, 2.0, 2.2, 406, 2521))
+        self.assertEqual(got["용도"]["값"][0], ["산업용", 51, 51.0])
+        self.assertIsNone(got["미분양"])  # 못 받은 것은 비워 둔다
+        json.dumps(got, allow_nan=False)
+        self.assertEqual({k: [len(v) == len(p["때"]) for _, v in p["값"]] for k, p in stage.nation(sheet()["지표"]).items()}, {"물가": [True, True], "실업률": [True, True], "월급": [True, True]})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,7 +15,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from analyst.ask import air, data as data_mod, facts, live, ready, sky, spare, web  # noqa: E402
+from analyst.ask import air, data as data_mod, facts, figures, live, ready, sky, spare, web  # noqa: E402
 from analyst.ask.money import ro  # noqa: E402
 from analyst.ask.town import Town  # noqa: E402
 from part4_forecast import spots_sky  # noqa: E402
@@ -74,7 +74,7 @@ class PageTest(unittest.TestCase):
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
         for q in ready.ASKED:  # 지금 값을 묻는 것은 test_live에서 본다
-            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|경유|결혼", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts에서 본다
+            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|경유|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures에서 본다
 
     @unittest.skipUnless(shutil.which("node"), "node 없음")
     def test_answer_knows_its_tab(self):
@@ -87,6 +87,7 @@ class PageTest(unittest.TestCase):
                 ("직접 만든 모델, 국가데이터처 인구동향조사(KOSIS)", "", "동네/출생"), ("국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가(상권)정보", "", "동네/병원과 안전"), ("소상공인시장진흥공단 상가(상권)정보", "", "동네/가게와 일자리"),
                 (facts.CAR_CREDIT + ", 한국환경공단 전기자동차 충전소 정보", "", "전기/전기차"), (facts.AIR_CREDIT, "", "날씨/미세먼지"), (air.CREDIT, "", "날씨/미세먼지"), (air.AHEAD_CREDIT, "", "날씨/미세먼지"),
                 (spare.GATE_BY, "", "지금/공항"), (spare.PARK_BY, "수원에는 빈자리가 있습니다.", "지금/차와 자전거"), (spare.PARK_BY, "인천공항 주차장에는 빈자리가 있습니다.", "지금/공항"), (spare.HALL_BY, "", "지금/도서관과 민원실"), (live.SEOUL, "", "지금/붐비는 곳"),
+                *[(figures.CREDIT + k, "", v) for k, v in (("일과 물가", "경제/일과 물가"), ("집", "집값/매매"), ("사람", "동네/인구"), ("건강과 안전", "동네/병원과 안전"), ("전기", "전기/사용량"))],
                 ("금융위원회 지수시세정보(한국거래소), 공공데이터포털", "", "경제/주가지수"), (sky.CREDIT[4:], "", "날씨/예보"), ("", "", "")]
         out = subprocess.run(["node", "-e", f"{code};console.log(JSON.stringify({json.dumps([r[:2] for r in rows])}.map(([s, t]) => field({{'됨': true, '출처': s, '한줄': t}}))))"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
         self.assertEqual(json.loads(out), [r[2] for r in rows])
