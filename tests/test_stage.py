@@ -54,6 +54,14 @@ class StageTest(unittest.TestCase):
         scenes = re.findall(r"(\S+): \w+", re.search(r"const SCENES = \{(.*?)\};", js)[1])
         self.assertEqual(sorted(scenes), sorted(tabs))
 
+    def test_pictures_leave_time_to_read(self):
+        """장면이 너무 빨리 넘어간다는 말을 들었다(2026-12-29). 보통 속도에서는 한 장면을 3초 이상 보인다."""
+        js = (ROOT / "site" / "stage.js").read_text(encoding="utf-8")
+        paces = [json.loads(p) for p in re.findall(r"pace: (\[[\d., ]+\])", js)]
+        self.assertEqual(len(paces), 3)
+        for slow, usual, fast in paces:
+            self.assertTrue(slow > usual > fast and usual >= 3)
+
 
 if __name__ == "__main__":
     unittest.main()

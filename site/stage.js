@@ -5,7 +5,7 @@
 const Stage = (() => {
 const RAW = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/";
 const el = document.getElementById("stage"), $$ = s => el.querySelector(s);
-const cv = $$("canvas"), ctx = cv.getContext("2d"), plot = $$(".s-plot"), tip = $$(".tip"), play = $$(".s-play"), bar = $$("input"), swap = $$(".s-swap");
+const cv = $$("canvas"), ctx = cv.getContext("2d"), plot = $$(".s-plot"), tip = $$(".tip"), play = $$(".s-play"), prev = $$(".s-prev"), next = $$(".s-next"), speed = $$(".s-speed"), bar = $$("input"), swap = $$(".s-swap");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const n0 = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pm = (v, d = 1) => `${v > 0 ? "+" : ""}${n0(v, d)}`;
@@ -126,7 +126,7 @@ const town = name => D.시군구.indexOf(name);
 const bandLegend = (lut, ends, more = "") => `<span class="band"><i style="background:linear-gradient(90deg,${lut.filter((_, i) => i % 7 === 0).join()})"></i><em>${ends[0]}</em><em>${ends[1]}</em></span>${more}`;
 const flat = () => 1, some = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };  // 볼 때마다 같은 흩어진 값
 
-/* ── 장면들. frames: 시각의 수, dwell: 한 시각에 머무는 ms, rest: 다 돈 뒤 서 있을 자리, loop: 되풀이 ── */
+/* ── 장면들. frames: 시각의 수, pace: 한 장면이 넘어가기까지의 초(느리게, 보통, 빠르게), rest: 다 돈 뒤 서 있을 자리, loop: 되풀이 ── */
 const SHIFT = { 서울: [22, -14], 인천: [-24, 6], 울산: [14, -10], 부산: [6, 12] };  // 가까운 도시끼리 겹치지 않게
 const CITY = { 서울: "서울 중구", 인천: "인천 남동구", 대전: "대전 서구", 대구: "대구 중구", 광주: "전남광주 서구", 울산: "울산 남구", 부산: "부산 연제구", 제주: "제주 제주시" };
 
@@ -145,7 +145,7 @@ function weather() {
   const drops = Array.from({ length: Math.min(1500, v.cells.length) }, (_, i) => ({ c: v.cells[Math.floor(some(i + .9) * v.cells.length)], cut: 25 + some(i) * 75, off: some(i + .3), dx: some(i + .6) * 10 - 5 }));
   const cities = Object.entries(CITY).map(([n, k]) => [town(k), n, w.지점.findIndex(p => p[0] === n)]), name = i => w.지점[i][0];
   return {
-    title: "앞으로 며칠, 아침과 낮의 기온", frames: S.length, dwell: 2600, move: 900, loop: true, start: first,
+    title: "앞으로 며칠, 아침과 낮의 기온", frames: S.length, pace: [10, 6, 3.5], loop: true, start: first,
     when: f => `${dayOf(S[f][0])} ${S[f][1]}`,
     say: f => {
       const [, when, t, p] = S[f], i = t.indexOf(when === "아침" ? Math.min(...t) : Math.max(...t)), wet = p.filter(x => x >= 50).length;
@@ -190,7 +190,7 @@ function homes(where) {
   const short = t => D.시군구[t].split(" ").slice(1).join(" ").replace(/^(\S+)시 (?=\S+구$)/, "$1 "), eok = p => `${n0(p / 1e4, 1)}억`;
   const same = side.map(k => [k, h["같은 집 5년(%)"][k]]).filter(r => r[1] != null).map(([k, p]) => `${k} ${pm(p)}%`).join(", ");
   return {
-    title: `${side.length > 1 ? "서울, 인천, 경기" : where} 84㎡(34평) 아파트값, ${h.해[0]}년부터`, frames: n, dwell: 520, move: 430, rest: n - 1, start: 0,
+    title: `${side.length > 1 ? "서울, 인천, 경기" : where} 84㎡(34평) 아파트값, ${h.해[0]}년부터`, frames: n, pace: [5, 3, 1.5], rest: n - 1, start: 0,
     swap: [["수도권", "수도권"], ...all.map(a => [a, a])], picked: side.length > 1 ? "수도권" : where,
     when: f => `${h.해[f]}년`,
     say: f => {
@@ -276,7 +276,7 @@ async function seoul() {
     return out.every(x => ctx.measureText(x).width < r * 1.75) && r > 12 * out.length ? out : null;
   };
   return {
-    title: "서울에서 붐비는 곳", frames: times.length + 1, dwell: 700, move: 600, start: 0, rest: 0,
+    title: "서울에서 붐비는 곳", frames: times.length + 1, pace: [7, 4, 2], start: 0, rest: 0,
     when: f => f ? `${hour(times[f - 1])} 예상` : `${hour(t0)}${+t0.slice(14) ? ` ${+t0.slice(14)}분` : ""}`,
     say: f => {
       const many = P.filter(p => rank(p.f[f][0]) >= 2), top = [...P].sort((a, b) => rank(b.f[f][0]) - rank(a.f[f][0]) || b.f[f][1] - a.f[f][1])[0];
@@ -376,33 +376,37 @@ function words() {
   $$(".s-when").textContent = scene.when(f);
   $$(".s-say").textContent = scene.say(f);
   if (scene.frames > 1) { bar.value = f; bar.setAttribute("aria-valuetext", scene.when(f)); bar.style.setProperty("--at", `${f / (scene.frames - 1) * 100}%`); }
+  prev.disabled = !scene.loop && f === 0; next.disabled = !scene.loop && f === scene.frames - 1;
   cv.setAttribute("aria-label", `${scene.title}. ${scene.when(f)} ${scene.say(f)}`);
 }
+const HOLD = .78, KEY = "stage-speed";  // 한 장면의 열에 여덟쯤은 가만히 있고, 나머지에 다음으로 옮겨 간다
+let pace = 1, glide = null;  // pace: 고른 속도(다음에 열 때도 쓴다), glide: 앞뒤 단추로 옮겨 가는 중
+try { const v = localStorage.getItem(KEY); if (v === "0" || v === "2") pace = +v; } catch {}
+const marks = () => { for (const b of speed.querySelectorAll("button")) b.setAttribute("aria-pressed", +b.value === pace); };
 function button() {
-  play.setAttribute("aria-label", running ? "멈춤" : "재생");
-  play.innerHTML = running ? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h3v12H6zM11 4h3v12h-3z"/></svg>' : '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z"/></svg>';
+  play.innerHTML = running ? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h3v12H6zM11 4h3v12h-3z"/></svg>멈춤' : '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l11-6.5z"/></svg>재생';
 }
 function tick(now) {
   raf = 0;
   if (!scene) return;
-  const dt = Math.min(64, now - last), shown = Math.round(at);
+  const dt = Math.min(64, now - last);
   last = now;
   if (running && now - born > 900) {
-    at += dt / (scene.dwell + scene.move);
+    at += dt / (scene.pace[pace] * 1000);
     if (at >= scene.frames - (scene.loop ? 0 : 1)) {
       if (scene.loop) at -= scene.frames; else { at = scene.rest; running = false; button(); }
     }
   }
-  const a = Math.floor(at), hold = scene.dwell / (scene.dwell + scene.move), t = clamp((at - a - hold) / (1 - hold), 0, 1), b = scene.loop ? (a + 1) % scene.frames : Math.min(a + 1, scene.frames - 1);  // 한 시각에 머물다가 다음으로 옮겨 간다
-  const from = scene.frames > 1 ? a : 0;
+  if (glide && (glide.p += dt / 450) >= 1) glide = null;
+  const n = scene.frames, back = glide && glide.by < 0, from = n < 2 ? 0 : glide && !back ? (at - 1 + n) % n : Math.floor(at);
+  const t = glide ? back ? 1 - glide.p : glide.p : clamp((at - from - HOLD) / (1 - HOLD), 0, 1), b = scene.loop ? (from + 1) % n : Math.min(from + 1, n - 1);
   ctx.clearRect(0, 0, W, H);
-  scene.draw(now, from, scene.frames > 1 ? b : 0, scene.frames > 1 ? t * t * (3 - 2 * t) : 0);
-  const face = scene.frames > 1 ? (from + (t > .5 ? 1 : 0)) % scene.frames : 0;
+  scene.draw(now, from, n > 1 ? b : 0, n > 1 ? t * t * (3 - 2 * t) : 0);
+  const face = glide ? at : n > 1 ? (from + (t > .5 ? 1 : 0)) % n : 0;
   if (scene.face !== face) { scene.face = face; const keep = at; at = face; words(); at = keep; }
-  if (running || now - born < 2000 || (scene.alive && scene.alive() && !paused)) wake();
-  void shown;
+  if (running || glide || now - born < 2000 || (scene.alive && scene.alive() && !paused)) wake();
 }
-let paused = false;
+let paused = false, held = false;  // paused: 멈춤을 눌러 비와 눈까지 멎음, held: 고른 장면에 머무름
 const wake = () => { if (!raf) raf = requestAnimationFrame(t => { if (!last || t - last > 500) last = t; tick(t); }); };
 function size() {
   const r = plot.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 2);
@@ -414,20 +418,20 @@ function size() {
   return true;
 }
 let asked = 0, topic = "", place = "";
-/* quiet: 창의 크기만 바뀌어 다시 놓을 때. 보던 시각에 멈춰 선다 */
+/* quiet: 창의 크기가 바뀌거나, 멈춰 놓고 볼 곳만 바꿀 때. 보던 시각과 멈춤을 그대로 둔다 */
 async function show(name, where = "", quiet = false) {
   const me = ++asked;
   topic = name; place = where;
   if (!D) return;
   size();
-  const next = await Promise.resolve().then(() => SCENES[name] && SCENES[name](where)).catch(() => null);
+  const made = await Promise.resolve().then(() => SCENES[name] && SCENES[name](where)).catch(() => null);
   if (me !== asked) return;
-  el.classList.toggle("empty", !next);
-  if (!next) { scene = null; $$("h2").textContent = ""; $$(".s-say").textContent = "지금은 그림으로 보일 자료를 받지 못했습니다. 잠시 뒤에 다시 눌러 보세요."; return; }
+  el.classList.toggle("empty", !made);
+  if (!made) { scene = null; $$("h2").textContent = ""; $$(".s-say").textContent = "지금은 그림으로 보일 자료를 받지 못했습니다. 잠시 뒤에 다시 눌러 보세요."; return; }
   const kept = Math.round(at);
-  scene = next; hover = null; tip.hidden = true; paused = false;
+  scene = made; hover = null; glide = null; tip.hidden = true; if (!quiet) paused = held = false;
   at = quiet ? Math.min(kept, scene.frames - 1) : still ? scene.rest ?? scene.start : scene.start; born = quiet ? -1e4 : performance.now(); last = 0;
-  running = !still && !quiet && scene.frames > 1;
+  running = quiet ? running && scene.frames > 1 : !still && scene.frames > 1;
   $$("h2").textContent = scene.title;
   $$(".s-legend").innerHTML = scene.legend;
   $$(".s-note").textContent = scene.note;
@@ -436,12 +440,18 @@ async function show(name, where = "", quiet = false) {
   swap.innerHTML = (scene.swap || []).map(([v, t]) => `<button type="button" value="${v}" aria-pressed="${v === scene.picked}">${t}</button>`).join("");
   scene.face = null;
   button(); words(); wake();
-  if (size()) return show(name, where);  // 글이 바뀌어 그림 자리가 달라졌으면 그 크기로 다시 놓는다
+  if (size()) return show(name, where, quiet);  // 글이 바뀌어 그림 자리가 달라졌으면 그 크기로 다시 놓는다
 }
 
-play.addEventListener("click", () => { running = !running; paused = !running; if (running && !scene.loop && at >= scene.frames - 1.01) at = 0; else if (running && !scene.loop && scene.rest === 0) at = Math.min(at, scene.frames - 1.01); last = 0; button(); wake(); });
-bar.addEventListener("input", () => { running = false; paused = true; at = +bar.value; button(); words(); wake(); });
-swap.addEventListener("click", e => { if (e.target.value) show(topic, e.target.value); });
+/* 직접 고른 장면은 다시 「재생」을 누를 때까지 그대로 둔다 */
+const stay = f => { running = false; held = true; glide = null; at = f; button(); words(); scene.face = f; };
+const step = by => { const n = scene.frames, f = (Math.round(at) % n + by + n) % n; stay(f); if (!still) glide = { by, p: 0 }; wake(); };
+play.addEventListener("click", () => { running = !running; paused = held = !running; glide = null; at = running ? scene.loop || at < scene.frames - 1.01 ? at : 0 : Math.round(at) % scene.frames; last = 0; button(); words(); wake(); });
+bar.addEventListener("input", () => { stay(+bar.value); wake(); });
+prev.addEventListener("click", () => step(-1)); next.addEventListener("click", () => step(1));
+speed.addEventListener("click", e => { if (!e.target.value) return; pace = +e.target.value; try { localStorage.setItem(KEY, pace); } catch {} marks(); });
+marks();
+swap.addEventListener("click", e => { if (e.target.value) show(topic, e.target.value, held); });
 cv.addEventListener("pointermove", e => {
   if (!scene || !scene.hit) return;
   const r = cv.getBoundingClientRect(), got = scene.hit(e.clientX - r.left, e.clientY - r.top, scene.face || 0);
