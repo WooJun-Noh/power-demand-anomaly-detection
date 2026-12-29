@@ -1262,6 +1262,25 @@ class NightAskedTest(unittest.TestCase):
         self.assertNotIn("2025년 겨울", words.plain("올겨울 전기 얼마나 썼어", date(2026, 12, 29), s, s))
         self.assertNotIn("년 겨울", words.plain("겨울에 전기 얼마나 써", date(2026, 7, 1), s, s))
 
+    def test_same_time_last_year(self):
+        """「이번 달 … 작년 이맘때보다」를 지난해의 이레하고만 비교하지 않는다."""
+        s = pd.Series(1.0, pd.date_range("2025-01-01", "2026-12-29", freq="h"))
+        say = lambda q: words.plain(q, date(2026, 12, 29), s, s)  # noqa: E731
+        for q in ("이번달 전기 {}보다 많이 쓰나", "올해 도매가격 {}보다 비싸", "최근 전기 {}보다 많이 써", "이번 주 전기 {}보다 많이 썼어"):
+            self.assertEqual(say(q.format("작년 이맘때")), say(q.format("작년")), q)
+        self.assertIn("2025-12-23 ~ 2025-12-29", say("작년 이맘때 전기 얼마나 썼어"))
+
+    def test_day_of_most_power(self):
+        a = self.answer("전기 제일 많이 쓴 날 온도는 몇도였어")
+        self.assertRegex(a["한줄"], r"전기를 가장 많이 쓴 날은 .+이고, 이날 전국 평균기온은 -?[\d.]+°C였습니다")
+
+    def test_no_shop(self):
+        """「카페 없는 동네」는 가게가 몇 곳 있는지가 아니라, 한 곳도 없는 동네를 답한다."""
+        t = Places()
+        self.assertIn("전국에 카페가 한 곳도 없는 동네는 없습니다. ", town.reply("카페 없는 동네", t)["답"])
+        t.t.loc[t.t.index[1], "비알코올"] = 0.0
+        self.assertIn("전국에서 카페가 한 곳도 없는 동네는 읍, 면, 동 3곳 가운데 1곳입니다.", town.reply("카페 없는 동네", t)["답"])
+
     def test_younger(self):
         """「어디가 더 젊어」는 사람 수가 아니라 비율로 답하고, 두 비율이 엇갈리면 잘라 말하지 않는다."""
         t = Places()

@@ -254,6 +254,9 @@ def plain(q, today, demand, smp):
         n = 1 if m[1] != f"{today.year - 2}년" else 2
         if m[2] in ("오늘", "어제"):
             return str(_back(today - timedelta(days=m[2] == "어제"), n))
+        said = re.search(r"올해|금년|최근|요즘|요새|(?:지난|이번)\s*(?:주|달)|(?<!\d)\d+\s*월|올\s*(?:봄|여름|가을|겨울)", q)
+        if n == 1 and said and re.match(r"\s*(?:에|의)?\s*(?:보다|대비|에?\s*비해|(?:과|와|이?랑|하고)?\s*비교)", q[m.end():]):  # 「이번 달 작년 이맘때보다」는 「이번 달 작년보다」와 같은 말이다. 아래의 _than_last_year가 같은 날수끼리 비교한다
+            return m[1]
         a, b = last - timedelta(days=6), last
         then = _span(_back(a, n), _back(b, n))
         return f"{_span(a, b)} 비교 {then} " if re.search(r"보다|비교|대비|비해|차이", q) and not re.search(r"올해|최근|지난\s*주|이번", q) else then + " "

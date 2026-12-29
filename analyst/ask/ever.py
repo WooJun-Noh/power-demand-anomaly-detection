@@ -227,11 +227,47 @@ def on_extreme(q, data, today):
             "예시": ["추운 날 전기를 더 써?", "작년에 전기 제일 많이 쓴 날은?"]}
 
 
+BUSIEST = r"(?:전기|전력)(?:를|을|가|이)?\s*(?:(?:제일|가장)\s*(많이|적게|덜)|(?:최대|최고)로?\s*(?:많이\s*)?)\s*(?:쓴|썼던|사용한|사용했던)\s*날(?=[^?]*(?:기온|온도|날씨|몇\s*도|추웠|추운|더웠|더운))"
+
+
+def on_busiest(q, data, today):
+    """「전기 제일 많이 쓴 날 온도는 몇 도였어?」. 하루 평균 수요가 가장 많거나 적은 날의 전국 평균기온."""
+    from .planner import SCAN
+    m = re.search(BUSIEST, q)
+    if not m:
+        return None
+    day = data.demand.dropna().groupby(lambda t: t.normalize()).agg(["mean", "count"])
+    day = day[day["count"] == 24].join(data.weather["기온"].dropna(), how="inner")
+    rest = words.plain(re.sub(BUSIEST, " ", q), today, day["mean"], day["mean"])
+    if day.empty:
+        return None
+    if not SCAN.search(rest):  # 때를 말하지 않으면 기온이 한 해 내내 있는 가장 최근 해로
+        n = day.groupby(day.index.year)["기온"].count()
+        n = n[n >= 300]
+        rest = f"{n.index[-1]}년" if len(n) else rest
+    try:
+        d, span = _span(day, rest, today)
+    except ValueError:
+        return None
+    if d is None:
+        return None
+    if d.empty:
+        return {"됨": False, "답": f"{span}에는 기온과 전기 사용량이 함께 있는 날이 없습니다."}
+    few = m[1] in ("적게", "덜")
+    at = d["mean"].idxmin() if few else d["mean"].idxmax()
+    r, whole = d.loc[at], (d.index[-1] - d.index[0]).days + 1
+    text = (f"{span}에 전기를 가장 {'적게' if few else '많이'} 쓴 날은 {_day(at, d, today)}({'월화수목금토일'[at.dayofweek]})이고, 이날 전국 평균기온은 {r['기온']:.1f}°C였습니다. "
+            f"하루 평균 {r['mean']:,.0f}MW를 썼습니다. 이 기간의 평균기온은 {d['기온'].mean():.1f}°C입니다.")
+    text += f" 기온과 전기 자료가 함께 있는 {len(d)}일만 봤습니다." if len(d) < whole else ""
+    return {"됨": True, "답": text, "읽은 뜻": f"전기를 가장 {'적게' if few else '많이'} 쓴 날의 기온, {span}", "메모": [CREDIT + ", 기상청"], "줄": [], "그래프": [],
+            "예시": ["작년에 제일 더울 때 전기 얼마나 썼어?", "추운 날 전기를 더 써?"]}
+
+
 def reply(question, data, today):
     from .narrator import FUEL
     from .planner import cannot
     q = words.spell(question)
-    if got := habit.reply(q, data, today):
+    if got := on_busiest(q, data, today) or habit.reply(q, data, today):
         return got
     if got := waves(q, data, today) or record(q, data, today):
         return got

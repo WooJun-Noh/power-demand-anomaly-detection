@@ -588,6 +588,8 @@ def _plain(question, town):
         return _no("동네 자료를 아직 받지 못했습니다.") if whats else None
     if why:
         return _no(f"「{' '.join(why[0].split())}」 때문에 이 질문에는 답하지 못합니다. {why[1]}")
+    none = bool(whats and whats[0][0] == "가게" and re.search(NONE, q))
+    q = re.sub(NONE, " 제일 적은 ", q) if none else q
     cut, gone, q = without(town, q)
     places, rest = town.find(q)
     if isinstance(places, str):
@@ -642,11 +644,27 @@ def _plain(question, town):
         a = _out(" ".join(p[0] for p, _ in parts), f"{town.label(*where)}의 {', '.join(w[1] for _, w in parts)}", [x for p, _ in parts for x in [*p[1], ""]][:-1] if parts[0][0][1] else [],
                  [c for p, _ in parts for c in p[2]], list(dict.fromkeys(w[0] for _, w in parts)))
         extra = whats[3:]
+    if none and a["됨"] and ranked and where[0] != "동" and len(said) < 2:
+        a = empty(town, *where, whats[0], a)
     if extra:
         front = lead([w[1] for w in extra]) + front
     if a["됨"]:
         a["답"] = front + tell + a["답"]
     return a
+
+
+NONE = r"\s*(?:(?:하나|한\s*(?:곳|개))도\s*)?없는\s*(?=(?:동네|동|곳|데|지역)(?=[은는이가의\s?.!]|$))"
+
+
+def empty(town, level, rows, what, a):
+    """「약국 없는 동네」: 한 곳도 없는 동이 있으면 그 이름들로 답하고, 없으면 그렇다고 말한 뒤 가장 적은 곳(a)을 잇는다."""
+    v = {k: town.total(rs, what[2]) for k, (_, rs) in groups(town, rows, "동").items()}
+    zero, name, where = [k for k, x in v.items() if x == 0], what[1], town.label(level, rows)
+    if not zero:
+        return a | {"답": f"{where}에 {_ga(name)} 한 곳도 없는 동네는 없습니다. " + a["답"]}
+    text = (f"{where}에서 {_ga(name)} 한 곳도 없는 동네는 읍, 면, 동 {sum(x is not None for x in v.values()):,}곳 가운데 {len(zero):,}곳입니다. {', '.join(zero[:5])}{' 등입니다' if len(zero) > 5 else '입니다'}. "
+            f"{when(town.month['가게'])} 말 상가 자료로 셌고, 자료에 아직 오르지 않은 가게가 있을 수 있습니다." + (f" {what[3]}" if what[3] else ""))
+    return _out(text, f"{where}에서 {_ga(name)} 없는 동네", _table(["동네"], [(k,) for k in zero[:100]]), [], ["가게"])
 
 
 def passed(town, level, rows, q):
