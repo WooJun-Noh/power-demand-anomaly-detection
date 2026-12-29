@@ -8,11 +8,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 3
     env:
       DART_KEY: ${{ secrets.DART_KEY }}
       LOFIN_KEY: ${{ secrets.LOFIN_KEY }}
       KEPCO_KEY: ${{ secrets.KEPCO_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - run: python3 facts/try_keys.py
+      - run: python3 -u facts/try_keys.py
