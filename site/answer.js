@@ -40,14 +40,14 @@ const ASKS = {
     "공항": ["인천공항 출국장 지금 얼마나 기다려?", "인천공항 주차장 자리 있어?"],
     "도서관과 민원실": ["성남 도서관에 자리 있어?"]},
   "예상": {
-    "내일과 이번 주": ["내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?", "내일 추워?", "내일 태양광 많이 나올까?"],
+    "내일과 이번 주": ["내일 전기 얼마나 쓸까?", "내일 도매가격 예측은?", "내일 추워?", "내일 태양광 많이 나올까?", "내일 서울 미세먼지 어때?"],
     "몇 달 뒤": ["인천 집값 앞으로 오를까?", "내년에 아기가 더 많이 태어날까?"],
     "맞힌 기록": ["어제 예측 맞았어?", "전기 예측은 얼마나 맞아?", "도매가격 예측은 얼마나 맞아?"]}
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fx = typeof Motion === "undefined" ? null : Motion;  // 옛 화면이 남아 motion.js 없이 열려도 답은 나오게
 // 「화요일(29일)에」 「(-3.8%)입니다」가 괄호 뒤에서 줄이 갈라지지 않게 붙인다
-const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060");
+const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/㎍\/㎥/g, "㎍\u2060/\u2060㎥");
 const COLORS = ["series-1", "series-2", "base"];
 const same = q => q.replace(/[\s?!.~]/g, "");  // 띄어쓰기와 물음표만 다른 질문은 같은 것으로 본다
 const ALL = new Set(Object.values(ASKS).flatMap(subs => Object.values(subs)).flat().map(same));
@@ -94,9 +94,10 @@ const waiting = () => `<div class="wait">${stage < 2 ? `<ol class="steps" aria-h
 // 결론에서 가장 중요한 숫자 하나에 밑칠을 한다. 몇 %인지가 있으면 그것, 없으면 단위가 붙은 첫 숫자.
 // 「121곳 가운데」 「전체(24.8%)보다」 「3억 원 이하」처럼 답이 아니라 조건인 숫자는 건너뛴다
 const TERM = String.raw`(?!\d|[,.]\d|%|[\d,천만억원 ]*\)?\s?(?:가운데|중에|보다|이하|이상|미만|초과|아래|안팎|넘))`;
-const PERCENT = new RegExp(String.raw`[+-]?\d[\d,.]*%` + TERM), COUNT = new RegExp(String.raw`[+-]?\d[\d,.]*(?:MW|원\/kWh|°C|만 ?명|명|자리|곳(?!의)|건|대(?=\s?있)|억|만 ?원|원)` + TERM);
-function marked(s) {
-  const m = PERCENT.exec(s) || COUNT.exec(s);
+const PERCENT = new RegExp(String.raw`[+-]?\d[\d,.]*%` + TERM), COUNT = new RegExp(String.raw`[+-]?(?:\d[\d,.]*(?:조|억|만) ?)*\d[\d,.]*(?:MW|원\/kWh|°C|만 ?명|명|자리|곳(?!의)|건|대(?=\s?있)|[조억만천]? ?원)` + TERM);
+const PRICED = /얼마(?:야|예요|에요|인가요|임|지|죠|나 해|나 하나요)?\s*[?.!]*$/;  // 값을 물은 것이면 몇 %보다 그 값에
+function marked(s, q = "") {
+  const m = PRICED.test(q) && COUNT.exec(s) || PERCENT.exec(s) || COUNT.exec(s);
   return m ? `${esc(s.slice(0, m.index))}<mark>${esc(m[0])}</mark>${esc(s.slice(m.index + m[0].length))}` : esc(s);
 }
 /* 도구를 받다가 끊기면 두 번까지 저절로 다시 받는다. 그래도 안 되면 알리고, 다음 질문 때 처음부터 다시 받는다 */
@@ -131,7 +132,7 @@ async function reply(q) {
 }
 
 // 지역을 말하지 않아 인천으로 읽었거나 같은 이름 가운데 하나를 골랐다는 알림. 물은 것에는 답했으므로 질문을 보내 달라고 하지 않는다
-const PICKED = /[^.]*(?:이름이 없어|같은 이름이|이름을 넣어|84㎡|앞으로 오를지|지난 기록으로만|이번 주는 오늘 시작해서|여러 도시에 있어|2026년 7월에|날씨가 좋은지는|걸쳐 있어|나뉘어 있어|들어오지 않아|나오지 않아|가장 최근인|때를 말하지 않아|무엇을 입을지|하루 최저기온으로|싼 스무 곳|관측 지점이 없어|그 도시의 값으로|출근 시간과 퇴근 시간을)[^.]*\.\s*/g;
+const PICKED = /[^.]*(?:이름이 없어|같은 이름이|이름을 넣어|84㎡|앞으로 오를지|지난 기록으로만|이번 주는 오늘 시작해서|까지만 나와 있어 그날만|학교에 다니는 학생을 센|여러 도시에 있어|2026년 7월에|날씨가 좋은지는|걸쳐 있어|나뉘어 있어|들어오지 않아|나오지 않아|가장 최근인|때를 말하지 않아|무엇을 입을지|하루 최저기온으로|싼 스무 곳|관측 지점이 없어|그 도시의 값으로|출근 시간과 퇴근 시간을)[^.]*\.\s*/g;
 /* 답하지 못했을 때, 그 질문을 보낼 수 있게 한다. 누르기 전에는 아무것도 보내지 않는다. 받는 곳이 열려 있지 않으면 나오지 않는다 */
 const sent = new Set();
 let place = null;
@@ -182,7 +183,7 @@ async function show(box, q, again, beside = []) {
   if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
-    box.innerHTML = (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"]))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
+    box.innerHTML = (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"], q))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">${/직접 만든 모델/.test(r["출처"]) ? "예상은 틀릴 수 있고, 매매를 권유하는 것이 아닙니다." : "지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다."}</p>` : "")

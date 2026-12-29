@@ -9,7 +9,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from .easy import LIVE_ASKS
+from .easy import LIVE_ASKS, next_asks
 from .left import lead
 from .money import _bar, _ga, _no, _table
 from .planner import NOUN, PART, VERB
@@ -535,4 +535,7 @@ def reply(question, files, now):
     r = charge(q, files, now) or air.reply(q, files, now) or spare.reply(q, files, now) or crowd(q, files, now)
     if r is None:
         return None
-    return r | {"예시": [a for a in r.get("예시") or LIVE_ASKS if a != question][:4]} if r["됨"] else r
+    if not r["됨"]:
+        return r
+    asks = [a for a in r.get("예시") or [] if a not in LIVE_ASKS]  # 그 답에만 붙인 것이 있으면 먼저
+    return r | {"예시": [a for a in dict.fromkeys([*asks, *next_asks(r)]) if a != question][:4]}

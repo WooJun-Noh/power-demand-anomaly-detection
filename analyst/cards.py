@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import store
-from .ask import births, budget, college, company, data as ask_data, facts, figures, homes_ahead, oil, past, solar_ahead, sun
+from .ask import air, births, budget, college, company, data as ask_data, facts, figures, homes_ahead, oil, past, solar_ahead, sun
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -142,6 +142,12 @@ def dust(d):
     ys, at = d["해"], {k: v["해"] for k, v in d["곳"].items() if " " not in k}
     mean = lambda v, years: round(sum(v[y][0] for y in years) / len(years))  # noqa: E731
     return {"해": ys, "시도": sorted(([k, v[ys[-1]][0], mean(v, ys[:3]), mean(v, ys[-3:])] for k, v in at.items()), key=lambda r: -r[1])}
+
+
+def coming_dust(d, today):
+    """우리 모델이 낸 오늘부터 글피까지의 하루 평균 초미세먼지. 날마다 {시도: [값, 아래, 위, 「나쁨」일 가능성(%)]}. 지난 것뿐이면 None."""
+    days = {k: v for k, v in sorted(d["날"].items()) if k >= str(today)}
+    return {"날": days, "빗나감": d["빗나감"]} if days and d["만든 날"] >= str(today - timedelta(days=1)) else None
 
 
 def cars(town, e):
@@ -302,7 +308,7 @@ def build(root, now):
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
             "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
-            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
+            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),
                    "응급실": safe("응급실", lambda t, o, _: rooms_er(t, sheet, o), town, opened.get("응급실"), sheet.get("동")),

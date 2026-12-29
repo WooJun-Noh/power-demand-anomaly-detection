@@ -160,7 +160,7 @@
   <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 동안 전기를 얼마나 썼는지, 평소와 달랐던 때는 언제인지, 예측은 맞았는지 볼 수 있습니다.</span></a>
   <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 전기 사용량 파일을 넣으면 평소와 달랐던 때와 더 싼 요금제를 찾아 줍니다.</span></a>
 
-  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보와 주식시세정보(한국거래소), 금융감독원 전자공시(DART), 지방재정365, 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국환경공단 에어코리아 미세먼지, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 국립환경과학원 대기질, 국가데이터처 인구동향과 KOSIS 지표, 국립중앙의료원 응급의료기관 정보, 경찰청 범죄 통계, 한국대학교육협의회 대학알리미, 국토교통부 지적기본통계. 전력수요와 도매가격, 아파트값, 태어날 아기 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
+  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보와 주식시세정보(한국거래소), 금융감독원 전자공시(DART), 지방재정365, 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국환경공단 에어코리아 미세먼지, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 국립환경과학원 대기질, 국가데이터처 인구동향과 KOSIS 지표, 국립중앙의료원 응급의료기관 정보, 경찰청 범죄 통계, 한국대학교육협의회 대학알리미, 국토교통부 지적기본통계. 전력수요와 도매가격, 태양광, 초미세먼지, 아파트값, 태어날 아기 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
 </main>
 <aside class="stage empty" id="stage" aria-label="고른 분야의 그림">
   <h2></h2>
@@ -184,7 +184,7 @@
 const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json";
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/\((?=[일월화수목금토]\))/g, "\u2060(");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
+const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/㎍\/㎥/g, "㎍\u2060/\u2060㎥").replace(/\((?=[일월화수목금토]\))/g, "\u2060(");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
 const num = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 // 보는 사람이 어디에 있든 한국 날짜로 말한다
@@ -719,6 +719,15 @@ function dustCard(m) {
     notes: [`하루 평균이 35㎍/㎥를 넘은 날을 셌습니다. ${ys[0]}년부터 계속 잰 측정소만 썼고, 며칠 차이는 그해 날씨만으로도 생깁니다. `, "출처: 국립환경과학원 대기오염도 확정자료"],
     body: table(["시도", `${last}년`, `${ys[0]}~${ys[2].slice(2)}년 평균`, `${ys[ys.length - 3]}~${last.slice(2)}년 평균`], m.시도.map(r => [r[0], `${num(r[1])}일`, `${num(r[2])}일`, `${num(r[3])}일`])) });
 }
+/* 우리 모델이 낸 하루 평균 초미세먼지. 공식 예보는 등급만 있고 모레까지라, 숫자와 글피를 여기서 본다 */
+function dustAheadCard(s, to) {
+  const days = Object.keys(s ? s.날 : {}).sort().filter(k => dayGap(k) > 0);
+  if (!days.length) return;
+  const v = s.날[days[0]], rows = Object.keys(v).sort((a, b) => v[b][0] - v[a][0]), top = rows[0], low = rows[rows.length - 1], un = "㎍/㎥", risk = days.flatMap(k => rows.filter(n => (s.날[k][n] || [])[3] >= 30).map(n => `${dayName(k)} ${n}`));
+  card({ ai: true, to, title: `${dayName(days[0])} 초미세먼지`, big: `서울 ${num(v.서울[0])}${un}`, line: `가장 높을 곳은 ${top}(${num(v[top][0])}${un}), 가장 낮을 곳은 ${low}(${num(v[low][0])}${un})입니다. 15까지가 「좋음」, 35까지가 「보통」입니다.`,
+    notes: [risk.length ? `「나쁨」일 가능성이 30%를 넘는 때와 곳: ${risk.join(", ")}.` : "앞으로 며칠 사이 「나쁨」일 가능성이 30%를 넘는 곳은 없습니다.", `하루 평균을 예측한 값입니다. 2025년으로 시험해 보니 평균 ${num(Math.min(...s.빗나감), 1)}~${num(Math.max(...s.빗나감), 1)}${un} 빗나갔습니다. 「나쁨」인 날은 셋에 하나쯤만 미리 맞혔으니 공식 예보를 먼저 보세요.`, "출처: 직접 만든 모델, 미국 해양대기청의 먼지와 날씨 예보(GEFS)"],
+    body: table(["곳", ...days.map(short)], rows.map(n => [n, ...days.map(k => s.날[k][n] ? num(s.날[k][n][0]) : "–")])) });
+}
 function skyCards(w) {
   const from = kst(new Date()), ahead = (w.예상 || []).filter(r => r[0] >= from), next = ahead.find(r => r[0] > from);
   if (next) {
@@ -777,6 +786,7 @@ function soonCards(d) {
   const t = d.날씨 && (d.날씨.예상 || []).filter(x => dayGap(x[0]) > 0);
   if (t && t.length) card({ to: "날씨/예보", title: `${dayName(t[0][0])} 전국 평균기온`, big: `${num(t[0][1], 1)}°C`, line: `열에 아홉은 ${num(t[0][2], 1)}°C 넘게 빗나가지 않았습니다. 비와 지역별 기온은 「예보」에 있습니다.`,
     notes: [AHEAD_FROM], mini: t.length > 1 && { 값: t.map(x => x[1]), 점선: true }, body: table(["날", "평균기온 예상"], t.map(x => [short(x[0]), `${num(x[1], 1)}°C`])) });
+  dustAheadCard(d["먼지 예상"], "날씨/미세먼지");
 }
 function farCards(h, n) {
   if (h) {
@@ -851,7 +861,7 @@ const NOW = {
   "경제/일과 물가": d => d.통계 && (d.통계.물가 || d.통계.실업률) && ["일자리와 물가는 이렇습니다", "나라가 낸 통계입니다. 다른 것은 「미분양이 가장 많은 시도는?」처럼 물어보세요.", () => livingCards(d.통계)],
   "날씨/예보": d => d.날씨 && ["내일 날씨는 이럴 것으로 봅니다", "다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.", () => skyCards(d.날씨)],
   "날씨/지난 날씨": d => d.날씨 && ["요즘 날씨는 이랬습니다", `${day(d.날씨.날[d.날씨.날.length - 1][0])}까지의 기록입니다.`, () => pastCards(d.날씨, d["올해 날씨"])],
-  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `${clock(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustCard(d.먼지); }],
+  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지 || d["먼지 예상"]) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `${clock(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustAheadCard(d["먼지 예상"]); dustCard(d.먼지); }],
   "날씨/해 뜨는 때": d => d.해 && ["해는 이때 뜨고 집니다", "다른 곳은 「정동진 해 몇 시에 떠?」처럼 물어보세요.", () => { sunCard(d.해); dayCard(d.낮); }],
   "동네/인구": d => d.동네 && ["사람은 여기에 많이 삽니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => { townCards(d.동네, d.밀도); aloneCard(d.통계 && d.통계.혼자, d.통계 && d.통계["혼자 수"]); }],
   "동네/출생": life("출생", v => ["아기는 이만큼 태어납니다", `${v.출생.해}년 ${v.출생.달}월까지의 값입니다. 다른 시도는 「부산 출산율은?」처럼 물어보세요.`, () => birthCards(v)]),
@@ -891,7 +901,7 @@ const SKY = {
   "전기/전기차": d => d.전기차 && steps(d.전기차.시도, r => `시도마다 등록된 전기차. ${r[0]} ${num(r[1])}대`),
   "집값/전월세": d => d.월세 && steps(d.월세.시도, r => `시도마다 원룸 크기 오피스텔 월세. ${r[0]} ${num(r[1])}만 원`),
   "경제/환율": d => d.생활 && d.생활.환율 && d.생활.환율.흐름.length > 5 && { 점: d.생활.환율.흐름.map((v, i) => [i, v]), 글: `달러 환율, 최근 ${num(d.생활.환율.흐름.length / 12)}년. ${day(d.생활.환율.날)} ${num(d.생활.환율.돈[0][2], 1)}원` },
-  "경제/일과 물가": d => d.통계 && d.통계.물가 && { 점: d.통계.물가.흐름.map((v, i) => [i, v]), 글: `물가가 한 해 사이 오른 만큼, ${d.통계.물가.첫}부터. 지금 ${num(d.통계.물가.값, 1)}%` },
+  "경제/일과 물가": d => d.통계 && d.통계.물가 && { 점: d.통계.물가.흐름.map((v, i) => [i, v]), 글: `한 해 사이 오른 물가, ${d.통계.물가.첫.slice(0, 5)}부터. 지금 ${num(d.통계.물가.값, 1)}%` },
   "날씨/지난 날씨": d => { const y = d["올해 날씨"]; return y && y.달.length > 2 && { 점: y.달.map(r => [r[0], r[1]]), 글: `${y.해}년 달마다의 평균기온. 가장 더운 날은 ${num(y.더운[1], 1)}°C` }; },
   "날씨/미세먼지": d => d.먼지 && steps(d.먼지.시도, r => `${d.먼지.해[d.먼지.해.length - 1]}년에 초미세먼지가 나빴던 날. ${r[0]} ${num(r[1])}일`),
   "날씨/해 뜨는 때": d => d.낮 && { 점: d.낮.분.map((v, i) => [i, v]), 별: new Date(TODAY).getUTCMonth(), 꽉: true, 글: `서울의 낮 길이, 1월부터 12월까지. 오늘 ${d.낮.오늘[1]}` },
@@ -901,7 +911,7 @@ const SKY = {
   "동네/예산": d => d.예산 && steps(d.예산.시도, r => `시도마다 한 해 예산. ${r[0]} ${cho(r[1])}`),
   "예상": d => {
     const w = (d.앞으로 || []).filter(r => dayGap(r[0]) > 0);
-    return w.length > 2 && { 점: w.map((r, i) => [i, r[1]]), 별: 0, 글: `날마다 전기를 가장 많이 쓸 때의 예상. ${dayName(w[0][0])} 약 ${num(Math.round(w[0][1] / 100) * 100)}MW` };
+    return w.length > 2 && { 점: w.map((r, i) => [i, r[1]]), 별: 0, 글: `하루 최대 전력 예상. ${dayName(w[0][0])} 약 ${num(Math.round(w[0][1] / 100) * 100)}MW` };
   },
   "전기": d => {
     const f = d.예측;

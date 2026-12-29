@@ -13,7 +13,7 @@ import pandas as pd
 from ..sources.base import now_kst
 from . import aside, landmark, words
 from . import data as data_mod
-from .analyses import _slice, pair, run, workdays
+from .analyses import _slice, coming_days, pair, run, workdays
 from .easy import finish
 from .ever import reply as ever_reply
 from .fuel import attach, reply as fuel_reply
@@ -214,6 +214,31 @@ def _reply(question, data, today, now):
     return r | {"풀이": [human(x, today) for x in r["풀이"]]} if r["됨"] else r
 
 
+def rest_of_week(question, steps, data, today):
+    """「이번 주 전기 피크 언제야」. 지난 며칠의 최대만 말하면 남은 날에 더 쓸지 알 수 없으므로, 일요일까지의 예측을 잇는다. 아니면 빈 문자열."""
+    left = 6 - today.weekday()
+    if not left or len(steps) > 2 or steps[0]["종류"] != "요약" or steps[0]["끝"] != today or not re.search(r"(?:이번\s*주|금주)(?!\s*말|\s*[월화수목금토일]요일)", question):
+        return ""
+    if not re.search(r"피크|최대|가장|제일", question) or re.search(r"[썼왔았었였]|(?<![가-힣])쓴|지금까지|적게|최소|보다|비교", question) or not len(data.week):
+        return ""
+    f = coming_days(data, today + timedelta(days=1), today + timedelta(days=left))[0]
+    if not f:
+        return ""
+    top, past = max(f["날마다"], key=lambda r: r["최대"]), _slice(data.demand, steps[0]["시작"], today).max()
+    more = " 지금까지의 최대는 넘지 않을 것으로 봅니다." if top["위"] < past else ""
+    end = f["날마다"][-1]["날"]
+    span = "이번 주 남은 날에는" if end[:10] == str(today + timedelta(days=left)) else f"{end}까지의 예측으로는"
+    return f" {span} {top['날']} {top['가장 많이 쓸 시각']}시에 약 {top['최대']:,}MW로 가장 많이 쓸 것으로 예측합니다. 대개 {top['아래']:,}MW~{top['위']:,}MW 사이에 듭니다.{more}"
+
+
+def short_of(plan, steps):
+    """「다음 주 피크 언제야」. 예측이 그 가운데 하루까지만 나와 있으면 그 말을 먼저 한다. 아니면 빈 문자열."""
+    if len(steps) != 1 or steps[0]["종류"] != "며칠예측" or steps[0]["시작"] != steps[0]["끝"]:
+        return ""
+    st = plan["분석"][0]
+    return "" if st["시작"] == st["끝"] else f"예측은 {steps[0]['끝']}까지만 나와 있어 그날만 답합니다. "
+
+
 def waiting(plan, data, today):
     """오늘의 실제 수요를 물었는데 아직 한 시간도 안 들어왔으면(자정 직후) 그 말. 아니면 빈 문자열."""
     s = data.demand.dropna()
@@ -253,7 +278,7 @@ def _power(question, data, today):
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
     charts = [c | {"제목": human(c["제목"], today), "값": [v | {"이름": human(v["이름"], today)} for v in c["값"]]} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": human(week + coming_month(question, steps, today) + lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
+    return {"됨": any(f for _, f, _ in sections), "답": human(week + coming_month(question, steps, today) + lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + short_of(plan, steps) + template(question, sections) + rest_of_week(asked, steps, data, today), today, True), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}, [st["종류"] for st in steps]
 
 
