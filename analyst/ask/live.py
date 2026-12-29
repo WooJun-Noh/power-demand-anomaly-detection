@@ -1,5 +1,5 @@
 """「지금 홍대 붐벼?」 「송도 빈 충전기 있어?」처럼 지금을 묻는 질문에 답한다. 값은 now 브랜치(snapshots/now.py)의 것이다.
-주차장 · 도서관 · 민원실 · 출국장 · 자전거는 spare.py가 답한다.
+주차장 · 도서관 · 민원실 · 출국장 · 자전거는 spare.py가, 미세먼지는 air.py가 답한다.
 
 파일이 크고 자주 바뀌어 물을 때 받는다. 아직 안 받은 파일이 필요하면 Missing을 내고, 부른 쪽이 받아 넣은 뒤 다시 묻는다.
 휴대폰의 위치는 쓰지 않는다. 그래서 「근처」만으로는 답하지 않고 동네 이름을 부탁한다.
@@ -524,15 +524,15 @@ def board(files, now):
             for i, x in enumerate("230"):
                 v[i] += s.count(x)
         out["충전기"] = {"때": st["때"][:16].replace("T", " "), "합": [sum(v[i] for v in by.values()) for i in range(3)], "시도": sorted(([k, v[0], sum(v)] for k, v in by.items()), key=lambda r: -r[1])}
-    from . import spare  # 서로 부르는 사이라 여기서 부른다
-    return out | spare.board(files, now)
+    from . import air, spare  # 서로 부르는 사이라 여기서 부른다
+    return out | air.board(files, now) | spare.board(files, now)
 
 
 def reply(question, files, now):
     """files가 None이면 이 자료를 아예 쓸 수 없는 곳(수집 실행 등)이다."""
     q = question.strip()
-    from . import spare
-    r = charge(q, files, now) or spare.reply(q, files, now) or crowd(q, files, now)
+    from . import air, spare
+    r = charge(q, files, now) or air.reply(q, files, now) or spare.reply(q, files, now) or crowd(q, files, now)
     if r is None:
         return None
     return r | {"예시": [a for a in r.get("예시") or LIVE_ASKS if a != question][:4]} if r["됨"] else r

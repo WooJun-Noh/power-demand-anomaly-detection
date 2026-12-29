@@ -157,6 +157,7 @@ class Others(unittest.TestCase):
         for k, v in FILES.items():
             f.put(k, json.dumps(v))
         f.put("ev/state.json", "")
+        f.put("air.json", "")
         b = live.board(f, T)
         self.assertEqual((b["주차장"]["빈"], b["도서관"]["빈"], b["민원실"]["곳"][0]), (437, 202, ["경기 성남시청", 15]))
         self.assertEqual(b["출국장"]["터미널"], [[1, "7~60분 이상"], [2, "12~15분"]])

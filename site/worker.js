@@ -6,7 +6,7 @@ const LIVE = DATA.replace(/data\/$/, "now/");  // 지금 붐비는 정도와 충
 const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
   "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
   "analyst/ask/analyses.py", "analyst/ask/aside.py", "analyst/ask/births.py", "analyst/ask/college.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/facts.py", "analyst/ask/fuel.py", "analyst/ask/habit.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/rooms.py", "analyst/ask/sky.py", "analyst/ask/spare.py", "analyst/ask/spots.py", "analyst/ask/sun.py", "analyst/ask/talk.py", "analyst/ask/topic.py", "analyst/ask/town.py", "analyst/ask/mix.py",
-  "analyst/ask/ahead.py", "analyst/ask/left.py", "analyst/ask/oil.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
+  "analyst/ask/ahead.py", "analyst/ask/air.py", "analyst/ask/left.py", "analyst/ask/oil.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
   "analyst/history/kpx_2024.csv", "analyst/history/kpx_2025.csv", "analyst/history/kpx_2026.csv", "analyst/history/weather_2025.csv",
   "analyst/history/smp_2022.csv", "analyst/history/smp_2023.csv", "analyst/history/smp_2024.csv", "analyst/history/smp_2025.csv", "analyst/history/smp_2026.csv"];

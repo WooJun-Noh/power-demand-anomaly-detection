@@ -4,6 +4,7 @@
 
 내보내는 것은 서울 121곳의 인구 · 혼잡도(서울시가 함께 주는 몇 시간 뒤까지의 예상 포함)와 전국 전기차 충전기 상태의
 주차장 빈자리 · 도서관 열람실 남은 자리 · 민원실 대기 인원 · 인천공항 출국장 대기 시간 · 공영자전거 남은 대수(spare.py)의 **지금 값**뿐이다 [우준 결정 2026-12-27].
+전국 측정소의 미세먼지와 예보(air.py)도 낸다 [우준 결정 2026-12-29].
 카드 소비 같은 다른 순간 자료와 지난 값은 넣지 않는다. 더 내려면 먼저 묻는다.
 now 브랜치는 커밋 하나로 새로 써서 지난 값이 남지 않는다.
 
@@ -23,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import spare, store
+from . import air, spare, store
 from .sources import PLACES, SEOUL, SOURCES, find, get, parse
 
 KST = timezone(timedelta(hours=9))
@@ -33,7 +34,7 @@ SILENT = timedelta(days=60)  # 「사용 가능」인 채로 이보다 오래 �
 # 이용 제한 표시가 없는데 글로는 외부인이 못 쓴다고 적은 곳
 SHUT = re.compile(r"외부인|거주[자민]|입주[자민]|관계자|이용자\s*외|방문객\s*외|(?:주민|직원|임직원|버스|택시|택배사)\s*전용|비공[개용]|운수업|차고지|이용\s*불가$")
 DONG = re.compile(r"(?:^|[\s(,])([가-힣]{1,6}\d*(?:동|읍|면)|[가-힣]{1,5}\d*[동로]\d+가)(?=[\s,)\d]|$)")
-OPEN = {".git", "README.md", "seoul.json", "ev", spare.MEMO, *spare.FILES.values()}  # now 브랜치에 둘 수 있는 것. 미리 셈한 답(ready.json)은 이 다음에 analyst.ask.ready가 새로 넣는다
+OPEN = {".git", "README.md", "seoul.json", "ev", air.FILE, air.MEMO, spare.MEMO, *spare.FILES.values()}  # now 브랜치에 둘 수 있는 것. 미리 셈한 답(ready.json)은 이 다음에 analyst.ask.ready가 새로 넣는다
 FULL = next(s for s in SOURCES if s.name == "ev_charger")
 
 
@@ -280,13 +281,20 @@ def main(argv=None):
         for f in spare.FILES.values():
             (out / f).unlink(missing_ok=True)
         print(f"::warning::주차장 · 도서관 · 민원실 · 출국장 · 자전거 값을 내지 못함: {type(err).__name__}")
+    try:
+        n, days = air.build(out, (os.environ.get("DATA_GO_KR_KEY") or "").strip(), now, load(out / "ev" / "places.json"), load, write, spare.region, dong)
+        print(f"미세먼지 측정소 {n}곳 · 예보 {days}일치")
+    except Exception as err:  # noqa: BLE001
+        (out / air.FILE).unlink(missing_ok=True)
+        print(f"::warning::미세먼지 값을 내지 못함: {type(err).__name__}")
     (out / "README.md").write_text("지금 값만 담는 브랜치. 실행마다 커밋 하나로 새로 쓰므로 직접 커밋하지 말 것. 만드는 코드는 main의 snapshots/now.py\n\n"
                                    "- seoul.json: 서울시 주요 장소 실시간 인구. 출처: 서울특별시(서울 열린데이터광장), SKT · KT\n"
                                    "- ev/: 전국 전기차 충전기 상태. 출처: 한국환경공단(공공누리 제1유형)\n"
                                    "- parking.json: 빈자리 수가 실제로 바뀌는 주차장만. 출처: 한국교통안전공단\n"
                                    "- library.json: 공공도서관 열람실의 남은 자리. office.json: 시청 · 구청 민원실에서 기다리는 사람. 출처: 행정안전부 · 한국지역정보개발원\n"
                                    "- airport.json: 인천공항 출국장마다 기다리는 시간. 출처: 인천국제공항공사\n"
-                                   "- bike.json: 공영자전거 대여소에 남은 자전거. 출처: 행정안전부 · 한국지역정보개발원\n", encoding="utf-8")
+                                   "- bike.json: 공영자전거 대여소에 남은 자전거. 출처: 행정안전부 · 한국지역정보개발원\n"
+                                   "- air.json: 측정소마다의 미세먼지와 예보. 출처: 한국환경공단 에어코리아(공공누리 제3유형, 변경금지)\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
