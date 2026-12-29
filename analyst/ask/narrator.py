@@ -159,6 +159,9 @@ def sentence(st, f, lines):
         top, low = max(d, key=lambda r: r["최대"]), min(d, key=lambda r: r["최대"])
         many = f"{top['날']} {top['가장 많이 쓸 시각']}시에 전기를 가장 많이 쓸 것으로 예측합니다. 약 {_mw(top['최대'])}이고, 대개 {_mw(top['아래'])}~{_mw(top['위'])} 사이에 듭니다. "
         if len(d) == 1:
+            if f.get("적은 때를 물음"):
+                return (f"{top['날']} {top['가장 적게 쓸 시각']}시에 전기를 가장 적게 쓸 것으로 예측합니다. 약 {_mw(top['최소'])}입니다. 가장 많이 쓸 때는 {top['가장 많이 쓸 시각']}시({_mw(top['최대'])})입니다. "
+                        f"지난 자료로 시험했을 때는 시간마다 평균 {top['시험 오차(%)']}% 빗나갔습니다.")
             if "지난주 최대" in top:
                 gap = round((top["최대"] / top["지난주 최대"] - 1) * 100, 1)
                 many += f"일주일 전 같은 요일의 최대({_mw(top['지난주 최대'])})" + ("와 거의 같습니다. " if abs(gap) < .5 else f"보다 {abs(gap)}% {'많' if gap > 0 else '적'}습니다. ")
@@ -355,6 +358,8 @@ def template(question, sections):
     def told(f):  # 오늘 예측만 물었으면 전력거래소 예측의 채점은 문장에서 뺀다(숫자 표에는 남음)
         if f and "우리 모델" in f and not re.search(r"거래소|오차|정확|맞|틀|빗나", question):
             return {k: v for k, v in f.items() if k != "평균 오차"}
+        if f and len(f.get("날마다", ())) == 1 and re.search(r"(?:제일|가장|젤)\s*(?:적|덜|낮)", question):
+            return f | {"적은 때를 물음": True}
         return f
     s = " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
     kinds = {st["종류"] for st, _, _ in sections}

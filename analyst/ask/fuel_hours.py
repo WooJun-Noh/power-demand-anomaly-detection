@@ -82,6 +82,18 @@ def _against(k, one, two, name, other):
     return f"{head} {_un(name)} 평균 {v:,.0f}MW로 전체의 {p:.1f}%, {_un(other)} {w:,.0f}MW로 {r:.1f}%입니다."
 
 
+PICK = r"중에|중에서|둘\s*중|뭐가|뭐\s*가|무엇이|어느\s*(?:게|것|쪽)|어떤\s*게|(?:원자력|원전|석탄|가스|LNG|태양광|수력)\s*보다"
+
+
+def _pick(g, said, name):
+    """「밤에 석탄이랑 가스 중에 뭐가 더 많아」. 어느 쪽이 많은지부터."""
+    (a, (v, p)), (b, (w, r)) = sorted(((k, _share(g, ns)) for k, ns in said), key=lambda x: -x[1][0])
+    if w < 1:
+        return f"{name}에는 {_i(b)} 나오지 않아 {_i(a)} 더 많습니다. {_un(a)} 평균 {v:,.0f}MW로 전체 발전량의 {p:.1f}%입니다."
+    head = f"{name}에는 {_i(a)} {b}보다 많습니다" if v / w >= 1.01 else f"{name}에는 {_gwa(a)} {_i(b)} 거의 같습니다"
+    return f"{head}. {_un(a)} 평균 {v:,.0f}MW로 전체 발전량의 {p:.1f}%, {_un(b)} {w:,.0f}MW로 {r:.1f}%입니다."
+
+
 def _pie(g, name):
     """무엇으로 만들었는지. 많은 것 셋과 태양광."""
     v = {k: _share(g, names) for k, (_, names) in FUEL.items()}
@@ -164,8 +176,9 @@ def reply(question, data, today):
                 one, two = two, one
         if not one[1].any() or not two[1].any():
             return None
-        text = " ".join(_against(k, _share(g[one[1]], n), _share(g[two[1]], n), one[0], two[0]) for k, n in said) if said else f"{_pie(g[one[1]], one[0])} {_pie(g[two[1]], two[0])}"
-        note = _hours(slots) + " 평일에서는 공휴일을 뺐습니다."
+        other_side = not (len(said) == 2 and re.search(PICK, question))  # 둘 중 무엇이 많은지는 그때만 보고 답한다
+        text = _pick(g[one[1]], said, one[0]) if not other_side else " ".join(_against(k, _share(g[one[1]], n), _share(g[two[1]], n), one[0], two[0]) for k, n in said) if said else f"{_pie(g[one[1]], one[0])} {_pie(g[two[1]], two[0])}"
+        note = _hours(slots) + (" 평일에서는 공휴일을 뺐습니다." if other_side else "")
     else:
         at = [(n, g[g.index.hour.isin(hs)]) for n, hs in slots]
         if any(x.empty for _, x in at):
@@ -174,6 +187,8 @@ def reply(question, data, today):
             at = at[::-1]
         if not said:
             text = " ".join(_pie(x, n) for n, x in at)
+        elif len(at) == 1 and len(said) == 2 and re.search(PICK, question):
+            text = _pick(at[0][1], said, at[0][0])
         elif len(at) == 2:
             text = " ".join(_against(k, _share(at[0][1], ns), _share(at[1][1], ns), at[0][0], at[1][0]) for k, ns in said)
         else:

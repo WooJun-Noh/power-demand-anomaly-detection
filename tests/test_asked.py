@@ -260,7 +260,7 @@ class AskedTest(unittest.TestCase):
         n["인천"]["동"][1] |= {"전세 84㎡(만원)": 29000}
         self.assertTrue(say("부평구 집 얼마야").startswith("부평구의 84㎡ 안팎 아파트는 중간값이 4억 5,000만 원입니다"))
         self.assertTrue(say("부평구 아파트 얼마나 올랐어?").startswith("부평구 아파트값은 1년 사이"))
-        self.assertIn("2곳 가운데 1곳입니다. 비싼 곳부터 서해구 청라동(2억 9,000만 원)", say("3억 전세 가능한 동네"))
+        self.assertIn("2곳 가운데 1곳입니다. 서해구 청라동(2억 9,000만 원)", say("3억 전세 가능한 동네"))
         self.assertTrue(say("송도 전세 얼마야").startswith("연수구 송도동 아파트 전세금은 84㎡ 안팎의 중간값이 4억 2,000만 원"))
         self.assertIn("가장 많은 동은 연수구 송도동(3,061건)", say("인천에서 거래 제일 많은 동네"))
         self.assertIn("가장 많은 구는 부평구(300건)", say("인천 거래량 많은 구"))
@@ -1460,6 +1460,25 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("구름이 낄지는 자료에 없어", r["답"])
         self.assertIn("오전 7시 38분", r["답"])
         self.assertEqual(words.typo("강아지 병원 인천에 몇 개"), "동물병원 인천에 몇 개")
+
+    def test_money_over_under_and_between(self):
+        from analyst.ask import money
+        for q, want, said in (("서울 10억 넘는 동네", (100000.5, money.INF), "10억 원을 넘는"), ("5억 이상 동네", (50000, money.INF), "5억 원 이상인"), ("5억 안 넘는 동네", (0, 50000), "5억 원 이하인"), ("3억 미만 동네", (0, 29999.5), "3억 원 미만인"),
+                              ("5억대 아파트", (50000, 59999), "5억 원대인"), ("5억에서 7억 사이", (50000, 70000), "5억에서 7억 원 사이인"), ("5~7억 아파트", (50000, 70000), "5억에서 7억 원 사이인"), ("3억 넘고 5억 이하인 동네", (30000.5, 50000), "3억에서 5억 원 사이인"),
+                              ("10억보다 비싼 동네", (100000.5, money.INF), "10억 원을 넘는"), ("5억으로 살 수 있는 동네", (0, 50000), "5억 원 이하인"), ("2억 5천 이하", (0, 25000), "2억 5,000만 원 이하인")):
+            self.assertEqual(money.budget(q), want, q)
+            self.assertEqual(money.limits(want), said, q)
+        self.assertEqual([money.edge(x) for x in ("만원 넘는", "만 원 이상", "만원 이하", " 미만", "")], ["초과", "이상", "이하", "미만", "이하"])
+
+    def test_which_fuel_is_more_and_least_hour(self):
+        self.assertRegex(self.answer("작년 밤에 석탄이랑 가스 중에 뭐가 더 많아")["한줄"], r"^밤에는 \S+ \S+보다 많습니다|거의 같습니다")
+        self.assertNotIn("공휴일", self.answer("작년 주말에 석탄이랑 원전 중에 뭐가 많아")["답"])
+
+    def test_which_day_and_long_ago(self):
+        self.assertEqual(words.typo("올해 제일 추웠던 날 며칠이야"), "올해 제일 추웠던 날 언제야")
+        self.assertEqual(words.typo("이번 달 비 온 날 며칠이야"), "이번 달 비 온 날 며칠이야")
+        self.assertEqual(words.typo("10년 전엔 얼마였어"), "10년 전에는 얼마였어")
+        self.assertEqual(words.typo("미용실 하려는데 부평 어때"), "미용실 차리려는데 부평 어때")
 
 
 if __name__ == "__main__":

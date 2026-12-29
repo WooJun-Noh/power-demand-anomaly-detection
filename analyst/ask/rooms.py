@@ -8,7 +8,7 @@
 import re
 
 from .left import lead
-from .money import _bar, _no, _table, nicknamed, renamed
+from .money import _bar, _no, _table, edge, nicknamed, renamed
 from .town import eun
 
 SHEET = "ask/rent.json"
@@ -183,7 +183,8 @@ def reply(q, data, today, wide=False):
             return a | {"답": moved + nicks + plain_front + a["답"]}
         if many:  # 「판교랑 분당」은 둘 다 분당구다
             side, gu, dong = many[0]
-    top = re.search(r"(\d{2,3})\s*만|월세\s*(\d{2,3})(?=\s*(?:이하|아래|미만|밑|까지|안))", q) if not lease else None
+    top = re.search(r"(\d{2,3})\s*만|월세\s*(\d{2,3})(?=\s*(?:이하|아래|미만|밑|까지|안|이상|넘|초과))", q) if not lease else None
+    side_ = edge(q[top.end():]) if top else "이하"
     band = bool(top and re.match(r"\s*원?\s*대(?=[\s인이의는은에로]|$)", q[top.end():]))  # 「40만 원대」
     top = int(top[1] or top[2]) if top else None
     if lease and (m := re.search(r"(?:(\d+)\s*억)?\s*(?:(\d)\s*천\s*만?|(\d{3,4})\s*만)?(?:\s*원)?\s*(?:이하|아래|미만|안쪽|밑|까지|으로|짜리|정도|대(?=\s)|안\s*넘)", q)) and any(m.groups()):  # 「빌라 전세 1억 이하 동네」
@@ -205,8 +206,8 @@ def reply(q, data, today, wide=False):
         show = lambda r: f"{r[0]}({won(r[1][n])})"  # noqa: E731
         unit = "시군구" if by_gu else "동"
         if top:
-            hit = [r for r in rows if r[1][n] <= top] if not band else [r for r in rows if top <= r[1][n] <= top + (99 if top % 100 == 0 else 9)]
-            text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대' if band else ' 이하'}인 {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{'비싼' if dear else '싼'} 곳부터 {', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 싼 곳은 {show(min(rows, key=lambda r: r[1][n]))}입니다. ")
+            hit = [r for r in rows if (r[1][n] <= top if side_ == "이하" else r[1][n] < top if side_ == "미만" else r[1][n] > top if side_ == "초과" else r[1][n] >= top)] if not band else [r for r in rows if top <= r[1][n] <= top + (99 if top % 100 == 0 else 9)]
+            text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대인' if band else '을 넘는' if side_ == '초과' else f' {side_}인'} {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{'비싼' if dear else '싼'} 곳부터 {', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 {'비싼' if side_ in ('이상', '초과') else '싼'} 곳은 {show((max if side_ in ('이상', '초과') else min)(rows, key=lambda r: r[1][n]))}입니다. ")
             rows = hit or rows
         else:
             text = f"{name}에서 {what} {eun(pay)[:-1]}{'이' if eun(pay)[-1] == '은' else '가'} 가장 {'비싼' if dear else '싼'} {eun(unit)} {show(rows[0])}입니다. 그다음은 {', '.join(map(show, rows[1:4]))}입니다. 계약이 10건 이상인 {len(rows)}곳을 비교했습니다. "

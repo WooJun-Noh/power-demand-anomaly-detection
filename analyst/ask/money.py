@@ -512,7 +512,7 @@ def home(q, nation, town=None):
         left = [w for w in left if not re.fullmatch(r"평당|한|평|한\s*평\w*|평에", w)]
     left = [w for w in left if w != "앞으"]  # 「앞으로」. 앞날은 알 수 없다고 이미 밝힌다
     if a["됨"] and budget(q):
-        left = [w for w in left if w not in ("아래", "밑", "안", "안쪽", "넘지", "넘는", "않는")]
+        left = [w for w in left if w not in ("아래", "밑", "안", "안쪽", "넘지", "넘는", "않는", "이상", "초과", "미만", "이하", "이상인", "이하인", "미만인", "초과인", "초과하는", "넘고", "넘어", "넘어가는", "사이", "사이인", "부터")]
     if a["됨"] and counted(q):
         left = [w for w in left if w not in ("채", "건")]
     if a["됨"] and "월세" in a["읽은 뜻"]:
@@ -578,13 +578,42 @@ def asked_span(q, have):
     return (key if key in have else None), m[0]
 
 
+INF = float("inf")
+_EOK = r"(\d+(?:\.\d+)?)\s*억(?:\s*(\d)\s*천|\s*(\d{3,4})(?:\s*만)?)?"
+
+
+def edge(rest):
+    """금액 바로 뒤의 말이 어느 쪽을 가리키는지. 「이상」 「초과」 「미만」, 나머지(이하 · 안 넘는 · 말하지 않음)는 「이하」."""
+    m = re.match(r"\s*(?:만\s*)?원?\s*(?:을|를|이|은|는)?\s*(?:(이상|부터|위로)|(초과|넘(?!지)|보다\s*(?:비싼|비싸|높))|(미만|보다\s*(?:싼|싸|낮|저렴)))", rest)
+    return "이하" if not m else "이상" if m[1] else "초과" if m[2] else "미만"
+
+
 def budget(q):
-    """「5억」 「2억 5천」 「3억대」를 만 원으로. (아래, 위) 또는 None. 「대」가 붙지 않으면 아래는 0."""
-    m = re.search(r"(\d+(?:\.\d+)?)\s*억(?:\s*(\d)\s*천|\s*(\d{3,4})(?:\s*만)?)?\s*(대)?", q)
+    """「5억」 「2억 5천」 「3억대」 「10억 넘는」 「5억에서 7억 사이」를 만 원으로. (아래, 위) 또는 None. 딱 그 값을 빼는 「넘는」과 「미만」은 0.5만 원을 비켜 둔다."""
+    q = re.sub(r"(?<![\d.])(\d{1,2})\s*(?=[~\-–]\s*\d{1,2}\s*억)", r"\1억", q)  # 「5~7억」
+    m = re.search(_EOK + r"\s*(대)?", q)
     if not m:
         return None
-    v = round(float(m[1]) * 10000) + int(m[2] or 0) * 1000 + int(m[3] or 0)
-    return (v, v + (1000 if m[2] else 10000) - 1) if m[4] else (0, v)
+    worth = lambda m: round(float(m[1]) * 10000) + int(m[2] or 0) * 1000 + int(m[3] or 0)  # noqa: E731
+    v, rest = worth(m), q[m.end():]
+    if (two := re.match(r"\s*원?\s*(에서|부터|이상|초과|넘고|넘는데|~|-|–)\s*(?:이고|이면서)?[,\s]*" + _EOK + r"\s*원?\s*(대|이상|넘)?", rest)) and not two[5] and (w := worth(re.match(_EOK, rest[two.start(2):]))) > v:
+        return v + (.5 if two[1] in ("초과", "넘고", "넘는데") else 0), w - (.5 if edge(rest[two.end():]) == "미만" else 0)
+    if m[4]:
+        return v, v + (1000 if m[2] else 10000) - 1
+    kind = edge(rest)
+    return (v, INF) if kind == "이상" else (v + .5, INF) if kind == "초과" else (0, v - .5) if kind == "미만" else (0, v)
+
+
+def limits(money):
+    """물은 범위를 「동」 앞에 붙이는 말로. 「5억 원 이하인」 「10억 원을 넘는」."""
+    lo, hi = money
+    if hi == INF:
+        return f"{eok(lo)} 이상인" if lo == int(lo) else f"{eok(lo - .5)}을 넘는"
+    if not lo:
+        return f"{eok(hi)} 이하인" if hi == int(hi) else f"{eok(hi + .5)} 미만인"
+    if hi - lo in (999, 9999):
+        return f"{eok(lo)}대인"
+    return f"{eok(int(lo)).removesuffix(' 원')}에서 {eok(int(hi + .5))} 사이인"
 
 
 def within(r, ds, where, money, q):
@@ -596,14 +625,14 @@ def within(r, ds, where, money, q):
     lo, hi = money
     ds = [d for d in ds if d.get(key)]
     hit = sorted((d for d in ds if lo <= d[key] <= hi), key=lambda d: -d[key])
-    what = f"{eok(lo)}대" if lo else f"{eok(hi)} 이하"
+    what = limits(money)
     if not hit:
-        low = min(ds, key=lambda d: d[key], default=None)
-        return _no(f"{where}에서 84㎡ 안팎 {what_}의 중간값이 {what}인 동은 없습니다." + (f" 가장 싼 곳은 {low['구']} {low['동']}({eok(low[key])})입니다." if low else ""))
-    text = (f"{where}에서 84㎡ 안팎 {what_}의 중간값이 {what}인 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. 비싼 곳부터 "
+        low = (max if hi == INF else min)(ds, key=lambda d: d[key], default=None)
+        return (_no if not low else lambda t: _out(t, f"{where}에서 {'전세 ' if lease else ''}{what} 동", _dong_table([low]), [], "집"))(f"{where}에서 84㎡ 안팎 {what_}의 중간값이 {what} 동은 없습니다." + (f" 가장 {'비싼' if hi == INF else '싼'} 곳은 {low['구']} {low['동']}({eok(low[key])})입니다." if low else ""))
+    text = (f"{where}에서 84㎡ 안팎 {what_}의 중간값이 {what} 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. " + ("비싼 곳부터 " if len(hit) > 1 else "")
             + ", ".join(f"{d['구']} {d['동']}({eok(d[key])})" for d in hit[:5]) + "입니다. "
             "중간값이므로 같은 동에도 더 비싼 집과 더 싼 집이 있습니다. " + ("최근 1년 동안 새로 맺은 전세 계약으로 계산했고, 갱신한 계약은 뺐습니다." if lease else "최근 1년 동안 팔린 값으로 계산했습니다."))
-    return _out(text, f"{where}에서 {'전세 ' if lease else ''}{what}인 동", _dong_table(hit), [_bar(f"84㎡ 안팎 {'전세금 ' if lease else ''}중간값", "만 원", [(d["동"].split()[-1], d[key]) for d in hit[:12]])], "집")
+    return _out(text, f"{where}에서 {'전세 ' if lease else ''}{what} 동", _dong_table(hit), [_bar(f"84㎡ 안팎 {'전세금 ' if lease else ''}중간값", "만 원", [(d["동"].split()[-1], d[key]) for d in hit[:12]])], "집")
 
 
 def across(q, nation, said):
@@ -684,8 +713,9 @@ def rented(r, q, kind, p, where, inside):
         return _no(f"{where}에서는 새로 맺은 월세 계약이 모자라 동끼리 비교하지 못합니다.")
     name = lambda d: f"{d['구']} {d['동']}(월 {d[RENT]:,}만 원)"  # noqa: E731
     if top:
-        hit = [d for d in ds if d[RENT] <= int(top[1])]
-        text = f"{where}에서 작은 아파트의 월세 중간값이 한 달 {int(top[1]):,}만 원 이하인 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. " + (("싼 곳부터 " if len(hit) > 1 else "") + ", ".join(map(name, hit[:5])) + "입니다. " if hit else f"가장 싼 곳은 {name(ds[0])}입니다. ")
+        side, v = edge(q[top.end():]), int(top[1])
+        hit = [d for d in ds if (d[RENT] <= v if side == "이하" else d[RENT] < v if side == "미만" else d[RENT] > v if side == "초과" else d[RENT] >= v)]
+        text = f"{where}에서 작은 아파트의 월세 중간값이 한 달 {v:,}만 원{'을 넘는' if side == '초과' else f' {side}인'} 동은 {len(ds)}곳 가운데 {len(hit)}곳입니다. " + (("싼 곳부터 " if len(hit) > 1 else "") + ", ".join(map(name, hit[:5])) + "입니다. " if hit else f"가장 {'비싼' if side in ('이상', '초과') else '싼'} 곳은 {name((max if side in ('이상', '초과') else min)(ds, key=lambda d: d[RENT]))}입니다. ")
         ds = hit or ds
     else:
         text = f"{where}에서 작은 아파트의 월세가 가장 {'비싼' if re.search(f'{DEAR}|높', q) else '싼'} 동은 {name(ds[0])}입니다. 그다음은 {', '.join(map(name, ds[1:5]))}입니다. 새 계약이 10건 이상인 {len(ds)}개 동을 비교했습니다. " + ("" if re.search(f"{DEAR}|높", q) else "아주 싼 곳에는 청년주택이나 공공임대가 섞여 있을 수 있습니다. ")
@@ -746,11 +776,11 @@ def compare_budget(nation, sidos, money):
     if not have:
         return _no(f"{', '.join(sidos)}의 전세금 자료는 아직 다 모으지 못했습니다.")
     gone = [s for s in sidos if s not in nation]
-    what = f"{eok(lo)}대" if lo else f"{eok(hi)} 이하"
-    text = (f"전세 {what}로 84㎡ 안팎 아파트를 구할 만한 동은 " + (", ".join(f"{s}에 {n}곳" for s, n in best) + " 있습니다. " if best else f"{', '.join(have)}에 없습니다. ") + " ".join(sorted(parts, key=lambda p: "없습니다" in p[:12]))
+    what = limits(money)
+    text = (f"84㎡ 안팎 아파트의 전세금이 {what} 동은 " + (", ".join(f"{s}에 {n}곳" for s, n in best) + " 있습니다. " if best else f"{', '.join(have)}에 없습니다. ") + " ".join(sorted(parts, key=lambda p: "없습니다" in p[:12]))
             + (f" {_un(', '.join(gone))} 거래 자료를 아직 모으는 중이라 비교에 넣지 못했습니다." if gone else "")
             + " 최근 1년 동안 새로 맺은 전세 계약의 중간값이므로, 같은 동에도 더 비싼 집과 더 싼 집이 있습니다. 전세가율이 높은 곳은 집값이 내릴 때 전세금을 돌려받기 어려울 수 있어 표에 함께 적었습니다.")
-    return _out(text, f"{', '.join(have)}에서 전세 {what}인 동", _table(["시도", "동", "전세금", "전세가율"], rows), [_bar("맞는 동의 수", "곳", best)] if len(best) > 1 else [], "집")
+    return _out(text, f"{', '.join(have)}에서 전세 {what} 동", _table(["시도", "동", "전세금", "전세가율"], rows), [_bar("맞는 동의 수", "곳", best)] if len(best) > 1 else [], "집")
 
 
 def rank(r, q, rows, where, kind):
@@ -888,6 +918,8 @@ def _home(q, nation, left):
         a["답"] = old + a["답"]
     if ahead and a["됨"]:
         a["답"] = ahead + a["답"]
+    if kind == "동" and a["됨"] and (m := budget(q)) and m[1] == INF and (v := p.get(LEASE if re.search(r"전세", q) else "84㎡(만원)")):  # 「송도 10억 넘어?」
+        a["답"] = f"84㎡ 안팎 {'아파트 전세금' if '전세' in q else '아파트'}의 중간값은 {eok(v)}으로, {eok(int(m[0]))}{'을 넘습니다' if v > int(m[0]) else ' 그대로입니다' if v == int(m[0]) else '에 못 미칩니다'}. " + a["답"]
     return a
 
 
