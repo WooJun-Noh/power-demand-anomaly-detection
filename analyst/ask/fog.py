@@ -33,7 +33,7 @@ def verdict(p, usual):
         return "안개가 낄 가능성이 꽤 있습니다."
     if p >= 15:
         return "안개가 낄 수 있습니다." if p > usual else "안개가 낄 수 있지만 이맘때 보통 수준입니다."
-    return "안개가 낄 가능성은 낮습니다."
+    return "안개가 낄 가능성이 낮습니다."
 
 
 def reply(question, data, today):
