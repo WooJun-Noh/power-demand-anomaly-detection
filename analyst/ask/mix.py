@@ -388,6 +388,46 @@ def clear_power(data, dull):
     return out(text, "맑은 평일과 흐린 평일의 전력수요", "한국전력거래소, 기상청", [], chart, ["비 오는 날 전기 더 써?", "추운 날 전기를 더 써?"])
 
 
+def solar_sky(data, kind):
+    """비 · 눈 오는 날, 흐린 날, 맑은 날에 태양광이 얼마나 덜(더) 나오나. 앞뒤 2주 안의 날끼리만 비교한다. 한 해를 통째로 평균하면 계절과 늘어난 설비가 섞인다."""
+    if "태양광" not in data.gen or not {"기온", "일조", "비온곳", "곳"} <= set(data.weather):
+        return None
+    g = data.gen["태양광"].dropna()
+    day = g.groupby(g.index.normalize()).agg(["mean", "size"])
+    t = pd.concat([day.loc[day["size"] == 24, "mean"].rename("태양광"), data.weather[["기온", "일조", "비온곳", "곳"]]], axis=1, join="inner")
+    wet = kind in "비눈"
+    t = t.dropna(subset=["태양광", "비온곳", "곳"] if wet else ["태양광", "일조"])
+    if t.empty:
+        return None
+    if wet:
+        wide = t["비온곳"] / t["곳"]
+        this, that = t[wide >= .5], t[wide <= .1]
+    else:
+        long = pd.Series({d: (lambda x: (x[1] - x[0]) / 60)(sun.times(d, 36.5, 127.8)) for d in t.index}, dtype=float)
+        share = t["일조"] / long
+        this, that = (t[share <= .3], t[share >= .7]) if kind == "흐린" else (t[share >= .7], t[share <= .3])
+    rows = {}
+    for x, v in this.iterrows():
+        near = that[abs((that.index - x).days) <= 14]["태양광"]
+        if len(near) >= 2 and near.mean() > 0:
+            rows[x] = (v["태양광"], near.mean())
+    if len(rows) < 20:
+        return None
+    r = pd.DataFrame(rows, index=["그날", "견준 날"]).T
+    pct = lambda d: (d["그날"].sum() / d["견준 날"].sum() - 1) * 100  # noqa: E731
+    m = pct(r)
+    name, other = {"비": ("비나 눈이 널리 온 날", "비가 거의 오지 않은 날"), "눈": ("비나 눈이 널리 온 날", "비가 거의 오지 않은 날"), "흐린": ("흐린 날", "맑은 날"), "맑은": ("맑은 날", "흐린 날")}[kind]
+    text = "눈만 따로 가른 자료가 없어 비와 눈을 합쳐 답합니다. " if kind == "눈" else ""
+    text += ((f"{name}에는 {other}의 {1 + m / 100:.1f}배쯤 되는 태양광 전기가 나옵니다. " if m >= 100 else f"{name}에는 {other}보다 태양광 발전이 평균 {abs(m):.0f}% {'적습니다' if m < 0 else '많습니다'}. ") + f"하루 평균으로 {r['그날'].mean():,.0f}MW와 {r['견준 날'].mean():,.0f}MW입니다. "
+             f"{r.index[0]:%Y-%m-%d}~{r.index[-1]:%Y-%m-%d}의 {name} {len(r)}일을 저마다 앞뒤 2주 안의 {other}과 비교했습니다. ")
+    if kind == "눈":
+        cold = r[t.loc[r.index, "기온"] <= 2]
+        text += f"평균기온이 2°C 이하라 눈이었을 만한 {len(cold)}일만 보면 {abs(pct(cold)):.0f}% {'적습니다' if pct(cold) < 0 else '많습니다'}. " if len(cold) >= 8 else f"평균기온이 2°C 이하라 눈이었을 만한 날은 {len(cold)}일뿐이라 눈 온 날만의 차이는 말하기 어렵습니다. "
+    text += "전국 지점의 절반이 넘는 곳에 온 날만 골랐습니다. " if wet else "맑은 날은 해가 떠 있는 시간의 70% 넘게 햇빛이 난 날, 흐린 날은 30%가 안 된 날이고, 전국 지점의 평균으로 갈랐습니다. "
+    text += "집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
+    return out(text, f"{name}과 {other}의 태양광 발전", "한국전력거래소, 기상청", [], [_bar("태양광 발전, 하루 평균", "MW", [(name, round(float(r["그날"].mean()))), (other, round(float(r["견준 날"].mean())))])], ["내일 태양광 많이 나올까?", "흐린 날 전기 더 써?"])
+
+
 def two_markets(market):
     """코스피와 코스닥이 어떻게 다른가."""
     x, y = (market["지수"][k] for k in ("코스피", "코스닥"))

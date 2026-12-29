@@ -1492,6 +1492,45 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(words.typo("10년 전엔 얼마였어"), "10년 전에는 얼마였어")
         self.assertEqual(words.typo("미용실 하려는데 부평 어때"), "미용실 차리려는데 부평 어때")
 
+    def test_everyday_words_are_not_neighborhoods(self):
+        """대전 자료가 들어온 뒤 「집값 가장 비싼 동네」를 서구 가장동으로 읽던 것."""
+        from analyst.ask import money
+        dong = lambda n: {"구": "서구", "동": n, "1년(%)": None, "거래": 89}  # noqa: E731
+        nation = {"대전": {"지역": "대전", "구": [], "동": [dong("가장동"), dong("둔산동")]}}
+        for q, want in (("집값 가장 비싼 동네", []), ("전세가율 가장 높은 동네는?", []), ("가장동 집값", ["가장동"]), ("둔산 집값", ["둔산동"])):
+            self.assertEqual([h[2]["동"] for h in money.found(q, nation)], want, q)
+
+    def test_less_sun_on_rainy_days(self):
+        """「비 오면 태양광 줄어?」에 해마다의 변화를 답하던 것. 같은 때의 날끼리 비교하므로 계절과 늘어난 설비는 섞이지 않는다."""
+        from types import SimpleNamespace
+        import pandas as pd
+        from analyst.ask import mix, topic
+        days = pd.date_range("2025-01-01", "2025-12-31")
+        wet = pd.Series(days.day % 5 == 0, days)
+        level = pd.Series(range(1000, 1000 + len(days)), days) * wet.map({True: .4, False: 1.0})
+        weather = pd.DataFrame({"기온": 10.0, "일조": wet.map({True: 0.5, False: 8.9}), "비온곳": wet.map({True: 90, False: 0}), "곳": 97}, days)
+        data = SimpleNamespace(gen=pd.DataFrame({"태양광": level.repeat(24).to_numpy()}, pd.date_range("2025-01-01", periods=len(days) * 24, freq="h")), weather=weather, gen_full=True, live=None)
+        self.assertIn("비가 거의 오지 않은 날보다 태양광 발전이 평균 60% 적습니다.", topic.power("비 오면 태양광 줄어?", data, date(2026, 1, 5))["답"])
+        self.assertIn("눈만 따로 가른 자료가 없어", topic.power("눈 오면 태양광 줄어?", data, date(2026, 1, 5))["답"])
+        self.assertIn("흐린 날의 2.5배쯤", mix.solar_sky(data, "맑은")["답"])
+        self.assertNotIn("널리 온 날", str(topic.power("내일 비 오면 태양광 줄어?", data, date(2026, 1, 5))))
+
+    def test_does_not_suggest_what_was_just_asked(self):
+        from analyst.ask import easy
+        r = {"됨": True, "답": "휘발유는 내렸습니다.", "메모": [], "예시": ["기름값 지난달보다 내렸어?", "휘발유 요즘 얼마야?"]}
+        self.assertEqual(easy.finish(r, "기름값 지난 달보다 내렸어")["예시"], ["휘발유 요즘 얼마야?"])
+
+    def test_my_time_of_day_and_alone(self):
+        """「새벽에 배달하는데 내일 추워?」는 내일 새벽을, 「할머니 혼자 사시는데 … 춥나요」는 날씨를 물은 것이다."""
+        from types import SimpleNamespace
+        from analyst.ask import aside
+        data = SimpleNamespace(town=SimpleNamespace(at={"제천": [0]}))
+        ask = lambda q: {"됨": True, "답": q, "알림": "", "출처": "기상청"}  # noqa: E731
+        for q, want in (("새벽에 배달하는데 내일 추워?", "내일 새벽에 추워?"), ("저녁에 산책하는데 부산 추워?", "오늘 저녁에 부산 추워?"), ("새벽에 배달하는데 내일 새벽에 추워?", "내일 새벽에 추워?")):
+            self.assertEqual(aside.alone(q, data, ask)["답"], want)
+        plain = lambda q: {"됨": True, "답": "혼자 사는 집의 비율", "알림": "", "출처": "KOSIS"}  # noqa: E731
+        self.assertEqual(aside.answer("할머니 혼자 사시는데 제천 많이 춥나요", data, ask, plain, date(2026, 12, 30))["출처"], "기상청")
+
 
 if __name__ == "__main__":
     unittest.main()

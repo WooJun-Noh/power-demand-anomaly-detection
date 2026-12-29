@@ -226,7 +226,7 @@ def gap(d, key, q, front):
     """「정규직이랑 비정규직 월급 차이」처럼 딸린 지표 둘을 나란히 물었을 때."""
     base, kids = next(((b, k) for b, k in FAMILY[:3] if key == b or key in k.values()), (None, {}))
     said = [n for n in kids if re.search(rf"(?<!비){n[:2]}" if n == "정규직" else n[:-1] if n.endswith("자") and len(n) == 2 else n, q) and kids[n] in d]
-    if len(said) < 2 and not (said and re.search(r"차이|비교|격차", q)) and not (kids and key == base and re.search(r"차이|비교|격차", q)):
+    if len(said) < 2 and not (said and re.search(r"차이|비교|격차", q)) and not (kids and key == base and re.search(r"차이|비교|격차", q) and not re.search(r"\d\s*년|[십오]\s*년\s*전|작년|지난해|재작년|올해", q)):
         return None
     said = said if len(said) > 1 else [n for n in kids if kids[n] in d]
     if len(said) < 2:
@@ -522,6 +522,9 @@ def wage(q, today):
     elif n:
         text += f"{before}년 것은 자료에 없습니다. "
     text += f"일주일에 40시간 일하는 사람의 한 달 월급으로는 {v * 209:,}원입니다(주마다 받는 유급 휴일을 넣은 209시간, 세금을 떼기 전). "
+    if (m := re.search(r"(?:시급|한\s*시간에)(?:이|은|을)?\s*(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,2}(?=\s*만))\s*(만)?\s*(\d천)?", q)) and not said:  # 「시급 12000원이면」
+        mine = int(m[1].replace(",", "")) * (10000 if m[2] else 1) + (int(m[3][0]) * 1000 if m[3] else 0)
+        text = f"시급 {mine:,}원은 {y}년 최저임금" + (f"보다 {abs(mine - v):,}원 {'많습니다' if mine > v else '적습니다'}. " if mine != v else "과 같습니다. ") + text
     if (h := re.search(r"(?<!\d)(\d{1,3})\s*시간", q)) and h[1] not in ("40", "209", "1"):
         text += f"{h[1]}시간을 일하면 {v * int(h[1]):,}원이고, 주휴수당과 밤에 일할 때 더 받는 돈은 넣지 않았습니다. "
     if y == today.year and y + 1 in WAGES and not n and len(said) < 2:
@@ -531,8 +534,32 @@ def wage(q, today):
     return {"됨": True, "답": text.strip(), "읽은 뜻": f"{y}년 최저임금", "메모": ["출처: 최저임금위원회 연도별 최저임금 결정현황 · 일과 물가"], "줄": _table(["해", "한 시간", "앞 해보다"], rows), "그래프": [line], "예시": asks}
 
 
+MY_PAY = re.compile(r"(?P<말>월급|임금|급여|봉급|연봉)(?:이|은|을|으로|로)?\s*(?:세전|세후)?\s*(?P<수>\d[\d,]*)\s*(?P<자리>억|천만|천|백만|백|만)?\s*(?:만\s*)?원?\s*(?=이|인|을|으로|받|정도|쯤|벌|면|\s|\?|$)")
+
+
+def my_pay(q):
+    """「월급 300이면」 「연봉 4천인데」에 적은 돈을 한 달에 받는 만 원으로. 적지 않았거나 월급으로 보기 어려운 수면 None."""
+    m = MY_PAY.search(q)
+    if not m:
+        return None
+    v = int(m["수"].replace(",", "")) * {"억": 10000, "천만": 1000, "천": 1000, "백만": 100, "백": 100}.get(m["자리"], 1)
+    v = v / 10000 if not m["자리"] and v >= 100000 else v  # 「월급 3000000원」
+    v = v / 12 if m["말"] == "연봉" else v
+    return v if 50 <= v <= 5000 and not re.match(r"\s*(?:년|월|일|대|명|위|%|프로|퍼)", q[m.end():]) else None
+
+
+def against(mine, d, key, year_pay):
+    """적은 월급이 평균보다 많은지."""
+    s = d[key]["전국"]
+    last = max(s)
+    gap, name = round(mine - s[last], 1), key
+    say_ = lambda v: say(key, round(v, 1), d[key]["단위"])  # noqa: E731
+    head = f"{'한 달에 ' if year_pay else '월급 '}{say_(mine)}{'쯤' if year_pay else ''}이면 {'비정규직 ' if '비정규직' in name else '정규직 ' if '정규직' in name else ''}평균"
+    return head + ("과 거의 같습니다. " if abs(gap) < 5 else f"보다 {say_(abs(gap))} {'많습니다' if gap > 0 else '적습니다'}. ")
+
+
 def reply(q, data, today):
-    if re.search(WAGE, q) and not re.search(r"미국|일본|독일|외국|나라별|OECD|위반|신고", q):
+    if re.search(WAGE, q) and not re.search(r"미국|일본|독일|외국|나라별|OECD|신고", q) and ("위반" not in q or re.search(r"시급\s*\d", q)):
         return wage(q, today)  # 파일을 받지 않아도 답할 수 있다
     if data.live is None:
         return None
@@ -558,6 +585,8 @@ def reply(q, data, today):
             front = "회사나 직업, 나이마다의 월급은 자료에 없어 회사에 다니는 모든 사람의 평균으로 답합니다. "
         elif "연봉" in q:
             front = "한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다. "
+        if mine := my_pay(q):
+            front = (front.replace("한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다", "연봉은 자료에 없어 열두 달로 나눈 월급으로 답합니다")) + against(mine, d, key, "연봉" in q)
     if re.search(r"내년|내후년|앞으로|예상|예측|전망|(?:오를|오르려|내릴|떨어질|늘|줄|좋아질|나빠질|높아질|낮아질)\S*까|미래", q):
         front += "앞날은 예상하지 않아 지금까지의 값으로 답합니다. "
     if re.search(r"왜|이유|원인|까닭|때문", q):

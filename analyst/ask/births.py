@@ -130,7 +130,7 @@ def ranking(d, kind, q, year, town=None):
     what, when = NAME[kind], f"{y}년" if len(y) == 4 else y
     text = (f"{when}에 {i(what)} 가장 {('낮은' if low else '높은') if kind == '합계출산율' else ('적은' if low else '많은')} 시도는 {rows[0][0]}({show(kind, rows[0][1])})입니다. 그다음은 {', '.join(f'{k}({show(kind, x)})' for k, x in rows[1:4])}이고, 가장 {('높은' if low else '낮은') if kind == '합계출산율' else ('많은' if low else '적은')} 곳은 {rows[-1][0]}({show(kind, rows[-1][1])})입니다. ")
     text += f"전국은 {show(kind, d['해'][kind]['전국'][y])}입니다. {TFR}" if kind == "합계출산율" else per_head(rows, kind, low, town)
-    if re.search(r"시군구|동네|(?:어느|무슨|어떤|[은는한른던])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q):
+    if re.search(r"시군구|동네|(?:어느|무슨|어떤|[은는한른던난])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q):
         text = "시와 군, 구까지 나눈 값은 없어 시도로 답합니다. " + text
     return out(text, f"{when} 시도별 {what}", _table(["시도", what], [(k, show(kind, x)) for k, x in rows]), [_bar(f"{when} 시도별 {what}", UNIT[kind], [(k, x) for k, x in rows])], ["출산율이 어떻게 변했어?", "인천 출산율은?"])
 
@@ -307,7 +307,7 @@ def reply(q, data, today):
         return _no("우리나라 자료만 있습니다.") | {"예시": ASKS}
     names, small = sides(q, data.town)
     front = f"{eun(small)} 따로 나눈 값이 없어 {names[0]} 전체로 답합니다. " if small and names and small != names[0] else ""
-    if not front and len(names) == 1 and re.search(TOP, q) and re.search(r"시군구|동네|(?:[은는한른던]|높|낮|적|많|어느|무슨|어떤)\S*\s*(?:구|군|시|동|도시|지역|곳)(?=[은는이가\s?]|$)", q) and not re.search(r"언제|(?:어느|무슨|[은던])\s*해", q):
+    if not front and len(names) == 1 and re.search(TOP, q) and re.search(r"시군구|동네|(?:[은는한른던난]|높|낮|적|많|어느|무슨|어떤)\S*\s*(?:구|군|시|동|도시|지역|곳)(?=[은는이가\s?]|$)", q) and not re.search(r"언제|(?:어느|무슨|[은던])\s*해", q):
         front = f"시와 군, 구까지 나눈 값은 없어 {names[0]} 전체로 답합니다. "
     years = re.findall(r"((?:19|20)\d\d)\s*년?", q)
     year = years[0] if years else str(today.year - 2) if "재작년" in q else str(today.year - 1) if re.search(r"작년|지난해", q) and not re.search(r"올해|(?:작년|지난해)\s*(?:보다|대비|이랑|하고|에\s*비해)", q) else None

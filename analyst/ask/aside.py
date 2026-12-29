@@ -42,7 +42,7 @@ def clothes(q, today, ask):
 ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|이라서?|라서|니까|끝나고|마치고))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
 WHO = (r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|여자|남자|친구|"
        r"군대|신병|훈련병|신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|학부모|임산부|임신부|선생님|교사|간호사|의사|농부|어부|농사|짓|배달|배송|택배|운동|조깅|러닝|달리기|출근|퇴근|등교|하교|장사|운전|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
-       r"간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|끝나고|마치고|교대|야간|주간|캠핑|낚시|등산|골프|스키|산책|나들이|소풍|가야|가려|갈|해돋이|일출|여행|출장|공부|시험|준비|자격증|기능사|기사|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
+       r"가게|매장|매일|날마다|늘|항상|혼자|밖|바깥|야외|오토바이|자전거|청년|취준생|취업\\s*준비생|자취생|자취|신혼|은퇴|간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|끝나고|마치고|교대|야간|주간|캠핑|낚시|등산|골프|스키|산책|나들이|소풍|가야|가려|갈|해돋이|일출|여행|출장|공부|시험|준비|자격증|기능사|기사|생신|생일|환갑|칠순|결혼식|우리|저희|저|제|나|내|저는|나는")
 
 
 ASKED = r"많|적|줄|늘|동네|인구|같은|비싸|싸|싼|높|낮|오르|오른|올랐|내리|내린|내렸|미국|일본|중국|유럽|해외|외국(?!인)"  # 이런 말이 든 것은 제 사정이 아니라 물음의 한쪽이다(「사람 많이 사는데 병원 적은 동네」)
@@ -54,6 +54,9 @@ WHEN = r"새해\s*첫\s*날|신정|오늘|내일|모레|글피|크리스마스|(
 SHIFT = r"(?<!\d)\d{1,2}\s*시(?:\s*(?:\d{1,2}분|반))?(?:에|쯤|쯤에|까지|부터)?(?=\s*(?:출근|퇴근|일어나|기상|등교|하교|교대|근무|나가|나와|출발|도착))"  # 「아침 7시에 퇴근인데」
 
 
+TIME = r"새벽|아침|저녁|밤|오전|오후"
+
+
 def alone(q, data, ask):
     """묻기 전에 한 제 사정을 떼고 다시 묻는다. 그 안의 지역 이름은 남기고(「부산 사는데 내일 비 와?」), 사람과 하는 일 말고 다른 것이 있었으면 뺐다고 밝힌다. 안 되면 None."""
     m = ASIDE.match(q)
@@ -63,8 +66,12 @@ def alone(q, data, ask):
     words_ = (m["말"].replace(when[0], " ") if when else m["말"]).split()
     at = [next((w[:n] for n in range(len(w), 1, -1) if w[:n] in data.town.at and re.fullmatch(r"(?:에서|에|의|은|는|이|가|인데|으로|로)?", w[n:])), "") for w in words_]
     near = [a for a in at if a]
-    other = [w for w, a in zip(words_, at) if not a and not re.fullmatch(rf"(?:{WHO}|{PART}|인데|는데|은데|던데|이라서?|라서|니까|하|시)+", w)]
-    r = ask(" ".join([*([when[0]] if when else []), *(a for a in near if a not in m["뒤"]), m["뒤"]]))
+    rest = m["뒤"]
+    if time := re.search(rf"(?<![가-힣])(?:{TIME})(?=에|까지|부터|\s)", m["말"].replace(when[0], " ") if when else m["말"]):  # 「새벽에 배달하는데 내일 추워?」는 내일 새벽을 물은 것이다
+        rest = rest if re.search(TIME, rest) or not re.search(SKY, rest) else f"오늘 {time[0]}에 {rest}" if not re.search(WHEN, rest) else re.sub(rf"(?:{WHEN})(?:에)?(?=\s)", lambda w: f"{w[0].removesuffix('에')} {time[0]}에", rest, count=1)
+    said = rf"{TIME}|\d{{1,2}}시" if re.search(TIME, rest) else r"(?!)"  # 옮겨 넣은 때는 뺐다고 하지 않는다
+    other = [w for w, a in zip(words_, at) if not a and not re.fullmatch(rf"(?:{WHO}|{said}|{PART}|인데|는데|은데|던데|이라서?|라서|니까|하|시)+", w)]
+    r = ask(" ".join([*([when[0]] if when else []), *(a for a in near if a not in rest), rest]))
     if not r["됨"]:
         return None
     front = lead([" ".join(w for w, a in zip(words_, at) if not a)]) if other else ""
@@ -272,6 +279,8 @@ def answer(q, data, ask, plain, today):
         front = "시골인지를 가른 자료는 없어 모든 읍, 면, 동에서 찾았습니다. "
         return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
     r, m = plain(q), ASIDE.match(q)
+    if m and r["됨"] and re.search(SKY, m["뒤"]) and not re.search(SKY, m["말"]) and not re.search(r"기상청|예보", r.get("출처", "")) and (sky := alone(q, data, ask)):  # 「할머니 혼자 사시는데 제천 많이 춥나요」는 혼자 사는 집의 통계를 물은 것이 아니다
+        return sky
     lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
     if not m or r["됨"] and not any(w in m["말"] for w in lost):
         return r if r["됨"] else heating(q, ask) or cooling(q, ask) or r

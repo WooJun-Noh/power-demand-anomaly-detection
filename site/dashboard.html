@@ -185,7 +185,7 @@ function tiles() {
   const t = [
     { k: `${dayLabel(full["날짜"])} 최대`, n: `${fmt(full["최대"])}`, s: `MW · ${full["최대시"]}시${full["자료"] === 24 ? "" : ` · 자료 ${full["자료"]}/24시간`}` },
     { k: `${dayLabel(full["날짜"])} 평균`, n: `${fmt(full["평균"])}`, s: `MW · 최소 ${fmt(full["최소"])}MW` },
-    { k: `최근 ${days.length}일 이상 시간`, n: judged ? `${anomalies}` : "–", s: judged ? `시간 · 구간 ${DATA["구간"].filter(g => g["분류"] === "이상").length}개` : "아직 판정 전" },
+    { k: "평소와 달랐던 시간", n: judged ? `${anomalies}시간` : "–", s: judged ? `최근 ${days.length}일 동안${anomalies ? ` ${DATA["구간"].filter(g => g["분류"] === "이상").length}번에 걸쳐` : ""}` : "아직 판정 전" },
     { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 자료가 3주치 모인 날부터" : "같은 요일 자료가 3주치 모이면 시작" },
   ];
   $("tiles").innerHTML = t.map(x => `<div class="tile"><div class="k">${esc(x.k)}</div><div class="n">${esc(x.n)}</div><div class="s">${esc(x.s)}</div></div>`).join("");
