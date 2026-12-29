@@ -43,7 +43,7 @@ def http_get(path, key, tries=4, **ask):
     full, last = API + path + "?" + urllib.parse.urlencode({"crtfc_key": key} | ask), ""
     for i in range(tries):
         try:
-            with urllib.request.urlopen(full, timeout=60) as r:
+            with urllib.request.urlopen(full, timeout=30) as r:
                 return r.read()
         except (urllib.error.URLError, OSError) as e:
             last = f"{type(e).__name__} {e}".replace(key, "***")
@@ -122,11 +122,12 @@ def account(items, fields):
     return out
 
 
-def many(key, codes, year, report, get=http_get):
-    out = []
-    for i in range(0, len(codes), 100):
-        out += rows("fnlttMultiAcnt.json", key, get, corp_code=",".join(codes[i:i + 100]), bsns_year=year, reprt_code=report)
-    return out
+def many(key, codes, year, report, get=http_get, workers=6):
+    begin, some = time.monotonic(), [codes[i:i + 100] for i in range(0, len(codes), 100)]
+    with ThreadPoolExecutor(workers) as ex:
+        got = list(ex.map(lambda c: rows("fnlttMultiAcnt.json", key, get, corp_code=",".join(c), bsns_year=year, reprt_code=report), some))
+    print(f"실적 {year} {report}: {sum(map(len, got)):,}줄, {time.monotonic() - begin:.0f}초", flush=True)
+    return [r for g in got for r in g]
 
 
 def codes_now(stocks, old, key, get=None):
@@ -147,6 +148,7 @@ def build(key, stocks, codes, old, today, get=http_get, workers=6, rest=.1, minu
     if len(named) < 2000:
         raise RuntimeError(f"이름을 이은 회사가 적음: {len(named)}")
     ids = sorted(set(named.values()))
+    print(f"이름을 이은 회사 {len(named)}곳", flush=True)
     year = today.year - 1  # 사업보고서는 이듬해 3월 말까지 낸다
     annual = account(many(key, ids, year, YEAR, get), ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount"))
     if len(annual) < .6 * len(ids):
@@ -173,8 +175,11 @@ def build(key, stocks, codes, old, today, get=http_get, workers=6, rest=.1, minu
         except Exception as e:  # noqa: BLE001 — 한 회사를 못 받아도 이어서 한다
             print("::warning::", c, str(e)[:200])
 
+    print(f"배당: {len(ids)}곳 가운데 {len(pay)}곳은 받아 둔 것이 있음", flush=True)
     with ThreadPoolExecutor(workers) as ex:
-        list(ex.map(one, ids))
+        for i, _ in enumerate(ex.map(one, ids), 1):
+            if i % 500 == 0:
+                print(f"  {i}곳, 남은 시간 {(until - time.monotonic()) / 60:.0f}분", flush=True)
     out = {}
     for n, c in named.items():
         a, p = annual.get(c), part.get(c)
