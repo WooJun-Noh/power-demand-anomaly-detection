@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from ..sources.base import now_kst
-from . import aside, words
+from . import aside, landmark, words
 from . import data as data_mod
 from .analyses import _slice, pair, run, workdays
 from .easy import finish
@@ -183,7 +183,8 @@ def reply(question, data, today, now=None):
     question = " ".join(question.split())[:200]
     question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.typo(ALIAS.get(question.rstrip("?!. "), question)))), today), today)
     now = now or now_kst()
-    return _old_names(aside.answer(question, data, lambda q: reply(q, data, today, now), lambda q: _topic(q, data, today, now), today))
+    ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
+    return _old_names(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today))
 
 
 def _old_names(x):
@@ -220,6 +221,18 @@ def waiting(plan, data, today):
     return f"오늘 자료는 아직 들어오지 않았습니다. 가장 최근 값은 {s.index[-1]:%Y-%m-%d %H}시의 {s.iloc[-1]:,.0f}MW입니다. "
 
 
+COMING = r"[쓸질를릴높낮많적클]을?까(?:요)?\s*\??$|(?:오르|내리|비싸지|싸지|늘|줄)(?:려나|겠지)\S*\s*\??$"
+
+
+def coming_month(q, steps, today):
+    """「1월에 도매가격 오를까」. 그 달의 앞날은 예측하지 않으므로, 답하는 값이 지난 그 달의 것임을 먼저 말한다."""
+    m = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
+    ends = [pd.Timestamp(st["끝"]) for st in steps if st["종류"] in ("요약", "가격", "비교")]
+    if not m or not re.search(COMING, q) or re.search(r"[썼왔았었였겼쳤렸웠했]|작년|지난|저번|20\d\d|\d\s*일", q) or not ends or max(ends) >= pd.Timestamp(today) or max(ends).month != int(m[1]):
+        return ""
+    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 엿새 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
+
+
 def _power(question, data, today):
     """전력 질문의 (답, 쓴 분석들)."""
     plan = RulePlanner().plan(question, data, today)
@@ -239,7 +252,7 @@ def _power(question, data, today):
     # 오늘을 물으면 요약과 예측이 함께 나온다. 예측 그래프에 실제 값도 있으므로 하나만 그린다
     drawn = sections[1:] if [st["종류"] for st in steps] == ["요약", "예측"] and sections[1][1] else sections
     charts = [c | {"제목": human(c["제목"], today), "값": [v | {"이름": human(v["이름"], today)} for v in c["값"]]} for c in (chart(st, f, data) for st, f, _ in drawn) if c]
-    return {"됨": any(f for _, f, _ in sections), "답": human(week + lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
+    return {"됨": any(f for _, f, _ in sections), "답": human(week + coming_month(question, steps, today) + lead(plan.get("뺀_말")) + wait + plan.get("앞말", "") + template(question, sections), today, True), "읽은 뜻": human(" · ".join(read), today),
             "메모": notes, "줄": [x for _, _, lines in sections for x in lines + [""]], "그래프": charts}, [st["종류"] for st in steps]
 
 

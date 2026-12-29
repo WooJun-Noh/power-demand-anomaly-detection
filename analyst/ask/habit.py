@@ -5,6 +5,8 @@
 
 import re
 
+import pandas as pd
+
 from .analyses import WD, by_group, workdays
 
 POWER = r"전기|전력|수요|사용량"
@@ -148,6 +150,105 @@ def whole_day(q, data, today):
     return _out(text, f"하루에 쓴 전기의 양, {span}", chart, ["오늘 전기 얼마나 쓰고 있어?", "작년에 전기 제일 많이 쓴 날은?"])
 
 
+def two_parts(q, data, today):
+    """「아침이 저녁보다 전기 많이 써?」 「밤이 낮보다 도매가격 싸?」. 때를 말하지 않은 하루의 두 때를 한 해의 평균으로 비교한다. 둘 다 말한 것만 받는다."""
+    from .analyses import HOUR, PART, PARTS
+    if not re.search(r"보다|비교|차이|중에?\s|어느|어디|비슷|같[아은]", q) or HOUR.search(q) or re.search(r"제일|가장|최[고대저소]|요일|주말|평일|휴일|몇\s*시|여름|겨울|봄|가을|\d월", q):
+        return None
+    found = list(dict.fromkeys(m[1][-1] if m[1].endswith("낮") else m[1] + " 시간" * m[1].endswith("근") for m in PART.finditer(q)))
+    if len(found) != 2:
+        return None
+    price = bool(re.search(PRICE, q))
+    x, span = _year((data.smp["SMP"] if price else data.demand).dropna(), q, today)
+    if x is None:
+        return None
+    m = re.search(rf"({'|'.join(k.split()[0] for k in PARTS)})(?:\s*(?:시간|때|길))?\s*(?:보다|에\s*비해|대비)", q)
+    base = next((n for n in found if m and n.split()[0] == m[1]), found[1])
+    one = next(n for n in found if n != base)
+    # 밤은 새벽까지 이어지는 한밤이 아니라 20~23시다. 「밤이 낮보다」는 밤새를 뜻하는 일이 많아 새벽까지 넣는다
+    hours = {n: [*range(PARTS[n][0], PARTS[n][1] + 1)] + ([*range(6)] if n == "밤" and "새벽" not in found and "저녁" not in found else []) for n in found}
+    mean = lambda n: float(x[x.index.hour.isin(hours[n])].mean())  # noqa: E731
+    a, b, by = mean(one), mean(base), x.groupby(x.index.hour).mean()
+    gap, w = (a / b - 1) * 100, lambda n: n + ("과" if (ord(n[-1]) - 0xAC00) % 28 else "와")
+    eun = lambda n: n + ("은" if (ord(n[-1]) - 0xAC00) % 28 else "는")  # noqa: E731
+    i = lambda n: n + ("이" if (ord(n[-1]) - 0xAC00) % 28 else "가")  # noqa: E731
+    if abs(gap) < .5:
+        head = f"{w(one)} {base}의 {'도매가격(SMP)은' if price else '전기 사용량은'} 거의 같습니다. "
+    elif price:
+        head = f"{one}의 도매가격(SMP)은 {base}보다 평균 {abs(a - b):.1f}원/kWh({abs(gap):.1f}%) {'비쌉니다' if gap > 0 else '쌉니다'}. "
+    else:
+        head = f"{one}에는 {base}보다 전기를 평균 {abs(gap):.1f}%({abs(a - b):,.0f}MW) {'더' if gap > 0 else '덜'} 씁니다. "
+    say = (lambda v: f"{v:.1f}원/kWh") if price else (lambda v: f"{v:,.0f}MW")
+    low, high = by.idxmin(), by.idxmax()
+    text = (f"{head}평균은 {i(one)} {say(a)}, {i(base)} {say(b)}입니다. 하루 가운데 가장 {'비싼' if price else '많이 쓰는'} 때는 {high}시({say(by[high])}), 가장 {'싼' if price else '적게 쓰는'} 때는 {low}시({say(by[low])})입니다. "
+            + ", ".join(f"{eun(n)} {hours[n][0]}시부터 {'다음 날 ' if n == '밤' and len(hours[n]) > 4 else ''}{hours[n][-1]}시까지" for n in (one, base)) + f"로 봤고, {span}의 자료로 계산했습니다."
+            + (" 전기를 사고파는 도매가격이라, 집이나 가게에서 내는 전기요금과는 다릅니다." if price else ""))
+    chart = {"꼴": "선", "제목": f"시간대별 평균 {'도매가격' if price else '수요'}", "단위": "원/kWh" if price else "MW", "x": [f"{h}시" for h in by.index], "값": [{"이름": "평균", "y": [round(float(v), 1 if price else None) for v in by]}]}
+    return _out(text, f"{w(one)} {base} 비교, {span}", chart, ["새벽에 전기 도매가격 더 싸?", "점심시간에 전기 줄어들어?"] if price else ["점심시간에 전기 줄어들어?", "밤이 낮보다 도매가격 싸?"])
+
+
+def whole_year(q, data, today):
+    """「작년 우리나라 전기 총 사용량」. 한 해 동안 쓴 양을 모두 더해 kWh로 답하고, 앞 해와도 비교한다."""
+    if not re.search(r"총\s*(?:전기|전력)?\s*(?:사용|소비|수요)|(?:사용|소비|수요)량?\s*(?:의\s*)?(?:총|전체|합계|총합)|(?:다|모두|전부)\s*(?:합치|더하|합쳐|합하)|한\s*해(?:\s*(?:동안|에))?[^?]*얼마나|(?:일|1)\s*년\s*(?:동안|에|간)[^?]*(?:얼마|몇)", q):
+        return None
+    if re.search(rf"{PRICE}|하루|제일|가장|최[고대저소]|마다|별|요일|주말|평일|\d+\s*월|\d+\s*일|달|주(?![가-힣])|어제|오늘|여름|겨울|봄(?![가-힣])|가을|시간|보다|차이|비교|늘|줄|일인당|1인당|\d명", q):
+        return None
+    years = [int(y) for y in re.findall(r"(20\d\d)\s*년?", q)]
+    x = data.demand.dropna()
+    n = x.groupby(x.index.year).count()
+    full = lambda y: y in n.index and n[y] >= (366 if y % 4 == 0 else 365) * 24 * .98  # noqa: E731
+    y = years[0] if len(years) == 1 else today.year - 2 if "재작년" in q else today.year - 1
+    if len(years) > 1 or re.search(r"올해|금년", q) or not full(y):
+        return None
+    add = lambda y: float(x[str(y)].mean()) * (366 if y % 4 == 0 else 365) * 24 / 1e5  # 억 kWh. 몇 시간 빠진 것은 그해 평균으로 채운 셈이다  # noqa: E731
+    t, old = add(y), add(y - 1) if full(y - 1) else None
+    x1 = x[str(y)]
+    by = x1.groupby(x1.index.month).agg(["mean"])["mean"]
+    text = f"{y}년 한 해 동안 우리나라가 쓴 전기는 모두 {t:,.0f}억 kWh쯤입니다. "
+    if old:
+        text += f"{y - 1}년({old:,.0f}억 kWh)" + ("과 거의 같습니다. " if abs(t / old - 1) < .0005 else f"보다 {abs(t / old - 1) * 100:.1f}% {'많습니다' if t > old else '적습니다'}. ")
+    text += (f"순간의 크기로는 평균 {x1.mean():,.0f}MW이고, 평균으로 가장 많이 쓴 달은 {by.idxmax()}월, 가장 적게 쓴 달은 {by.idxmin()}월입니다. "
+             "전력거래소의 시간별 수요를 한 해 동안 더한 값입니다. 집이나 공장에서 바로 쓰는 태양광은 들어 있지 않고, 한전이 판 전기의 양과도 조금 다릅니다.")
+    ys = [k for k in n.index if full(k)]
+    chart = {"꼴": "막대", "제목": "한 해 동안 쓴 전기", "단위": "억 kWh", "x": [f"{k}년" for k in ys], "값": [{"이름": "합계", "y": [round(add(k)) for k in ys]}]}
+    return _out(text, f"{y}년에 쓴 전기의 합계", chart, ["우리나라는 하루에 전기 얼마나 써?", "작년에 전기 제일 많이 쓴 날은?"])
+
+
+COUNT = {"두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+TOP_DAYS = r"(?:톱|탑|top|TOP|상위)\s*(?P<a>\d{1,2})|(?P<b>\d{1,2})\s*(?:개|일|곳|번|위까지)|(?P<c>두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:개|번|날)|(?P<d>순위|순서대로|순으로|랭킹)"
+
+
+def top_days(q, data, today):
+    """「전기 제일 많이 쓴 날 톱5」. 하루 가운데 가장 많이 쓴 한 시간의 값으로 날을 줄 세운다."""
+    m = re.search(TOP_DAYS, q)
+    if not m or not re.search(r"(?:많이|적게|덜)\s*(?:쓴|썼던|쓰는)\s*날", q) or re.search(rf"{PRICE}|요일|주말|평일|휴일|기온|더[운웠]|추[운웠]", q):
+        return None
+    n = int(m["a"] or m["b"] or COUNT.get(m["c"], 5))
+    rest = re.sub(r"최근\s*(?:(?:일|1)\s*년|열두\s*달|12\s*개월)(?:\s*(?:동안|간|사이))?|(?:일|1)\s*년\s*(?:동안|간|중에?|사이)(?:에)?", " ", q[:m.start()] + " " + q[m.end():])
+    x = data.demand.dropna()
+    said = re.search(r"(20\d\d)\s*년|재작년|작년|지난해|올해|금년|역대|사상", rest)
+    if not 1 < n <= 20 or re.search(r"\d", rest.replace(said[0], " ") if said else rest) or re.search(r"어제|지난\s*[주달]|이번|겨울|여름|봄(?![가-힣])|가을", rest):
+        return None
+    y = None if not said or said[0] in ("역대", "사상") else int(said[1]) if said[1] else today.year - {"재작년": 2, "작년": 1, "지난해": 1}.get(said[0], 0)
+    x = x[x.index.year == y] if y else x if said else x[x.index >= x.index[-1].normalize() - pd.Timedelta(days=364)]
+    if x.empty:
+        return None
+    low = bool(re.search(r"적게|덜", q))
+    day = x.groupby(x.index.normalize())
+    top = (day.min() if low else day.max())[day.count() == 24]
+    if len(top) < n:
+        return None
+    top = top.sort_values(ascending=low).head(n)
+    at = day.idxmin() if low else day.idxmax()
+    word = "적게" if low else "많이"
+    show = lambda t: f"{t.year}년 {t.month}월 {t.day}일" + f"({WD[t.dayofweek]})"  # noqa: E731
+    text = (f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}에 전기를 가장 {word} 쓴 날은 {show(top.index[0])}입니다. {at[top.index[0]].hour}시에 {top.iloc[0]:,.0f}MW였습니다. "
+            f"그다음은 {', '.join(f'{show(t)} {v:,.0f}MW' for t, v in top.iloc[1:].items())}입니다. "
+            f"하루 가운데 가장 {word} 쓴 한 시간의 값으로 비교했습니다.")
+    chart = {"꼴": "막대", "제목": f"전기를 가장 {word} 쓴 날", "단위": "MW", "x": [f"{t.month}월 {t.day}일" if x.index[0].year == x.index[-1].year else f"{t:%y.%m.%d}" for t in top.index], "값": [{"이름": "최소" if low else "최대", "y": [round(float(v)) for v in top]}]}
+    return _out(text, f"전기를 가장 {word} 쓴 날 {n}개", chart, ["역대 최대수요는 언제였어?", "오늘 전기 얼마나 쓰고 있어?"])
+
+
 def lunch(q, data, today):
     """평일 12시를 앞뒤 시간과 비교한다."""
     if not re.search(r"점심", q) or re.search(rf"{PRICE}|아침|저녁|새벽|밤|주말|[토일]요일|\d\s*시", q) or not re.search(r"줄|떨어|덜|적|늘|많|더|올라|차이", q):
@@ -227,4 +328,4 @@ def reply(q, data, today):
         return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
-    return two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or cheaper(q, data, today) or lunch(q, data, today) or whole_day(q, data, today)
+    return top_days(q, data, today) or two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or two_parts(q, data, today) or cheaper(q, data, today) or lunch(q, data, today) or whole_day(q, data, today) or whole_year(q, data, today)

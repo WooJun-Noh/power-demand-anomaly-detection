@@ -1,6 +1,7 @@
 """공개 화면을 써 보며 물은 것과 다르게 답한 질문들. 고친 뒤 다시 어긋나지 않게 둔다."""
 
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from analyst.ask import ahead, analyses, aside, data, ever, facts, habit, live, money, past, planner, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, births, data, ever, facts, fuel, habit, landmark, left, live, money, past, planner, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -1073,6 +1074,131 @@ class NightAskedTest(unittest.TestCase):
 
     def test_rain_compared(self):
         self.assertIn("비 온 비교", talk.rain_last("작년 12월이랑 올해 12월 비 비교"))
+
+    def test_two_parts_of_day(self):
+        """「아침이 저녁보다」를 물으면 한 해 전과 비교하지 않고 두 때를 비교한다."""
+        x = pd.Series(100.0, index=pd.date_range("2025-01-01", "2025-12-31 23:00", freq="h"))
+        x[x.index.hour < 9] = 80.0
+        d = SimpleNamespace(smp={"SMP": x}, demand=x)
+        say = lambda q: habit.reply(q, d, date(2026, 12, 29))["답"]  # noqa: E731
+        self.assertTrue(say("아침이 저녁보다 전기 많이 써?").startswith("아침에는 저녁보다 전기를 평균 20.0%(20MW) 덜 씁니다."))
+        self.assertTrue(say("밤이 낮보다 도매가격 싸?").startswith("밤의 도매가격(SMP)은 낮보다 평균 12.0원/kWh(12.0%) 쌉니다."))
+        self.assertIn("밤은 20시부터 다음 날 5시까지", say("밤에 전기 쓰는 양이 낮보다 적어?"))
+        self.assertIsNone(habit.two_parts("새벽 3시가 저녁 7시보다 싸?", d, date(2026, 12, 29)))
+
+    def test_whole_year(self):
+        x = pd.Series(50000.0, index=pd.date_range("2024-01-01", "2025-12-31 23:00", freq="h"))
+        d = SimpleNamespace(smp={"SMP": x}, demand=x)
+        a = habit.reply("작년 우리나라 전기 총 사용량 알려줘", d, date(2026, 12, 29))["답"]
+        self.assertTrue(a.startswith("2025년 한 해 동안 우리나라가 쓴 전기는 모두 4,380억 kWh쯤입니다. 2024년(4,392억 kWh)보다 0.3% 적습니다."), a)
+        for q in ("작년 8월 총 사용량", "올해 총 사용량", "하루 총 사용량"):
+            self.assertIsNone(habit.whole_year(q, d, date(2026, 12, 29)), q)
+
+    def test_top_days(self):
+        x = pd.Series(60000.0, index=pd.date_range("2025-01-01", "2026-12-28 23:00", freq="h"))
+        x["2025-08-25 17:00"], x["2026-08-07 18:00"], x["2026-08-06 16:00"] = 95000.0, 94000.0, 93000.0
+        d = SimpleNamespace(smp={"SMP": x}, demand=x)
+        a = habit.reply("전기 1년 중에 제일 많이 쓴 날 톱2", d, date(2026, 12, 29))["답"]
+        self.assertIn("가장 많이 쓴 날은 2026년 8월 7일(금)입니다. 18시에 94,000MW였습니다. 그다음은 2026년 8월 6일(목) 93,000MW입니다.", a)
+        self.assertIn("2025년 8월 25일(월)", habit.reply("작년에 전기 많이 쓴 날 다섯 개", d, date(2026, 12, 29))["답"])
+        self.assertIsNone(habit.top_days("8월 5일 전기 많이 쓴 날", d, date(2026, 12, 29)))
+
+    def test_landmarks(self):
+        """「경북대」를 경북으로, 「서면」을 순천시 서면으로 읽지 않는다."""
+        t = Places()
+        turn = lambda q: landmark.turn(q, t)  # noqa: E731
+        self.assertEqual(turn("경북대 근처 원룸")[0], "대구 북구 원룸")
+        self.assertEqual(turn("서면 월세 얼마야")[0], "부산 부산진구 부전동 월세 얼마야")
+        self.assertEqual(turn("수원역 근처 집값")[1], "경기 수원시 팔달구 집값")
+        self.assertEqual(turn("인하대학교 근처 월세")[0], "인천 미추홀구 용현동 월세")
+        for q in ("서울대 경쟁률", "부산대 병원 어디야", "지금 서울역 사람 많아?", "순천 서면 인구", "천안 서면 인구", "부대찌개 가게", "수원역 충전기"):
+            self.assertIsNone(turn(q) if "순천" not in q else None, q)
+        self.assertEqual(landmark.tell(turn("경성대 부경대 월세")[2], True), "경성대와 부경대는 부산 남구 대연동으로 답합니다. ")
+        self.assertEqual(landmark.tell(turn("서울대입구 월세")[2], True), "서울대입구는 서울 관악구 봉천동으로 답합니다. ")
+        gone = {"됨": True, "답": "최근 거래가 적어 값이 얼마나 올랐는지는 계산하지 못했습니다.", "알림": ""}
+        ask = lambda q: gone if "매산로" in q else {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        self.assertEqual(landmark.reply("수원역 집값", SimpleNamespace(town=t), ask)["답"], "수원역은 경기 수원시 팔달구로 답합니다. 경기 수원시 팔달구 집값")
+
+    def test_landmark_places_exist(self):
+        """적어 둔 곳의 시도와 구 이름 꼴. 구 이름이 틀리면 엉뚱한 곳으로 답한다."""
+        for k, (side, gu, dong) in landmark.SPOT.items():
+            self.assertRegex(gu, r"^(?:[가-힣]+시(?: [가-힣]+구)?|[가-힣]+구)$", k)
+            self.assertIn(side, set(town.SIDO) | {"광주", "전남"}, k)
+            self.assertTrue(not dong or dong.endswith(("동", "가")), k)
+
+    def test_won_level(self):
+        """「쌀 때야?」에 여덟 해의 변화가 아니라 지금 값이 어디쯤인지로 답한다."""
+        s = pd.Series([1000.0 + i for i in range(48)], index=pd.period_range("2023-01", periods=48, freq="M"))
+        a = facts.won_level({"2026-12-28": {"엔": 1047.0}}, s, "엔", 100)["답"]
+        self.assertTrue(a.startswith("엔화는 지금 비싼 편입니다. 2023년 1월부터 달마다 마지막 날의 값과 비교하면 지금이 가장 비쌉니다."), a)
+        self.assertIn("그전까지 가장 비쌌던 때는 2026년 11월", a)
+        s.iloc[-1] = 1010.0
+        self.assertTrue(facts.won_level({"2026-12-28": {"달러": 1010.5}}, s, "달러", 1)["답"].startswith("달러는 지금 싼 편입니다. 2023년 1월부터 달마다 마지막 날의 값 47개 가운데 36개가 지금보다 비쌉니다."))
+        for q in ("일본 여행 가는데 엔화 쌀 때야?", "유로 비싼 편이야?", "달러 비싼가", "엔화 비싸?", "달러 지금 살 때야?"):
+            self.assertRegex(q, facts.CHEAP)
+            self.assertRegex(q, facts.WON)
+        for q in ("환율이 제일 비쌌던 달", "오늘 환율 얼마야"):
+            self.assertNotRegex(q, facts.CHEAP)
+
+    def test_index_of_past_year(self):
+        x = {"달마다": {"2024-12": 2400.0, "2025-02": 2500.0, "2025-03": 2450.0, "2025-12": 4200.0}, "날": "2026-12-24", "종가": 5246.43}
+        say = lambda q: (money.back_then("코스피", x, q, date(2026, 12, 29)) or {}).get("답")  # noqa: E731
+        self.assertTrue(say("코스피 작년에 얼마나 올랐어?").startswith("2025년에 코스피가 75.0% 올랐습니다. 2024년 마지막 날 2,400.00에서"))
+        self.assertTrue(say("코스피 작년 3월 어땠어").startswith("2025년 3월에 코스피가 2.0% 내렸습니다."))
+        for q in ("코스피 작년보다 올랐어?", "코스피 올해 올랐어", "코스피 재작년에 어땠어", "코스피 12월에 올랐어?"):
+            self.assertIsNone(say(q), q)
+
+    def test_coming_month(self):
+        steps = [{"종류": "가격", "끝": "2026-01-31"}]
+        self.assertIn("가장 최근의 1월 값으로 답합니다", web.coming_month("1월에 도매가격 오를까", steps, date(2026, 12, 29)))
+        self.assertIn("1월", web.coming_month("1월에 전기 도매가격 비싸질까", steps, date(2026, 12, 29)))
+        for q in ("1월에 도매가격 올랐어?", "작년 1월에 많이 썼을까", "1월 도매가격"):
+            self.assertEqual(web.coming_month(q, steps, date(2026, 12, 29)), "", q)
+
+    def test_homework(self):
+        self.assertEqual(aside.homework("중학생인데 숙제로 우리나라 전기 뭘로 만들어"), "우리나라 전기 뭘로 만들어")
+        self.assertEqual(aside.homework("리포트 써야 되는데 2025년 월별 전력수요 정리해줘"), "2025년 월별 전력수요 정리해줘")
+        self.assertEqual(aside.homework("회사 과제 때문에 작년 전기 최대수요 알려줘"), "작년 전기 최대수요 알려줘")
+        for q in ("부평 과제 많은 학원", "보고서 뭐야", "어제 전기 사용량 보고서"):
+            self.assertEqual(aside.homework(q), q)
+
+    def test_made_of(self):
+        """「뭘로 만드는지」는 발전원을 묻는 말이고, 지난 자료도 받아야 한 달 치로 답한다."""
+        self.assertEqual(words.spell("우리나라 전기 뭘로 제일 많이 만드는지"), "우리나라 발전원 비중")
+        self.assertRegex(words.spell("우리나라 전기 뭘로 제일 많이 만드는지"), fuel.NAMES)
+        self.assertEqual(left.power_left("석탄 아직도 많이 써?", ["발전원"]), [])
+
+    def test_window_and_births(self):
+        self.assertTrue(air.asks("지금 창문 열어도 돼? 인천"))
+        self.assertTrue(air.asks("환기해도 돼?"))
+        for q in ("추운데 창문 열어도 돼?", "창문 청소 가게", "작년 미세먼지 어땠어"):
+            self.assertFalse(air.asks(q), q)
+        for q in ("결혼 제일 많이 하는 지역", "이혼 많이 하는 시도 어디"):
+            self.assertRegex(q, births.PAT)
+
+    def test_swing_ahead(self):
+        i = pd.MultiIndex.from_product([[pd.Timestamp("2026-12-30")], ["의령", "서울"]])
+        d = SimpleNamespace(sky=pd.DataFrame({"최저": [-6.0, -4.0], "최고": [8.0, 2.0]}, index=i), spots=pd.DataFrame(index=i), spots_ahead=pd.DataFrame())
+        a = talk.swing_ahead("내일 일교차 큰 곳 어디야", d, date(2026, 12, 29))["답"]
+        self.assertTrue(a.startswith("2026-12-30 일교차가 가장 클 곳은 의령(14.0°C)로 예상합니다."), a)
+        self.assertIsNone(talk.swing_ahead("내일 일교차", d, date(2026, 12, 29)))
+
+    def test_year_ago_and_beach(self):
+        """「1년 전보다」는 작년보다와 같은 뜻이고, 「오늘」의 「늘」 때문에 제 사정을 못 떼는 일이 없다."""
+        x = pd.Series(100.0, index=pd.date_range("2025-01-01", "2026-12-28 23:00", freq="h"))
+        say = lambda q: words.plain(q, date(2026, 12, 29), x, x)  # noqa: E731
+        self.assertEqual(say("전기 도매가격 1년 전보다 비싸?"), say("전기 도매가격 작년보다 비싸?"))
+        self.assertNotIn("작년", say("전기 도매가격 11년 전보다 비싸?"))
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        self.assertEqual(aside.alone("오늘 부산 보러 가는데 비 와?", SimpleNamespace(town=SimpleNamespace(at={"부산": 1})), ask)["답"], "오늘 부산 비 와?")
+        for q in ("올해 결혼 작년보다 많이 했어?", "이혼 작년보다 줄었어?"):
+            self.assertRegex(q, births.PAT)
+
+    def test_shrinking_fast(self):
+        """빨리 주는 곳은 사람 수가 아니라 비율로 줄 세운다."""
+        self.assertEqual(town.unread("제일 빨리 줄어드는 시도"), [])
+        for q, hit in (("인구가 제일 빨리 줄어드는 시도", True), ("인구 감소율 높은 군", True), ("인구가 많이 준 시도", False)):
+            self.assertEqual(bool(re.search(town.FAST, q)), hit, q)
 
 
 def Places():

@@ -16,7 +16,7 @@ WAIT = "자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세�
 CREDIT = "국가데이터처 인구동향조사 · 생명표(KOSIS)"
 ASKS = ["출산율이 어떻게 변했어?", "출산율이 가장 높은 시도는?", "올해 혼인 건수 작년보다 늘었어?"]
 PAT = (r"출산율|출생률|출생아|출생\s*(?:수|건수|신고|자)|(?:아기|아이|애|신생아)\S*\s*(?:(?:몇\s*명|얼마나|많이|제일|가장|적게|덜|더|안)\s*)*(?:태어|낳)|신생아|태어난\s*(?:아기|아이|사람)|저출[산생]|"
-       r"혼인|결혼\s*(?:건수|률|율|하는\s*(?:사람|부부|커플|나이)|한\s*(?:부부|커플|사람)|나이|연령|많이|몇|얼마나|늘|줄|통계)|결혼(?:이|은|을)?\s*(?:많이|늘|줄|얼마나|몇|더|덜|다시)|이혼|초혼|사망자|사망률|사망\s*(?:수|인구|건수)|(?:몇\s*명|얼마나|많이)\s*(?:죽|사망)|기대\s*수명|평균\s*수명|자연\s*감소|인구\s*절벽")
+       r"혼인|(?:결혼|이혼)\S*\s*(?:작년|지난해)\s*보다|결혼\s*(?:건수|률|율|하는\s*(?:사람|부부|커플|나이)|한\s*(?:부부|커플|사람)|나이|연령|많이|몇|얼마나|늘|줄|통계)|결혼(?:이|은|을)?\s*(?:(?:제일|가장)\s*)?(?:많이|늘|줄|얼마나|몇|더|덜|다시)|이혼|초혼|사망자|사망률|사망\s*(?:수|인구|건수)|(?:몇\s*명|얼마나|많이)\s*(?:죽|사망)|기대\s*수명|평균\s*수명|자연\s*감소|인구\s*절벽")
 KINDS = [(r"기대\s*수명|평균\s*수명", "기대수명"), (r"초혼|결혼\S*\s*(?:하는\s*)?(?:평균\s*)?(?:나이|연령)|몇\s*살에\s*결혼", "초혼"), (r"자연\s*감소|인구\s*절벽|(?:출생|태어)[^?]*(?:사망|죽)|(?:사망|죽)[^?]*(?:출생|태어)", "자연"),
          (r"이혼", "이혼"), (r"사망|죽", "사망"), (r"혼인|결혼", "혼인"), (r"출산율|저출[산생]|출생률", "합계출산율"), (r"", "출생아")]
 MANY = [(r"출산율|출생률|저출[산생]", "합계출산율"), (r"출생아|신생아|출생\s*(?:수|건수)|태어", "출생아"), (r"혼인|결혼", "혼인"), (r"이혼", "이혼"), (r"사망", "사망"), (r"기대\s*수명|평균\s*수명", "기대수명")]
@@ -103,7 +103,17 @@ def one_month(d, kind, side, ym, front):
     return out(front + text + ("올해 값은 잠정치입니다. " if ym[:4] == max(s)[:4] else ""), f"{month(ym)} {where}{what}", _table(["달", what], [(month(m), show(kind, s[m])) for m in sorted(s, reverse=True)[:24]]), [line(f"{where}달마다 {what}", kind, [(what, s)])])
 
 
-def ranking(d, kind, q, year):
+def per_head(rows, kind, low, town):
+    """사람이 많이 사는 곳일수록 많은 수이므로, 지금 사는 사람 1,000명에 몇인지로도 줄 세운다."""
+    n = {k: town.total(town.at[k][0][1], ["인구"]) for k, _ in rows if town and town.at.get(k)}
+    if len(n) < len(rows):
+        return "사람이 많이 사는 곳일수록 많게 나오는 수이고, 인구에 비해 많은지는 이 순서로 알 수 없습니다. "
+    v = sorted(((k, x / n[k] * 1000) for k, x in rows), key=lambda r: r[1], reverse=not low)
+    say = lambda x: f"{x:.1f}{UNIT[kind]}"  # noqa: E731
+    return f"사람이 많이 사는 곳일수록 많게 나오는 수라서, 지금 사는 사람 1,000명에 몇 {UNIT[kind]}인지로 보면 {i(v[0][0])} {say(v[0][1])}으로 가장 {'적고' if low else '많고'}, 그다음은 {', '.join(f'{k}({say(x)})' for k, x in v[1:4])}입니다. "
+
+
+def ranking(d, kind, q, year, town=None):
     if kind in d["해"] and len(d["해"][kind]) > 10:
         at, y = {k: v for k, v in d["해"][kind].items() if k != "전국"}, year or max(d["해"][kind]["전국"])
         v = {k: s[y] for k, s in at.items() if y in s}
@@ -119,7 +129,7 @@ def ranking(d, kind, q, year):
     rows = sorted(v.items(), key=lambda r: r[1], reverse=not low)
     what, when = NAME[kind], f"{y}년" if len(y) == 4 else y
     text = (f"{when}에 {i(what)} 가장 {('낮은' if low else '높은') if kind == '합계출산율' else ('적은' if low else '많은')} 시도는 {rows[0][0]}({show(kind, rows[0][1])})입니다. 그다음은 {', '.join(f'{k}({show(kind, x)})' for k, x in rows[1:4])}이고, 가장 {('높은' if low else '낮은') if kind == '합계출산율' else ('많은' if low else '적은')} 곳은 {rows[-1][0]}({show(kind, rows[-1][1])})입니다. ")
-    text += f"전국은 {show(kind, d['해'][kind]['전국'][y])}입니다. {TFR}" if kind == "합계출산율" else "사람이 많이 사는 곳일수록 많게 나오는 수이고, 인구에 비해 많은지는 이 순서로 알 수 없습니다. "
+    text += f"전국은 {show(kind, d['해'][kind]['전국'][y])}입니다. {TFR}" if kind == "합계출산율" else per_head(rows, kind, low, town)
     if re.search(r"시군구|동네|(?:어느|무슨|어떤|[은는한른던])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q):
         text = "시와 군, 구까지 나눈 값은 없어 시도로 답합니다. " + text
     return out(text, f"{when} 시도별 {what}", _table(["시도", what], [(k, show(kind, x)) for k, x in rows]), [_bar(f"{when} 시도별 {what}", UNIT[kind], [(k, x) for k, x in rows])], ["출산율이 어떻게 변했어?", "인천 출산율은?"])
@@ -314,13 +324,13 @@ def reply(q, data, today):
         if m and near in d["달"][kind]:
             ym = f"{year or (newest[:4] if int(m[1]) <= int(newest[4:]) else int(newest[:4]) - 1)}{int(m[1]):02d}"
             return one_month(d, kind, near, ym, tell)
-        if (re.search(r"올해|최근|요즘|이번\s*달|지난\s*달|금년|다시", q) or year == newest[:4]) and near in d["달"][kind]:
+        if (re.search(r"올해|최근|요즘|이번\s*달|지난\s*달|금년|다시|(?:작년|지난해)\s*보다", q) or year == newest[:4]) and near in d["달"][kind]:
             return this_year(d, kind, near, "", tell)
     elif re.search(r"올해|금년", q) or year == str(today.year):  # 출산율은 한 해가 끝나야 나온다
         a = this_year(d, "출생아", "전남광주" if side in ("광주", "전남") else side, "", front + "올해 출산율은 아직 나오지 않아 태어난 아기 수로 답합니다. ") if kind == "합계출산율" else None
         return a or _no(f"{eun(NAME[kind])} {max(d['해'][kind]['전국'])}년까지 있습니다.") | {"예시": ASKS}
     if len(names) > 1:
         return versus(d, kind, names, year)
-    if re.search(TOP, q) and re.search(WHERE + r"|[시도군구](?=[은는이가\s?]|$)", q) and not names and not re.search(r"(?:[한은던]|어느|무슨)\s*해(?=[는가\s?]|$)|언제|년도|연도", q):
-        return ranking(d, kind, q, year)
+    if re.search(TOP + r"|(?:많이|적게|덜)\s*(?:하는|낳는|태어나는|죽는)\s*(?:시도|도시|지역|곳|동네|데)|(?:많은|적은|높은|낮은)\s*(?:시도|도시|지역|곳|동네|데)|(?:많이|적게|덜)\s*(?:해|하는|낳는|낳아)\S*\s*(?:시도\s*)?(?:어디|어느)|어디서?\s*(?:제일\s*|가장\s*)?(?:많이|적게)", q) and re.search(WHERE + r"|[시도군구](?=[은는이가\s?]|$)", q) and not names and not re.search(r"(?:[한은던]|어느|무슨)\s*해(?=[는가\s?]|$)|언제|년도|연도", q):
+        return ranking(d, kind, q, year, data.town)
     return yearly(d, kind, side, year, q, front)
