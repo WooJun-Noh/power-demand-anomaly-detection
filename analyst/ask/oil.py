@@ -78,6 +78,14 @@ def shops(s, town, p, kind):
     return sorted(out, key=lambda x: (x[0], x[1]))
 
 
+HIGHWAY = re.compile(r"\((?!주\)|유\)|합\))[가-힣]+\)\s*주유소|방향\)")
+
+
+def on_highway(name, address):
+    """고속도로를 달리는 사람만 들를 수 있는 주유소인지. 주소에 안 적힌 곳도 있어, 「이천(하남)주유소」처럼 가는 쪽을 적은 이름으로도 가린다."""
+    return "고속도로" in (address or "") or bool(HIGHWAY.search(name))
+
+
 def cheapest(q, s, town, p, kind):
     name, level, rows = p
     front = ""
@@ -104,6 +112,14 @@ def cheapest(q, s, town, p, kind):
         got, name, p = wide, "·".join(sorted(sides)), ("·".join(sorted(sides)), "시도", frozenset(town.t.index[town.t["시도"].isin(sides)]))
     if not got:
         return _no(f"{name}의 싼 주유소는 아직 받지 못했습니다. 하루에 받을 수 있는 양이 정해져 있어 다음 날 오전에 받습니다.") | {"예시": ASKS}
+    road = [x for x in got if on_highway(x[1], x[2])]
+    skip = ""
+    if road and len(road) < len(got) and "고속도로" not in q:  # 그 길을 달리지 않으면 갈 수 없는 곳을 첫째로 권하지 않는다
+        got = [x for x in got if x not in road]
+        if road[0][0] <= got[0][0]:
+            skip = f"고속도로에서만 들어갈 수 있는 주유소는 빼고 답했습니다. 그 가운데 가장 싼 곳은 {road[0][1]}({won(road[0][0])})입니다. "
+    elif road and "고속도로" not in q:
+        skip = "다만 고속도로를 달리는 쪽에서만 들어갈 수 있는 주유소입니다. "
     best = [x for x in got if x[0] == got[0][0]]
     mean, _ = average(s, town, p, i)
     many = len({x[4] for x in got}) > 1
@@ -115,7 +131,7 @@ def cheapest(q, s, town, p, kind):
     text += f"으로 {base} 평균({won(mean)})보다 {won(mean - best[0][0])} 쌉니다. " if mean and mean - best[0][0] >= .5 else "입니다. "
     lack = [k for k in (keys(town, rows) if p[1] != "나라" else s["시군구"]) if k not in s["휘발유"]] if kind == "휘발유" else []
     text += f"{', '.join(lack) if len(lack) < 3 else f'시군구 {len(lack)}곳'}의 주유소는 아직 받지 못해 빠져 있습니다. " if lack else ""
-    text += f"{md(min(x[5] for x in got[:10]))}에 받은 값이라, 가시기 전에 오피넷에서 지금 가격을 확인해 보세요."
+    text += skip + f"{md(min(x[5] for x in got[:10]))}에 받은 값이라, 가시기 전에 오피넷에서 지금 가격을 확인해 보세요."
     lines = _table(["주유소", kind, "주소"], [(x[1], won(x[0]), f"{area(x)} {x[2]}" if many else x[2]) for x in got[:10]])
     return _out(text, f"{name}에서 {kind} 값이 싼 주유소", lines, asks=[f"{p[0]} 기름값 평균은?" if p[1] != "나라" else ASKS[1], ASKS[2]])
 

@@ -17,10 +17,6 @@ from .ask import air, births, budget, college, company, data as ask_data, facts,
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
 
-# 고속도로를 달리는 사람만 들를 수 있는 주유소. 주소에 안 적힌 곳도 있어, 「이천(하남)주유소」처럼 가는 쪽을 적은 이름으로도 가린다
-HIGHWAY = re.compile(r"\((?!주\)|유\)|합\))[가-힣]+\)\s*주유소|방향\)")
-
-
 def fuel(gen):
     """24시간이 거의 다 찬 가장 최근 날의 발전원 비중과, 그날까지 4주의 비중. 양수는 물을 끌어올릴 때 전기를 써서 뺀 값이라 줄에 넣지 않는다."""
     g = gen.dropna(how="all")
@@ -65,7 +61,7 @@ def fuel_price(s, town):
     side = list(s["시도"].values())[-1] if s.get("시도") else {}
     cheap, all_ = {}, oil.shops(s, town, ("전국", "나라", frozenset()), "휘발유")
     for x in all_:
-        if "고속도로" not in x[2] and not HIGHWAY.search(x[1]):
+        if not oil.on_highway(x[1], x[2]):
             cheap.setdefault(x[4].split()[0], [x[4], x[1], x[0], x[5]])  # 싼 차례로 오므로 처음 것이 가장 싸다
     return {"날": last, "전국": [round(v) for v in s["나라"][last][:2]], "한 주 전": week and [round(v) for v in week[:2]], "흐름": [round(s["나라"][d][0], 1) for d in days],
             "시도": sorted(([k, round(v[0]), round(v[1])] for k, v in side.items() if v[0] and v[1]), key=lambda r: r[1]), "싼 곳": sorted(cheap.values(), key=lambda r: r[2]), "가장 싼 값": all_[0][0] if all_ else None}

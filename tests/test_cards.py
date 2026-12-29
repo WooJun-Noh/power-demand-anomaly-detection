@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from analyst import cards
+from analyst.ask import oil
 
 
 class CardsTest(unittest.TestCase):
@@ -82,9 +83,9 @@ class CardsTest(unittest.TestCase):
 
     def test_highway_stations_are_told_by_name(self):
         for name in ("대보건설㈜이천(하남)주유소/충전소", "대보건설(주) 성남(구리방향)주유소", "대보유통㈜ 청통(대구)주유소/충전소"):
-            self.assertTrue(cards.HIGHWAY.search(name), name)
+            self.assertTrue(oil.on_highway(name, ""), name)
         for name in ("(주)우양네트웍스 하마정주유소", "㈜신우 홍성지점", "신우(주)주유소", "(유)미래이앤에스", "대보3주유소"):
-            self.assertFalse(cards.HIGHWAY.search(name), name)
+            self.assertFalse(oil.on_highway(name, ""), name)
 
     def test_colleges_wait_until_almost_all_are_in(self):
         self.assertIsNone(cards.jobs({"해": 2025, "학교": {str(n): {} for n in range(10)}, "값": {"취업률": {str(n): {} for n in range(8)}}}))
