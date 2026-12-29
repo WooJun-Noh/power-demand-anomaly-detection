@@ -596,6 +596,24 @@ function won4() {
     rows: i => ({ head: `${month(p.달[i])} 말`, rows: C.map(([k, c]) => [`${n0(p[k][i], 1)}원`, unit(k), c]) }),
   });
 }
+/* 물가, 실업률, 월급의 긴 흐름. 값의 띄엄띄엄한 정도가 달라(물가와 실업률은 달마다, 월급은 한 해에 한 번) 저마다 눈금을 고른다 */
+function living(where) {
+  const p = D.통계;
+  if (!p) return null;
+  const s = swaps(["물가", "실업률", "월급"].filter(k => p[k]), where), k = s.picked, q = p[k], n = q.때.length, month = t => `${t.slice(0, 4)}년 ${+t.slice(4)}월`, pay = k === "월급", unit = v => pay ? `${n0(v, 1)}만 원` : `${n0(v, 1)}%`;
+  const all = q.값.flatMap(r => r[1]), step = pay ? 100 : 2, lo = Math.min(0, Math.floor(Math.min(...all) / step) * step), hi = Math.ceil(Math.max(...all) / step) * step, COLOR = ["#4d8dff", "#ffd23f"], [a, b] = q.값.map(r => r[1]), top = a.indexOf(Math.max(...a));
+  const say = {
+    물가: () => `${month(q.때[n - 1])} 소비자물가는 한 해 전보다 ${unit(a[n - 1])} ${a[n - 1] < 0 ? "내렸" : "올랐"}습니다. 가장 가파르게 오른 때는 ${month(q.때[top])}(${unit(a[top])})입니다.`.replace("-", ""),
+    실업률: () => `${month(q.때[n - 1])} 실업률은 ${unit(a[n - 1])}, 15~29세 청년은 ${unit(b[n - 1])}입니다. 해마다 겨울에 높아졌다가 봄이 지나면 내려갑니다.`,
+    월급: () => `${month(q.때[n - 1])}에 정규직은 평균 ${unit(a[n - 1])}, 비정규직은 ${unit(b[n - 1])}을 받았습니다. 차이는 ${month(q.때[0])} ${unit(a[0] - b[0])}에서 ${unit(a[n - 1] - b[n - 1])}으로 벌어졌습니다.`,
+  }[k];
+  return trail({
+    ...s, n, lo, hi, step, axis: v => pay ? n0(v) : `${n0(v)}%`, ticks: q.때.map((t, i) => [i, t]).filter(([i, t]) => +t.slice(0, 4) % 5 === 0 && q.때.findIndex(x => x.slice(0, 4) === t.slice(0, 4)) === i).map(([i, t]) => [i, `${t.slice(0, 4)}년`]),
+    lines: q.값.map(([name, v], i) => ({ n: name, c: COLOR[i], v })), title: { 물가: "물가가 한 해 사이 오른 만큼", 실업률: "실업률, 모두와 청년", 월급: "정규직과 비정규직의 월급" }[k], say,
+    legend: q.값.map(([name], i) => key(COLOR[i], name)).join(""), note: { 물가: "생활물가는 자주 사는 것들만 모은 물가입니다.", 실업률: "일자리를 찾는 것을 그만둔 사람은 들어가지 않습니다.", 월급: "비정규직에는 짧은 시간만 일하는 사람도 들어 있습니다." }[k] + " 출처: KOSIS 국가통계포털",
+    rows: i => ({ head: month(q.때[i]), rows: q.값.map(([name, v], j) => [unit(v[i]), name, COLOR[j]]) }),
+  });
+}
 function sunup() {
   const p = D.해;
   if (!p) return null;
@@ -700,7 +718,7 @@ function stocks() {
 const SCENES = {
   "전기/사용량": demand, "전기/도매가격": smp, "전기/발전원": power, "전기/전기차": cars,
   "집값/매매": homes, "집값/전월세": rents, "집값/앞으로": ahead,
-  "경제/주가지수": stocks, "경제/회사 주가": firms, "경제/환율": won4, "경제/기름값": fuel,
+  "경제/주가지수": stocks, "경제/회사 주가": firms, "경제/환율": won4, "경제/기름값": fuel, "경제/일과 물가": living,
   "날씨/예보": weather, "날씨/지난 날씨": heat, "날씨/미세먼지": dust, "날씨/해 뜨는 때": sunup,
   "동네/인구": towns, "동네/출생": babies, "동네/가게와 일자리": shops, "동네/병원과 안전": clinics,
   "지금/붐비는 곳": seoul, "지금/차와 자전거": spare, "지금/공항": gates, "지금/도서관과 민원실": seats,

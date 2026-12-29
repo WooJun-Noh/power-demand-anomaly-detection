@@ -17,7 +17,7 @@ import pandas as pd
 from part4_forecast import spots_sky
 
 from . import store
-from .ask import births as ask_births, data as ask_data, facts, homes_ahead, oil, past, sun
+from .ask import births as ask_births, data as ask_data, facts, figures, homes_ahead, oil, past, sun
 from .cards import FUELS
 from .sources.base import now_kst
 
@@ -234,6 +234,16 @@ def births(d, s):
     return {"시작": year.index[0], "값": [round(x / 100) for x in year], "예상": [round(a["앞으로 열두 달"] / 100), s["폭"]["전국"], a["예상(%)"]], "기준": s["기준"], "끝": s["끝"], "지난": s["지난 예측"]}
 
 
+def nation(d):
+    """물가가 한 해 전보다 오른 만큼(%), 실업률(%), 월급(만 원)의 긴 흐름. [이름, 값들]과 그 때."""
+    def lines(keys, make=lambda s: s):
+        got = {n: make(d[k]["전국"]) for n, k in keys.items()}
+        times = sorted(set.intersection(*(set(s) for s in got.values())))
+        return {"때": times, "값": [[n, [round(s[t], 1) for t in times]] for n, s in got.items()]}
+    rise = lambda s: {t: (v / s[figures.back(t, 1)] - 1) * 100 for t, v in s.items() if figures.back(t, 1) in s}  # noqa: E731
+    return {"물가": lines({"소비자물가": "소비자물가", "생활물가": "생활물가"}, rise), "실업률": lines({"모두": "실업률", "청년": "청년 실업률"}), "월급": lines({"정규직": "정규직 월급", "비정규직": "비정규직 월급"}, figures.same_month)}
+
+
 def money(d):
     """돈마다 달 끝의 값(원). 마지막은 이번 달의 지금."""
     got = {k: facts.won_months(d, k) for k in ("달러", "엔", "유로", "위안")}
@@ -272,7 +282,7 @@ def build(root, now):
     out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root)), "수요": safe("수요", lambda: grid(used(root), 10)), "가격": safe("가격", lambda: grid(store.load_smp(root)["SMP"], 1)),
            "예측": safe("예측", lambda: guess(root)), "기온": safe("기온", lambda: heat(root)), "출생": safe("출생", lambda: births(read("facts/births_long.json"), read(ask_births.AHEAD))),
            "환율": safe("환율", lambda: money(read("ask/open.json")["환율"])), "종목": safe("종목", lambda: big(read(facts.STOCKS))), "해": sunny(now.date()),
-           "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
+           "통계": safe("통계", lambda: nation(read(figures.SHEET)["지표"])), "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
     sheet = safe("땅", lambda: read("ask/facts.json"))
     got = sheet and safe("땅", lambda: ground(root, sheet))
     if not got:

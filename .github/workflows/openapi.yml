@@ -1,4 +1,4 @@
-# 활용신청을 받아 여는 API(출생 · 혼인 · 이혼 · 사망, 전국 응급의료기관, 환율, 대학)를 작은 표로 줄여 data 브랜치 ask/open.json에 낸다(facts/openapi.py, 질문 화면이 읽음).
+# 활용신청을 받아 여는 API(출생 · 혼인 · 이혼 · 사망, 전국 응급의료기관, 환율, 대학)를 작은 표로 줄여 data 브랜치 ask/open.json에 낸다(facts/openapi.py, 질문 화면이 읽음). 실업률 · 물가 · 월급 같은 나라의 통계는 ask/figures.json에 낸다(facts/figures.py).
 # 출생과 혼인은 달마다 하순에 새 값이 나온다. 대학은 하루 한도(1,000번) 때문에 며칠에 나눠 받는다. 못 받은 자료는 지난번 것이 그대로 남는다.
 
 name: openapi
@@ -46,6 +46,7 @@ jobs:
         run: |
           git fetch -q --depth 1 origin data
           git show FETCH_HEAD:ask/open.json > old.json 2>/dev/null || rm -f old.json
+          git show FETCH_HEAD:ask/figures.json > old_figures.json 2>/dev/null || rm -f old_figures.json
           if { [ "$TRY" != 1 ] || [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; } && grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; then exit 0; fi
           if python3 -m analyst.collect check; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ "$TRY" = 3 ]; then echo "::error::실행기 모두 포털에 닿지 않음"; exit 1; fi
@@ -57,19 +58,24 @@ jobs:
       - if: steps.go.outputs.go == 'true'
         run: pip install -q pandas holidays
 
+      - name: 나라의 통계(실업률 · 물가 · 월급 등, KOSIS 지표)
+        if: steps.go.outputs.go == 'true'
+        run: python -m facts.figures --old old_figures.json --out figures.json || echo "::warning::통계 가운데 못 받은 것이 있음. 지난번 값을 그대로 둠"
+
       - name: 받아서 줄이기
         if: steps.go.outputs.go == 'true'
         run: python -m facts.openapi --old old.json --out open.json --long births_long.json --minutes "$MINUTES"
 
       - name: data 브랜치에 올리기
-        if: always() && hashFiles('open.json') != ''
+        if: always() && (hashFiles('open.json') != '' || hashFiles('figures.json') != '')
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch -q --depth 1 origin data
           git worktree add -q store FETCH_HEAD
           cd store && git checkout -q -B data
-          mkdir -p ask facts && cp ../open.json ask/open.json && git add ask/open.json
+          mkdir -p ask facts
+          for f in open figures; do if [ -f ../$f.json ]; then cp ../$f.json ask/$f.json && git add ask/$f.json; fi; done
           if [ -f ../births_long.json ]; then cp ../births_long.json facts/births_long.json && git add facts/births_long.json; fi  # 예측이 배우는 데 씀
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git commit -qm "openapi: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
