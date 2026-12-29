@@ -461,6 +461,15 @@ def dongs(town, rows, spots):
     return t.assign(경도=[g[0] if g else None for g in got], 위도=[g[1] if g else None for g in got]).dropna(subset=["경도"])
 
 
+def nearest(town, rows, spots, main):
+    """동마다 가장 가까운 응급실까지의 거리(km)와 그 병원."""
+    d = dongs(town, rows, spots)
+    if d.empty:
+        return d
+    far = km((d["경도"].to_numpy(float)[:, None], d["위도"].to_numpy(float)[:, None]), (np.array([h[4] for h in main]), np.array([h[5] for h in main])))
+    return d.assign(거리=far.min(axis=1), 병원=[main[i][0] for i in far.argmin(axis=1)], 어디=[main[i][2] for i in far.argmin(axis=1)])
+
+
 def most_rooms(main, name, spots, few, unit, day):
     """「경기도에 응급실이 많은 도시」. 시군구마다 센다. 전국에서 도시를 물으면 특별시와 광역시는 통째로 한 도시다."""
     cities = unit in ("도시", "시")
@@ -511,11 +520,10 @@ def emergency(q, town, sheet, opened):
         return out(text + f"사람이 많은 곳일수록 많게 나오는 수입니다. {day.year}년 {day.month}월 {day.day}일에 응급의료기관으로 올라 있는 곳만 셌습니다.", f"{', '.join(w for w, _ in many)}의 응급실 수", "국립중앙의료원 전국 응급의료기관 정보", _table(["곳", "응급실"], [(w, f"{n}곳") for w, n in many]), [], ER_ASKS[:1])
     if few and level in ("나라", "시도"):
         return most_rooms(main, name, set(keys(town)[sorted(rs)]), few[1] in ("적은", None), few[2] or few[4], e["날"])
-    d = dongs(town, rs, c["곳"])
+    d = nearest(town, rs, c["곳"], main)
     if d.empty:
         return _no("그 동네의 위치를 찾지 못했습니다. 구 이름으로 물어보세요.") | {"예시": ER_ASKS}
-    far = km((d["경도"].to_numpy(float)[:, None], d["위도"].to_numpy(float)[:, None]), (np.array([h[4] for h in main]), np.array([h[5] for h in main])))
-    d = d.assign(거리=far.min(axis=1), 병원=[main[i][0] for i in far.argmin(axis=1)], 어디=[main[i][2] for i in far.argmin(axis=1)]).sort_values("거리", ascending=False)
+    d = d.sort_values("거리", ascending=False)
     how = "동마다 가게들이 모인 한가운데에서 가장 가까운 응급실까지 지도 위의 곧은 거리로 쟀습니다. 도로로 가는 길은 이보다 멀고, 섬은 배편에 달려 있습니다. "
     day = pd.Timestamp(e["날"])
     note = f"{day.year}년 {day.month}월 {day.day}일에 응급의료기관으로 올라 있는 곳만 셌습니다. "

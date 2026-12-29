@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import alert, store
+from . import alert, cards, store
 from .ask import data as ask_data, past, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
@@ -172,7 +172,7 @@ def build(root, now):
             "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
             "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
             "앞으로": week(root, now),
-            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), "동네": towns(root), **money(root)}
+            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), "동네": towns(root), **money(root), **cards.build(root, now)}
 
 
 def main(argv=None):
