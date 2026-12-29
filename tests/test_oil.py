@@ -142,6 +142,18 @@ class AnswerTest(unittest.TestCase):
         self.assertIn("오피넷", self.ask("부평구에서 제일 싼 주유소는?")["출처"])
         self.check(False, ("주유소 어디가 싸", "어느 지역인지"), ("우리 동네 싼 주유소", "어느 지역인지"), ("부평구 비싼 주유소", "비싼 주유소는 자료에 없고"))
 
+    def test_highway_only_stations_are_not_offered_first(self):
+        d, s = copy.copy(self.data), copy.deepcopy(self.sheet)
+        s["휘발유"]["인천 부평구"]["곳"].insert(0, [1500, "대보건설(주) 부평(서울방향)주유소", "큰길 9", "부평동"])
+        s["휘발유"]["인천 연수구"]["곳"] = [[1500, "연수(서울)주유소", "큰길 9", "송도동"]]
+        d.live = live.Files()
+        d.live.put(oil.SHEET, json.dumps(s))
+        got = self.ask("부평구에서 제일 싼 주유소는?", d)["답"]
+        self.assertIn("가장 싼 주유소는 부평구주유소입니다", got)
+        self.assertIn("그 가운데 가장 싼 곳은 대보건설(주) 부평(서울방향)주유소(1,500원)", got)
+        self.assertIn("다만 고속도로를 달리는 쪽에서만", self.ask("연수구에서 제일 싼 주유소는?", d)["답"])
+        self.assertNotIn("고속도로", self.ask("부평구에서 제일 싼 주유소는?")["답"])
+
     def test_missing_towns_are_told(self):
         d, s = copy.copy(self.data), copy.deepcopy(self.sheet)
         s["휘발유"].pop("인천 부평구")
