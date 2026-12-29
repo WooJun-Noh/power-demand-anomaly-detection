@@ -15,7 +15,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from analyst.ask import data as data_mod, ready, web  # noqa: E402
+from analyst.ask import air, data as data_mod, facts, ready, sky, spare, web  # noqa: E402
 from analyst.ask.money import ro  # noqa: E402
 from analyst.ask.town import Town  # noqa: E402
 from part4_forecast import spots_sky  # noqa: E402
@@ -75,6 +75,17 @@ class PageTest(unittest.TestCase):
         self.assertEqual(out["날"], "2026-12-26")
         for q in (q for topic, qs in ready.QUESTIONS.items() if topic != "지금" for q in qs):  # 「지금」은 test_live에서 본다
             self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날]|응급실|환율|삼성전자|미세먼지", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts에서 본다
+
+    @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_answer_knows_its_tab(self):
+        """직접 물은 답의 출처로 탭을 고른다. 예시 질문의 탭과 같아야 하고, 전기와 날씨를 엮은 것만 전기로 간다."""
+        js = (ROOT / "site" / "answer.js").read_text(encoding="utf-8")
+        code = js[js.index("const FIELD = ["):js.index("/* box에 답을 그린다.")]
+        rows = [("한국전력거래소, 기상청", "전기"), ("직접 만든 모델, 국토교통부 실거래가(공공데이터포털)", "집값"), ("행정안전부 주민등록 인구, 국토교통부 실거래가(공공데이터포털)", "동네"), ("직접 만든 모델, 국가데이터처 인구동향조사(KOSIS)", "생활"),
+                ("국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가(상권)정보", "생활"), (facts.CAR_CREDIT + ", 한국환경공단 전기자동차 충전소 정보", "생활"), (facts.AIR_CREDIT, "날씨"), (air.CREDIT, "지금"), (air.AHEAD_CREDIT, "지금"),
+                (spare.GATE_BY, "지금"), ("금융위원회 지수시세정보(한국거래소), 공공데이터포털", "주가"), (sky.CREDIT[4:], "날씨"), ("", "")]
+        out = subprocess.run(["node", "-e", f"{code};console.log(JSON.stringify({json.dumps([r[0] for r in rows])}.map(s => field({{'됨': true, '출처': s}}))))"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
+        self.assertEqual(json.loads(out), [r[1] for r in rows])
 
     def test_answer_is_cut_into_pieces(self):
         """조각을 이으면 답 전체다. 결론은 한 문장이고, 못 넣은 말은 결론이 아니라 알림에 있다."""

@@ -126,9 +126,21 @@ def homework(q):
     return rest if len(rest) >= 4 else q
 
 
+KIN = r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|(?:시|친정\s*)?부모님|장모님|장인|손주|손자|손녀|아들|딸|조카|동생|언니|오빠|누나|형|남편|아내|와이프|친구|남자\s*친구|여자\s*친구"
+
+
+def kin(q, data):
+    """「우리 손자 사는 원주 내일 춥나」의 앞말. 누가 사는 곳인지는 답을 바꾸지 않는다. 바로 뒤에 아는 지역 이름이 올 때만 뗀다."""
+    m = re.match(rf"(?:(?:우리|저희|제|내)\s*)?(?:{KIN})(?:이|가|네|들|들이)?\s*(?:집\s*)?(?:(?:살고\s*)?(?:사는|있는|계신|계시는|다니는|근무하는|일하는))\s+(?=(\S+))", q)
+    if not m or data.town is None:
+        return q
+    near = any(m[1][:n] in data.town.at for n in range(len(m[1]), 1, -1))
+    return q[m.end():] if near else q
+
+
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
-    if (bare := homework(q)) != q:
+    if (bare := homework(q)) != q or (bare := kin(q, data)) != q:
         return ask(bare)
     if r := seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask):
         return r

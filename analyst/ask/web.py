@@ -141,7 +141,7 @@ def human(text, today, near=False):
     text = text.replace(" -0.0°C", " 0.0°C")
     text = re.sub(r"(?<![가-힣])내일에는(?=\s)", "내일은", text)
     text = re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
-    return _this_year(_which_year(_once(text), today))
+    return _this_year(_which_year(_once(text), today), today)
 
 
 def _which_year(text, today):
@@ -151,9 +151,9 @@ def _which_year(text, today):
     return re.sub(r"(?<!년 )(?<!~)(?<!올해 )(?<![\d(])(\d+월 \d+일)(?!\s*\d*시?~)", rf"{today.year}년 \1", text)
 
 
-def _this_year(text):
+def _this_year(text, today):
     """지난해의 같은 날짜와 나란히 나온 올해 날짜에 「올해」를 붙인다. 「2025년 12월 1일~12월 27일에는 12월 1일~12월 27일보다」는 읽을 수 없다."""
-    past = set(re.findall(r"20\d\d년 (\d+월 \d+일)", text))
+    past = {d for y, d in re.findall(r"(20\d\d)년 (\d+월 \d+일)", text) if int(y) < today.year}
     return re.sub(r"(?<!년 )(?<!~)(?<!올해 )(?<![\d(])(\d+월 \d+일)(?! ?\d+(?:~\d+)?시)", lambda m: ("올해 " if m[1] in past else "") + m[0], text)
 
 

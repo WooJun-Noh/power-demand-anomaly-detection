@@ -94,11 +94,11 @@
     <p class="note" id="segNote" hidden>「잠정」은 그날까지의 자료, 곧 앞 4주만 보고 내린 판정입니다. 28일이 지나면 앞뒤 4주를 함께 보고 다시 판정해 「확정」으로 바꿉니다. 계절이 바뀔 때는 잠정에서 많이 걸렸다가 확정에서 빠지기도 합니다.</p>
   </section>
 
-  <section class="panel" aria-labelledby="h-hour" id="hourPanel" hidden>
-    <h2 id="h-hour">참고: 시각별 방식에서만 걸린 때</h2>
+  <details class="panel fold" id="hourPanel" hidden>
+    <summary><h2>참고: 시각별 방식에서만 걸린 때</h2></summary>
     <p class="note">위 판정은 모든 시각에 같은 표준편차를 씁니다. 시각마다 표준편차를 따로 구하면 원래 오르내림이 작은 새벽과 밤이 더 잘 걸립니다. 건물 데이터(LEAD)로 시험했을 때는 이 방식이 사람이 표시한 이상과 더 잘 맞았습니다. 다만 전국 수요에는 맞춰 볼 정답이 없어 기본 판정은 그대로 두고, 이 방식에서만 「이상」으로 나온 때를 여기 따로 모읍니다. 몇 달 치가 쌓이면 살펴보고 어느 쪽을 기본으로 쓸지 정합니다.</p>
     <div class="scroll"><table id="hourTable"></table></div>
-  </section>
+  </details>
 
   <section class="panel" aria-labelledby="h-days" id="dayPanel" hidden>
     <h2 id="h-days">하루하루 기록</h2>
@@ -231,11 +231,11 @@ function learning() {
     const learned = b ? `${dayText(b["때"])} ${b["때"].slice(11)}에 다시 학습했습니다. 지금까지 배운 것은 ${fmt(b["시간"])}시간 치입니다${b["앞"] && b["시간"] > b["앞"] ? `(전날보다 ${fmt(b["시간"] - b["앞"])}시간 늘어남)` : ""}. ` : "";
     const left = need - v["잰 날"];
     const stage = v["잰 날"] ? `${v["잰 날"]}${c} 동안 비교했습니다.${v["안 바꿈"] ? " 이어진 달의 결과가 서로 겹쳐, 이 예측은 방법을 저절로 바꾸지 않습니다." : left > 0 ? ` ${left}${c}을 더 비교한 뒤부터 바꿀 수 있습니다.` : ""}` : `아직 비교한 날이 없습니다. ${need}${c}을 비교한 뒤부터 바꿀 수 있습니다.`;
-    const back = v["되짚은 날"] ? ` 이 가운데 ${v["되짚은 날"]}${c}은 미리 낸 예측이 아니라, ${c === "달" ? "그달" : "그날"}까지의 자료만으로 나중에 다시 계산한 것입니다.` : "";
+    const back = v["되짚은 날"] ? `${v["되짚은 날"] === v["잰 날"] ? "모두" : `이 가운데 ${v["되짚은 날"]}${c}은`} 미리 낸 예측이 아니라, ${c === "달" ? "그달" : "그날"}까지의 자료만으로 나중에 다시 계산한 것입니다.` : "";
     const log = v["기록"].slice().reverse().map(r => `<li>${dayText(r["날짜"])}에 「${esc(r["에서"])}」에서 「${esc(r["으로"])}」${r["일"] === "되돌림" ? "로 되돌렸습니다" : "로 바꿨습니다"}. 그때까지 ${r["날"]}${c} 동안 평균 오차는 앞의 것이 ${val(r["전 오차"], u)}, 뒤의 것이 ${val(r["새 오차"], u)}였습니다.</li>`).join("");
     const row = (name, note, err, why) => `<tr><td class="day">${name}<br><span class="note">${esc([note, why].filter(Boolean).join(" · "))}</span></td><td class="num">${val(err, u)}</td></tr>`;
-    return `<h3>${LEARN[k] || esc(k)}</h3><p>${learned}지금 쓰는 방법은 「${esc(v["지금"])}」입니다. ${stage}${back}</p>` + (log ? `<ul class="note">${log}</ul>` : "")
-      + (rows.length ? `<details><summary>방법마다의 점수</summary><div class="scroll"><table><thead><tr><th>방법</th><th class="num">평균 오차</th></tr></thead><tbody>${row(`<b>${esc(v["지금"])}</b>`, WAY[v["지금"]], now && now["지금 오차"], "지금 쓰는 중")}${rows.map(r => row(esc(r["방법"]), WAY[`${k} ${r["방법"]}`] || WAY[r["방법"]], r["오차"], WHY[r["까닭"]] || (v["안 바꿈"] ? "지금은 앞섬" : "곧 바꿉니다"))).join("")}</tbody></table></div></details>` : "");
+    return `<h3>${LEARN[k] || esc(k)}</h3><p>${learned}지금 쓰는 방법은 「${esc(v["지금"])}」입니다.</p>` + (log ? `<ul class="note">${log}</ul>` : "")
+      + (rows.length ? `<details><summary>방법마다의 점수</summary><p class="note">${stage} ${back}</p><div class="scroll"><table><thead><tr><th>방법</th><th class="num">평균 오차</th></tr></thead><tbody>${row(`<b>${esc(v["지금"])}</b>`, WAY[v["지금"]], now && now["지금 오차"], "지금 쓰는 중")}${rows.map(r => row(esc(r["방법"]), WAY[`${k} ${r["방법"]}`] || WAY[r["방법"]], r["오차"], WHY[r["까닭"]] || (v["안 바꿈"] ? "지금은 앞섬" : "곧 바꿉니다"))).join("")}</tbody></table></div></details>` : `<p class="note">${stage} ${back}</p>`);
   }).join("");
 }
 
@@ -415,6 +415,7 @@ function hourTable() {
   const segs = DATA["시각별만 구간"];
   if (!segs || !judgedDays()) return;  // 옛 요약 파일이거나 아직 판정 전
   $("hourPanel").hidden = false;
+  $("hourPanel").open = segs.length > 0;  // 걸린 때가 없으면 접어 둔다
   if (!segs.length) { $("hourTable").innerHTML = `<tr><td class="note">최근 ${DATA["날"].length}일에는 시각별 방식에서만 「이상」으로 나온 때가 없었습니다.</td></tr>`; return; }
   $("hourTable").innerHTML = `<thead><tr><th>날짜</th><th>시간</th><th>방향</th><th class="num opt">평소 폭의 몇 배</th><th>판정</th></tr></thead><tbody>`
     + segs.slice().reverse().map(s => {

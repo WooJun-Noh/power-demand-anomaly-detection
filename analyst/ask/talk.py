@@ -102,7 +102,7 @@ def outlook(question, data, today):
     e = e[e.index.isin(said[0][1], level=1)] if said and len(e) else e
     asked = re.search(ENDS, question)
     if asked and len(e):
-        return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b)
+        return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b, today)
     lead += "최저 · 최고기온 예상을 아직 받지 못해 하루 평균기온으로 답합니다. " if asked else ""
     lead += "평년 기온 자료는 없어 하루 전과 비교해 답합니다. " if re.search(r"평년|예년|평소", q) else ""
     part = re.search(r"저녁|(?<![가-힣])밤|오전|오후|아침|새벽|(?<![가-힣])(?:한|대)?낮(?=[에은\s?]|$)", question)
@@ -126,13 +126,16 @@ def outlook(question, data, today):
         text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     else:
         low, high = d["기온"].idxmin(), d["기온"].idxmax()
-        ends = [f"가장 추울 날은 {low:%Y-%m-%d}({d['기온'].min():.1f}°C)", f"가장 따뜻할 날은 {high:%Y-%m-%d}({d['기온'].max():.1f}°C)"]
+        ends = [f"가장 추울 날은 {_day(low, d, today)}({d['기온'].min():.1f}°C)", f"가장 따뜻할 날은 {_day(high, d, today)}({d['기온'].max():.1f}°C)"]
         ends = ends[::-1] if re.search(r"더[워운웠울]|덥|따뜻|따듯", question) else ends
-        text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}, {ends[1]}로 예상합니다. {place}의 하루 평균기온이고, 먼 날일수록 잘 맞지 않습니다. "
+        both = len(d) == 2 and not re.search(r"언제|(?:어느|무슨|어떤)\s*(?:날|요일)|제일|가장", q)  # 「이번 주말 추워?」처럼 이틀이면 날마다의 값을 말한다
+        text = (f"{place} 평균기온은 {d.index[0]:%Y-%m-%d} {d['기온'].iloc[0]:.1f}°C, {_day(d.index[1], d, today)} {d['기온'].iloc[1]:.1f}°C쯤으로 예상합니다. 먼 날일수록 잘 맞지 않습니다. " if both else
+                f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}, {ends[1]}로 예상합니다. {place}의 하루 평균기온이고, 먼 날일수록 잘 맞지 않습니다. ")
+        text += (
                 f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다.")
         if len(e) and "날씨" in question:  # 며칠의 날씨를 물었으면 비도 궁금한 것이다
             wet = e["비"].groupby(level=0).mean()
-            text += (f" 비나 눈이 올 확률은 {wet.idxmax():%Y-%m-%d}에 {sky.odds(wet.max())}로 가장 높습니다." if wet.max() >= 30 else " 비나 눈이 올 만한 날은 없습니다." if wet.max() < 15 else f" 비나 눈이 올 확률은 어느 날도 {sky.odds(wet.max())}를 넘지 않습니다.")
+            text += (f" 비나 눈이 올 확률은 {_day(wet.idxmax(), d, today)}에 {sky.odds(wet.max()).replace('이상', '이상으')}로 가장 높습니다." if wet.max() >= 30 else " 비나 눈이 올 만한 날은 없습니다." if wet.max() < 15 else f" 비나 눈이 올 확률은 어느 날도 {sky.odds(wet.max())}를 넘지 않습니다.")
         if b > d.index[-1].date():
             text += " 그 뒤는 아직 예상이 없습니다."
     chart = {"꼴": "선", "제목": f"{place} 평균기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in t.index], "값": [{"이름": "예상", "점선": True, "y": [round(float(x), 1) for x in t["기온"]]}]}
@@ -140,7 +143,7 @@ def outlook(question, data, today):
                메모=["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값"])
 
 
-def edges(question, asked, d, place, lead, a, b):
+def edges(question, asked, d, place, lead, a, b, today):
     """앞날의 최저 · 최고기온. d는 날짜마다 한 줄(sky의 칸)."""
     test = lambda r: f" 지난 예보로 시험했을 때 열에 아홉은 최저기온이 {r['최저폭']:.1f}°C, 최고기온이 {r['최고폭']:.1f}°C 넘게 빗나가지 않았습니다."  # noqa: E731
     low, high = d["최저"].idxmin(), d["최고"].idxmax()
@@ -155,18 +158,23 @@ def edges(question, asked, d, place, lead, a, b):
             text = f"{day} {place} {one}기온은 {r[one]:.1f}°C쯤으로 예상합니다. {two}기온은 {r[two]:.1f}°C쯤입니다."
         text += test(r) if place != "전국" else ""
     else:
-        ends = [f"최저기온이 가장 낮을 날은 {low:%Y-%m-%d}({d['최저'].min():.1f}°C)", f"최고기온이 가장 높을 날은 {high:%Y-%m-%d}({d['최고'].max():.1f}°C)"]
+        ends = [f"최저기온이 가장 낮을 날은 {_day(low, d, today)}({d['최저'].min():.1f}°C)", f"최고기온이 가장 높을 날은 {_day(high, d, today)}({d['최고'].max():.1f}°C)"]
         ends = ends[::-1] if "최고" in asked else ends
         text = f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d} {place}에서 {ends[0]}, {ends[1]}로 예상합니다. 먼 날일수록 잘 맞지 않습니다."
         if asked == "일교차":
             gap = d["최고"] - d["최저"]
             wide = gap.idxmax()
-            text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {place} 일교차가 가장 클 날은 {wide:%Y-%m-%d}({gap[wide]:.1f}°C)로 예상합니다. 그날 최저기온은 {d.at[wide, '최저']:.1f}°C, 최고기온은 {d.at[wide, '최고']:.1f}°C쯤입니다. "
+            text = (f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {place} 일교차가 가장 클 날은 {_day(wide, d, today)}({gap[wide]:.1f}°C)로 예상합니다. 그날 최저기온은 {d.at[wide, '최저']:.1f}°C, 최고기온은 {d.at[wide, '최고']:.1f}°C쯤입니다. "
                     f"이 기간의 일교차는 평균 {gap.mean():.1f}°C입니다. 먼 날일수록 잘 맞지 않습니다.")
     chart = {"꼴": "선", "제목": f"{place} 최저 · 최고기온 예상", "단위": "°C", "x": [f"{x:%Y-%m-%d}" for x in d.index],
              "값": [{"이름": k, "점선": True, "y": [round(float(v), 1) for v in d[k]]} for k in ("최고", "최저")]}
     return _ok(lead + (text + (" 전국 지점 97곳의 값을 평균한 것입니다." if place == "전국" else "")), f"최저 · 최고기온 예상 {a}" + (f"~{b}" if b != a else ""),
                ["내일 비 와?", "내일 서울 추워?"], 그래프=[chart] if len(d) > 2 else [], 메모=[sky.CREDIT, sky.HOURLY])
+
+
+def _day(x, d, today):
+    """기간 d를 말한 뒤에 그 안의 하루를 다시 말할 때. 해가 바뀌는 때에 「2027년」을 되풀이하지 않는다."""
+    return f"{x.month}월 {x.day}일" if len(d) and x.year > today.year else f"{x:%Y-%m-%d}"
 
 
 def _last_year(day):

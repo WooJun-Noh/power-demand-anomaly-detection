@@ -1201,6 +1201,52 @@ class NightAskedTest(unittest.TestCase):
             self.assertEqual(bool(re.search(town.FAST, q)), hit, q)
 
 
+    def test_two_days_are_both_said(self):
+        """이틀이면 날마다의 값을 말하고, 해가 바뀌어도 「2027년」을 되풀이하거나 앞날에 「올해」를 붙이지 않는다."""
+        d = pd.DataFrame(index=pd.date_range("2027-01-02", periods=2))
+        self.assertEqual(talk._day(d.index[0], d, date(2026, 12, 29)), "1월 2일")
+        self.assertEqual(talk._day(d.index[0], d, date(2027, 1, 1)), "2027-01-02")
+        say = lambda t: web.human(t, date(2026, 12, 29))  # noqa: E731
+        self.assertEqual(say("2027-01-02~2027-01-03에 가장 추울 날은 1월 2일(-1.6°C)입니다."), "2027년 1월 2일~1월 3일에 가장 추울 날은 1월 2일(-1.6°C)입니다.")
+        self.assertIn("올해 12월 1일", say("2025-12-01 기온은 2026-12-01보다 낮았습니다."))
+        a = self.answer("이번 주말 추워?")["한줄"]
+        self.assertRegex(a, r"평균기온|예상")
+
+    def test_price_of_a_year(self):
+        """「2020년 집값」 「2020년이랑 2025년 집값 차이」는 그해에 팔린 값으로. 같은 집끼리는 내렸으면 그것도 함께 말한다."""
+        n = {"인천": NATION["인천"] | {"84㎡(만원)": 49500, money.YEARS: {"2020": 31600, "2021": 40000, "2025": 45500, "2026": 49500}}}
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        a = say("2020년이랑 2025년 인천 집값 차이")
+        self.assertIn("중간값이 3억 1,600만 원, 2025년에 팔린 것은 4억 5,500만 원입니다. 2025년이 1억 3,900만 원(44.0%) 높습니다.", a)
+        self.assertIn("같은 면적끼리만 비교하면 최근 5년 동안은 22.6% 내렸습니다", a)
+        self.assertIn("2020년에 팔린 인천의 84㎡ 안팎 아파트는 중간값이 3억 1,600만 원", say("2020년 인천 집값"))
+        self.assertIsNone(money.then_year("2020년부터 집값 많이 올랐어?", 2026))
+        self.assertIsNone(money.then_year("5년 전보다 집값 올랐어?", 2026))
+
+    def test_whose_town_is_dropped(self):
+        town_ = SimpleNamespace(town=SimpleNamespace(at={"원주": 1, "순천": 1}))
+        for q, want in (("우리 손자 사는 원주 내일 춥나", "원주 내일 춥나"), ("부모님 계신 순천 주말 비 와?", "순천 주말 비 와?"), ("친구 사는 동네 카페 많아?", "친구 사는 동네 카페 많아?"), ("아들딸 많은 원주 동네", "아들딸 많은 원주 동네")):
+            self.assertEqual(aside.kin(q, town_), want)
+
+    def test_air_of_two_places_and_vague_places(self):
+        for q in ("울산이랑 포항 공기 어디가 나빠", "울산 포항 공기 비교", "인천이랑 서울 공기 어디가 더 나빠"):
+            self.assertRegex(q, facts.AIR)
+        self.assertNotRegex("공기 청정기 가게", facts.AIR)
+        for q, hit in (("살기 좋은 동네 인천", True), ("혼자 살기 좋은 동네 추천", True), ("은퇴하고 살기 좋은 동네", False), ("병원 많고 살기 좋은 동네 인천", False)):
+            self.assertEqual(bool((r := topic.none(q)) and "사람마다 기준이 달라" in r["답"]), hit, q)
+        self.assertNotIn("전기 자료", planner.cannot("인천에서 재미있는 데"))
+        self.assertIn("전기 자료", planner.cannot("인천 전기 사용량"))
+
+    def test_lately_and_places_called_de(self):
+        self.assertEqual(air.asks("청주 공기 요즘 나빠?"), "어때")
+        for q, hit in (("애기 제일 적게 낳는 데", True), ("아기 제일 많이 낳는 데는?", True), ("아기 제일 많이 낳는데?", True), ("아기 많이 낳는데 왜 줄어", False), ("아기 제일 많이 태어난 해", False)):
+            self.assertEqual(bool(re.search(births.WHERE, q)), hit, q)
+
+    def test_market_names(self):
+        for q in ("부평시장 근처 병원 몇개야", "부평시장역 병원 많아?"):
+            self.assertEqual(landmark.NAME.search(q)[1], "부평시장", q)
+
+
 def Places():
     """시군구 셋만 있는 동네 자료."""
     where = [("경기도", "수원시"), ("전북특별자치도", "전주시"), ("충청남도", "천안시")]

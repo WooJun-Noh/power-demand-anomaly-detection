@@ -64,7 +64,7 @@ const waits = () => document.querySelectorAll(".a .wait").forEach(w => {
 const waiting = () => `<div class="wait">${stage < 2 ? `<ol class="steps" aria-hidden="true">${STEPS.map((s, i) => `<li>${s}${i < 2 ? "<i></i>" : ""}</li>`).join("")}</ol>` : ""}<p class="note">${step}</p><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>`;
 // 결론에서 가장 중요한 숫자 하나에 밑칠을 한다. 몇 %인지가 있으면 그것, 없으면 단위가 붙은 첫 숫자.
 // 「121곳 가운데」 「전체(24.8%)보다」 「3억 원 이하」처럼 답이 아니라 조건인 숫자는 건너뛴다
-const TERM = String.raw`(?![\d,.%]|[\d,천만억원 ]*\)?\s?(?:가운데|중에|보다|이하|이상|미만|초과|아래|안팎|넘))`;
+const TERM = String.raw`(?!\d|[,.]\d|%|[\d,천만억원 ]*\)?\s?(?:가운데|중에|보다|이하|이상|미만|초과|아래|안팎|넘))`;
 const PERCENT = new RegExp(String.raw`[+-]?\d[\d,.]*%` + TERM), COUNT = new RegExp(String.raw`[+-]?\d[\d,.]*(?:MW|원\/kWh|°C|만 ?명|명|자리|곳(?!의)|건|대(?=\s?있)|억|만 ?원|원)` + TERM);
 function marked(s) {
   const m = PERCENT.exec(s) || COUNT.exec(s);
@@ -128,7 +128,13 @@ async function offer(box, q) {
   });
 }
 
-/* box에 답을 그린다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다. beside: 바로 옆에 이미 보이는 질문들이라 다시 권하지 않을 것 */
+/* 답이 어느 분야(탭)의 것인지. 출처로 가린다. 위에서부터 먼저 맞는 것이고, 모르면 빈 글 */
+const FIELD = [
+  ["생활", /오피넷|환율|인구동향|응급의료|경찰청|대학알리미|전기차 등록/], ["지금", /실시간|에어코리아|대기질 예보|주차정보|충전소|열람실|민원실|공영자전거|출국장/],
+  ["동네", /행정안전부|소상공인|국민연금/], ["집값", /실거래가/], ["주가", /금융위원회/], ["전기", /전력거래소|직접 만든 모델/], ["날씨", /예보|기상청|태양 위치|대기오염도/]];
+const field = r => r["됨"] ? (FIELD.find(([, p]) => p.test(r["출처"] || "")) || [""])[0] : "";
+
+/* box에 답을 그린다. 돌려주는 것은 그 답의 분야다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다. beside: 바로 옆에 이미 보이는 질문들이라 다시 권하지 않을 것 */
 async function show(box, q, again, beside = []) {
   box.classList.add("a");
   const slow = setTimeout(() => { box.innerHTML = waiting(); waits(); }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
@@ -156,6 +162,7 @@ async function show(box, q, again, beside = []) {
   if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
   if (r !== DEAD && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, q);
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
+  return field(r);
 }
 
 // 분석이 내는 마크다운은 굵은 글씨 · 목록 · 표뿐이다
@@ -271,5 +278,5 @@ const prune = items => ready.then(d => { if (d && d["날"] === today()) items.fo
   if (r && !r["됨"]) el.remove();
 }); });
 
-return { ASKS, ready, now, prune, show, warm, onReady: f => watchers.push(f) };
+return { ASKS, ready, now, prune, show, field, warm, onReady: f => watchers.push(f) };
 })();
