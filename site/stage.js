@@ -414,7 +414,7 @@ function cars() {
   return map({
     value: t => p.값[t], lut: GREEN, lo: 0, hi: 2.2, names: () => cities(p.도시, g => n0(g, 1)), tip1: t => [[p.값[t] == null ? "뺀 곳" : `${n0(p.값[t], 1)}대`, "주민 100명에"]],
     title: "전기차는 어디에 많을까", say: () => `주민 100명에 ${n0(p.평균, 1)}대꼴입니다. 가장 많은 곳은 ${called(got[0][0])}(${n0(got[0][1], 1)}대), 가장 적은 곳은 ${called(got[got.length - 1][0])}(${n0(got[got.length - 1][1], 1)}대)입니다.`,
-    legend: bandLegend(GREEN, ["0대", "2.2대"]), note: `${p.때[0]}년 ${p.때[1]}월에 등록된 자가용만 셌습니다. 전국 평균의 두 배가 넘는 ${p.값.length - got.length}곳은 다른 곳에서 타는 차가 등록되어 있을 수 있어 비워 뒀습니다. 출처: 한국교통안전공단, 행정안전부 주민등록 인구`,
+    legend: bandLegend(GREEN, ["0대", "2.2대 이상"]), note: `${p.때[0]}년 ${p.때[1]}월에 등록된 자가용만 셌습니다. 주민 수에 비한 대수가 전국 평균의 두 배를 넘는 ${p.값.length - got.length}곳은 다른 곳에서 타는 차가 등록되어 있을 수 있어 비워 뒀습니다. 제주와 울릉도는 실제로 전기차가 많은 섬이라 그대로 뒀습니다. 출처: 한국교통안전공단, 행정안전부 주민등록 인구`,
   });
 }
 function rents(where) {

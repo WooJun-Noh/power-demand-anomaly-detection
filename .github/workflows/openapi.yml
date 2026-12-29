@@ -6,6 +6,10 @@ name: openapi
 on:
   schedule:
     - cron: "40 3 * * *"  # 12:40 KST. 그날 환율은 11시쯤, 인구동향은 낮 12시에 나온다
+  # GitHub 예약은 몇 시간씩 늦거나 빠진다(12/29에는 이 예약이 한 번도 안 돎). 바깥 예약으로 12분마다 도는 collect가 끝날 때, 아래 if의 시간대이고 그날 아직 안 했으면 시작한다
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
   workflow_dispatch:
     inputs:
       minutes: { description: "대학 자료를 받는 데 쓸 시간(분). 짧게 주면 나머지 자료가 먼저 올라간다", default: "40" }
@@ -19,6 +23,9 @@ concurrency:
 
 jobs:
   build:
+    if: >-  # 13시~15시 59분 KST
+      github.event_name != 'workflow_run' || contains(github.event.workflow_run.created_at, 'T04:')
+      || contains(github.event.workflow_run.created_at, 'T05:') || contains(github.event.workflow_run.created_at, 'T06:')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:  # GitHub 기계 가운데 일부는 포털에 닿지 않는다. 앞 차례가 오늘 다 했으면 뒤 차례는 금방 끝난다
@@ -39,7 +46,7 @@ jobs:
         run: |
           git fetch -q --depth 1 origin data
           git show FETCH_HEAD:ask/open.json > old.json 2>/dev/null || rm -f old.json
-          if [ "$TRY" != 1 ] && grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json; then exit 0; fi
+          if { [ "$TRY" != 1 ] || [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; } && grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; then exit 0; fi
           if python3 -m analyst.collect check; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ "$TRY" = 3 ]; then echo "::error::실행기 모두 포털에 닿지 않음"; exit 1; fi
 

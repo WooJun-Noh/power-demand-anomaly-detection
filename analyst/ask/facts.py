@@ -568,8 +568,43 @@ def emergency(q, town, sheet, opened):
 
 # ── 전기차 ──
 
-CAR = r"전기\s*차(?![^?]*충전)[^?]*(?:몇\s*대|얼마나\s*(?:있|등록|많))|전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|많|수\b|어디\S*\s*(?:더\s*)?많)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
+CAR = r"전기\s*차(?![^?]*충전)[^?]*(?:몇\s*대|얼마나\s*(?:있|등록|많))|전기\s*차\S*\s*(?:제일|가장|등록|몇\s*대|대수|보급|비율|비중|많|수\b|어디\S*\s*(?:더\s*)?많)|등록\s*대수|전기차\s*대비|전기차에\s*비해"
 CAR_CREDIT = "한국교통안전공단 시군구별 전기차 등록대수"
+
+
+CAR_SHARE = r"비율|비중|보급률|(?:인구|주민)\s*(?:수)?(?:에|당|와|랑)?\s*(?:대비|비해|비하|비교|견)|\d+\s*명(?:당|에)"
+ISLANDS = {"제주 제주시", "제주 서귀포시", "경북 울릉군"}
+
+
+def borrowed(share, whole):
+    """다른 곳에서 타는 차가 몰려 등록된 것으로 보이는 시군구. 주민 수에 비한 대수가 전국 평균의 두 배를 넘는 곳이다(부산 중구, 경북 성주군 등).
+    제주와 울릉도는 실제로 전기차를 많이 타는 섬이라 뺄 까닭이 없다. 제주는 2025년 8월에 전국에서 처음으로 전체 차의 10%를 넘었다."""
+    return [k for k, v in share.items() if v > whole * 2 and k not in ISLANDS]
+
+
+def car_share(q, town, n, side, only, note, lead):
+    """주민 수에 비해 전기차가 많은 곳."""
+    people = town.t.groupby(keys(town))["인구"].sum()
+    whole = n.sum() / people.sum() * 100
+    if side == "시도":
+        d = pd.DataFrame({"차": n.groupby(lambda k: k.split()[0]).sum(), "인구": people.groupby(lambda k: k.split()[0]).sum()}).dropna()
+        gone, name = [], lambda k: "전남과 광주" if k == "전남광주" else k
+    else:
+        d = pd.DataFrame({"차": n, "인구": people}).dropna()
+        d = d[d.index.str.startswith(only)]
+        gone, name = borrowed(d["차"] / d["인구"] * 100, whole), show
+        d = d.drop(gone)
+    if len(d) < 2:
+        return _no("비교할 곳이 모자랍니다. 시도 이름이나 전국으로 물어보세요.")
+    few = bool(re.search(r"적은|적어|낮은|낮아", q)) and not re.search(r"많|높", q)
+    d["몫"] = d["차"] / d["인구"] * 100
+    d = d.sort_values("몫", ascending=few)
+    say = lambda k: f"{name(k)}({d.at[k, '몫']:.1f}대)"  # noqa: E731
+    text = (f"{lead or '전국에서 '}주민 수에 비해 전기차가 가장 {'적은' if few else '많은'} 곳은 {name(d.index[0])}입니다. 주민 100명에 {d['몫'].iloc[0]:.1f}대꼴입니다({d['차'].iloc[0]:,.0f}대). "
+            f"그다음은 {', '.join(say(k) for k in d.index[1:4])}입니다. 전국은 100명에 {whole:.1f}대입니다. {'시도' if side == '시도' else '시와 군, 구'} {len(d)}곳을 비교했습니다. "
+            + (f"{', '.join(show(k) for k in gone[:3])}{f' 등 {len(gone)}곳' if len(gone) > 3 else ''}은 주민 수에 비한 대수가 전국 평균의 두 배를 넘어 뺐습니다. 다른 곳에서 타는 차가 그곳에 등록되었을 수 있습니다. ".replace("구은", "구는") if gone else "") + note)
+    return out(text, "주민 100명에 전기차 몇 대", f"{CAR_CREDIT}, 행정안전부 주민등록 인구", _table(["곳", "100명에", "전기차"], [(name(k), f"{x['몫']:.1f}대", f"{x['차']:,.0f}대") for k, x in d.head(30).iterrows()]),
+               [_bar(f"주민 100명에 전기차, {'적은' if few else '많은'} 곳부터", "대", [(k.split()[-1], round(x, 1)) for k, x in d["몫"].head(10).items()])], ["전기차가 가장 많은 도시는?"])
 
 
 def cars(q, town, sheet, files):
@@ -597,7 +632,7 @@ def cars(q, town, sheet, files):
         d = pd.DataFrame({"차": pick, "충전기": pd.Series(count, dtype=float)}).dropna()
         d["대"] = d["차"] / d["충전기"]
         people = town.t.groupby(keys(town))["인구"].sum()
-        odd = d.index[d["차"] / people.reindex(d.index) > 2 * n.sum() / people.sum()]  # 부산 중구는 열세 명에 한 대꼴로 등록되어 있다
+        odd = pd.Index(borrowed(d["차"] / people.reindex(d.index), n.sum() / people.sum()))  # 부산 중구는 열세 명에 한 대꼴로 등록되어 있다
         if where and not side:
             at = [k for w in where for k in dict.fromkeys(keys(town)[sorted(w[2])]) if k in d.index]
             if not at:
@@ -616,6 +651,9 @@ def cars(q, town, sheet, files):
                 + "그 뒤로 전기차가 늘어 지금은 충전기 한 대에 달린 차가 더 많을 수 있습니다. 누구나 쓸 수 있는 충전기만 셌고 아파트 안과 직원 전용은 뺐습니다. 그래서 아파트가 많은 곳은 실제보다 모자라 보일 수 있습니다.")
         return out(text, "충전기 한 대에 전기차 수", f"{CAR_CREDIT}, {CENTER}", _table(["곳", "한 대에 전기차", "전기차", "충전기"], [(name(k), f"{x['대']:.1f}대", f"{x['차']:,.0f}대", f"{x['충전기']:,.0f}대") for k, x in d.head(30).iterrows()]),
                    [_bar("충전기 한 대에 전기차 수, 많은 곳부터", "대", [(k.split()[-1], round(x, 1)) for k, x in d["대"].head(10).items()])], ["인구에 비해 충전기가 부족한 지역은?"])
+    if re.search(CAR_SHARE, q) and len(where) < 2 and (side or not where):
+        wide = not side and re.search(r"시도|광역시|(?:어느|어떤|무슨|[은는한])\s*도(?=[은는이가을의\s?.!]|$)", q)
+        return car_share(q, town, n, "시도" if wide else "", side and side + " ", note, lead)
     if where and (not side or len(where) > 1):  # 「서울이랑 제주 전기차 어디가 많아」
         at = [(w[0], w[1], list(dict.fromkeys(keys(town)[sorted(w[2])]))) for w in where[:4]]
         front = "전기차 등록 대수는 구와 시까지만 있어 그곳 전체로 답합니다. " if any(a[1] == "동" for a in at) else ""
