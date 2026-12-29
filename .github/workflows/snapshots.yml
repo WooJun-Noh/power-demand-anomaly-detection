@@ -111,7 +111,10 @@ jobs:
           if git -C now fetch -q --depth 1 origin now; then git -C now checkout -q --detach FETCH_HEAD; fi
           python3 -m snapshots.now --root live --out now
           # 「지금」 질문의 답을 미리 셈한다. 못 해도 값은 내고, 화면이 직접 셈한다
-          (pip install -q pandas holidays && python3 -m analyst.ask.ready --now now) || echo "::warning::지금 답을 미리 셈하지 못함"
+          # 미세먼지 예측은 data 브랜치에 있다. now 폴더에 두면 지금 값과 함께 올라가므로 딴 곳에 받는다. 못 받으면 공식 예보만 답한다
+          mkdir -p more/ask
+          curl -sf --max-time 30 -o more/ask/dust.json "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/ask/dust.json" || rm -f more/ask/dust.json
+          (pip install -q pandas holidays && python3 -m analyst.ask.ready --now now --more more) || echo "::warning::지금 답을 미리 셈하지 못함"
           cd now
           git checkout -q --orphan next
           git add -A

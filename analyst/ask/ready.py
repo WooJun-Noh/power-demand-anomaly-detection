@@ -1,7 +1,7 @@
 """자주 묻는 질문의 답을 수집 실행마다 미리 셈해 둔다. 첫 화면과 질문 화면이 계산 도구를 받지 않고 바로 보여 준다.
 
     python -m analyst.ask.ready --collected store --out store/ask/ready.json
-    python -m analyst.ask.ready --now now      # 「지금」 분야만. 지금 값과 함께 now/ready.json으로 낸다(snapshots.yml)
+    python -m analyst.ask.ready --now now --more more      # 「지금」 분야만. 지금 값과 함께 now/ready.json으로 낸다(snapshots.yml)
 
 답은 셈한 날(한국 날짜)에만 쓴다. 「오늘」 「어제」가 든 질문이 많아, 날이 바뀌면 화면이 이 파일을 버리고 직접 셈한다.
 """
@@ -57,16 +57,16 @@ QUESTIONS = {
 ASKED = list(dict.fromkeys(q for subs in QUESTIONS.values() for qs in subs.values() for q in qs if q not in LIVE_ASKS))  # 여기서 미리 셈할 것. 지금 값의 질문은 build_now가 셈한다
 
 
-def reader(files, folder):
-    """모자란 파일을 폴더에서 읽어 넣으며 다시 부르는 함수. 폴더에도 없으면 못 받은 것으로 둔다."""
+def reader(files, *folders):
+    """모자란 파일을 폴더들에서 찾아 읽어 넣으며 다시 부르는 함수. 아무 데도 없으면 못 받은 것으로 둔다."""
     def take(f):
         while True:
             try:
                 return f()
             except live.Missing as need:
                 for name in need.args:
-                    path = Path(folder) / name
-                    files.put(name, path.read_text(encoding="utf-8") if path.exists() else "")
+                    path = next((p for p in (Path(f) / name for f in folders) if p.exists()), None)
+                    files.put(name, path.read_text(encoding="utf-8") if path else "")
     return take
 
 
@@ -84,10 +84,10 @@ def build(data, now, folder=None):
     return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "날": f"{now:%Y-%m-%d}", "기간": data.coverage_text().split("\n"), "분야": QUESTIONS, "답": out}
 
 
-def build_now(folder, now):
-    """「지금」 질문들의 답과 첫 화면 「지금」 탭의 재료."""
+def build_now(folder, now, *more):
+    """「지금」 질문들의 답과 첫 화면 「지금」 탭의 재료. more는 data 브랜치의 파일(ask/dust.json)을 받아 둔 곳."""
     files, out = live.Files(), {}
-    take = reader(files, folder)
+    take = reader(files, folder, *more)
     for q in LIVE_ASKS:
         r = finish(take(lambda: live.reply(q, files, now)), q)
         if r["됨"]:
@@ -100,9 +100,10 @@ def main(argv=None):
     p.add_argument("--collected", type=Path)
     p.add_argument("--out", type=Path)
     p.add_argument("--now", type=Path)
+    p.add_argument("--more", type=Path, nargs="*", default=[])
     a = p.parse_args(argv)
     if a.now:
-        a.out, out = a.now / "ready.json", build_now(a.now, now_kst())
+        a.out, out = a.now / "ready.json", build_now(a.now, now_kst(), *a.more)
     else:
         out = build(data_mod.load(a.collected), now_kst(), a.collected)
     a.out.parent.mkdir(parents=True, exist_ok=True)

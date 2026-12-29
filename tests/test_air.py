@@ -5,7 +5,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from analyst.ask import air, live
+from analyst.ask import air, live, ready
 from snapshots import air as make, now, spare
 from snapshots.sources import NotApproved
 
@@ -130,6 +130,17 @@ class Ours(unittest.TestCase):
         self.assertIn("내일까지만 나와 있습니다", text)
         self.assertIn("글피 부산 12㎍/㎥(7~20)입니다", text)
         self.assertFalse(ask("1월 5일 서울 미세먼지", files=self.SHEET)["됨"])  # 나흘 뒤부터는 없다
+
+    def test_ready_answer_has_the_number(self):
+        """미리 셈한 답에만 숫자가 빠지던 것. 예측은 now 폴더가 아니라 data 브랜치에서 따로 받는다."""
+        with tempfile.TemporaryDirectory() as here, tempfile.TemporaryDirectory() as more:
+            for k, v in self.SHEET.items():
+                p = Path(more if k == air.OURS else here) / k
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps(v), encoding="utf-8")
+            q = "내일 서울 미세먼지 어때?"
+            self.assertIn("40㎍/㎥", ready.build_now(here, T, more)["답"][q]["답"])
+            self.assertNotIn("㎍/㎥", ready.build_now(here, T)["답"][q]["답"])
 
     def test_old_sheet_is_not_used(self):
         self.assertNotIn("AI", say("내일 인천 미세먼지 어때?", files=self.SHEET | {air.OURS: self.SHEET[air.OURS] | {"만든 날": "2026-12-27"}}))
