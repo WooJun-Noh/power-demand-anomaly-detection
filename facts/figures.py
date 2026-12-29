@@ -3,7 +3,7 @@
     python -m facts.figures --old old_figures.json --out figures.json
 
 지표를 더하려면 WANT에 한 줄, 질문을 알아듣는 말은 analyst/ask/figures.py의 TOPICS에 한 줄을 적는다.
-못 받은 지표는 지난번 것을 그대로 둔다. 하루에 한 번만 받는다(지표 70개쯤, 하루 한도 1,000번).
+못 받은 지표는 지난번 것을 그대로 둔다. 하루에 한 번만 받는다(지표 96개, 하루 한도 1,000번).
 """
 
 import argparse
@@ -36,9 +36,27 @@ WANT = {
     "외국인": ("명", 2347, 2301, 1), "기초생활수급자": ("명", 853, 854, 1), "자동차": ("대", 2273, None, 1), "쌀 소비량": ("kg", 505, None, 1),
     "1인당 전력소비": ("kWh", 649, None, 1), "전력판매": ("GWh", 650, None, 1), "주택용 전력": ("GWh", 651, None, 1), "산업용 전력": ("GWh", 653, None, 1), "상업용 전력": ("GWh", 656, None, 1),
     "교육용 전력": ("GWh", 652, None, 1), "농사용 전력": ("GWh", 654, None, 1), "가로등 전력": ("GWh", 657, None, 1), "심야 전력": ("GWh", 655, None, 1),
+    "전세가율": ("%", 879, 880, 1), "주택 착공": ("호", 2454, 2455, 1), "땅값": ("지수", 1052, None, 1),
+    "맞벌이 비율": ("%", 305, 306, 1), "독거노인 비율": ("%", 171, None, 1), "고령인구 비율": ("%", 170, None, 1), "평균 나이": ("세", 106, None, 1), "인구밀도": ("명", 134, 133, 1), "다문화 가구": ("가구", 214, 215, 1),
+    "1인가구 소비": ("만원", 2315, None, 1e-4), "4인가구 소비": ("만원", 2402, None, 1e-4), "농가 소득": ("만원", 225, None, .1), "1인당 국민소득": ("만원", 420, None, 1), "온라인쇼핑": ("억원", 1959, None, .01),
+    "비정규직 비율": ("%", 296, None, 1), "근로시간": ("시간", 315, None, 1), "실업급여": ("명", 2160, None, 1), "산업재해 사망자": ("명", 957, None, 1),
+    "화재": ("건", 946, 947, 1), "화재 사망자": ("명", 948, 949, 1), "지진": ("번", 1083, None, 1), "규모 3 이상 지진": ("번", 1084, None, 1),
+    "스트레스": ("%", 766, None, 1), "걷기 실천율": ("%", 847, None, 1), "청소년 흡연율": ("%", 835, None, 1), "의사": ("명", 43, 2386, 1), "간호사": ("명", 802, 2352, 1),
+    "독서량": ("권", 1017, None, 1), "스마트폰 과의존": ("%", 1275, None, 1), "청소년 스마트폰 과의존": ("%", 1272, None, 1),
+    "특허": ("건", 1014, None, 1), "나라 빚": ("조원", 699, None, 1), "나라 빚 비율": ("%", 700, None, 1), "온실가스": ("백만톤", 91, None, 1),
 }
-QUARTER = ("가구 소득", "가구 소비", "경제성장률")  # 때의 뒤 두 자리가 달이 아니라 분기인 것
+MONTHLY_RATE = ("땅값",)  # 달마다 몇 % 올랐는지만 나오는 것. 이어 곱해 첫 달 앞을 100으로 둔 지수로 바꾼다
+QUARTER = ("가구 소득", "가구 소비", "경제성장률", "1인가구 소비", "4인가구 소비")  # 때의 뒤 두 자리가 달이 아니라 분기인 것
 KEEP, SIDE_KEEP = 264, 37  # 달마다의 값은 전국 스물두 해, 시도 세 해까지
+
+
+def chain(s):
+    """{때: 그달에 오른 %} → {때: 지수}."""
+    out, now = {}, 100.0
+    for t in sorted(s):
+        now *= 1 + s[t] / 100
+        out[t] = round(now, 3)
+    return out
 
 
 def one(key, name, get=None):
@@ -47,7 +65,8 @@ def one(key, name, get=None):
     fix = lambda v: round(v * times, 4) if times != 1 else v  # noqa: E731
     tidy = lambda s, n: {t: int(x) if (x := fix(v)) == int(x) else x for t, v in sorted(s.items())[-n:]}  # noqa: E731
     got = kosis(key, whole, KEEP, **more)
-    out = {"단위": unit, "전국": tidy(got.get("전국") or next(iter(got.values())), KEEP)}
+    whole = got.get("전국") or next(iter(got.values()))
+    out = {"단위": unit, "전국": tidy(chain(whole) if name in MONTHLY_RATE else whole, KEEP)}
     if side:
         at = kosis(key, side, SIDE_KEEP, **more)
         last = max(t for s in at.values() for t in s)

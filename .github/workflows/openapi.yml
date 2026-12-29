@@ -6,7 +6,7 @@ jobs:
   look:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { try: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { try: [1, 2] } }
     env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
     steps:
       - uses: actions/checkout@v4
@@ -16,13 +16,16 @@ jobs:
           python3 - <<'P'
           import json
           from analyst.sources.base import service_key
-          from facts.openapi import KOSIS, http_get
-          key, page, seen = service_key(), 1, 0
-          while True:
-              d = json.loads(http_get(KOSIS.replace("IndIdDetailSearchRequest", "IndListSearchRequest"), {"serviceKey": key, "format": "json", "pageNo": page, "numOfRows": 500}))["response"]
-              items = d["body"]["items"]["item"]
-              if page == 1: print(d["header"], d["body"]["totalCount"], items[0])
-              for i in items: print("|".join(str(v)[:60] for v in i.values()))
-              seen += len(items); page += 1
-              if not items or seen >= int(d["body"]["totalCount"]): break
+          from facts import figures as f
+          key = service_key()
+          names = list(f.WANT); names = names[names.index("전세가율"):]
+          out = {}
+          for n in names:
+              for again in range(3):
+                  try:
+                      out[n] = f.one(key, n); break
+                  except Exception as e: print("못 받음", n, type(e).__name__)
+          print("RESULT " + json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+          from facts.openapi import kosis
+          for n in (171, 306, 1274): print("RAW", n, {k: list(v.items())[-3:] for k, v in list(kosis(key, n, 3).items())[:4]})
           P
