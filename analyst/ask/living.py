@@ -214,12 +214,12 @@ def table(ps):
     row = lambda name, vals: [(name, *("-" if v is None else v for v in vals))] if any(v is not None for v in vals) else []  # noqa: E731
     rows = row("인구", pick(lambda p: f"{p.people:,.0f}명", lambda p: None))
     for k in AGE:
-        rows += row(f"{k} 비율", pick(lambda p: f"{p.age[k]:.1f}%", lambda p: f"{p.age_base[k]:.1f}%"))  # noqa: B023
+        rows += row(k, pick(lambda p: f"{p.age[k]:.1f}%", lambda p: f"{p.age_base[k]:.1f}%"))  # noqa: B023
     for k in SHOPS:
-        rows += row(f"주민 1,000명당 {k}", pick(lambda p: None if p.shop[k] is None else f"{p.shop[k]:.1f}곳", lambda p: f"{p.shop_base[k]:.1f}곳"))  # noqa: B023
-    rows += row("아파트 매매(84㎡ 안팎)", pick(lambda p: eok(p.home[0]) if p.home else None, lambda p: eok(p.home[2]) if p.home and p.home[2] else None))
-    rows += row("아파트 전세(84㎡ 안팎)", pick(lambda p: eok(p.home[1]) if p.home and p.home[1] else None, lambda p: None))
-    rows += row("오피스텔 · 빌라 월세", pick(lambda p: ", ".join(f"{n} {won(m)}".strip() for n, m, _ in p.month) or None, lambda p: None))
+        rows += row(k, pick(lambda p: None if p.shop[k] is None else f"{p.shop[k]:.1f}곳", lambda p: f"{p.shop_base[k]:.1f}곳"))  # noqa: B023
+    rows += row("아파트 매매", pick(lambda p: eok(p.home[0]) if p.home else None, lambda p: eok(p.home[2]) if p.home and p.home[2] else None))
+    rows += row("아파트 전세", pick(lambda p: eok(p.home[1]) if p.home and p.home[1] else None, lambda p: None))
+    rows += row("월세", pick(lambda p: ", ".join(f"{n} {won(m)}".strip() for n, m, _ in p.month) or None, lambda p: None))
     return _table(["항목", *(p.name.split()[-1] for p in ps), *([f"{one.base} 평균"] if one else [])], rows)
 
 
@@ -318,7 +318,7 @@ def reply(question, data):
     month = town.month
     src = ["행정안전부 주민등록 인구", "소상공인시장진흥공단 상가(상권)정보"] + (["국토교통부 실거래가"] if any(p.home or p.month for p in ps) else []) + (["국립중앙의료원 전국 응급의료기관 정보"] if len(ps) == 1 and ps[0].er is not None else [])
     memo = [f"출처: {', '.join(src)}", f"인구는 {when(month['인구'])} 말, 가게는 {when(month['가게'])} 말 자료이고, 집값과 월세는 최근 1년 계약의 중간값입니다.",
-            "월세는 전용 40㎡ 이하인 오피스텔과 빌라에 보증금 5,000만 원 이하로 새로 맺은 계약만 셌습니다.", "응급실까지의 거리는 가게들이 모인 한가운데에서 지도 위로 곧게 쟀습니다."]
+            "나이는 전체 주민 가운데 차지하는 비율, 가게는 주민 1,000명당 수, 아파트는 84㎡ 안팎의 값입니다.", "월세는 전용 40㎡ 이하인 오피스텔과 빌라에 보증금 5,000만 원 이하로 새로 맺은 계약만 셌습니다.", "응급실까지의 거리는 가게들이 모인 한가운데에서 지도 위로 곧게 쟀습니다."]
     p = ps[0]
     asks = [f"{p.name} 월세 얼마야?", f"{p.name} 아파트 얼마야?" if p.home else f"{p.name} 카페 몇 곳 있어?", "부평이랑 계양 중에 어디가 살기 나아?"] if len(ps) == 1 else [f"{ps[0].name} 살기 좋아?", f"{ps[1].name} 살기 좋아?"]
     return {"됨": True, "답": (front + text).strip(), "읽은 뜻": f"{', '.join(x.name for x in ps)}의 인구, 가게, 집값", "메모": memo, "줄": table(ps), "그래프": bars(p) if len(ps) == 1 else [], "예시": asks}
