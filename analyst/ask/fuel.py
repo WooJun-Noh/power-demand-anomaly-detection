@@ -38,7 +38,7 @@ def whole_month(gen):
 
 def attach(question, data):
     """옛 기간의 발전원을 묻는 질문이면 지난 자료를 이어 붙인다. 아직 안 받았으면 live.Missing."""
-    if data.gen_full or not re.search(NAMES, question) or re.search(NOT_POWER, question):
+    if data.gen_full or not re.search(NAMES, f"{question} {words.spell(question)}") or re.search(NOT_POWER, question):
         return
     if re.search(NEAR, question) and not re.search(FAR, question) and (re.search(DAYS, question) or whole_month(data.gen)):
         return

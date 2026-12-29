@@ -82,6 +82,8 @@ def power_left(q, kinds):
     for name, pattern in SUBJECT.items():
         if name not in used:
             _pull(pattern, q, out)
+    if "발전원" in used and "수요" not in used:  # 「석탄 아직도 많이 써?」의 「많이 써」는 전력수요가 아니라 그 발전원을 말한다
+        out = [w for w in out if not re.fullmatch(r"(?:많이|적게|덜|더)\s*(?:쓴|썼|쓰|써|쓸)\w*", w)]
     if "가격" not in used and any(re.fullmatch(PRICE, w) for w in out):  # 「싸져」 하나가 「도매가격」과 「싼」으로 갈라져 있다
         out = ["도매가격"] + [w for w in out if not re.fullmatch(PRICE, w)]
     # 「추석 연휴」처럼 날짜로 고쳐 쓴 휴일은 이미 그 기간으로 답한다

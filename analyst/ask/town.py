@@ -41,7 +41,7 @@ KINDS = [  # (질문의 말, 부르는 이름, 자료의 업종, 덧붙일 말)
     (r"모텔|호텔|여관|펜션|숙박\s*(?:업소|시설)|숙소", "숙박 시설", ["숙박"], ""), (r"부동산\s*중개\w*|중개업소|중개소|공인중개사\w*|복덕방|부동산(?=\s*(?:이|은)?\s*(?:몇|많))", "부동산 중개소", ["부동산"], ""),
     (r"음식점|식당|맛집|밥집", "음식점", ["음식"], "카페와 술집도 들어 있습니다."), (r"소매점", "소매점", ["소매"], ""),
 ]
-POP = r"인구|인구수|주민|거주자|(?:몇\s*명|사람)\S*\s*(?:이나|정도|쯤)?\s*(?:[가-힣]*\s*){0,3}(?:살|거주|있|많|적|돼|되)|(?:살|거주)\S*\s*(?:사람|주민)|(?:주민|사람|인원)\s*수|많이\s*(?:사는|살아)|적게\s*(?:사는|살아)"
+POP = r"사람(?:이|은|도|들이|들은)?\s*(?:(?:많이|계속|점점|자꾸|더|좀)\s*)*(?:늘(?=[어었고])|줄(?=[어었고])|빠지|빠져|빠졌|떠나|떠났)|인구|인구수|주민|거주자|(?:몇\s*명|사람)\S*\s*(?:이나|정도|쯤)?\s*(?:[가-힣]*\s*){0,3}(?:살|거주|있|많|적|돼|되)|(?:살|거주)\S*\s*(?:사람|주민)|(?:주민|사람|인원)\s*수|많이\s*(?:사는|살아)|적게\s*(?:사는|살아)"
 WHO = [(r"늙은|노인|어르신|고령\w*|노년\w*|할머니|할아버지|6[05]\s*[세살대]\s*이상", "60세 이상", AGES[6:]), (r"청년\w*|젊은\s*(?:사람|층|이)\w*|젊은이|젊은(?=\s*(?:동네|곳|도시|구|시|동|지역))", "20~30대", AGES[2:4]),
        (r"청소년|학생|중고생", "10대", AGES[1:2]), (r"어린이|아이들?|아기|애들|유아|영유아|10\s*[세살]\s*미만", "10세 미만", AGES[:1]), (r"중장년\w*|중년\w*", "40~50대", AGES[4:6])]
 JOB = r"일자리|일하(?:는|고)|직장인|직장(?!\s*(?:까지|근처))|근로자|노동자|회사원|취업자|일하는\s*(?:사람|곳)|고용"
@@ -52,6 +52,7 @@ NOT = [  # 물었지만 자료에 없거나 답하지 않는 것
     (r"유동\s*인구|생활\s*인구|지나다니|다니는\s*사람|붐비|혼잡", "지나다니는 사람 수는 없습니다. 주민등록을 한 사람 수로만 답할 수 있습니다. 서울의 역과 관광지가 지금 붐비는지는 「지금 홍대 붐벼?」처럼 물어보세요."),
     (r"폐업|개업|창업|망한|망하|망해|망했|망할|문\s*(?:을\s*)?(?:닫|연|열)|새로\s*(?:생긴|연)|생존|버티|버틸|차리|차릴|장사", "가게가 새로 열거나 닫은 기록과 장사가 잘되는지는 답하지 않습니다. 지금 가게가 몇 곳인지는 답할 수 있습니다."),
     (r"출생|출산|사망|태어|전입|전출|이사|외국인|혼인|이혼|결혼|미혼", "주민등록 인구의 수와 나이, 성별만 있습니다."),
+    (r"혼자\s*사는|독거|자취(?:생|하는\s*사람)", "혼자 사는 사람이 몇 명인지는 자료에 없습니다. 나이대별로 몇 명이 사는지는 답할 수 있습니다."),
     (r"가구|세대\s*수|세대수|몇\s*세대|1인\s*가구", "사람 수만 있고 가구 수는 없습니다."),
     (r"월급|연봉|소득|임금|급여|매출|임대료|권리금|실업|채용|구인", "일하는 사람 수만 있고 벌이나 매출, 채용 자료는 없습니다."),
     (r"스타벅스|투썸|이디야|메가\s*커피|컴포즈|빽다방|맥도날드|버거킹|롯데리아|다이소|올리브영|GS\s*25|CU|세븐일레븐|이마트|홈플러스|코스트코", "가게를 업종으로만 세어 상호나 브랜드별 수는 없습니다."),
@@ -77,6 +78,7 @@ AND = re.compile(r"(?:이랑|랑|하고|와|과|이나|보다|,|·|vs|VS)$")
 MANY = r"많|최대|최고|높|1위|일등|큰"
 FEW = r"적은|적어|적을|적게|최소|최저|낮|작은"
 GREW = r"늘었|늘고|늘어|늘은|증가|불어"
+FAST = r"빨리|빠르게|빠른|가파르|비율|감소율|증가율|비해"
 SHRANK = r"줄었|줄고|줄어|줄은|(?<![가-힣])준(?=\s*(?:도시|곳|데|동네|지역|시|군|구|동|읍|면))|감소|빠졌|빠진|떠난"
 KEPT = r"(?<![가-힣])안\s*(줄|늘)(?:어든|어난|은|었\S*|어들\S*|어나\S*|고)?|(줄|늘)(?:어들|어나)?지\s*(?:는|도)?\s*(?:않|안)\S*"  # 「인구 줄지 않은 군」
 CHANGE = rf"{GREW}|{SHRANK}|변화|변했|변동|추이|추세|달라졌"
@@ -265,7 +267,7 @@ def unread(q):
     q = re.sub(THEN, " ", q)
     q = re.sub(r"\d+\s*(?:년|달|개월)\s*(?:동안|사이|간|새|전|전에|전보다|만에)?", " ", q)
     known = re.compile(rf"(?:{NOUN}|{VERB}|{PART}|{MORE}|인구수?|주민|거주\w*|살\w*|사는|사나|사람\w*|명|동네|동|구|군|시|도|읍|면|도시|지역|시군구|시도|곳|데|군데|개수|개|어디\w*|여자|여성|남자|남성|인원|나라|전국|\w*[년달]|"
-                       r"대략|대충|진짜|정말|혹시|내|나|우리|제|및|vs|VS|변동\w*|밀집\w*|몰려\w*|몰린|모여\w*|활발\w*|젊\w*|늙\w*|나이|연령\w*|성별|\d+대?|이상|미만|세|불어\w*|빠\w+|준|떠난)+")
+                       r"대략|대충|진짜|정말|혹시|내|나|우리|제|및|vs|VS|변동\w*|밀집\w*|몰려\w*|몰린|모여\w*|활발\w*|젊\w*|늙\w*|나이|연령\w*|성별|\d+대?|이상|미만|세|불어\w*|빠\w+|준|떠난|빨리|빠르게|가파\w*|비율\w*|감소율\w*|증가율\w*)+")
     return list(dict.fromkeys(out + [w for w in re.findall(r"\w+", q) if not known.fullmatch(w)]))
 
 
@@ -398,6 +400,7 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     # 「군」이나 「구」만 물었으면 시는 빼고 줄 세운다. 「인구가 가장 많은 군」에 남양주시를 답하면 틀린 답이다
     only = unit == "시군구" and (m := re.search(r"(?:어느|무슨|어떤|[은는난든준])\s*([구군])(?=[가는은이의를에\s?.!]|$)", q)) and not re.search(r"시군구|구나\s*군|군이나\s*구", q) and m[1]
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
+    pace = grew and re.search(FAST, q)  # 빨리 주는 곳은 줄어든 사람 수가 아니라 인구에 비해 줄어든 비율로
     ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구)|늙은", q)
     vals = {}
     all_ = groups(town, rows, unit)
@@ -405,7 +408,7 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
         if grew:
             n, old = town.grew(rs), np.nansum(town._of(rs, "앞인구").astype(float))
             if n is not None and old >= (1000 if unit == "동" else 1):
-                vals[k] = n
+                vals[k] = n / old * 100 if pace else n
         else:
             v = town.total(rs, cols)
             if v is not None and name == "여자":
@@ -423,11 +426,11 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
         return above(vals, cut, kind, name, where, unit, only, level, town, note)
     down = bool(re.search(SHRANK, q)) if grew else bool(re.search(FEW, q)) and not re.search(r"많", q)
     v = sorted(vals.items(), key=lambda x: (x[1] if down else -x[1]))
-    u = "%" if ratio else COUNTED[kind]
-    show = (lambda x: f"{abs(x):,.0f}명 {'늘어남' if x > 0 else '줄어듦'}") if grew else (lambda x: f"{x:.1f}%") if ratio else (lambda x: f"{x:,.0f}{u}")
+    u = "%" if ratio or pace else COUNTED[kind]
+    show = (lambda x: f"{abs(x):.1f}% {'늘어남' if x > 0 else '줄어듦'}") if pace else (lambda x: f"{abs(x):,.0f}명 {'늘어남' if x > 0 else '줄어듦'}") if grew else (lambda x: f"{x:.1f}%") if ratio else (lambda x: f"{x:,.0f}{u}")
     dongs = all(re.search(r"동$", k) for k in vals)
     thing = only or {"동": "동" if dongs else "동네", "시군구": "구" if level == "시도" and all(k.endswith(("구", "군")) for k in vals) else "시군구", "시도": "시도", "도시": "도시"}[unit]
-    subject = ("1년 사이 인구가 가장 많이 " + ("준" if down else "늘어난") if grew else
+    subject = (f"1년 사이 인구가 가장 {'빨리' if pace else '많이'} " + ("준" if down else "늘어난") if grew else
                f"{name} 비율이 가장 {'낮은' if down else '높은'}" if ratio else
                f"{'사람이' if name == '인구' else '일하는 사람이' if kind == '일자리' else _ga(name)} 가장 {'적은' if down else '많은'}" if kind != "인구" or name != "인구" else
                f"사람이 가장 {'적게' if down else '많이'} 사는")
@@ -443,9 +446,9 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     if kind == "인구" and unit == "동" and not (grew or ratio or down):
         text += " 동마다 넓이가 달라, 사람이 많다고 꼭 붐비는 동네는 아닙니다."
     text += f" {JOB_NOTE}" if kind == "일자리" else f" {note}" if note else ""
-    label = "1년 사이 늘어난 사람" if grew and not down else "1년 사이 줄어든 사람" if grew else f"{name} 비율" if ratio else {"인구": "인구", "가게": f"{name} 수" if name == "가게" else name, "일자리": "일하는 사람"}[kind] if name in ("인구", "가게", "직장인") or kind == "가게" else name
+    label = f"1년 사이 인구가 {'준' if down else '늘어난'} 비율" if pace else "1년 사이 늘어난 사람" if grew and not down else "1년 사이 줄어든 사람" if grew else f"{name} 비율" if ratio else {"인구": "인구", "가게": f"{name} 수" if name == "가게" else name, "일자리": "일하는 사람"}[kind] if name in ("인구", "가게", "직장인") or kind == "가게" else name
     lines = _table([thing if thing != "시군구" else "시 · 군 · 구", label], [(k, show(x)) for k, x in v[:20]])
-    n = lambda x: round(x, 1) if ratio else int(abs(x) if grew else x)  # noqa: E731
+    n = lambda x: round(abs(x), 1) if pace else round(x, 1) if ratio else int(abs(x) if grew else x)  # noqa: E731
     return _out(text, f"{where}의 {thing}마다 {label}", lines, [_bar(f"{label}, {('낮은' if down else '높은') if ratio else '적은' if down and not grew else '많은'} 곳부터", u, [(k.split()[-1], n(x)) for k, x in v[:10] if not grew or (x < 0) == down])], [kind])
 
 

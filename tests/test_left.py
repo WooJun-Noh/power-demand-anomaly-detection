@@ -30,7 +30,7 @@ class LeftTest(unittest.TestCase):
                 a = self.answer(q["질문"])
                 self.assertIn(q["뺀 말"], a["답"])
                 if a["됨"]:
-                    self.assertIn(NOTE, a["답"].split(". ")[0])
+                    self.assertRegex(a["답"].split(". ")[0], rf"{NOTE}|자료에 없어 .+ 답합니다")  # 뒤엣것은 가까운 자료로 바꿔 답한다고 밝힌 것
 
     def test_whole(self):
         for q in QUESTIONS:

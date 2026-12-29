@@ -629,7 +629,7 @@ def cars(q, town, sheet, files):
 
 # ── 환율 ──
 
-WON = r"환율|(?<![가-힣])(?:엔화|유로화?|위안화?)(?=[\s은는이가값환]|$)|(?<![가-힣])엔(?:이|은)?\s*(?:값|얼마|시세|환전)|달러(?:가|는)?\s*\d[\d,]*\s*원|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:(?:지금|오늘|현재|요즘|요새)\s*)?(?:값|가격|얼마|시세|환전|어때|몇\s*원)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
+WON = r"환율|(?<![가-힣])(?:엔화|유로화?|위안화?)(?=[\s은는이가값환]|$)|(?<![가-힣])엔(?:이|은)?\s*(?:값|얼마|시세|환전)|달러(?:가|는)?\s*\d[\d,]*\s*원|원\s*[/·]?\s*달러|달러(?:가|는|은|이)?\s*(?:(?:지금|오늘|현재|요즘|요새)\s*)?(?:값|가격|얼마|시세|환전|어때|몇\s*원)|(?:달러|엔화?|유로화?|위안화?)(?:가|는|은|이|를|을)?\s*(?:지금\s*|요즘\s*)*(?:살\s*때|사도|바꾸|바꿔|바꿀|환전|사면)|달러[^?]*(?:비쌌|비싸|비싼|쌌|싸|싼|올랐|올라|오르|오른|내렸|내려|떨어|높|낮|최고|최저)"
 WON_CREDIT, EXIM_CREDIT = "한국무역보험공사 시장평균환율(공공데이터포털)", "한국수출입은행 환율정보(매매기준율)"
 COINS = [(r"엔화|(?<![가-힣])엔(?![가-힣]*[지진터트])|일본\s*(?:돈|환율)|JPY", "엔", 100), (r"유로|EUR", "유로", 1), (r"위안|중국\s*(?:돈|환율)|CNY|CNH", "위안", 1), (r"", "달러", 1)]
 OTHER = r"파운드|프랑|바트|페소|루피|루블|동화|홍콩|대만|캐나다|호주|싱가포르|베트남|태국|영국"
@@ -676,6 +676,33 @@ def won_now(q, days, s, coin, unit, today):
     return out(front + text + "은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다.", f"{t.month}월 {t.day}일 {coin} 환율", EXIM_CREDIT, _table(["날", n], [(f"{k.month}월 {k.day}일", f"{v:,.1f}원") for k, v in d[::-1].items()]), [line], [f"{today.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"])
 
 
+def won_level(days, s, coin, unit):
+    """「엔화 지금 쌀 때야?」 「유로 비싼 편이야?」. 지금 값이 지난 달마다의 값 가운데 어디쯤인지. 살 때라고 권하지 않는다."""
+    d = pd.Series({pd.Timestamp(k): v[coin] for k, v in days.items() if coin in v}).sort_index()
+    t, x, past = d.index[-1], d.iloc[-1], s.iloc[:-1]
+    if len(past) < 36:
+        return None
+    name = {"엔": "엔화는", "위안": "위안화는"}.get(coin, f"{coin}는")
+    n, below = f"{unit}{coin}" if unit > 1 else f"1{coin}", int((past < x).sum())
+    share = below / len(past)
+    since = f"{past.index[0].year}년 {past.index[0].month}월"
+    if below == 0:
+        head = f"{name} 지금 싼 편입니다. {since}부터 달마다 마지막 날의 값과 비교하면 지금이 가장 쌉니다. "
+    elif below == len(past):
+        head = f"{name} 지금 비싼 편입니다. {since}부터 달마다 마지막 날의 값과 비교하면 지금이 가장 비쌉니다. "
+    else:
+        word = "비싼 편" if share >= 2 / 3 else "싼 편" if share <= 1 / 3 else "비싸지도 싸지도 않은 편"
+        many = below if share >= .5 else len(past) - below - int((past == x).sum())
+        head = f"{name} 지금 {word}입니다. {since}부터 달마다 마지막 날의 값 {len(past)}개 가운데 {many}개가 지금보다 {'쌉니다' if share >= .5 else '비쌉니다'}. "
+    text = (f"{head}{t.month}월 {t.day}일 환율은 {n}에 {x:,.1f}원이고, 그동안의 중간값은 {past.median():,.1f}원입니다. {'그전까지 ' if below == len(past) else ''}가장 비쌌던 때는 {past.idxmax().year}년 {past.idxmax().month}월({past.max():,.1f}원), "
+            f"{'그전까지 ' if below == 0 else ''}가장 쌌던 때는 {past.idxmin().year}년 {past.idxmin().month}월({past.min():,.1f}원)입니다. 앞으로 더 오를지 내릴지는 이 자료로 알 수 없습니다. 은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다.")
+    line = {"꼴": "선", "제목": f"달마다 마지막 날의 {coin} 환율({n})", "단위": "원", "x": [f"{m}-01" for m in s.index], "값": [{"이름": coin, "y": [float(v) for v in s]}]}
+    return out(text, f"지금 {coin} 환율이 비싼 편인지", f"{WON_CREDIT}, {EXIM_CREDIT}" if coin == "달러" else EXIM_CREDIT, [], [line], [f"{t.year}년 환율은 어땠어?", "오늘 환율 얼마야?"])
+
+
+CHEAP = r"(?:비싸|비싼|(?<!비)싸|(?<!비)싼)(?:가|지|나|니|요|냐)?(?:요)?[?]*$|(?:비[싸싼]|(?<!비)[싸싼쌀]|높|낮)\S*\s*(?:편|때|거야|건가|축|시기)|살\s*때|사도\s*(?:돼|될|되|괜찮)|(?:바꾸|환전하|사)면\s*(?:싸|좋|이득|유리)|(?:바꾸|환전하)기\s*(?:좋|괜찮)|바꿀\s*때|환전할\s*때|바꿔도\s*(?:돼|될|되|괜찮)"
+
+
 def won(q, sheet, market, today, fresh=None):
     """fresh는 ask/open.json의 「환율」(한국수출입은행, 날마다). 없으면 2025년까지의 달러 값(sheet)으로만 답한다."""
     if re.search(OTHER, q):
@@ -684,6 +711,8 @@ def won(q, sheet, market, today, fresh=None):
     more = (sheet.get("환율") or {}).get("달") if coin == "달러" else None
     if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로", q):
         this = pd.Timestamp(today).to_period("M")
+        if re.search(CHEAP, q) and not re.search(r"작년|지난|저번|\d|올해|언제|제일|가장", q) and (a := won_level(fresh["날"], won_months(fresh, coin, more), coin, unit)):
+            return a
         if than := re.search(r"(작년|지난해|전년|(?:1|일)\s*년\s*전|지난\s*달|저번\s*달|(?:한|1)\s*달\s*전)\s*(?:이맘때|이때|같은\s*(?:달|때))?\s*(?:보다|대비|에\s*비해|이랑|하고|과|와)", q):
             s = won_months(fresh, coin, more)
             t = this - (1 if "달" in than[1] else 12)

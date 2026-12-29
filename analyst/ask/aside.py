@@ -51,7 +51,7 @@ WHEN = r"새해\s*첫\s*날|신정|오늘|내일|모레|글피|크리스마스|(
 def alone(q, data, ask):
     """묻기 전에 한 제 사정을 떼고 다시 묻는다. 그 안의 지역 이름은 남기고(「부산 사는데 내일 비 와?」), 사람과 하는 일 말고 다른 것이 있었으면 뺐다고 밝힌다. 안 되면 None."""
     m = ASIDE.match(q)
-    if not m or re.search(rf"\d|{ASKED}", re.sub(r"\d{1,2}월\s*\d{1,2}일", "", m["말"])) or data.town is None:
+    if not m or re.search(rf"\d|{ASKED}", re.sub(r"\d{1,2}월\s*\d{1,2}일|오늘", "", m["말"])) or data.town is None:
         return None
     when = re.search(rf"(?:{WHEN})(?:에)?(?:\s*(?:새벽|아침|저녁|밤)(?:에|까지)?(?=\s))?", m["말"]) if not re.search(WHEN, m["뒤"]) else None  # 「새해 첫날 강릉 가는데 추울까」의 새해 첫날은 남긴다
     words_ = (m["말"].replace(when[0], " ") if when else m["말"]).split()
@@ -110,8 +110,26 @@ def usually(q, today, ask):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
+HOMEWORK = (r"(?<![가-힣])(?:(?:학교|회사|방학)\s*)?(?:숙제|과제|발표|리포트|레포트|보고서|수행\s*평가|논문|조별\s*과제)(?:\s*자료)?\s*(?:로|용으로|용|때문에|를|을|에)?"
+            r"(?:\s*(?:준비|제출|작성|쓰|써|쓸|하|해야|내야|넣)\S*)*(?:\s*(?:되는데|하는데|되서|돼서|해서|하는|거라|건데))?(?:요)?[,.]?\s+(?=\S)")
+
+
+def homework(q):
+    """「발표 준비하는데 작년 총 사용량 알려줘」의 앞말. 무엇에 쓰려는지는 답을 바꾸지 않으므로 떼고 읽는다. 바로 뒤가 물음의 전부일 때만."""
+    m = re.search(HOMEWORK, q)
+    if not m:
+        return q
+    front = q[:m.start()].strip()
+    if front and not re.fullmatch(r"\S*(?:인데|는데|은데)(?:요)?[,.]?|(?:제가|내가|저|나|학생)", front):
+        return q
+    rest = q[m.end():].strip()
+    return rest if len(rest) >= 4 else q
+
+
 def answer(q, data, ask, plain, today):
-    """plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
+    """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
+    if (bare := homework(q)) != q:
+        return ask(bare)
     if r := seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask):
         return r
     if "시골" in q and (r := ask(re.sub(r"시골\s*(?:동네|마을)?", "동네", q)))["됨"]:

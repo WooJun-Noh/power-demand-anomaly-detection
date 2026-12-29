@@ -1053,15 +1053,47 @@ def pandemic(q, m):
     return _out(text, f"2020년의 {name}", [], [_line(f"{name} 달 끝 값", "", {name: {k: v for k, v in s.items() if k < "2021-07"}})], "주식")
 
 
+def back_then(name, x, q, today):
+    """「코스피 작년에 얼마나 올랐어?」 「코스피 작년 3월에 떨어졌어?」. 지난 해나 달의 변화를 달 끝 값으로 계산한다. 자료가 없거나 올해 전체를 물었으면 None."""
+    s = x["달마다"]
+    if re.search(rf"(?:작년|지난해|전년|20\d\d\s*년|월)\s*(?:보다|대비|에\s*비|이랑|하고|부터|까지|과|와)|언제|최고|최저|고점|저점|바닥|이맘때|\d\s*일|겨울|여름|봄(?![가-힣])|가을|규칙|사고\s*팔|샀|벌|{AHEAD}", q):
+        return None
+    ys, ms = re.findall(r"(20\d\d)\s*년", q), re.findall(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
+    if len(ys) > 1 or len(ms) > 1:
+        return None
+    y = int(ys[0]) if ys else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) else None
+    if ms:
+        y = y or (today.year if int(ms[0]) < today.month else today.year - 1)
+        b = f"{y}-{int(ms[0]):02d}"
+        a = f"{y}-{int(ms[0]) - 1:02d}" if int(ms[0]) > 1 else f"{y - 1}-12"
+        when, before = f"{y}년 {ms[0]}월에", "한 달 앞 마지막 날"
+    elif y:
+        a, b, when, before = f"{y - 1}-12", f"{y}-12", f"{y}년에", f"{y - 1}년 마지막 날"
+    else:
+        return None
+    if a not in s or b not in s or b >= f"{today:%Y-%m}":
+        return None
+    gap = (s[b] / s[a] - 1) * 100
+    ga = "이" if name == "코스닥" else "가"
+    text = f"{when} {name}{ga} {moved(gap)}. {before} {s[a]:,.2f}에서 {'그달' if ms else '그해'} 마지막 날 {ro(f'{s[b]:,.2f}')} 바뀌었습니다. "
+    if not ms:
+        part = {k: v for k, v in s.items() if k[:4] == str(y)}
+        hi, lo = max(part, key=part.get), min(part, key=part.get)
+        text += f"달마다 마지막 날로 보면 {int(hi[5:])}월({part[hi]:,.2f})에 가장 높았고, {int(lo[5:])}월({part[lo]:,.2f})에 가장 낮았습니다. "
+    text += f"지금({x['날']}) 종가는 {x['종가']:,.2f}입니다. 모두 종가이고, 배당은 넣지 않았습니다."
+    return _out(text, f"{when[:-1]} {name}", _table(["달", f"{name} 달 끝 값"], [(ym(k), f"{v:,.2f}") for k, v in sorted(s.items(), reverse=True) if k[:4] == str(y)]), [_line(f"{name} 달 끝 값", "", {name: s})], "주식")
+
+
 def stock(q, m, today=None):
     """주가지수 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     if a := pandemic(q, m):
         return a
-    from .left import lead, money_left
+    from .left import THEN, lead, money_left
     a = _stock(q, m, today)
     left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])
             and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
+            and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"그[해달] 마지막 날", a["답"]))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
     return a
@@ -1134,6 +1166,8 @@ def _stock(q, m, today=None):
     name = "코스닥" if "코스닥" in q and "코스피" not in q else "코스피"
     x = m["지수"][name]
     if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
+        return a
+    if not ("코스피" in q and "코스닥" in q) and (a := back_then(name, x, q, today or now_kst().date())):
         return a
     if re.search(r"언제|날|며칠|최고|최저|고점|저점|바닥|꼭대기|천장", q) and re.search(f"{HIGH}|{LOW}", q):
         return peak(name, x, not re.search(HIGH, q))
