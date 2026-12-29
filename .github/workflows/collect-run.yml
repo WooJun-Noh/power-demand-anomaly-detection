@@ -157,6 +157,23 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/price_live.py --store store --date "$DAY"
 
+      # 내일 태양광 발전량. 전날 15시에 시작한 예보가 다 나오는 밤 10시부터 만들고, 못 만들었으면 새벽 6시 전까지 다시 한다
+      - name: 태양광 발전량 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          HOUR=$(TZ=Asia/Seoul date +%-H)
+          if [ "$HOUR" -ge 22 ]; then DAY=$(TZ=Asia/Seoul date -d tomorrow +%F); else DAY=$(TZ=Asia/Seoul date +%F); fi
+          # 아침 9시 40분 뒤에 어제 발전량이 들어오면 지난 예측을 채점한다. 이때는 새로 만들지 않는다
+          if [ "$HOUR" -ge 6 ] && [ "$HOUR" -lt 22 ]; then
+            if [ "$MODE" = daily ] && [ -d store/solar_forecast ]; then python part4_forecast/solar.py --store store --score; fi
+            exit 0
+          fi
+          if [ -f "store/solar_forecast/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/solar.py --store store --date "$DAY"
+
       # 스스로 배우기: 쓰지 않는 방법들의 예측도 남겨 날마다 점수를 비교한다(learn.py). 몇 분 걸리므로 그날 예측을 먼저 올리고,
       # 이미 올라간 것이 보이는 다음 회차에 한다. 그날보다 앞선 자료만 쓰므로 늦게 돌아도 결과는 같다
       - name: 다른 방법으로도 예측해 두기
