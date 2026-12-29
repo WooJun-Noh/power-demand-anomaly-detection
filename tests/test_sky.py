@@ -57,11 +57,14 @@ class SkyTest(unittest.TestCase):
         run = lambda temp, mm: sky_mix.mix(plain, first, {k: other(temp, mm) for k in sky_mix.SOURCES}, days, sky_mix.load_fit())  # noqa: E731
         same, warm, wet = run(5.0, 0.0), run(8.0, 0.0), run(5.0, 16.0)
         for t in (same, warm, wet):
-            self.assertEqual(list(t), spots_sky.COLUMNS)
+            self.assertEqual(list(t), [*spots_sky.COLUMNS, sky_mix.HEAVY])
             self.assertFalse(t.isna().any().any())
+            self.assertTrue((t["적게"] <= t["많게"]).all() and (t[sky_mix.HEAVY] <= t["비"]).all())
             self.assertTrue((t["최저"] <= t["최고"]).all() and (t["비"] >= t[spots_sky.PARTS].max(axis=1)).all())
         self.assertAlmostEqual((warm["최고"] - same["최고"]).mean(), 2, delta=.6)  # 셋 가운데 둘이 3도씩 높다
         self.assertGreater(wet["비"].mean(), same["비"].mean() + 20)
+        self.assertGreater(run(5.0, 80.0)[sky_mix.HEAVY].mean(), wet[sky_mix.HEAVY].mean() + 10)
+        self.assertGreater(wet["많게"].mean(), same["많게"].mean())
         mean = lambda temp: sky_mix.mean_temp(first, {k: other(temp, 0.0) for k in sky_mix.SOURCES}, days, sky_mix.load_fit()[0])  # noqa: E731
         self.assertEqual(mean(5.0).shape, (7, 97))
         self.assertAlmostEqual((mean(8.0) - mean(5.0)).to_numpy().mean(), 2, delta=.4)
@@ -108,6 +111,19 @@ class SkyTest(unittest.TestCase):
         self.assertIn("서울이 더 높습니다", self.say("내일 서울이랑 부산 비 와?")["한줄"])
         self.assertIn("내일(80%), 2027년 1월 1일(60%)", self.say("서울 언제 비 와?")["한줄"])
         self.assertIn("그 뒤는 아직 예상이 없습니다", self.say("다음 주 서울 비 와?")["답"])
+
+    def test_heavy_rain(self):
+        s = self.d.sky
+        s["최저"], s["최고"] = 22.0, 28.0
+        self.assertIn("큰비가 올 확률은 오늘 자료에 없습니다", self.say("내일 서울 폭우 와?")["답"])  # 다른 예보를 못 받은 날
+        self.assertNotIn("큰비", self.say("내일 서울 비 와?")["답"])
+        s["큰비"] = 0.0
+        s.loc[("2026-12-27", "서울"), "큰비"], s.loc[("2026-12-27", "대관령"), "큰비"] = 45, 62
+        for q in ("내일 서울 비 와?", "내일 서울 비 많이 와?", "내일 서울 폭우 와?", "내일 서울 큰 비 올까?"):
+            self.assertIn("30mm가 넘는 큰비가 올 확률은 45%", self.say(q)["답"], q)
+        self.assertIn("큰비가 올 가능성은 낮습니다(5% 아래)", self.say("내일 부산 호우 올까?")["답"])
+        self.assertNotIn("큰비", self.say("내일 부산 비 와?")["답"])
+        self.assertIn("확률이 높은 곳은 대관령(60%), 서울(45%)", self.say("내일 폭우 와?")["답"])
 
     def test_umbrella_and_laundry(self):
         self.assertEqual(self.say("내일 서울 우산 챙겨야 해?")["한줄"], "내일 서울은 우산을 챙기는 것이 좋습니다.")

@@ -2,7 +2,8 @@
 
 - 유럽: 유럽중기예보센터(ECMWF)의 공개 예보. 전날 9시(KST)에 시작한 것. CC BY 4.0이라 화면에 출처를 적는다
 - 미국 평균: 미국 해양대기청이 시작값을 조금씩 바꿔 낸 31개 예보의 평균(GEFS). 전날 15시(KST)에 시작한 것
-기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률을 다시 맞춘다.
+기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률과 양을 다시 맞춘다.
+하루 30mm가 넘는 큰비의 확률은 여기서만 낸다(「큰비」 칸).
 둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다.
 
     python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --out 폴더            # 지난 예보 받기(모두 50분쯤)
@@ -24,11 +25,13 @@ sys.path.insert(0, str(HERE))
 import spots_sky as sky  # noqa: E402
 from spots_ahead import GRID, LATS, LONS  # noqa: E402
 
-TEMPS, RAIN, WIDTH, SCORE = (HERE / f"mix_{k}.csv" for k in ("temps", "rain", "width", "score"))
+TEMPS, RAIN, MM, WIDTH, SCORE = (HERE / f"mix_{k}.csv" for k in ("temps", "rain", "mm", "width", "score"))
 GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5/geavg.t06z.pgrb2a.0p50.f{h:03d}"
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/oper/{d:%Y%m%d}000000-{h}h-oper-fc"
 GROUPS = {"1~3": (1, 2, 3), "4~5": (4, 5), "6~7": (6, 7)}  # 며칠 뒤. 유럽 예보는 144시간 뒤부터 6시간 간격이라 엿새 뒤부터는 따로 맞춘다
 KEYS = ("최저", "최고")
+AMOUNT = {"적게": .2, "많게": .8}  # 비가 온 날의 양 가운데 이 자리
+HEAVY, MUCH = "큰비", 30  # 하루 mm
 MEAN = "평균"  # 하루 평균기온. GFS도 여기서 같은 방법으로 맞춘다
 
 
@@ -108,7 +111,7 @@ def download(run):
 def load_fit():
     width = pd.read_csv(WIDTH, index_col="지점")
     width.attrs["배"] = pd.read_csv(SCORE, index_col="며칠 뒤")[[f"{k} 폭의 배" for k in KEYS]].set_axis(KEYS, axis=1)
-    return pd.read_csv(TEMPS, index_col=["예보", "값", "며칠 뒤", "지점"]).sort_index(), pd.read_csv(RAIN, index_col=["며칠 뒤", "때"]), width
+    return pd.read_csv(TEMPS, index_col=["예보", "값", "며칠 뒤", "지점"]).sort_index(), pd.read_csv(RAIN, index_col=["며칠 뒤", "때"]), pd.read_csv(MM, index_col=["며칠 뒤", "값"]), width
 
 
 def rain_cells():
@@ -141,9 +144,19 @@ def rain_hints(views, key, near, days):
     return np.concatenate([sky.rain_hints(sky.columns(v)[key], near, days) for v in views], axis=1)
 
 
+def amount_hints(views, near, days):
+    """양을 낼 재료. 예보마다 하루 강수의 격자 셋 평균, 둘레 아홉의 평균과 최대, 그리고 계절."""
+    out = []
+    for v in views:
+        day = v["비"].sum(axis=1)
+        wide = day[:, sky.around(near[0])]
+        out += [sky.at(day, near), wide.mean(axis=1), wide.max(axis=1)]
+    return np.c_[np.log1p(2 * np.array(out).T), sky.season(days)]
+
+
 def mix(plain, first, more, days, fit):
     """plain: spots_sky.predict()가 GFS로 낸 (날짜, 지점) 표, first: 그때 쓴 GFS 값, more: download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
-    temps, rain, width = fit
+    temps, rain, mm, width = fit
     out = plain.copy()
     views = [*more.values(), first]
     for s, near in rain_cells().items():
@@ -155,11 +168,23 @@ def mix(plain, first, more, days, fit):
         for key in ("비", *sky.PARTS):
             w = rain.loc[[(a, key) for a in sky.DAYS]].to_numpy()
             out.loc[on, key] = 100 / (1 + np.exp(-(w[:, 0] + (rain_hints(views, key, near, days) * w[:, 1:]).sum(axis=1))))
+        h = amount_hints(views, near, days)
+        for key in (*AMOUNT, HEAVY):
+            w = mm.loc[[(a, key) for a in sky.DAYS]].to_numpy()
+            out.loc[on, key] = amount_of(key, w[:, 0] + (h * w[:, 1:]).sum(axis=1))
     return tidy(out)
 
 
+def amount_of(key, z):
+    """식의 값 → 큰비는 확률(%), 나머지는 양(mm)."""
+    return 100 / (1 + np.exp(-z)) if key == HEAVY else np.maximum(np.expm1(z), sky.WET)
+
+
 def tidy(t):
-    """하루 확률은 그 안의 어느 때보다 낮지 않게, 최저는 최고보다 높지 않게."""
+    """하루 확률은 그 안의 어느 때보다 낮지 않게, 최저는 최고보다, 적은 양은 많은 양보다 높지 않게."""
+    if HEAVY in t:
+        less, more = t[[*AMOUNT]].min(axis=1), t[[*AMOUNT]].max(axis=1)
+        t = t.assign(적게=less, 많게=more, **{HEAVY: t[[HEAVY, "비"]].min(axis=1)})
     t["비"] = t[["비", *sky.PARTS]].max(axis=1)
     low, high = t[["최저", "최고"]].min(axis=1), t[["최저", "최고"]].max(axis=1)
     return t.assign(최저=low, 최고=high)
@@ -221,6 +246,45 @@ def fit_rain(job):
     return a, key, p, sky.logistic(x[seen], (y[seen] >= sky.WET).astype(float))
 
 
+def quantile(x, y, q, lam=1e-3):
+    """y의 q 자리를 x로 맞히는 일차식. 어긋난 쪽마다 무게를 달리해 최소제곱을 되풀이한다."""
+    m, sd = x.mean(axis=0), x.std(axis=0) + 1e-9
+    z, w = np.c_[np.ones(len(x)), (x - m) / sd], np.ones(len(y))
+    keep = np.diag(np.r_[0, np.full(x.shape[1], lam * len(y))])
+    for _ in range(60):
+        b = np.linalg.solve(z.T @ (z * w[:, None]) + keep, z.T @ (w * y))
+        e = y - z @ b
+        w = np.where(e > 0, q, 1 - q) / np.maximum(np.abs(e), 1e-3)
+    return np.r_[b[0] - (b[1:] / sd) @ m, b[1:] / sd]
+
+
+def fit_amount(job):
+    """며칠 뒤 하나 · 값 하나. → (한 해씩 빼고 맞혀 본 값, 모두로 구한 계수). 양은 비가 온 날만 보고, 큰비는 모든 날을 본다."""
+    a, key, x, y, year = job
+    use = ~np.isnan(y) if key == HEAVY else y >= sky.WET
+    learn = lambda on: sky.logistic(x[on], (y[on] >= MUCH).astype(float)) if key == HEAVY else quantile(x[on], np.log1p(y[on]), AMOUNT[key])  # noqa: E731
+    p = np.full(len(y), np.nan)
+    for out in sorted(set(year)):
+        w = learn(use & (year != out))
+        p[year == out] = amount_of(key, w[0] + x[year == out] @ w[1:])
+    return a, key, p, learn(use)
+
+
+def amount_score(d):
+    """비가 온 날의 양과 큰비 확률의 점수를 찍는다."""
+    wet, day = d[d["실제 비"] >= sky.WET], d.dropna(subset=["실제 비"])
+    miss = lambda t, k, q: np.maximum(q * (t["실제 비"] - t[k]), (q - 1) * (t["실제 비"] - t[k]))  # noqa: E731
+    out = {}
+    for name in ("GFS ", ""):
+        out[f"{name}양 점수"] = sum(miss(wet, name + k, q) for k, q in AMOUNT.items()).groupby(level=0).mean()
+        out[f"{name}범위 안"] = wet["실제 비"].between(wet[name + "적게"].round(1), wet[name + "많게"].round(1)).groupby(level=0).mean()
+    hit, p = (day["실제 비"] >= MUCH).astype(float), day[HEAVY] / 100
+    rate = hit.groupby(level=0).mean()
+    out["큰비 비율"], out["큰비 점수(늘 같은 확률보다 나은 몫)"] = rate, 1 - ((p - hit) ** 2).groupby(level=0).mean() / (rate * (1 - rate))
+    print("\n비가 온 날의 양과 큰비\n" + pd.DataFrame(out).round(3).T.to_string())
+    print(pd.DataFrame({"말한 확률": p, "실제": hit, "수": 1}).groupby([(day.index.get_level_values(0) > 3), pd.cut(p, [-1, .1, .2, .3, .4, .5, .6, .7, .8, 1])], observed=True).agg({"말한 확률": "mean", "실제": "mean", "수": "sum"}).round(2).to_string())
+
+
 def real_mean(folder):
     """시간 자료가 다 있는 날의 하루 평균기온(날짜 × 지점 이름)."""
     names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
@@ -254,7 +318,7 @@ def tune(folder, real_folder):
             guess.setdefault(key, {})[name, s] = g
             rows |= r
         out = []
-        cells, rain = rain_cells(), {}
+        cells, rain, mm = rain_cells(), {}, {}
         place = [{(a, d): i for i, (a, d) in enumerate(zip(aa, dd))} for _, aa, dd in [*more.values(), (first, ahead1, days1)]]
         for a in sky.DAYS:
             days = pd.DatetimeIndex(sorted({d for x, d in place[0] if x == a and all((a, d) in p for p in place)}))
@@ -262,13 +326,17 @@ def tune(folder, real_folder):
             views = [{k: x[[p[a, d] for d in days]] for k, x in v.items()} for (v, *_), p in zip([*more.values(), (first,)], place)]
             on = pd.MultiIndex.from_product([list(cells), days], names=["지점", "날짜"])
             t = plain.loc[a].swaplevel().reindex(on).copy()
-            t["GFS 최저"], t["GFS 최고"], t["GFS 비"] = t["최저"], t["최고"], t["비"]
+            for key in (*KEYS, "비", *AMOUNT):
+                t[f"GFS {key}"] = t[key]
             for key in KEYS:
                 g = pd.DataFrame(guess[key]).loc[a].reindex(days)
                 t[key] = np.mean([t[key].to_numpy()] + [g[name][list(cells)].to_numpy().T.ravel() for name in SOURCES], axis=0)
             jobs = [(a, key, np.concatenate([rain_hints(views, key, near, days) for near in cells.values()]), t[f"실제 {key}"].to_numpy(), np.tile(days.year, len(cells))) for key in ("비", *sky.PARTS)]
             for _, key, p, w in pool.map(fit_rain, jobs):
                 t[key], rain[a, key] = p, w
+            h = np.concatenate([amount_hints(views, near, days) for near in cells.values()])
+            for _, key, p, w in pool.map(fit_amount, [(a, key, h, t["실제 비"].to_numpy(), np.tile(days.year, len(cells))) for key in (*AMOUNT, HEAVY)]):
+                t[key], mm[a, key] = p, w
             out.append(pd.concat({a: tidy(t)}, names=["며칠 뒤"]))
         real_day = real_mean(real_folder)
         got, more_rows = past_mean(folder, real_day, pool)
@@ -287,9 +355,11 @@ def tune(folder, real_folder):
     score.round(3).astype({"수": int}).to_csv(SCORE, encoding="utf-8")
     pd.DataFrame(rows).T.rename_axis(["예보", "값", "며칠 뒤", "지점"]).infer_objects().round(4).to_csv(TEMPS, encoding="utf-8")
     pd.DataFrame(rain).T.rename_axis(["며칠 뒤", "때"]).round(4).to_csv(RAIN, encoding="utf-8")
+    pd.DataFrame(mm).T.rename_axis(["며칠 뒤", "값"]).round(4).to_csv(MM, encoding="utf-8")
     near = d.loc[1]
     pd.DataFrame({k: (near[k] - near[f"실제 {k}"]).abs().groupby(level="지점").quantile(.9) for k in KEYS} | {MEAN: miss.loc[1].abs().quantile(.9)}).rename_axis("지점").round(2).to_csv(WIDTH, encoding="utf-8")
     print(score.round(3).T.to_string())
+    amount_score(d)
     return d
 
 
