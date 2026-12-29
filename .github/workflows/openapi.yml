@@ -13,6 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       minutes: { description: "대학 자료를 받는 데 쓸 시간(분). 짧게 주면 나머지 자료가 먼저 올라간다", default: "40" }
+      only: { description: "figures라고 쓰면 나라의 통계만 다시 받는다. 새 지표를 더한 뒤에 쓴다. 그날 오후의 실행은 그대로 돈다", default: "" }
 
 permissions:
   contents: write
@@ -43,10 +44,12 @@ jobs:
         id: go
         env:
           TRY: ${{ matrix.try }}
+          ONLY: ${{ inputs.only }}
         run: |
           git fetch -q --depth 1 origin data
           git show FETCH_HEAD:ask/open.json > old.json 2>/dev/null || rm -f old.json
           git show FETCH_HEAD:ask/figures.json > old_figures.json 2>/dev/null || rm -f old_figures.json
+          if [ "$ONLY" = figures ] && [ "$TRY" != 1 ] && grep -q "\"본 날\": *\"$(TZ=Asia/Seoul date +%F)\"" old_figures.json 2>/dev/null; then exit 0; fi
           if { [ "$TRY" != 1 ] || [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; } && grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; then exit 0; fi
           if python3 -m analyst.collect check; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ "$TRY" = 3 ]; then echo "::error::실행기 모두 포털에 닿지 않음"; exit 1; fi
@@ -63,7 +66,7 @@ jobs:
         run: python -m facts.figures --old old_figures.json --out figures.json || echo "::warning::통계 가운데 못 받은 것이 있음. 지난번 값을 그대로 둠"
 
       - name: 받아서 줄이기
-        if: steps.go.outputs.go == 'true'
+        if: steps.go.outputs.go == 'true' && inputs.only != 'figures'
         run: python -m facts.openapi --old old.json --out open.json --long births_long.json --minutes "$MINUTES"
 
       - name: data 브랜치에 올리기
