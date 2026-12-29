@@ -498,7 +498,7 @@ function bars({ rows, tip1, ...rest }) {
 }
 const key = (c, t, dash) => `<span><svg width="18" height="8" aria-hidden="true"><path d="M1 4h16" stroke="${c}" stroke-width="3" stroke-linecap="round"${dash ? ' stroke-dasharray="5 5"' : ""}/></svg>${t}</span>`;
 const chip = (c, t) => `<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${c}"/></svg>${t}</span>`;
-/* 회사: 한 해의 주가, 올해 영업이익(회색은 한 해 전 같은 때), 지난해 배당을 지금 주가로 나눈 값 */
+/* 회사: 한 해의 주가, 올해 영업이익, 지난해 배당을 지금 주가로 나눈 값 */
 function firms(where) {
   const c = D.회사, s = swaps(["주가", ...(c && c.이익.length ? ["영업이익"] : []), ...(c && c.배당.length ? ["배당"] : [])], where), last = "출처: 금융감독원 전자공시(DART)";
   if (s.picked === "영업이익") {
@@ -506,7 +506,7 @@ function firms(where) {
     return bars({
       ...s, rows, tip1: r => [[`${n0(r.all[1], 1)}조 원`, `${c.올해}년 ${r.all[3]}`], [`${n0(r.all[2], 1)}조 원`, "한 해 전 같은 때"]],
       title: "큰 회사들은 올해 얼마나 벌었을까", say: () => `${rows[0].n}의 영업이익이 ${n0(rows[0].v, 1)}조 원으로 가장 많습니다. ${rows.length}곳 가운데 ${up}곳이 한 해 전 같은 때보다 더 벌었습니다.`,
-      legend: chip("#14a88c", `${c.올해}년 ${rows[0].all[3]} 영업이익`), note: `시가총액이 큰 회사들입니다. 자회사까지 더한 값입니다. ${last}`,
+      legend: chip("#14a88c", `${c.올해}년 ${rows[0].all[3]} 영업이익`) + (rows.some(r => r.v < 0) ? chip("#5a9bff", "손실") : ""), note: `시가총액이 큰 회사들입니다. 자회사까지 더한 값입니다. ${last}`,
     });
   }
   if (s.picked === "배당") {
