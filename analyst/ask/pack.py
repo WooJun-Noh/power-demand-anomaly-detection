@@ -20,6 +20,7 @@ def main(argv=None):
     out = {"만든 시각": f"{now_kst():%Y-%m-%d %H:%M}"} | pack(data := load_collected(a.collected))
     a.out.parent.mkdir(parents=True, exist_ok=True)
     past.write_years(data.spots, a.out.parent)
+    past.write_air(a.collected, a.out.parent)
     a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"질문 화면 자료: {a.out} ({a.out.stat().st_size / 1024:.0f}KB)")
 

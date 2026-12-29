@@ -336,7 +336,8 @@ class AskedTest(unittest.TestCase):
                     return web.reply(q, d, date(2026, 12, 25))
                 except live.Missing as need:
                     asked.append(need.args[0])
-                    d.live.put(need.args[0], files[need.args[0]])
+                    for p in need.args:
+                        d.live.put(p, files.get(p))
         self.assertIn("어제 서울 평균기온은 12.0°C", say("어제 서울 날씨")["한줄"])
         self.assertEqual(asked, [])  # 최근 것만 물으면 더 받지 않는다
         self.assertIn("서울에서 가장 추웠던 날은 1월 20일(-15.0°C)", say("올해 서울 제일 추웠던 날은?")["한줄"])
@@ -346,7 +347,7 @@ class AskedTest(unittest.TestCase):
         self.assertIn("2.0°C 따뜻했습니다", say("올봄 작년보다 따뜻했어?")["한줄"])
         self.assertIn("각각 66.0mm와 65.0mm", say("올해 비가 서울에 작년보다 많이 왔어?")["답"])
         self.assertIn("31일 가운데 2일", say("서울 7월에 며칠이나 비 왔어?")["한줄"])
-        self.assertIn("눈만 따로 잰 자료가 없어", say("작년 7월에 눈 많이 왔어?")["알림"])
+        self.assertFalse(say("작년 7월에 눈 많이 왔어?")["됨"])  # 눈은 ask/air_<해>.json에서 답한다(test_old_air.py)
         self.assertFalse(say("작년에 눈 제일 많이 쌓인 곳은?")["됨"])
         self.assertIn("2025년 12월 24일 서울", say("작년 12월 24일 서울 날씨")["한줄"])
         self.assertIn("2025년 1월 1일부터", say("2023년 여름 더웠어?")["답"])
@@ -748,7 +749,7 @@ class AskedTest(unittest.TestCase):
         for who in ("고3인데", "초등학교 3학년인데", "중2라서"):
             self.assertEqual(self.answer(f"{who} 작년에 전기 제일 많이 쓴 날은?")["한줄"], want, who)
         for q in ("첫눈 언제 왔어", "눈 언제 왔어"):
-            self.assertIn("눈만 따로 잰 자료는 없어", self.answer(q)["답"])
+            self.assertIn("눈이 온 때를 찾지 못했습니다", self.answer(q)["답"])
         self.assertIn("0원 아래로 내려간 적은 없", self.answer("도매가격 마이너스 된 적 있어?")["답"])
 
     def test_gap_between_sale_and_lease(self):
