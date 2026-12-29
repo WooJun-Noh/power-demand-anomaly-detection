@@ -14,13 +14,14 @@ PARTS = ["새벽", "오전", "오후", "밤"]  # 0시부터 여섯 시간씩
 WHEN = {"새벽": r"새벽", "오전": r"아침|오전|출근\S*(?:\s*(?:시간|때|길)\S*)?", "오후": r"점심\S*|한낮|대낮|(?<![가-힣])낮(?:에|에는|엔)?(?=\s|$)|오후", "밤": r"저녁|(?<![가-힣])밤|퇴근\S*(?:\s*(?:시간|때|길)\S*)?"}
 UMBRELLA, LAUNDRY = r"우산\S*(?:\s*(?:챙|가져|들고|가지고|필요|있어야|써야|쓰)\S*)*(?:\s*(?:가야|나가|해야|할까|해|하나|돼|되나|될까)\S*)*", r"(?:빨래|세탁|이불)\S*(?:\s*(?:밖에|널|말려|말리|마를|해도|하기|돌려)\S*)*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
 SKY = (r"(?<![가-힣])(?:비|눈|소나기|장마|첫눈|빗방울|눈비|폭우|호우|큰\s*비|장대비|집중\s*호우)(?:이나|가|이|는|은|도|나|랑|올)?\s*(?:많이\s*|제일\s*많이\s*|좀\s*|안\s*)*"
-       r"(?:(?:오|온|올|와|내리|내린|내릴|내려|쏟|그치|그칠|그쳐|예보|소식|확률|가능성)[가-힣]*|(?=\s|[?.!]|$))|강[수우설](?:량|\s*확률)?\S*|적설량?|비\s*(?:예보|소식|확률)|눈\s*(?:예보|소식|확률)")
+       r"(?:(?:오|온|올|와|내리|내린|내릴|내려|쏟|그치|그칠|그쳐|예보|소식|확률|가능성)[가-힣]*|(?=\s|[?.!]|$))|강[수우설](?:량|\s*확률)?\S*|적설량?|비\s*(?:예보|소식|확률)|눈\s*(?:예보|소식|확률)|(?<![가-힣])눈[이은도]?\s+(?:[가-힣0-9]+\s+){0,3}쌓|쌓\S*\s*눈|눈사람|눈\s*치[우워울]|(?<![가-힣])(?:폭설|대설)(?:이|은|도)?(?:\s*(?:주의보|특보|예보|오|올|와|온|내)[가-힣]*)?")
 FOLLOW = r"(?:확률|가능성|예보|소식|예정|정도|양)\S*|있(?:어|나|을까|니|을지|나요|어요)\S*|몇\s*(?:퍼센트|%|mm|밀리)\S*|얼마나|많이|언제\S*|올까\S*|올지\S*|오나\S*|온대\S*|온다\S*|와(?:요)?(?=\s|[?.!]|$)|오는\s*(?:날|곳|데)\S*|날(?=\s|[?.!]|$)|안(?=\s)"
 HOURLY = "최저 · 최고기온은 매시 정각의 기온 가운데 가장 낮은 것과 높은 것입니다. 기상청이 발표하는 최고기온은 1분마다 잰 값이라 이보다 평균 0.4°C 높습니다."
 CREDIT = "출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값"
 DRY = r"(?:제일|가장)?\s*(?:적게|덜|조금|안|적은|낮은|없는)(?=\s*(?:오|온|올|내리|내릴|확률|곳|지역|데))"
 WASH = r"세차\S*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
 BIG = r"폭우|호우|큰\s*비|장대비|(?<![가-힣])비\S*\s*(?:얼마나\s*)?(?:많이|엄청|쏟아)"  # 하루 30mm가 넘을지 묻는 말
+PILE = r"쌓\S*(?:\s*(?:있|만큼|정도|것|거)\S*)*|적설\S*|눈사람\S*(?:\s*만들\S*)?|눈\s*치[우워울]\S*"  # 눈이 쌓일지 묻는 말
 ASKS = ["내일 비 와?", "주말에 비 와?", "내일 서울 최저기온은?"]
 
 
@@ -80,6 +81,8 @@ def rain(question, data, today):
     asked = next((k for k, pat in (("우산", UMBRELLA), ("빨래", LAUNDRY), ("세차", WASH)) if re.search(pat, question)), "")
     if not (asked or re.search(SKY, question)) or re.search(OTHER.replace("|쓰|쓴|썼|써|쓸", ""), question):
         return None
+    if re.search(r"쌓[였인]|쌓여\s*있", question) and not re.search(rf"내일|모레|글피|주말|다음|앞으로|{words.N}\s*뒤", question):
+        return None  # 이미 쌓인 눈은 관측으로 답한다(spots.py)
     got = days(question, today)
     if not got:
         return None
@@ -94,7 +97,7 @@ def rain(question, data, today):
     dry = bool(re.search(DRY, rest))  # 「비가 적게 오는 곳」은 확률이 낮은 곳부터
     rest = re.sub(DRY, " ", rest)
     where = re.search(rf"{spots.WHERE}|어느\s*게", rest) and (not said or len(said) == 1 and len(said[0][1]) > 1)
-    rest = re.sub("|".join([UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*|나들이\S*|놀러\S*|여행\S*|가려고\S*|갈\s*건데|가기\S*|하는데|좋은|좋을까\S*"] + list(WHEN.values())), " ", rest)
+    rest = re.sub("|".join([PILE, r"\d+\s*(?:cm|센티\S*|센치\S*)\s*(?:넘게|이상)?", UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*|나들이\S*|놀러\S*|여행\S*|가려고\S*|갈\s*건데|가기\S*|하는데|좋은|좋을까\S*"] + list(WHEN.values())), " ", rest)
     if re.search(r"\S", re.sub(r"[?.!,~]", " ", rest)) and (why := cannot(rest)):
         if small := spots.too_small(rest):
             return {"됨": False, "답": spots.no_small(small, f"내일 {said[0][0] if said else '서울'} 비 와?")}
@@ -107,7 +110,7 @@ def rain(question, data, today):
     when = f"{first}" if n == 1 else f"{first}~{d.index.get_level_values(0).max().date()}"
     col = "비" if len(parts) != 1 or n > 1 else parts[0]
     part = f" {parts[0]}" if col != "비" else ""
-    only_snow = re.search(r"눈|적설", question) and not re.search(r"(?<![가-힣])비", question)
+    only_snow = re.search(r"눈|적설|폭설|대설", question) and not re.search(r"(?<![가-힣])비", question)
     near = d[d.index.isin([x for _, v in said for x in v], level=1)] if said else d
     kinds = {what(x) for _, x in near.groupby(level=1)}
     kind = next(iter(kinds)) if len(kinds) == 1 else "비나 눈"
@@ -116,6 +119,12 @@ def rain(question, data, today):
     late = "" if b <= end else " 그 뒤는 아직 예상이 없습니다."
     asks = [x for x in ASKS if x != question]
     read, more = f"비 예상 {when}", {"메모": [CREDIT], "풀이": ["비가 올 확률은 하루 0.1mm 이상 내릴 가능성입니다. 지난 예보로 시험했을 때, 확률이 70%라고 한 날은 열에 일곱쯤 실제로 비나 눈이 왔습니다."]}
+    if re.search(PILE, question) or only_snow and re.search(r"많이|얼마나|펑펑|폭설|대설", question):
+        if got := piled(d, said, when, where, question):
+            return _ok(got[0] + late, f"눈이 쌓일 확률 {when}", ["내일 눈 와?", "내일 눈 제일 많이 쌓이는 곳은?"] if said else ["내일 대관령 눈 쌓여?"], 그래프=got[1], **{**more, "풀이": [PILED]})
+        if re.search(PILE, question):
+            return {"됨": False, "답": "눈이 쌓일 확률은 11월부터 3월까지의 날만 냅니다. 「내일 비 와?」처럼 비나 눈이 올 확률은 답할 수 있습니다." if not set(d.index.get_level_values(0).month) & {11, 12, 1, 2, 3} else
+                    f"{' · '.join(k for k, _ in said)}에는 쌓인 눈을 재는 곳이 없어 눈이 쌓일 확률을 내지 못합니다." if said and "쌓임" in d and d["쌓임"].notna().any() else "눈이 쌓일 확률은 오늘 자료에 없습니다."}
     if where and n > 1:  # 며칠 가운데 비 올 확률이 가장 높은 날의 값으로 곳을 줄 세운다
         by = d.groupby(level=1)[["비", *PARTS]].max()
         return _ok(nation(by, said, when, "비", kind, asked, where, dry) + " 날마다의 확률 가운데 가장 높은 값으로 비교했습니다." + late, read, asks[:2], **more)
@@ -142,6 +151,52 @@ def rain(question, data, today):
     text += " " + ends(r.to_frame().T)
     chart = {"꼴": "막대", "제목": f"{name} 시간대별 비나 눈이 올 확률", "단위": "%", "x": PARTS, "값": [{"이름": "확률", "y": [int(round(r[k])) for k in PARTS]}]}
     return _ok(text, read, asks[:2], 그래프=[chart] if p >= 20 else [], **more)
+
+
+PILED = ("눈이 쌓일 확률은 그날 새로 쌓이는 눈이 1cm를 넘을 가능성입니다. 2024~2026년으로 시험했을 때, 하루 뒤에 50% 넘게 말한 곳의 67%에 실제로 쌓였고 "
+         "쌓인 곳의 46%를 50% 넘게 말해 두었습니다. 엿새 뒤는 각각 51%와 16%로 떨어집니다.")
+
+
+def piled(d, said, when, where, question):
+    """눈이 1cm 넘게 새로 쌓일 확률 → (답, 그래프). d는 (날짜, 지점)마다 한 줄. 값이 없으면 None."""
+    if "쌓임" not in d or (v := d["쌓임"].dropna()).empty:
+        return None
+    n = v.index.get_level_values(0).nunique()
+    place = {k: v[v.index.isin(x, level=1)] for k, x in said}
+    none = [k for k, x in place.items() if x.empty]
+    if said and len(none) == len(said):
+        return None
+    if none:
+        got = piled(d, [x for x in said if x[0] not in none], when, None, question)
+        return got[0] + f" {' · '.join(none)}에는 쌓인 눈을 재는 곳이 없어 값이 없습니다.", got[1]
+    deep = " 몇 cm가 쌓일지는 아직 맞히지 못해 1cm를 넘을지만 답합니다." if re.search(r"얼마나|몇|많이|폭설|대설|펑펑|[2-9]\s*(?:cm|센)|\d\d\s*(?:cm|센)", question) and not where else ""
+    far = " 먼 날일수록 잘 맞지 않습니다." if n > 3 else ""
+    if len(said) == 1 and not where:
+        name, by = said[0][0], place[said[0][0]].groupby(level=0).mean()
+        top, p = by.idxmax(), by.max()
+        if n == 1:
+            text = (f"{when} {name}에 눈이 쌓일 것으로 예상합니다." if p >= 60 else f"{when} {name}에 눈이 쌓일지 안 쌓일지 반반입니다." if p >= 40 else f"{when} {name}에 눈이 쌓일 가능성은 낮습니다." if p >= 20 else f"{when} {name}에 눈이 쌓이지 않을 것으로 예상합니다.")
+            r = d[d.index.isin(said[0][1], level=1)].mean()
+            text += f" 1cm 넘게 새로 쌓일 확률은 {odds(p)}입니다. 비나 눈이 올 확률은 {odds(r['비'])}이고, " + ends(r.to_frame().T)
+            return text + deep, []
+        text = f"{when}에 {name}에 눈이 쌓일 가능성이 가장 높은 날은 {top:%Y-%m-%d}입니다. 1cm 넘게 새로 쌓일 확률은 {odds(p)}입니다." if p >= 20 else f"{when}에 {name}에는 눈이 쌓이지 않을 것으로 예상합니다. 1cm 넘게 새로 쌓일 확률이 가장 높은 {top:%Y-%m-%d}도 {odds(p)}입니다."
+        return text + deep + far, [{"꼴": "막대", "제목": f"{name} 눈이 1cm 넘게 새로 쌓일 확률", "단위": "%", "x": [f"{x:%m-%d}" for x in by.index], "값": [{"이름": "확률", "y": [int(round(x)) for x in by]}]}] if p >= 20 else []
+    if len(said) > 1:
+        by = pd.Series({k: x.groupby(level=0).mean().max() for k, x in place.items()}).sort_values(ascending=False)
+        head = "모두 비슷합니다." if by.iloc[0] - by.iloc[-1] < 5 else f"{ga(by.index[0])} {'가장' if len(by) > 2 else '더'} 높습니다."
+        return f"{when}에 눈이 1cm 넘게 새로 쌓일 확률은 {head} " + ", ".join(f"{k} {odds(x)}" for k, x in by.items()) + "입니다." + (" 날마다의 확률 가운데 가장 높은 값입니다." if n > 1 else "") + deep, []
+    v = place[said[0][0]] if said else v
+    by = v.groupby(level=1).max().sort_values(ascending=False)
+    if by.iloc[0] < 20:
+        return f"{when}에는 눈이 쌓일 만한 곳이 없습니다. 1cm 넘게 새로 쌓일 확률이 가장 높은 {spots.short(by.index[0])}도 {odds(by.iloc[0])}입니다." + far, []
+    half = int((by >= 47.5).sum())  # odds()가 50%로 말하는 값부터
+    days_ = ""
+    if n > 1:
+        day = v.groupby(level=0).mean()
+        days_ = f" 가장 널리 쌓일 날은 {day.idxmax():%Y-%m-%d}입니다." if day.max() >= 5 else ""
+    city = "" if where or said else " 주요 도시는 " + ", ".join(f"{k} {odds(by[k])}" for k in spots.CITIES if k in by.index) + "입니다."
+    return (f"{when}에 눈이 쌓일 확률이 가장 높은 곳은 {spots.short(by.index[0])}({odds(by.iloc[0])})입니다. 그다음은 " + ", ".join(f"{spots.short(k)}({odds(x)})" for k, x in by.iloc[1:5].items())
+            + f" 순입니다. 1cm 넘게 새로 쌓일 확률이고, 쌓인 눈을 재는 {len(by)}곳 가운데 " + (f"{half}곳이 50% 이상입니다." if half else "50% 이상인 곳은 없습니다.") + days_ + city + deep + far), []
 
 
 def heavy(d, asked, one=True):
