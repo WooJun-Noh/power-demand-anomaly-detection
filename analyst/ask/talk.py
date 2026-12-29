@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import ahead, sky, spots, words
+from . import ahead, clear, sky, spots, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -132,6 +132,9 @@ def outlook(question, data, today):
             text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
         past = real.get(pd.Timestamp(_last_year(day)))
         text += f" {'작년' if day.year == today.year else '1년 전'} 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
+        text += clear.glance(data, day.date(), said[0][1] if place != "전국" else None) if "날씨" in question else ""
+        if len(e) and place == "전국" and "날씨" in question:
+            text += f" 비나 눈이 올 확률은 전국 평균 {sky.odds(e['비'].mean())}입니다."
         if len(e) and place != "전국":
             text += f" {sky.ga(sky.what(e) if e['비'].mean() >= 40 or sky.what(e) == '비' else '비나 눈')} 올 확률은 {sky.odds(e['비'].mean())}입니다."
         text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
