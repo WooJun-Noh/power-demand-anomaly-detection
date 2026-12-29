@@ -210,6 +210,7 @@ def portrait(p, first, judge):
 def table(ps):
     """항목마다 한 줄. 한 곳이면 평균과, 여러 곳이면 곳끼리."""
     one = ps[0] if len(ps) == 1 else None
+    short = lambda v: f"{v / 10_000:.1f}억 원"  # noqa: E731 — 좁은 화면에서도 평균 칸까지 보이게. 정확한 값은 글에 있다
     pick = lambda f, g: [f(p) for p in ps] + ([g(one)] if one else [])  # noqa: E731
     row = lambda name, vals: [(name, *("-" if v is None else v for v in vals))] if any(v is not None for v in vals) else []  # noqa: E731
     rows = row("인구", pick(lambda p: f"{p.people:,.0f}명", lambda p: None))
@@ -217,8 +218,8 @@ def table(ps):
         rows += row(k, pick(lambda p: f"{p.age[k]:.1f}%", lambda p: f"{p.age_base[k]:.1f}%"))  # noqa: B023
     for k in SHOPS:
         rows += row(k, pick(lambda p: None if p.shop[k] is None else f"{p.shop[k]:.1f}곳", lambda p: f"{p.shop_base[k]:.1f}곳"))  # noqa: B023
-    rows += row("아파트 매매", pick(lambda p: eok(p.home[0]) if p.home else None, lambda p: eok(p.home[2]) if p.home and p.home[2] else None))
-    rows += row("아파트 전세", pick(lambda p: eok(p.home[1]) if p.home and p.home[1] else None, lambda p: None))
+    rows += row("아파트 매매", pick(lambda p: short(p.home[0]) if p.home else None, lambda p: short(p.home[2]) if p.home and p.home[2] else None))
+    rows += row("아파트 전세", pick(lambda p: short(p.home[1]) if p.home and p.home[1] else None, lambda p: None))
     rows += row("월세", pick(lambda p: ", ".join(f"{n} {won(m)}".strip() for n, m, _ in p.month) or None, lambda p: None))
     return _table(["항목", *(p.name.split()[-1] for p in ps), *([f"{one.base} 평균"] if one else [])], rows)
 
