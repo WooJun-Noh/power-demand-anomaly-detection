@@ -186,6 +186,10 @@ def anomalies(data, a, b, **_):
     return f, lines
 
 
+def _month_end(d):
+    return pd.Timestamp(d).is_month_end
+
+
 def pair(x, a, b, a2, b2):
     """견줄 두 기간의 값과, 일부만 견주었으면 그 사실을 적은 말. x는 시각 → 값.
 
@@ -201,7 +205,7 @@ def pair(x, a, b, a2, b2):
         return (s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)], f"두 날 모두 자료가 있는 {min(both)}~{max(both)}시만")
     size = [((pd.Timestamp(q) - pd.Timestamp(p)).days + 1) * x.index.hour.nunique() for p, q in ((a, b), (a2, b2))]
     gap = (pd.Timestamp(a) - pd.Timestamp(a2)).days
-    if len(s1) >= .97 * size[0] and len(s2) >= .97 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
+    if len(s1) >= .97 * size[0] and len(s2) >= .97 * size[1] and abs(size[0] - size[1]) <= 3 * 24 and not (abs(gap) >= 300 and size[0] != size[1] and not (_month_end(b) and _month_end(b2))):  # 30일까지인 12월을 31일까지인 지난해 12월과 그대로 견주지 않는다
         return s1, s2, ""
     if gap == 7 and size[0] == size[1] or abs(gap) >= 300 and min(abs(gap) % 365.25, 365.25 - abs(gap) % 365.25) <= 7:
         moved = s2.copy()
@@ -362,7 +366,8 @@ def forecast(data, a, b, **_):
             seen = data.demand.reindex(p.index).dropna()
             g["고친 예측"] = {"부터": x.index[0].hour, "더 씀(%)": round(float((seen.mean() / p.reindex(seen.index).mean() - 1) * 100), 1) if len(seen) else None,
                           "가장 많이 쓸 시각": f"{top:%H}시", "예측": round(float(x.at[top, "예측"])),
-                          "아래": round(float(x.at[top, "범위 아래"])), "위": round(float(x.at[top, "범위 위"]))}
+                          "아래": round(float(x.at[top, "범위 아래"])), "위": round(float(x.at[top, "범위 위"])),
+                          "가장 적게 쓸 시각": f"{x['예측'].idxmin():%H}시", "가장 적은 예측": round(float(x["예측"].min()))}
             lines.append(f"- 지금까지의 실제 값으로 고친 {g['고친 예측']['부터']}시 뒤의 예측: 가장 많이 쓸 때 {top:%H}시 {mw(x.at[top, '예측'])}"
                          f"(범위 {mw(x.at[top, '범위 아래'])} ~ {mw(x.at[top, '범위 위'])})")
         j = pd.concat([ours.rename("예측"), data.demand.rename("실제")], axis=1, join="inner").dropna()

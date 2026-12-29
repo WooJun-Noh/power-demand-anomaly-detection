@@ -262,7 +262,9 @@ def _snow_place(when, place, deep, new, few, title, today, one, count=False):
         return _ok(f"{when} {place}에는 눈이 쌓인 적이 없습니다. 날리기만 한 눈은 알 수 없습니다." + few, title, "눈", today)
     if len(deep) == 1:
         k, x = deep.iloc[0].idxmax(), new.iloc[0].max() if len(new) else 0
-        return _ok(f"{when} {place}에는 눈이 {f'{short(k)}에 ' if not one or deep.shape[1] > 1 else ''}{top.iloc[0]:.1f}cm까지 쌓여 있었습니다." + (f" 그날 새로 쌓인 눈은 {x:.1f}cm입니다." if x > 0 else " 그날 새로 쌓인 눈은 없습니다."), title, "눈", today)
+        many = int((deep.iloc[0] > 0).sum())
+        head = f"{when} {place}에는 눈이 {top.iloc[0]:.1f}cm까지 쌓여 있었습니다." if one and deep.shape[1] == 1 else f"{when} {place}에서 눈이 쌓여 있던 곳은 {many}곳이고, 가장 깊었던 {short(k)}에는 {top.iloc[0]:.1f}cm까지 쌓였습니다." if many > 1 else f"{when} {place}에서 눈이 쌓여 있던 곳은 {short(k)}뿐이고, {top.iloc[0]:.1f}cm까지 쌓였습니다."
+        return _ok(head + (f" 그날 새로 쌓인 눈은 {x:.1f}cm입니다." if x > 0 else " 그날 새로 쌓인 눈은 없습니다."), title, "눈", today)
     d, m = top.idxmax(), new.mean(axis=1)
     on = f"{day_(d)}({top.max():.1f}cm{'' if deep.shape[1] == 1 else ', ' + short(deep.loc[d].idxmax())})"
     if not one:

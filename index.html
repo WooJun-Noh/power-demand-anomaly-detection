@@ -795,6 +795,14 @@ function dayCard(n) {
     notes: [`가장 짧은 날은 ${full(n.짧은[0])}(${n.짧은[1]})입니다. 표는 달마다 15일의 값이고, 날짜와 위도, 경도로 계산했습니다.`], mini: { 값: n.분 }, body: table(["달", "뜨는 때", "지는 때"], n.달.map(r => r.slice(0, 3))) });
 }
 
+function spareCard(s) {
+  if (!s) return;
+  const low = s.날.reduce((m, r) => r[2] < m[2] ? r : m), left = s.공급 - s.수요;
+  card({ title: "남은 전기(예비율)", big: `${num(s.율, 1)}%`, line: `${day(s.때)} ${clock(s.때)}에 만들어 보낼 수 있는 전기 ${num(s.공급)}MW 가운데 ${num(s.수요)}MW를 쓰고 ${num(left)}MW가 남았습니다.`,
+    notes: [`최근 ${s.날.length}일 가운데 가장 낮았던 때는 ${day(low[1])} ${clock(low[1])}, ${num(low[2], 1)}%입니다. 남은 전기가 5,500MW 아래로 내려가면 전력수급 경보가 나옵니다. 출처: 한국전력거래소`],
+    mini: s.날.length > 2 && { 값: s.날.map(r => r[2]) }, body: table(["날", "가장 낮은 예비율", "남은 전기(MW)"], [...s.날].reverse().map(r => [short(r[0]), `${num(r[2], 1)}%`, num(r[3])])) });
+}
+
 /* 「예상」: 앞날의 값을 한자리에 모으고, 저마다 지난 예상이 얼마나 빗나갔는지를 함께 적는다. 자세한 것은 그 분야의 갈래에 있다 */
 const avg = (rows, i) => mean(rows.map(r => r[i]));
 function soonCards(d) {
@@ -864,6 +872,7 @@ const NOW = {
     demandCard(d);
     if (d.어제 && d.어제.이상) card({ title: "평소와 다르게 쓴 시간", big: `${dayName(d.어제.날짜)} ${d.어제.이상}시간`, line: "언제, 왜 달랐는지는 「매일 보고」에서 볼 수 있습니다." });
     weekCard(d.앞으로 || []);
+    spareCard(d.여유);
     useCard(d.통계 && d.통계.용도);
   }],
   "전기/도매가격": d => d.가격 && (d.가격.실제 || d.가격.예측) && ["전기 도매가격은 이렇습니다", "집에서 내는 전기요금이 아니라, 발전소가 전기를 팔 때 받는 값(육지 SMP)입니다.", () => priceCards(d.가격)],

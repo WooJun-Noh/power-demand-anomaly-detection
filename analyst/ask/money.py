@@ -916,6 +916,8 @@ def _home(q, nation, left):
         else:
             a = _all(r, lease, bool(re.search(PRICED, q)))
         said = asked_span(q, p or r) if len(many) < 2 else (None, "")
+        if a["됨"] and said[0] and len(many) < 2 and not lease:
+            a["답"] = span_first(a["답"], said[0], (p or r)[said[0]])
         if a["됨"] and said[1] and not said[0] and not re.match(r"\d{4}", said[1]) and then_year(q, 0) is None:
             from .left import lead
             have = [k[:-3].replace("3달", "석 달") for k in ("3달(%)", "1년(%)", "3년(%)", "5년(%)", "10년(%)") if (p or r).get(k) is not None]
@@ -927,6 +929,21 @@ def _home(q, nation, left):
     if kind == "동" and a["됨"] and (m := budget(q)) and m[1] == INF and (v := p.get(LEASE if re.search(r"전세", q) else "84㎡(만원)")):  # 「송도 10억 넘어?」
         a["답"] = f"84㎡ 안팎 {'아파트 전세금' if '전세' in q else '아파트'}의 중간값은 {eok(v)}으로, {eok(int(m[0]))}{'을 넘습니다' if v > int(m[0]) else ' 그대로입니다' if v == int(m[0]) else '에 못 미칩니다'}. " + a["답"]
     return a
+
+
+SINCE = {"3달(%)": "최근 석 달만 보면", "3년(%)": "3년 전보다는", "5년(%)": "5년 전보다는", "10년(%)": "10년 전보다는"}
+
+
+def span_first(text, key, v):
+    """「대구 집값 5년 전이랑 비교」. 1년 변화부터 늘어놓지 않고 물은 기간의 변화를 맨 앞에 말한다. 이미 1년으로 시작하는 답은 그대로."""
+    m = re.search(r"(?P<곳>[^.]+?) 아파트값은 1년 사이(?= )", text)
+    if key not in SINCE or not m:
+        return text
+    if v is None:
+        n = key[:-3]
+        return text[:m.start()] + f"{m['곳']}에는 {'최근 석 달' if n == '3달' else f'{n} 전'}과 비교할 거래가 모자랍니다. 아파트값은 1년 사이" + text[m.end():]
+    rest = text[m.end():].replace(f" {SINCE[key]} {moved(v)}.", "", 1)
+    return text[:m.start()] + f"{m['곳']} 아파트값은 {SINCE[key].removesuffix('는') if '전' in key or '년' in key else '최근 석 달 사이'} {moved(v)}. 1년 사이에는" + rest
 
 
 def then_year(q, now):

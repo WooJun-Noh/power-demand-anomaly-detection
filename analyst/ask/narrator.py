@@ -226,7 +226,7 @@ def versus(question, span, f):
     (a, p, v), (b, q, w) = sorted(said, key=lambda r: -r[2])
     ga = lambda n: n + ("이" if (ord(n[-1]) - 0xAC00) % 28 else "가")  # noqa: E731
     un = lambda n: n + ("은" if (ord(n[-1]) - 0xAC00) % 28 else "는")  # noqa: E731
-    return f"{span} 발전량은 {ga(a)} {b}보다 많습니다. {un(a)} {p:.1f}%({v:,}MW), {un(b)} {q:.1f}%({w:,}MW)입니다."
+    return f"{span} 발전량은 {ga(a)} {b}보다 많습니다. {un(a)} {p:.1f}%({v:,}MW), {un(b)} {q:.1f}%({w:,}MW)입니다." + (" 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다." if "태양광" in (a, b) else "")
 
 
 def grouped(question, st, f, span):
@@ -353,6 +353,22 @@ def extra(question, st, f):
     return out
 
 
+def rest_of_day(question, sections):
+    """「오늘 전기 언제 제일 많이 써?」를 하루가 덜 지났을 때 물으면, 지금까지 가운데서가 아니라 남은 시간의 예측까지 넣어 답한다. 아니면 빈 문자열."""
+    if len(sections) != 2 or [st["종류"] for st, _, _ in sections] != ["요약", "예측"] or not all(f for _, f, _ in sections) or re.search(r"[쓴썼]", question):
+        return ""
+    (st, f, _), x = sections[0], sections[1][1].get("우리 모델", {}).get("고친 예측")
+    low, high = re.search(r"적게|적은|낮|최저|최소|덜", question), re.search(r"많|높|최고|최대|피크", question)
+    if not x or "최대" not in f or st["시작"] != st["끝"] or bool(low) == bool(high) or not re.search(r"제일|가장|젤|최고|최대|최저|최소|피크", question):
+        return ""
+    w, how = ("최소", "적게") if low else ("최대", "많이")
+    at, v = (x["가장 적게 쓸 시각"], x["가장 적은 예측"]) if low else (x["가장 많이 쓸 시각"], x["예측"])
+    if (v < f[w]) if low else (v > f[w]):
+        return (f"{st['시작']}에 전기를 가장 {how} 쓸 때는 {int(at[:-1])}시, {_mw(v)}로 예측합니다. " + ("" if low else f"대개 {_mw(x['아래'])}~{_mw(x['위'])} 사이에 듭니다. ")
+                + f"지금까지는 {_when(st, f[w + ' 시각'])}에 {_mw(f[w])}로 가장 {how} 썼습니다. {x['부터']}시부터는 지금까지의 실제 값을 보고 고친 예측입니다.")
+    return f"{st['시작']}에 전기를 가장 {how} 쓴 때는 {_when(st, f[w + ' 시각'])}, {_mw(f[w])}입니다. 남은 시간에도 이보다 {'덜' if low else '더'} 쓰지 않을 것으로 봅니다. 남은 시간 가운데서는 {int(at[:-1])}시에 {_mw(v)}로 가장 {how} 쓸 것으로 예측합니다."
+
+
 def template(question, sections):
     """규칙 경로 · Claude 문장이 대조에 걸렸을 때의 답."""
     def told(f):  # 오늘 예측만 물었으면 전력거래소 예측의 채점은 문장에서 뺀다(숫자 표에는 남음)
@@ -361,7 +377,7 @@ def template(question, sections):
         if f and len(f.get("날마다", ())) == 1 and re.search(r"(?:제일|가장|젤)\s*(?:적|덜|낮)", question):
             return f | {"적은 때를 물음": True}
         return f
-    s = " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
+    s = rest_of_day(question, sections) or " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
     kinds = {st["종류"] for st, _, _ in sections}
     if "내일" in question and "예측" in kinds and "며칠예측" not in kinds:
         s += " 내일 예측은 자정이 지나 오늘 자료가 다 모이면 나옵니다."

@@ -31,6 +31,13 @@ def fuel(gen):
     return {"날": f"{day:%Y-%m-%d}", "비중": sorted(rows, key=lambda r: -r[1])}
 
 
+def spare(m):
+    """전력 여유: 마지막 값과 날마다 가장 낮았던 예비율."""
+    t, able, used = m["지금"]
+    days = [[d, r[0], r[1], r[2]] for d, r in sorted(m["날"].items())][-14:]
+    return {"때": t, "공급": able, "수요": used, "율": round((able - used) / used * 100, 1), "날": days}
+
+
 def room(rent):
     """작은 오피스텔과 빌라의 월세(만 원) [이름, 오피스텔, 빌라]. 시도끼리와, 시도마다의 구. 계약이 모자라 값이 없는 곳은 None."""
     row = lambda k, v: [k, *((v.get(c) or [0, None])[1] for c in SMALL_ROOM)]  # noqa: E731
@@ -330,7 +337,7 @@ def build(root, now):
     people = opened.get("인구동향")
     more = (sheet.get("환율") or {}).get("달")
     gen = store.load_gen(root)
-    return {"발전원": None if gen.empty else safe("발전원", lambda: fuel(gen)), "해": safe("해", sunrise, now.date()), "낮": safe("낮", daylight, now.date()),
+    return {"발전원": None if gen.empty else safe("발전원", lambda: fuel(gen)), "여유": safe("여유", spare, store.load_margin(root)), "해": safe("해", sunrise, now.date()), "낮": safe("낮", daylight, now.date()),
             "전기차": safe("전기차", cars, town, sheet.get("전기차")), "기록": safe("기록", record, root), "태양광": safe("태양광", lambda s: solar(s, now.date()), read(solar_ahead.SHEET)),
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),

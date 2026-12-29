@@ -43,6 +43,7 @@ def full():
     d.sky = pd.DataFrame(rows, index=spots_sky.COLUMNS, dtype=float).T
     at = pd.MultiIndex.from_product([pd.date_range("2026-12-20", "2026-12-25"), ["서울", "대관령"]])
     d.spots = pd.DataFrame({"일조": 5.0, "기온": [1.0, -4] * 6, "최저": -8.0, "최고": 9.0, "강수": 0.0, "눈": None}, index=at, dtype=float)
+    d.margin = {"지금": ["2026-12-26 20:55", 100000.0, 80000.0], "날": {"2026-12-25": ["2026-12-25 18:00", 30.0, 21000.0, 91000.0, 70000.0], "2026-12-26": ["2026-12-26 09:00", 20.0, 16000.0, 96000.0, 80000.0]}}
     return d
 
 

@@ -33,6 +33,7 @@ class Data:
     spot_years: list = field(default_factory=list)  # 화면이 물을 때 받을 수 있는 지난 해들(ask/spots_<해>.json). 비어 있으면 spots가 가진 것의 전부
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
     town: object = None  # 동네마다 인구 · 가게 · 일자리(ask/places.json)
+    margin: dict = field(default_factory=dict)  # 전력 여유(store.load_margin): 마지막 공급능력 · 수요와 날마다 예비율이 가장 낮았던 때
     live: object = None  # 지금 붐비는 정도 · 충전기 상태(now 브랜치, live.Files). 물을 때 받는다
 
     def ranges(self, s):
@@ -85,7 +86,7 @@ def load_collected(root):
     from part4_forecast import outlook, spots_ahead, spots_sky, week_top
     demand, (spots, weather) = store.load_demand(root), past.join(root, store.load_spots(root))
     return Data(demand, weather, store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root), margin=store.load_margin(root))
 
 
 def named(spots):
@@ -141,6 +142,8 @@ def pack(data):
                      "칸": {c: [None if pd.isna(v) else round(float(v), 2) for v in t[c]] for c in t}}
     if "spots" in out:
         out["지난 지점"] = sorted({int(y) for y in data.spots.index.get_level_values(0).year})
+    if data.margin:
+        out["여유"] = data.margin
     return out
 
 
@@ -154,6 +157,7 @@ def unpack(d):
     for name in ("spots", "sky"):
         if name in d:
             got[name] = unpack_spots(d[name])
+    got["margin"] = d.get("여유", {})
     got["spot_years"] = d.get("지난 지점", [])
     got.setdefault("demand", pd.Series(dtype=float))
     got.setdefault("weather", pd.DataFrame(columns=["일조", "기온"], dtype=float))
@@ -175,4 +179,4 @@ def load(collected=None):
     if not new.weather.empty:
         w = new.weather.combine_first(w)  # 지난 해의 일조시간은 연간 파일에만 있다
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.spot_years, new.money, new.town)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.spot_years, new.money, new.town, new.margin)

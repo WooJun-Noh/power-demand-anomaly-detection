@@ -1532,5 +1532,65 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(aside.answer("할머니 혼자 사시는데 제천 많이 춥나요", data, ask, plain, date(2026, 12, 30))["출처"], "기상청")
 
 
+    def test_two_weeks_ago_and_new_year(self):
+        from analyst.ask import aside, words
+        from types import SimpleNamespace
+        ago = lambda q: words.twice_ago(q, date(2026, 12, 30))  # noqa: E731
+        for q, want in (("지지난주 날씨", "12월 14일~12월 20일 날씨"), ("지지난 주말 추웠어?", "12월 19일~12월 20일 추웠어?"), ("저저번 달 전기", "10월 전기"), ("그그저께 비 왔어?", "12월 27일 비 왔어?"), ("엊그제 비", "엊그제 비"), ("지난주 날씨", "지난주 날씨")):
+            self.assertEqual(ago(q), want)
+        for q, want in (("퇴근할 때 추워?", "오늘 저녁에 추워?"), ("오늘 퇴근길 추워요?", "오늘 저녁에 추워요?"), ("새해에 울산 추워?", "새해 첫날 울산 추워?"), ("어제 퇴근길 추웠어?", "어제 퇴근길 추웠어?")):
+            self.assertEqual(words.typo(q), want)
+        data = SimpleNamespace(town=SimpleNamespace(at={"울산": [0]}))
+        got = aside.alone("새해에 해돋이 보러 가는데 울산 추워?", data, lambda q: {"됨": True, "답": q, "알림": ""})
+        self.assertEqual((" ".join(got["답"].split()), got["알림"]), ("새해에 울산 추워?", ""))
+
+    def test_fuels_against_each_other_are_not_two_years(self):
+        """「작년에 가스가 석탄보다 많았어?」가 작년과 올해를 견주던 것."""
+        from analyst.ask import words
+        self.assertEqual(words.which_fuel("작년에 가스가 석탄보다 많았어?"), "작년 가스랑 석탄 뭐가 더 많아?")
+        self.assertEqual(words.which_fuel("LNG가 석탄보다 몇 배 많아 작년"), "작년 석탄이랑 LNG 몇 배 뭐가 더 많아?")
+        for q in ("원전 비중 작년보다 늘었어?", "가스가 석탄보다 많아?", "올해 석탄 작년보다 많이 썼어?"):
+            self.assertEqual(words.which_fuel(q), q)
+
+    def test_how_many_times(self):
+        from analyst.ask import aside
+        r = lambda text: lambda q: {"됨": True, "답": text, "한줄": text, "본문": [], "알림": ""}  # noqa: E731
+        for text, want in (("원자력은 30.0%(20,000MW), 태양광은 3.0%(2,000MW)입니다.", "원자력이 태양광의 10배쯤입니다."), ("전기차는 인천에 36,571대, 부산에 34,849대 등록되어 있습니다.", "인천이 부산의 1.05배로 거의 같습니다."),
+                           ("서울은 10억 5,000만 원, 인천은 3억 5,000만 원입니다.", "서울이 인천의 3.0배쯤입니다.")):
+            self.assertTrue(aside.times("둘이 몇 배 차이야?", r(text))["답"].startswith(want), aside.times("둘이 몇 배 차이야?", r(text))["답"])
+        self.assertIsNone(aside.times("서울이 더 비싸?", r("")))
+
+    def test_unfinished_month_is_matched(self):
+        """「이번 달 전기 작년 12월보다」가 다 지나지 않은 달을 꽉 찬 달과 견주던 것."""
+        from analyst.ask.analyses import pair
+        idx = pd.date_range("2025-11-01", "2026-12-20 23:00", freq="h")
+        s1, s2, _ = pair(pd.Series(1.0, idx), date(2026, 12, 1), date(2026, 12, 20), date(2025, 12, 1), date(2025, 12, 31))
+        self.assertEqual(len(s1), len(s2))
+
+    def test_asked_span_comes_first(self):
+        from analyst.ask import money
+        self.assertEqual(money.span_first("대구 아파트값은 1년 사이 1.0% 올랐습니다. 5년 전보다는 30.6% 내렸습니다.", "5년(%)", -30.6), "대구 아파트값은 5년 전보다 30.6% 내렸습니다. 1년 사이에는 1.0% 올랐습니다.")
+
+
+    def test_same_holiday_of_two_years(self):
+        """「크리스마스에 전기 작년 크리스마스보다 많이 썼어?」가 둘 다 작년으로 읽히던 것."""
+        from analyst.ask import words
+        days = {date(2024, 1, 1) + timedelta(days=n) for n in range(1094)}
+        got = words._holidays("크리스마스에 전기 작년 크리스마스보다 많이 썼어?", date(2026, 12, 30), days)
+        self.assertLess(got.index("2026-12-25"), got.index("2025-12-25"))
+        self.assertNotIn("2026", words._holidays("작년 크리스마스 전기 얼마나 썼어?", date(2026, 12, 30), days))
+
+    def test_todays_peak_looks_ahead(self):
+        """아침에 「오늘 전기 언제 제일 많이 써?」를 물으면 지나간 0시가 아니라 앞으로 올 때를 말한다."""
+        from analyst.ask import narrator
+        day = date(2026, 12, 30)
+        fixed = {"부터": 6, "가장 많이 쓸 시각": "08시", "예측": 83240, "아래": 80840, "위": 85641, "가장 적게 쓸 시각": "12시", "가장 적은 예측": 69428}
+        sections = [({"종류": "요약", "시작": day, "끝": day}, {"최대": 68541, "최대 시각": "2026-12-30 00시", "최소": 63522, "최소 시각": "2026-12-30 03시", "평균": 65360}, []),
+                    ({"종류": "예측", "시작": day, "끝": day}, {"우리 모델": {"고친 예측": fixed}}, [])]
+        self.assertTrue(narrator.rest_of_day("오늘 전기 언제 제일 많이 써?", sections).startswith("2026-12-30에 전기를 가장 많이 쓸 때는 8시, 83,240MW로 예측합니다."))
+        self.assertIn("남은 시간에도 이보다 덜 쓰지 않을 것으로", narrator.rest_of_day("오늘 전기 언제 제일 적게 써?", sections))
+        self.assertEqual(narrator.rest_of_day("오늘 전기 가장 많이 쓴 시간은?", sections), "")
+
+
 if __name__ == "__main__":
     unittest.main()
