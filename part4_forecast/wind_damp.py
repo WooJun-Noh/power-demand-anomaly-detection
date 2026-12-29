@@ -1,0 +1,274 @@
+"""지점 97곳의 바람 · 습도 · 체감온도를 오늘부터 엿새 뒤까지. 매일 자정 뒤, 최저 · 최고기온 예상(spots_sky.py) 다음에 돌린다.
+
+- 입력: 미국 해양대기청의 GFS와 31개 예보 평균(GEFS)의 땅 위 바람 · 습도. 전날 15시(KST)에 시작한 것. 그리고 그날 낸 최저 · 최고기온과 비 확률
+- 지점마다, 며칠 뒤인지의 묶음마다 일차식 하나로 실제 관측에 맞춘다. 나무 모델과 신경망도 재 보았고 더 낫지 않았다(README)
+- 바람은 매시 정각에 잰 10분 평균이다. 순간풍속(돌풍)이 아니다
+- 체감온도는 기상청 식으로 시간마다 셈한 것이다. 10~4월은 바람으로 셈한 하루 최저, 5~9월은 습도로 셈한 하루 최고
+
+data 브랜치 forecast/wind/<만든 날>.csv(고치지 않음) · forecast/wind_scores.csv, 질문 화면이 읽는 ask/wind.json(예상과 지난 두 주의 실제)에 남긴다.
+
+    python part4_forecast/wind_damp.py --store store [--date 2026-12-30]
+    python part4_forecast/wind_damp.py --store store --score                       # 어제 실제 값이 들어온 뒤 채점
+    python part4_forecast/wind_damp.py --grab 2024-01-01 2026-12-20 --out 폴더     # 지난 예보 받기(사흘에 하루씩, 12분쯤)
+    python part4_forecast/wind_damp.py --tune 폴더 --real store/history            # 고칠 값과 점수를 다시 구한다(2분쯤)
+                                                                                   # 폴더에는 sky_mix.tune()이 돌려주는 표도 temps.csv.gz로 있어야 한다
+"""
+
+import argparse
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+import sky_mix  # noqa: E402
+import spots_sky as sky  # noqa: E402
+from spots_ahead import GRID  # noqa: E402
+
+FIT, SCORE = HERE / "wind_fit.csv", HERE / "wind_score.csv"
+FIELDS = (":UGRD:10 m above", ":VGRD:10 m above", ":RH:2 m above")  # 「above」까지 맞춰야 한다. 「10 m」만 보면 하늘 높은 곳의 10mb를 집는다
+HOURS = range(9, 31, 3)  # 그날 0시부터 세 시간마다
+WIND, DAMP, DRY, COLD, HOT = KEYS = ["최대 바람", "습도", "최저 습도", "최저 체감", "최고 체감"]
+WINTER, SUMMER = (10, 11, 12, 1, 2, 3, 4), (5, 6, 7, 8, 9)
+SEEN = 14  # 화면에 함께 보내는 지난 날 수
+INDEX = ["날짜", "지점"]
+
+
+def month_ok(key, days):
+    return np.isin(days.month, WINTER if key == COLD else SUMMER if key == HOT else range(1, 13))
+
+
+# ---------- 체감온도(기상청 식) ----------
+
+def chill(t, v):
+    """추운 때. 기온 10°C 이하이고 바람이 1.3m/s 이상일 때만 다르다."""
+    k = (v * 3.6).clip(lower=0) ** .16
+    return (13.12 + .6215 * t - 11.37 * k + .3965 * k * t).where((t <= 10) & (v >= 1.3), t)
+
+
+def muggy(t, h):
+    """더운 때. 습구온도(Stull)를 거쳐 셈한다."""
+    h = h.clip(5, 100)
+    w = t * np.arctan(.151977 * (h + 8.313659) ** .5) + np.arctan(t + h) - np.arctan(h - 1.67633) + .00391838 * h ** 1.5 * np.arctan(.023101 * h) - 4.686035
+    return -.2442 + .55399 * w + .45535 * t - .0022 * w ** 2 + .00278 * w * t + 3.0
+
+
+def daily(t, w, h):
+    """시간마다의 기온 · 바람 · 습도(시각 × 지점) → KEYS마다의 (날짜 × 지점). 22시간이 안 되는 날은 빈 칸."""
+    def day(x, how):
+        r = x.resample("D")
+        return getattr(r, how)().where(r.count() >= 22)
+    out = {WIND: day(w, "max"), DAMP: day(h, "mean"), DRY: day(h, "min"), COLD: day(chill(t, w), "min"), HOT: day(muggy(t, h), "max")}
+    return {k: v[month_ok(k, v.index)].reindex(v.index) for k, v in out.items()}
+
+
+# ---------- 예보 ----------
+
+def download(runs, workers=16):
+    """→ {예보: (시작한 날, 며칠 뒤, 시각, 칸, 격자)}. 하나라도 못 받으면 멈춘다."""
+    import fetch_gfs
+    urls = {"미국": fetch_gfs.URL, "평균": sky_mix.GEFS}
+
+    def one(job):
+        name, run, a, h = job
+        url = urls[name].format(d=run, h=h + 24 * (a - 1))
+        lines, out = fetch_gfs.get(url + ".idx").decode().splitlines(), []
+        for key in FIELDS:
+            i = next(i for i, x in enumerate(lines) if key in x)
+            out.append(sky_mix.read(fetch_gfs.get(url, int(lines[i].split(":")[1]), int(lines[i + 1].split(":")[1]) - 1)))
+        return np.array(out, "f4")
+    with ThreadPoolExecutor(workers) as ex:
+        return {n: np.array(list(ex.map(one, [(n, d, a, h) for d in runs for a in sky.DAYS for h in HOURS]))).reshape(len(runs), len(sky.DAYS), len(HOURS), len(FIELDS), len(GRID)) for n in urls}
+
+
+def hints(x, runs, temps):
+    """download()의 결과와 (며칠 뒤, 지점, 날짜)마다의 최저 · 최고 · 비 → 같은 차례의 입력 표."""
+    out = []
+    speed = {n: np.hypot(v[:, :, :, 0], v[:, :, :, 1]) for n, v in x.items()}
+    for s, near in sky_mix.rain_cells().items():
+        for i, a in enumerate(sky.DAYS):
+            t = {}
+            for n, v in x.items():
+                w, h = speed[n][:, i][:, :, near].mean(axis=2), v[:, i, :, 2][:, :, near].mean(axis=2)
+                t |= {f"{n} 바람": w.mean(axis=1), f"{n} 최대": w.max(axis=1), f"{n} 둘레": speed[n][:, i][:, :, sky.around(near[0])].max(axis=(1, 2)), f"{n} 새벽": w[:, :3].mean(axis=1), f"{n} 낮": w[:, 3:6].mean(axis=1),
+                      f"{n} 동서": v[:, i, :, 0][:, :, near].mean(axis=(1, 2)), f"{n} 남북": v[:, i, :, 1][:, :, near].mean(axis=(1, 2)), f"{n} 습도": h.mean(axis=1), f"{n} 습도 최저": h.min(axis=1), f"{n} 습도 최고": h.max(axis=1)}
+            out.append(pd.DataFrame(t, index=pd.MultiIndex.from_product([[a], [s], runs + pd.Timedelta(days=a)], names=["며칠 뒤", "지점", "날짜"])))
+    t = pd.concat(out).join(temps[["최저", "최고", "비"]], how="inner")
+    w = 2 * np.pi * t.index.get_level_values("날짜").dayofyear.to_numpy() / 365.25
+    return t.assign(s=np.sin(w), c=np.cos(w), s2=np.sin(2 * w), c2=np.cos(2 * w)).dropna()
+
+
+def add_own(t, key):
+    """체감온도에는 예보만으로 셈한 체감온도를 힌트로 더한다. 그 밖에는 0."""
+    if key == COLD:
+        return t.assign(셈=chill(t["최저"], (t["미국 새벽"] + t["평균 새벽"]) / 2))
+    return t.assign(셈=muggy(t["최고"], (t["미국 습도 최저"] + t["평균 습도 최저"]) / 2) if key == HOT else 0.0)
+
+
+def apply(t, fit):
+    """입력 표 → (며칠 뒤, 지점, 날짜) × KEYS. 그 철이 아닌 체감온도는 빈 칸."""
+    group = t.index.get_level_values("며칠 뒤").map(sky_mix.group_of)
+    place, days = t.index.get_level_values("지점"), t.index.get_level_values("날짜")
+    out = {}
+    for key in KEYS:
+        w = fit.loc[key].reindex(pd.MultiIndex.from_arrays([group, place]))
+        x = add_own(t, key)
+        out[key] = np.where(month_ok(key, days), w["더할 값"].to_numpy() + (x.to_numpy() * w[x.columns].to_numpy()).sum(axis=1), np.nan)
+    p = pd.DataFrame(out, index=t.index)
+    p[WIND], p[DAMP], p[DRY] = p[WIND].clip(lower=.3), p[DAMP].clip(5, 100), p[DRY].clip(3, 100)
+    p[DRY], p[COLD] = p[[DRY, DAMP]].min(axis=1), p[COLD].where(p[COLD] < t["최저"], t["최저"].where(p[COLD].notna()))  # 추운 때의 체감온도는 기온보다 높지 않다
+    return p
+
+
+# ---------- 실제 값 ----------
+
+def raw_days(store):
+    """매일 모은 시간 자료(raw/kma_asos)에서 KEYS마다의 (날짜 × 지점 이름)."""
+    names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"].to_dict()
+    got = {}
+    for path in sorted((Path(store) / "raw" / "kma_asos").glob("*.jsonl"))[-SEEN - 8:]:  # 하루 한 파일
+        for line in path.read_text(encoding="utf-8").splitlines():
+            for st in json.loads(line)["stations"]:
+                for r in st.get("items", []):
+                    if "hm" in r:
+                        got[r["tm"], names.get(str(st["stnId"]))] = (r["ta"], r["ws"], r["hm"])
+    if not got:
+        return {}
+    t = pd.DataFrame(list(got.values()), index=pd.MultiIndex.from_tuples(list(got)), columns=["ta", "ws", "hm"]).apply(pd.to_numeric, errors="coerce")
+    wide = [t[c].unstack().rename(index=pd.Timestamp).sort_index().asfreq("h") for c in t]
+    return daily(*wide)
+
+
+def score(store, real):
+    """지난 예상을 실제와 견준다. 며칠 뒤 · 값마다 하루 한 줄(지점들의 평균 차이)."""
+    rows = []
+    for f in sorted((Path(store) / "forecast" / "wind").glob("20*.csv")):
+        p, made = pd.read_csv(f, index_col=INDEX, parse_dates=["날짜"]), pd.Timestamp(f.stem)
+        for d, t in p.groupby(level=0):
+            for k in KEYS:
+                if k in real and d in real[k].index:
+                    e = (t[k].droplevel(0) - real[k].loc[d]).abs().dropna()
+                    if len(e) > 50:
+                        rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "값": k, "평균 차이": round(e.mean(), 2), "지점 수": len(e)})
+    return pd.DataFrame(rows)
+
+
+# ---------- 매일 ----------
+
+def table(v, days, digits):
+    return [[None if pd.isna(x) else round(float(x), digits) if digits else round(float(x)) for x in row] for row in v.reindex(days).to_numpy()]
+
+
+def sheet(p, day, real):
+    """질문 화면이 읽는 것. p는 (날짜, 지점) × KEYS."""
+    days = p.index.get_level_values(0).unique()
+    places = list(p.index.get_level_values(1).unique())
+    digits = {k: 0 if k in (DAMP, DRY) else 1 for k in KEYS}
+    past = [d for d in (real[WIND].index[-SEEN:] if real else []) if d < day]
+    s = pd.read_csv(SCORE, index_col=["값", "며칠 뒤"])
+    return {"만든 날": f"{day:%Y-%m-%d}", "지점": places, "날": [f"{d:%Y-%m-%d}" for d in days], "예상": {k: table(p[k].unstack()[places], days, digits[k]) for k in KEYS},
+            "지난 날": [f"{d:%Y-%m-%d}" for d in past], "실제": {k: table(real[k].reindex(columns=places), past, digits[k]) for k in KEYS} if past else {},
+            "빗나감": {k: s.loc[k, "평균 차이"].round(1).tolist() for k in KEYS}, "폭": {k: s.loc[k, "폭"].round(1).tolist() for k in KEYS}}
+
+
+def run(store, day, only_score=False):
+    folder = store / "forecast" / "wind"
+    path = folder / f"{day:%Y-%m-%d}.csv"
+    if not path.exists() and not only_score:
+        temps = pd.read_csv(store / "forecast" / "sky" / path.name, parse_dates=["날짜"])
+        first = day - pd.Timedelta(days=1)
+        temps = temps.assign(**{"며칠 뒤": (temps["날짜"] - first).dt.days}).set_index(["며칠 뒤", "지점", "날짜"])
+        t = hints(download([first]), pd.DatetimeIndex([first]), temps)
+        p = apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX)
+        folder.mkdir(parents=True, exist_ok=True)
+        p.round(1).to_csv(path, encoding="utf-8")
+        print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄")
+    files = sorted(folder.glob("20*.csv")) if folder.exists() else []
+    if not files:
+        return
+    real = raw_days(store)
+    s = score(store, real)
+    if len(s):
+        old = store / "forecast" / "wind_scores.csv"
+        if old.exists():  # 실제 값은 최근 세 주만 읽으므로 앞서 매긴 점수는 남긴다
+            s = pd.concat([pd.read_csv(old), s]).drop_duplicates(["날짜", "며칠 뒤", "값"], keep="last")
+        s.sort_values(["날짜", "며칠 뒤", "값"]).to_csv(old, index=False, encoding="utf-8")
+    p = pd.read_csv(files[-1], index_col=INDEX, parse_dates=["날짜"])
+    (store / "ask").mkdir(exist_ok=True)
+    (store / "ask" / "wind.json").write_text(json.dumps(sheet(p, pd.Timestamp(files[-1].stem), real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def load_fit():
+    return pd.read_csv(FIT, index_col=["값", "묶음", "지점"]).sort_index()
+
+
+# ---------- 다시 구하기 ----------
+
+def learn(t, y, use):
+    """use인 줄로 지점마다의 일차식을 구한다. 하루 앞의 예보도 함께 배워 자료를 늘린다."""
+    ahead, place, rows = t.index.get_level_values(0).to_numpy(), t.index.get_level_values(1).to_numpy(), {}
+    for key in KEYS:
+        x = add_own(t, key)
+        ok = use & y[key].notna().to_numpy()
+        for name, members in sky_mix.GROUPS.items():
+            on = ok & np.isin(ahead, (max(members[0] - 1, 1), *members))
+            for s in np.unique(place):
+                i = on & (place == s)
+                a, w = sky.ridge(x.to_numpy(float)[i], y[key].to_numpy()[i], 30.0)
+                rows[key, name, s] = {"더할 값": a} | dict(zip(x.columns, w))
+    return pd.DataFrame(rows).T.rename_axis(["값", "묶음", "지점"]).sort_index()
+
+
+def tune(folder, real_folder):
+    names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
+    hourly = [pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(real_folder).glob(f"asos_*_{k}.csv.gz"))]).rename(columns=names) for k in ("기온", "바람", "습도")]
+    real = daily(*hourly)
+    z = np.load(Path(folder) / "wind.npz")
+    temps = pd.read_csv(Path(folder) / "temps.csv.gz", parse_dates=["날짜"]).set_index(["며칠 뒤", "지점", "날짜"])
+    t = hints({"미국": z["gfs"], "평균": z["gefs"]}, pd.DatetimeIndex(z["runs"]), temps)
+    ahead, place, days = (t.index.get_level_values(i) for i in range(3))
+    y = pd.DataFrame({k: v.stack().reindex(pd.MultiIndex.from_arrays([days, place])).to_numpy() for k, v in real.items()}, index=t.index)
+    p, usual = [], []
+    for year in sorted(set(days.year)):  # 한 해씩 빼고 배워 그해를 맞힌다
+        out = days.year == year
+        p.append(apply(t[out], learn(t, y, ~out)))
+        mean = y[~out].groupby([place[~out], days.month[~out]]).mean()
+        usual.append(mean.reindex(pd.MultiIndex.from_arrays([place[out], days.month[out]])).set_axis(t.index[out]))
+    miss, same = ((pd.concat(q).reindex(t.index) - y).abs() for q in (p, usual))
+    s = pd.concat({k: pd.DataFrame({"평균 차이": miss[k].groupby(ahead).mean(), "폭": miss[k].groupby(ahead).quantile(.9), "그달 평균과 같다면": same[k].groupby(ahead).mean(), "수": miss[k].groupby(ahead).count()}) for k in KEYS}, names=["값", "며칠 뒤"])
+    print(s.round(2).to_string())
+    s.round(3).to_csv(SCORE, encoding="utf-8")
+    learn(t, y, np.ones(len(t), bool)).map(lambda v: float(f"{v:.4g}")).to_csv(FIT, encoding="utf-8")
+
+
+def grab(first, last, out):
+    runs = pd.date_range(first, last, freq="3D")
+    x = download(runs, 40)
+    Path(out).mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(Path(out) / "wind.npz", gfs=x["미국"], gefs=x["평균"], runs=runs.strftime("%Y-%m-%d").to_numpy().astype(str))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
+    ap.add_argument("--date", help="예상을 만드는 날(기본: 오늘, KST)")
+    ap.add_argument("--score", action="store_true", help="새로 만들지 않고 채점과 화면용 파일만")
+    ap.add_argument("--grab", nargs=2, metavar=("첫날", "마지막_날"))
+    ap.add_argument("--out", help="--grab이 쓸 폴더")
+    ap.add_argument("--tune", help="--grab으로 받은 폴더")
+    ap.add_argument("--real", help="asos_history.py가 받아 둔 폴더")
+    args = ap.parse_args()
+    if args.grab:
+        return grab(*args.grab, args.out)
+    if args.tune:
+        return tune(args.tune, args.real)
+    day = pd.Timestamp(args.date) if args.date else pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize()
+    run(args.store, day, args.score)
+
+
+if __name__ == "__main__":
+    main()
