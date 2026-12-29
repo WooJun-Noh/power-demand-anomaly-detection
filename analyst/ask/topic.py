@@ -47,6 +47,7 @@ NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것
     (r"코로나(?=[^?]*(?:전기|전력|수요|SMP|smp|도매))|(?:전기|전력|수요|SMP|smp|도매)[^?]*코로나", "코로나19가 처음 번진 2020년의 전기 자료는 없습니다. 사용량은 2021년부터, 도매가격은 2022년부터 있어 그 뒤로 어떻게 변했는지만 답할 수 있습니다.", ["해마다 전기 사용량 늘었어?", "2022년과 2025년 도매가격 비교"]),
     (r"^(?:(?!은퇴|노후|퇴직|신혼)[가-힣]{2,6}(?:에서|에|의)?\s+)?(?:(?:제일|가장)\s*)?(?:혼자\s*)?(?:살기|거주하기|이사\s*(?:가기|하기|갈\s*만))(?:에|가)?\s*(?:(?:제일|가장)\s*)?(?:좋은|괜찮은|편한|한)\s*(?:동네|곳|데|지역|도시|구|동)(?:은|는|이|가|를|을)?(?:\s*(?:어디\S*|추천\S*|알려\S*|좀|있\S*|[가-힣]{2,6}(?:에서|에)?))*\s*[?.!]*$",
      "살기 좋은 곳인지는 사람마다 기준이 달라 하나로 답하지 않습니다. 집값이나 월세, 병원과 학원 수, 나이대별 인구처럼 원하는 조건을 적어 주시면 맞는 동네를 찾아 드립니다.", ["인천에서 카페가 제일 많은 동은?", "젊은 사람이 가장 많은 동네는?", "부평구는 어떤 동네야?"]),
+    (r"(?<!인천)(?<!인천 )(?<!김포)(?<!김포 )(?:국제)?공항(?=[^?]*(?:붐|혼잡|한산|줄|사람\s*많|대기|기다))(?![^?]*(?:주차|날씨|추|비\s*와))", "공항에 지금 사람이 얼마나 많은지는 인천공항 출국장과 김포공항만 자료가 있습니다. 김해, 제주, 대구, 청주처럼 다른 공항은 주차장 빈자리를 답할 수 있습니다.", ["김해공항 주차장에 자리 있어?", "인천공항 출국장 지금 얼마나 기다려?"]),
     (r"빈집|공실", "빈집 자료는 없습니다. 인구가 얼마나 줄었는지는 답할 수 있습니다.", ["인구가 가장 많이 줄어든 도시는?", "우리나라 인구 1년 사이 얼마나 줄었어?"]),
     (r"배당|\bPER\b|\bPBR\b|영업\s*이익", "어느 회사인지 상장된 이름을 그대로 적어 주세요. 최근 세 해의 배당과 매출, 영업이익, 순이익을 답할 수 있습니다.", ["삼성전자 배당 얼마야?", "한국전력 영업이익은?"]),
 ]
@@ -260,32 +261,6 @@ def hot(q, data, today):
     return mix.heat(data, data.town, today)
 
 
-BIG_CITY = ("서울", "인천", "부산", "대구", "광주", "대전", "울산")  # 관측 지점이 시내에 있는 큰 도시
-
-
-def weather(q, data, again):
-    """「내일 부평 비 와?」. 구나 동에는 관측 지점이 없으므로 그 도시의 값으로 답하고 밝힌다."""
-    if data.town is None or not re.search(r"비\s*(?:와|오|올|내|많|소식)|우산|눈\s*(?:와|오|올|내)|추[워운울]|춥|더[워운울]|덥|기온|날씨|몇\s*도", q) or re.search(rf"전기|전력|수요|SMP|집값|아파트|전세|비싸|{SHOP}|{BUSY}|{CALM}", q) or re.search(PLACE, q):
-        return None
-    if any(c in q for c in BIG_CITY):
-        return None
-    bare = re.sub(r"우산\S*", " ", q)  # 광주에 우산동이 있다
-    got = data.town.find(bare)[0]
-    if isinstance(got, str) or len(got) != 1:
-        return None
-    level, rows = max(got[0], key=lambda c: data.town.total(c[1], ["인구"]))
-    cities = {data.town.t.loc[min(c[1]), "시도"] for c in got[0]}
-    name = max((k for k in data.town.at if k in bare), key=len, default="")
-    if level not in ("시군구", "동") or len(cities) > 1 and re.search(r"[구군동읍면]$", name):  # 「중구」는 어디인지 알 수 없다
-        return None
-    city = data.town.t.loc[min(rows), "시도"]
-    if city not in BIG_CITY or not name or len(data.spots) and any(name.startswith(k[:2]) for k in data.spots.index.get_level_values(1).unique()):
-        return None
-    r = again(q.replace(name, city, 1))
-    front = f"{name}에는 기상청 관측 지점이 없어 {city} 값으로 답합니다. "
-    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
-
-
 PEAKS = {"한라산": "제주", "설악산": "속초", "지리산": "산청", "오대산": "대관령", "태백산": "태백", "치악산": "원주", "북한산": "서울", "관악산": "서울", "도봉산": "서울", "소백산": "영주", "속리산": "보은", "계룡산": "대전", "덕유산": "장수",
          "내장산": "정읍", "가야산": "합천", "팔공산": "대구", "무등산": "광주", "월악산": "충주", "주왕산": "청송", "토함산": "경주", "마니산": "강화"}  # 산과 가까운 기상청 지점
 
@@ -359,7 +334,7 @@ def reply(question, data, today, now, again):
     bare = re.sub(r"^(.+[?.!])\s*(?:여기(?:는)?\s*)?([가-힣]{2,6}?)(?:이야|야|인데|이에요|예요|입니다)[.!]?$", r"\2 \1", bare.strip())  # 「내일 우산 필요해? 부평이야」
     bare = re.sub(r"(\d\s*(?:억|천만|백만|만)\S{0,2}?)\s*(?:의\s*|짜리\s*)?예산(?=으로|이면|에)|(?<![가-힣])예산\s*(?:은|이|을)?\s*(?=(?:약\s*|한\s*)?\d[\d,.]*\s*(?:억|천만|만))", r"\1", bare)  # 「3억 예산으로 살 수 있는 동네」. 충남 예산군으로 읽지 않는다
     bare = " ".join(bare.split()) or q
-    r = (sun.reply(bare, today, data.town) or solar_ahead.reply(bare, data, today) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or weather(bare, data, again) or swap(bare, again))
+    r = (sun.reply(bare, today, data.town) or solar_ahead.reply(bare, data, today) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

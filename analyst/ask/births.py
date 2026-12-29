@@ -15,7 +15,7 @@ AHEAD = "ask/births_ahead.json"
 WAIT = "자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
 CREDIT = "국가데이터처 인구동향조사 · 생명표(KOSIS)"
 ASKS = ["출산율이 어떻게 변했어?", "출산율이 가장 높은 시도는?", "올해 혼인 건수 작년보다 늘었어?"]
-PAT = (r"출산율|출생률|출생아|출생\s*(?:수|건수|신고|자)|(?:아기|아이|애|신생아)\S*\s*(?:(?:몇\s*명|얼마나|많이|제일|가장|적게|덜|더|안)\s*)*(?:태어|낳)|신생아|태어난\s*(?:아기|아이|사람)|저출[산생]|"
+PAT = (r"출산율|출생률|출생아|출생\s*(?:수|건수|신고|자)|(?:아기|아이|애|신생아)\S*\s*(?:(?:몇\s*명|얼마나|많이|제일|가장|적게|덜|더|안)\s*)*(?:태어|낳)|태어나는\s*(?:아기|아이|애|사람)|신생아|태어난\s*(?:아기|아이|사람)|저출[산생]|"
        r"혼인|(?:결혼|이혼)\S*\s*(?:작년|지난해)\s*보다|결혼\s*(?:건수|률|율|하는\s*(?:사람|부부|커플|나이)|한\s*(?:부부|커플|사람)|나이|연령|많이|몇|얼마나|늘|줄|통계)|결혼(?:이|은|을)?\s*(?:(?:제일|가장)\s*)?(?:많이|늘|줄|얼마나|몇|더|덜|다시)|이혼|초혼|사망자|사망률|사망\s*(?:수|인구|건수)|(?:몇\s*명|얼마나|많이)\s*(?:죽|사망)|기대\s*수명|평균\s*수명|자연\s*감소|인구\s*절벽")
 KINDS = [(r"기대\s*수명|평균\s*수명", "기대수명"), (r"초혼|결혼\S*\s*(?:하는\s*)?(?:평균\s*)?(?:나이|연령)|몇\s*살에\s*결혼", "초혼"), (r"자연\s*감소|인구\s*절벽|(?:출생|태어)[^?]*(?:사망|죽)|(?:사망|죽)[^?]*(?:출생|태어)", "자연"),
          (r"이혼", "이혼"), (r"사망|죽", "사망"), (r"혼인|결혼", "혼인"), (r"출산율|저출[산생]|출생률", "합계출산율"), (r"", "출생아")]
@@ -227,12 +227,19 @@ def over(d, kinds, side, n, front):
 def versus(d, kind, names, year):
     v = d["해"].get(kind, {})
     y = year or max(v.get("전국", {"0": 0}))
+    if not year and sum(n in v for n in names) < 2 and kind in d["달"]:  # 이혼 · 사망의 시도 값은 달마다만 있어 마지막 열두 달을 더한다
+        s = {n: d["달"][kind][n] for n in names if n in d["달"][kind]}
+        last = sorted(set.intersection(*(set(x) for x in s.values())))[-12:] if len(s) > 1 else []
+        if len(last) == 12:
+            v = {n: x | {"": sum(x[m] for m in last)} for n, x in s.items()}
+            y = ""
     rows = sorted(((n, v[n][y]) for n in names if y in v.get(n, {})), key=lambda r: -r[1])
     if len(rows) < 2:
         return _no("두 곳을 비교할 값이 없습니다.") | {"예시": ASKS}
     what = NAME[kind]
-    text = f"{y}년 {eun(what)} {i(rows[0][0])} 더 {'높' if kind == '합계출산율' else '많'}습니다. {', '.join(f'{n} {show(kind, x)}' for n, x in rows)}입니다. " + (TFR if kind == "합계출산율" else "사람이 많이 사는 곳일수록 많게 나오는 수입니다. ")
-    return out(text, f"{', '.join(n for n, _ in rows)}의 {what} 비교", _table(["시도", what], [(n, show(kind, x)) for n, x in rows]), [line(f"해마다 {what}", kind, [(n, v[n]) for n, _ in rows])])
+    when = f"{y}년" if y else f"{month(last[0])}~{month(last[-1])}"
+    text = f"{when} {eun(what)} {i(rows[0][0])} 더 {'높' if kind == '합계출산율' else '많'}습니다. {', '.join(f'{n} {show(kind, x)}' for n, x in rows)}입니다. " + (TFR if kind == "합계출산율" else "사람이 많이 사는 곳일수록 많게 나오는 수입니다. ")
+    return out(text, f"{', '.join(n for n, _ in rows)}의 {what} 비교", _table(["시도", what], [(n, show(kind, x)) for n, x in rows]), [line(f"{'해' if y else '달'}마다 {what}", kind, [(n, {t: x for t, x in v[n].items() if t}) for n, _ in rows])])
 
 
 def coming(q, data, kind):

@@ -76,7 +76,7 @@ def reply(q, data, ask):
     full, wide, front = t
     for new, dongs in ((full, True), (wide, False)):
         r = ask(new)
-        if r["됨"] and not (dongs and wide != full and "계산하지 못했습니다" in r["답"]):  # 거래가 적은 동의 아파트값은 구 전체로 답한다
+        if r["됨"] and not (dongs and wide != full and re.search("계산하지 못했습니다|모자라 .{2,12} 전체로 답합니다", r["답"])):  # 거래가 적은 동의 아파트값은 구 전체로 답한다
             say = tell(front, dongs)
             return r | {"답": say + r["답"], "알림": (say + r["알림"]).strip()}
     return r  # 자료가 없는 까닭은 바꾼 곳의 것이 맞다

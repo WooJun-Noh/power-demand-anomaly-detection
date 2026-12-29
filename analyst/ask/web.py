@@ -141,6 +141,7 @@ def human(text, today, near=False):
     text = text.replace(" -0.0°C", " 0.0°C")
     text = re.sub(r"(?<![가-힣])내일에는(?=\s)", "내일은", text)
     text = re.sub(r"(?<![가-힣])(어제|오늘)(?:에는|은)(?=\s)", r"\1는", text).replace("오늘는", "오늘은")
+    text = re.sub(r"(?<![가-힣])어제(\([^)]*\))과(?=\s)", r"어제\1와", text)
     return _this_year(_which_year(_once(text), today), today)
 
 

@@ -136,7 +136,7 @@ def versus(sheet, places, kinds, one, size, what, pay, n, note, dear):
     return {"됨": True, "답": (head + text + note).strip(), "읽은 뜻": f"{', '.join(names.values())} {what} {pay} 비교", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(names[p].split()[-1], s[n]) for p, s in v])], "예시": ASKS[1:2]}
 
 
-def reply(q, data, today):
+def reply(q, data, today, wide=False):
     if data.live is None or not re.search(rf"{KIND}|월세", q) or not re.search(r"월세|전세|자취|원룸|투룸|얼마|시세|가격|값|비싸|싸|싼", q):
         return None
     if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|인구|젊은|청년|노인|\d0대|일자리|직장|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", q):
@@ -225,6 +225,10 @@ def reply(q, data, today):
     if not v and gu:
         return None
     parts = [t for k in kinds if (t := tell(k, v.get(f"{k} {size}") or [0, None, None, 0, None], lease))]
+    if not parts and dong and not wide:  # 「운정 빌라」처럼 동에 계약이 모자라면 구나 시로 답한다
+        r = reply(f"{side} {gu} {' '.join(kinds)} {pay.split()[0]}" + (" 투룸" if big else ""), data, today, True)
+        if r and r["됨"]:
+            return r | {"답": f"{dong}에는 최근 1년 동안 새로 맺은 {what} {'전세' if lease else '월세'} 계약이 모자라 {gu} 전체로 답합니다. {r['답']}"}
     if not parts:
         return _no(f"{name}에는 최근 1년 동안 새로 맺은 {what} {'전세' if lease else '월세'} 계약이 모자라 중간값을 내지 못합니다. 구나 시로 물어보세요.") | {"예시": ASKS}
     text = f"{name}에서 {', '.join(parts)}입니다. "
