@@ -202,6 +202,12 @@ jobs:
         continue-on-error: true
         run: python -m analyst.today --collected store --out store/dashboard
 
+      # 컴퓨터 화면의 오른쪽 그림(site/stage.js)이 읽는 자료. 휴대폰은 받지 않는다
+      - name: 컴퓨터 화면 그림
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        run: python -m analyst.stage --collected store --out store/dashboard
+
       # 질문 화면(site/ask.html)이 받는 자료. 실패해도 수집은 그대로 두고, 화면은 앞 회차의 자료로 답한다
       - name: 질문 화면 자료
         if: always() && steps.collect.outcome != 'skipped'
