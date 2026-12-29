@@ -1334,7 +1334,7 @@ class NightAskedTest(unittest.TestCase):
     def test_said_another_way(self):
         for q, want in (("공항 지금 줄 길어?", "인천공항 출국장 지금 줄 길어?"), ("이번 달 눈비 온 날 며칠이야?", "이번 달 비 온 날 며칠이야?"), ("김포공항 지금 줄 길어?", "김포공항 지금 줄 길어?")):
             self.assertEqual(words.typo(q), want)
-        self.assertIn("최저임금 자료는 없습니다", self.answer("내년 최저임금 얼마야?")["답"])
+        self.assertIn("2027년 최저임금은 한 시간에 10,700원입니다. 2026년(10,320원)보다 3.7% 오릅니다.", self.answer("내년 최저임금 얼마야?")["답"])
         w = self.data.weather.copy()
         for days, mm in ((slice("2025-04-01", "2025-04-30"), 1.0), (slice("2025-05-01", "2025-05-31"), 3.0), (slice("2025-06-01", "2025-06-30"), 2.0)):
             for c, v in {"강수": mm, "비온곳": 55.0, "눈쌓인곳": 0.0, "곳": 97.0}.items():
@@ -1367,6 +1367,25 @@ def Places():
     cols = list(dict.fromkeys(cols))
     return town.Town({"달": {"인구": "2026-11", "앞인구": "2025-11", "가게": "2026-09", "일자리": "2026-11"}, "칸": cols, "시군구": where, "못견줌": [],
                       "동": [[i, f"가{i}나동", *[(3 - i) * 100000.0 if c == "인구" else 10.0 for c in cols]] for i in range(3)]})
+
+
+class SpokenAskedTest(unittest.TestCase):
+    """12/30 새벽에 물은 것."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = full()
+
+    def test_newlywed_home_between_two_places(self):
+        for q in ("신혼집 수원이랑 인천 중에 어디가 싸", "수원이랑 인천 중에 신혼집 어디가 싸"):
+            got = topic.swap(q, lambda t: {"됨": True, "답": t, "알림": ""})["답"]
+            self.assertIn("아파트", got, q)
+            self.assertNotIn("30대", got, q)
+        self.assertIn("30대", topic.swap("신혼집 어디가 좋아", lambda t: {"됨": True, "답": t, "알림": ""})["답"])
+
+    def test_spelled_amounts(self):
+        self.assertEqual(facts.spelled("십만엔이면 얼마"), "100000엔이면 얼마")
+        self.assertEqual(facts.spelled("3만 위안 얼마"), "3만 위안 얼마")
 
 
 if __name__ == "__main__":

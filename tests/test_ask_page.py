@@ -74,7 +74,7 @@ class PageTest(unittest.TestCase):
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
         for q in ready.ASKED:  # 지금 값을 묻는 것은 test_live에서 본다
-            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_company에서 본다
+            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고|땅값|전세가율이 가장 높은 시도|맞벌이|나라 빚|화재|의사가", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_company에서 본다
 
     @unittest.skipUnless(shutil.which("node"), "node 없음")
     def test_answer_knows_its_tab(self):

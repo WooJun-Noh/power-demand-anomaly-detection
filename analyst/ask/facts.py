@@ -1007,11 +1007,27 @@ def power_stock(data, d):
                [{"꼴": "점", "제목": "전력수요가 는 폭과 한국전력 주가(코스피와의 차이)", "단위": "%p", "x단위": "%", "x": [round(v, 1) for v in d2["수요"]], "값": [{"이름": "한 달", "y": [round(v, 1) for v in d2["주가"]]}], "이름표": [f"{t.year}년 {t.month}월" for t in d2.index]}], ["한국전력 주가 어때?", "전력수요가 늘면 도매가격도 올라?"])
 
 
+SPELL = r"(?<![가-힣\d.])(?<!\d\s)((?:[일이삼사오육칠팔구]?[십백천만])+[일이삼사오육칠팔구]?)\s*(?=(?:달러|불|엔|유로|위안)(?![가-힣]*[지진터트]))"
+spelled = lambda q: re.sub(SPELL, lambda m: str(digits(m[1])), q)  # noqa: E731 — 「십만엔」
 CASH = r"(?<![\d.,])(\d[\d,]*)\s*(만|천|백)?\s*(달러|불|엔|유로|위안)(?!\s*(?:이상|넘|짜리\s*집))"
+
+
+def digits(word):
+    """「십」 「이십오만」 「삼백」을 숫자로."""
+    total = part = one = 0
+    for c in word:
+        if c in "일이삼사오육칠팔구":
+            one = "일이삼사오육칠팔구".index(c) + 1
+        elif c == "만":
+            total, part, one = total + (part + one or 1) * 10_000, 0, 0
+        else:
+            part, one = part + (one or 1) * {"십": 10, "백": 100, "천": 1000}[c], 0
+    return total + part + one
 
 
 def cash(q, fresh):
     """「100달러면 한국 돈으로 얼마」. 가장 최근 매매기준율을 곱한다."""
+    q = spelled(q)
     m = re.search(CASH, q)
     if not m or not fresh or not re.search(r"얼마|몇\s*원|원화|한국\s*돈|우리\s*돈|한화|환전", q) or re.search(r"\d\s*원|주가|주식|유가|배럴|요금|월급|연봉", q):
         return None
@@ -1028,7 +1044,7 @@ def cash(q, fresh):
 def reply(q, data, today):
     if data.live is None:
         return None
-    if re.search(CASH, q) and (a := cash(q, (data.live.get(OPEN) or {}).get("환율"))):
+    if re.search(CASH, spelled(q)) and (a := cash(q, (data.live.get(OPEN) or {}).get("환율"))):
         return a
     town, power = data.town, re.search(r"전력\s*수요|전력|전기\s*(?:수요|사용)|SMP|smp|도매", re.sub(r"한국전력(?:공사)?", "", q))
     home = re.search(r"집값|아파트|전세|월세|부동산|매매", q)

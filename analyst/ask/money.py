@@ -280,6 +280,18 @@ def spread(q, nation):
     return out
 
 
+def uneven(q, nation):
+    """「수원이랑 인천 중에 어디가 싸」처럼 시도 하나와 다른 시도의 도시나 구를 나란히 말했으면 {이름: 줄}. across가 그대로 읽는다. 아니면 빈 것."""
+    said = sidos_in(q)
+    if len(said) != 1 or said[0] not in nation:
+        return {}
+    out = {said[0]: nation[said[0]]}
+    for part in re.split(r"(?:이랑|랑|하고|와|과|이나|보다|대|vs|VS)\s+|[,·/]", q):
+        if not re.search(SIDO[said[0]], part) and (hit := found(part, nation)) and hit[0][1] == "구" and hit[0][0] != said[0] and sum(h[1] == "구" for h in hit) == 1:
+            out[hit[0][2]["구"]] = hit[0][2] | {"지역": hit[0][2]["구"]}
+    return out if len(out) > 1 else {}
+
+
 def _pair(ps, q, r):
     """두 곳을 견준다. 값을 물었으면 1㎡ 가격, 아니면 1년 변화로."""
     name = lambda k, p: p["구"] if k == "구" else f"{p['구']} {p['동']}"  # noqa: E731
@@ -526,6 +538,8 @@ def home(q, nation, town=None):
     if a["됨"] and sidos_in(q) == ["광주"] and "광주" not in nation and "광주시" in a["답"]:
         near += "광주광역시 집값 자료는 아직 모으는 중이라, 이름이 같은 경기 광주시로 답합니다. "
     a["답"] = near + twin + a["답"]
+    if a["됨"] and "전세가율" in q and (m := re.match(r"((?:[^.]*?(?:답합니다|못했습니다)\.\s*)*)(\S[^.]*?) 아파트값은 (.*?) ?전세금은 매매가의 (\d+)%쯤입니다\.", a["답"])):  # 「부평구 전세가율」에는 전세가율부터
+        a["답"] = f"{m[1]}{m[2]} 아파트의 전세금은 매매가의 {m[4]}%쯤입니다(전세가율). 아파트값은 {m[3]}{a['답'][m.end():]}"
     if a["됨"] and re.search(r"왜|이유|원인|때문", q):
         a["답"] += " 왜 그런지는 이 자료로 알 수 없습니다."
     return a
@@ -546,6 +560,7 @@ def by_pyeong(text):
 
 SPAN = r"(\d+|한|두|석|세|넉|네)\s*(년|해|달|개월)(?!\s*(?:뒤|후))"
 PLACE_RANK = r"동네|(?:어느|무슨|어떤|[은는한싼린른진높낮던뛴된준])\s*(?:아파트\s*)?지역|(?:어느|무슨|어떤)\s*(?:구|동|곳|데)(?![가-힣]*역)|동별|구별|(?:[은는한싼린른높낮든난뛴준]|(?<!부산)진|비싸게)\s*(?:구|동|곳|데)(?=[은는이가을를\s?.!]|$)"
+CITIES = r"(?:어느|무슨|어떤|[은는한싼린른진뛴])\s*(?:시|군|도시)(?=[은는이가을를\s?.!]|$)|시별"  # 「경기도에서 제일 싼 시」
 DEAR, CHEAP = r"비싸|비싼|비쌌|비쌀", r"(?<!비)(?:싼|싸|쌌|쌀)|저렴"
 DOWN, UP = r"떨어|내린|내렸|하락|덜\s*오른|덜\s*올랐", r"오른|올랐|오르|상승|뛴|뛰었"
 
@@ -621,7 +636,7 @@ def across(q, nation, said):
     change = lambda k: ", ".join(f"{r['지역']} {pct(r[k])}" for r in rows if r.get(k) is not None)  # noqa: E731
     how = "더" if len(rows) == 2 else "가장"
     if price:
-        text = (f"84㎡ 안팎 아파트{'의 전세금' if lease else ''}은 {rows[0]['지역']}이 {how} {'쌉' if low else '비쌉'}니다. 중간값은 ".replace("아파트은", "아파트는").replace("경기이", "경기가").replace("제주이", "제주가")
+        text = (f"84㎡ 안팎 아파트{'의 전세금' if lease else ''}은 {_ga(rows[0]['지역'])} {how} {'쌉' if low else '비쌉'}니다. 중간값은 ".replace("아파트은", "아파트는")
                 + ", ".join(f"{r['지역']} {eok(r[key])}" for r in rows) + f"입니다. 최근 1년 동안 {'새로 맺은 전세 계약' if lease else '팔린 값'}으로 계산했습니다. 1년 사이 아파트값 변화는 {change('1년(%)')}입니다.")
     else:
         up, down = most([r[key] for r in rows])
@@ -801,6 +816,8 @@ def _home(q, nation, left):
         return fewer(joined(nation), q, joined(nation)["구"], "·".join(nation), "구")
     q, old = renamed(q, nation)
     said = sidos_in(q)
+    if (mix := uneven(q, nation)) and (a := across(q, mix, list(mix))):
+        return a
     far = [] if len(said) == 1 or any(len(places(q, r)) > 1 for r in nation.values()) else spread(q, nation)
     if len(far) < 2 and (len(said) > 1 or re.search("수도권|전국", q)) and (a := across(q, nation, said)):
         return a
@@ -847,9 +864,9 @@ def _home(q, nation, left):
         a = _deals(p, kind, r) if p and p.get("안") and not re.search(PLACE_RANK, q) else _deals(p, kind, r) if kind == "동" or kind == "구" and not re.search(PLACE_RANK, q) else rank(r, q, r["구"] if whole else inside, where, "구" if whole else "동")
     elif re.search(r"계속|이어", q):
         a = keeps(r)
-    elif kind != "동" and len(many) < 2 and (re.search(PLACE_RANK, q) or re.search(r"전세가율.*(?:높|낮)|(?:제일|가장)\s*(?:비싼|싼)", q)):
+    elif kind != "동" and len(many) < 2 and (re.search(PLACE_RANK, q) or gu_word(r) != "구" and re.search(CITIES, q) or re.search(r"전세가율.*(?:높|낮)|(?:제일|가장)\s*(?:비싼|싼)", q)):
         town = p.get("안") if p else None
-        gu = (kind != "구" or town) and re.search(r"지역|(?:어느|무슨|어떤|[은는한싼린른진뛴])\s*구(?![가-힣]*역)(?=[은는이가을를\s?.!]|$)|구별", q)
+        gu = (kind != "구" or town) and re.search(r"지역|(?:어느|무슨|어떤|[은는한싼린른진뛴])\s*(?:구|시군구)(?![가-힣]*역)(?=[은는이가을를\s?.!]|$)|구별", q) or gu_word(r) != "구" and re.search(CITIES, q)
         a = rank(r, q, [g for g in r["구"] if not town or g["구"] in town] if gu else inside, where, "구" if gu else "동")
     else:
         if len(many) > 1:
@@ -1298,7 +1315,7 @@ def answer(question, money, today=None, town=None):
     if re.search(HOME, question) or (r and not re.search(STOCK, question) and re.search(r"올랐|오른|올라|내렸|내린|비싸|비싼|싼|싸|얼마(?!나)", question)
                                      and any(re.search(rf"(?<![가-힣]){g['구']}", question) for s in r.values() for g in s["구"])
                                      or r and not re.search(STOCK, question) and (re.search(r"\d\s*억", question) or counted(question) or re.search(FEWER, question) or re.search(PLACE_RANK, question) and re.search(f"{DEAR}|{CHEAP}|{DOWN}|{UP}", question)) or r and HERE in r and len(places(question, r[HERE])) > 1  # 「부평구랑 남동구 중 어디가 더 올랐어?」
-                                     or r and not re.search(STOCK, question) and re.search(f"{DEAR}|{CHEAP}|{DOWN}|{UP}", question) and (len(spread(question, r)) > 1 or len(sidos_in(question)) > 1 and any(k in r for k in sidos_in(question)) and not re.search(OTHER, question))):  # 「서울 경기 어디가 더 올랐어?」 「송파랑 강남 중에 어디가 더 비싸?」
+                                     or r and not re.search(STOCK, question) and re.search(f"{DEAR}|{CHEAP}|{DOWN}|{UP}", question) and (len(spread(question, r)) > 1 or uneven(question, r) or len(sidos_in(question)) > 1 and any(k in r for k in sidos_in(question)) and not re.search(OTHER, question))):  # 「서울 경기 어디가 더 올랐어?」 「송파랑 강남 중에 어디가 더 비싸?」
         return home(question, r, town) if r else _no("집값 자료를 아직 받지 못했습니다.")
     if re.search(STOCK, question):
         m = (money or {}).get("market")

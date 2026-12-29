@@ -1,31 +1,87 @@
+# 활용신청을 받아 여는 API(출생 · 혼인 · 이혼 · 사망, 전국 응급의료기관, 환율, 대학)를 작은 표로 줄여 data 브랜치 ask/open.json에 낸다(facts/openapi.py, 질문 화면이 읽음). 실업률 · 물가 · 월급 같은 나라의 통계는 ask/figures.json에 낸다(facts/figures.py).
+# 출생과 혼인은 달마다 하순에 새 값이 나온다. 대학은 하루 한도(1,000번) 때문에 며칠에 나눠 받는다. 못 받은 자료는 지난번 것이 그대로 남는다.
+
 name: openapi
+
 on:
-  workflow_dispatch: {}
-permissions: { contents: read }
+  schedule:
+    - cron: "40 3 * * *"  # 12:40 KST. 그날 환율은 11시쯤, 인구동향은 낮 12시에 나온다
+  # GitHub 예약은 몇 시간씩 늦거나 빠진다(12/29에는 이 예약이 한 번도 안 돎). 바깥 예약으로 12분마다 도는 collect가 끝날 때, 아래 if의 시간대이고 그날 아직 안 했으면 시작한다
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      minutes: { description: "대학 자료를 받는 데 쓸 시간(분). 짧게 주면 나머지 자료가 먼저 올라간다", default: "40" }
+
+permissions:
+  contents: write
+
+concurrency:
+  group: openapi
+  cancel-in-progress: false
+
 jobs:
-  look:
+  build:
+    if: >-  # 13시~15시 59분 KST
+      github.event_name != 'workflow_run' || contains(github.event.workflow_run.created_at, 'T04:')
+      || contains(github.event.workflow_run.created_at, 'T05:') || contains(github.event.workflow_run.created_at, 'T06:')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { try: [1, 2] } }
-    env: { DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
+    timeout-minutes: 60
+    strategy:  # GitHub 기계 가운데 일부는 포털에 닿지 않는다. 앞 차례가 오늘 다 했으면 뒤 차례는 금방 끝난다
+      fail-fast: false
+      max-parallel: 1
+      matrix: { try: [1, 2, 3] }
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      EXIM_KEY: ${{ secrets.EXIM_KEY }}
+      MINUTES: ${{ inputs.minutes || '40' }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          pip install -q pandas holidays
-          python3 -m analyst.collect check || exit 0
-          python3 - <<'P'
-          import json
-          from analyst.sources.base import service_key
-          from facts import figures as f
-          key = service_key()
-          names = list(f.WANT); names = names[names.index("전세가율"):]
-          out = {}
-          for n in names:
-              for again in range(3):
-                  try:
-                      out[n] = f.one(key, n); break
-                  except Exception as e: print("못 받음", n, type(e).__name__)
-          print("RESULT " + json.dumps(out, ensure_ascii=False, separators=(",", ":")))
-          from facts.openapi import kosis
-          for n in (171, 306, 1274): print("RAW", n, {k: list(v.items())[-3:] for k, v in list(kosis(key, n, 3).items())[:4]})
-          P
+
+      - name: 오늘 이미 했는지, 포털에 닿는지 확인
+        id: go
+        env:
+          TRY: ${{ matrix.try }}
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:ask/open.json > old.json 2>/dev/null || rm -f old.json
+          git show FETCH_HEAD:ask/figures.json > old_figures.json 2>/dev/null || rm -f old_figures.json
+          if { [ "$TRY" != 1 ] || [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; } && grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old.json 2>/dev/null; then exit 0; fi
+          if python3 -m analyst.collect check; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$TRY" = 3 ]; then echo "::error::실행기 모두 포털에 닿지 않음"; exit 1; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.go.outputs.go == 'true'
+        with: { python-version: "3.12" }
+
+      - if: steps.go.outputs.go == 'true'
+        run: pip install -q pandas holidays
+
+      - name: 나라의 통계(실업률 · 물가 · 월급 등, KOSIS 지표)
+        if: steps.go.outputs.go == 'true'
+        run: python -m facts.figures --old old_figures.json --out figures.json || echo "::warning::통계 가운데 못 받은 것이 있음. 지난번 값을 그대로 둠"
+
+      - name: 받아서 줄이기
+        if: steps.go.outputs.go == 'true'
+        run: python -m facts.openapi --old old.json --out open.json --long births_long.json --minutes "$MINUTES"
+
+      - name: data 브랜치에 올리기
+        if: always() && (hashFiles('open.json') != '' || hashFiles('figures.json') != '')
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask facts
+          for f in open figures; do if [ -f ../$f.json ]; then cp ../$f.json ask/$f.json && git add ask/$f.json; fi; done
+          if [ -f ../births_long.json ]; then cp ../births_long.json facts/births_long.json && git add facts/births_long.json; fi  # 예측이 배우는 데 씀
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "openapi: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

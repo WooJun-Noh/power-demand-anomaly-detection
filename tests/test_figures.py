@@ -1,6 +1,7 @@
 """나라의 통계(KOSIS 지표): 받는 것과 답하는 것."""
 
 import json
+import re
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -68,6 +69,53 @@ class FiguresTest(unittest.TestCase):
         self.assertFalse(self.ask("1990년 실업률 얼마였어?")["됨"])
         for q in ("집값 얼마야?", "전기 요금 얼마야?", "삼성전자 주가 올랐어?"):  # 다른 자료가 답할 것
             self.assertIsNone(self.ask(q), q)
+
+    def test_minimum_wage(self):
+        for q, said in (("내년 최저임금 얼마야?", "2027년 최저임금은 한 시간에 10,700원입니다. 2026년(10,320원)보다 3.7% 오릅니다."), ("최저시급 얼마예요", "2026년 최저임금은 한 시간에 10,320원입니다. 2025년(10,030원)보다 2.9% 올랐습니다."),
+                        ("최저시급 5년 전보다 얼마나 올랐어", "2021년(8,720원)보다 18.3% 올랐습니다"), ("2020년 최저임금", "2020년 최저임금은 한 시간에 8,590원입니다"), ("하루 8시간 최저임금이면 얼마", "8시간을 일하면 82,560원"), ("편의점 알바 시급 얼마야", "10,320원")):
+            got = self.ask(q)
+            self.assertTrue(got["됨"], q)
+            self.assertIn(said, got["답"], q)
+        self.assertIn("월급으로는 2,236,300원", self.ask("내년 최저임금 얼마야?")["답"])  # 고용노동부 발표(2026-08-05)와 같다
+        self.assertFalse(self.ask("2030년 최저임금 얼마")["됨"])
+        self.assertIn("아직 정해지지 않았습니다", figures.reply("내년 최저임금", SimpleNamespace(live=None, town=None), date(2027, 3, 1))["답"])
+
+    def test_reads_the_right_topic(self):
+        """「실업급여」가 급여로, 「비정규직 비율」이 월급으로, 「온실가스」가 가스 발전으로 읽히던 것."""
+        want = lambda q: next((k for p, k in figures.TOPICS if re.search(p, q)), None)  # noqa: E731
+        for q, key in (("실업급여 받는 사람 수", "실업급여"), ("비정규직 비율", "비정규직 비율"), ("비정규직 월급 얼마야", "비정규직 월급"), ("온실가스 줄었어", "온실가스"), ("청소년 흡연율", "청소년 흡연율"), ("흡연율 얼마야?", "흡연율"), ("혼자 살면 한달 생활비 얼마", "1인가구 소비"),
+                       ("4인 가족 생활비 얼마", "4인가구 소비"), ("한 달 생활비 평균 얼마야?", "가구 소비"), ("우리나라 빚 있는 집 평균 얼마", "가구 빚"), ("우리나라 빚 얼마", "나라 빚"), ("국가채무 비율", "나라 빚 비율"), ("작년 화재로 죽은 사람", "화재 사망자"), ("불 제일 많이 나는 지역", "화재"),
+                       ("노인 혼자 사는 집 몇 프로", "독거노인 비율"), ("혼자 사는 사람 얼마나 돼", "1인가구 비율"), ("의사 가장 부족한 시도", "의사"), ("청소년 스마트폰 중독 심각해?", "청소년 스마트폰 과의존"), ("몇 시간이나 일해 우리나라 사람", "근로시간"), ("아파트 새로 짓는 거 줄었어?", "주택 착공")):
+            self.assertEqual(want(q), key, q)
+
+    def test_new_topics(self):
+        d = sheet()
+        Y = [str(y) for y in range(2012, 2026)]
+        d["지표"] |= {"땅값": {"단위": "지수", "때": "월", "전국": {t: 100 * 1.02 ** (int(t[:4]) - 2014 + (int(t[4:]) - 1) / 12) for t in months(2014, 2026)}},
+                    "전세가율": {"단위": "%", "때": "월", "전국": {"202510": 68.2, "202610": 69.2}, "시도": {k: {"202610": 60 + n} for n, k in enumerate(SIDES)}},
+                    "지진": {"단위": "번", "때": "년", "전국": dict.fromkeys(Y, 80) | {"2025": 79}}, "규모 3 이상 지진": {"단위": "번", "때": "년", "전국": dict.fromkeys(Y, 4)},
+                    "화재": {"단위": "건", "때": "년", "전국": dict.fromkeys(Y, 38000), "시도": {k: {"2025": 1000 + n} for n, k in enumerate(SIDES) if k not in ("광주", "전남")}},
+                    "의사": {"단위": "명", "때": "년", "전국": {"2022": 112321, "2023": 114699}, "시도": {k: {"2023": 1000 + n} for n, k in enumerate(SIDES)}},
+                    "온실가스": {"단위": "백만톤", "때": "년", "전국": {"2023": 705.1, "2024": 691.6}}, "나라 빚": {"단위": "조원", "때": "년", "전국": {"2024": 1175.0, "2025": 1305.2}}, "나라 빚 비율": {"단위": "%", "때": "년", "전국": {"2025": 48.8}}}
+        ask = lambda q: figures.reply(q, SimpleNamespace(live={figures.SHEET: d}, town=None), TODAY)  # noqa: E731
+        for q, said in (("땅값 많이 올랐어?", "2026년 11월 땅값은 1년 전보다 2.0% 올랐습니다"), ("서울 전세가율", "2026년 10월 서울의 아파트 전세가율은 60.0%입니다"), ("올해 지진 몇 번 났어", "올해 값은 아직 나오지 않아 가장 최근인 2025년 값으로 답합니다. 2025년 지진은 79번입니다"),
+                        ("지진 났어?", "방금 난 지진은 이 자료로 알 수 없으니"), ("광주 화재 몇 건", "광주는 이 자료에 없어 전국으로 답합니다"), ("화재 제일 많은 시도", "광주, 전남의 값은 이 자료에 없어 넣지 못했습니다"), ("의사 몇 명이야", "이 자료에는 2023년 값까지만 올라와 있습니다"), ("온실가스 줄었어", "6억 9,160만 톤으로, 2023년(7억 510만 톤)보다 1.9% 줄었습니다"),
+                        ("나라 빚 얼마야", "2025년 나라 빚은 1,305.2조 원입니다. 2024년(1,175.0조 원)보다 11.1% 늘었습니다. 한 해 국내총생산(GDP)의 48.8%에 해당합니다")):
+            got = ask(q)
+            self.assertTrue(got and got["됨"], q)
+            self.assertIn(said, got["답"], q)
+        self.assertNotIn("물가", ask("땅값 많이 올랐어?")["답"])
+        for q in ("전세가율이 뭐야", "인천에서 전세가율이 높은 구는?", "땅값 싼 동네", "우리 동네 산불 났어?"):  # 다른 답이 맡는다
+            self.assertIsNone(ask(q), q)
+        self.assertIn("119", ask("불났어 어떡해")["답"])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ask").mkdir()
+            (Path(tmp) / figures.SHEET).write_text(json.dumps(d), encoding="utf-8")
+            got = cards.build(Path(tmp), datetime(2026, 12, 29, 17))
+        self.assertEqual((got["통계"]["땅값"]["값"], got["통계"]["땅값"]["해"][0], got["통계"]["지진"]["값"], got["최저임금"]["내년"]), (2.0, [2025, 2.0], 79, [2027, 10700, 3.7]))
+
+    def test_monthly_rates_become_an_index(self):
+        self.assertEqual(fetch.chain({"202602": 1.0, "202601": 10.0}), {"202601": 110.0, "202602": 111.1})
 
     def test_waits_for_the_file(self):
         self.assertIsNone(figures.reply("실업률 얼마야?", SimpleNamespace(live=None, town=None), TODAY))

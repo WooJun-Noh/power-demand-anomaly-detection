@@ -256,9 +256,23 @@ def nation(d):
             return f()
         except (KeyError, ValueError, TypeError):
             return None
-    return {"물가": safe(price), "실업률": one("실업률"), "청년": one("청년 실업률"), "월급": safe(pay), "소득": one("가구 소득"), "소비": one("가구 소비"), "혼자": one("1인가구 비율"), "혼자 수": one("1인가구"),
+    def land():
+        s = d["땅값"]["전국"]
+        rise = lambda t, n=1: round((s[t] / s[figures.back(t, n)] - 1) * 100, 1)  # noqa: E731
+        t, months = max(s), sorted(k for k in s if figures.back(k, 1) in s)[-120:]
+        years = [(y, v) for y in sorted({k[:4] for k in s}, reverse=True) if (v := figures.yearly(s, y, "땅값")) is not None][:12]
+        return {"때": figures.when(t, "월"), "값": rise(t), "다섯 해": rise(t, 5), "열 해": rise(t, 10), "흐름": [rise(k) for k in months], "첫": figures.when(months[0], "월"), "해": [[int(y), round(v, 1)] for y, v in years]}
+
+    return {"땅값": safe(land), "전세가율": one("전세가율"), "화재": one("화재"), "화재 사망": one("화재 사망자"), "지진": one("지진"), "큰 지진": one("규모 3 이상 지진"),
+            "물가": safe(price), "실업률": one("실업률"), "청년": one("청년 실업률"), "월급": safe(pay), "소득": one("가구 소득"), "소비": one("가구 소비"), "혼자": one("1인가구 비율"), "혼자 수": one("1인가구"),
             "미분양": one("미분양"), "용도": safe(use), "사고": one("교통사고 사망자"), "사고 수": one("교통사고")}
 
+
+def wage(today):
+    """최저임금. 올해 것과, 정해졌으면 내년 것. 값은 질문의 답(ask/figures.py)과 같은 표에서 온다."""
+    w, y = figures.WAGES, today.year if today.year in figures.WAGES else max(figures.WAGES)
+    row = lambda k: [k, w[k], round((w[k] / w[k - 1] - 1) * 100, 1)]  # noqa: E731
+    return {"올해": row(y), "내년": row(y + 1) if y + 1 in w else None, "표": [row(k) for k in sorted(w, reverse=True) if k - 1 in w][:12], "흐름": [w[k] for k in sorted(w) if k <= y]}
 
 
 def purse(d):
@@ -310,7 +324,7 @@ def build(root, now):
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
             "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
-            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
+            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),
                    "응급실": safe("응급실", lambda t, o, _: rooms_er(t, sheet, o), town, opened.get("응급실"), sheet.get("동")),
