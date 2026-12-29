@@ -6,18 +6,19 @@
 import re
 from datetime import date, timedelta
 
-from . import sky, spots, words
+from . import old_air, sky, spots, words
 from .spots import short, un
 
 SHEET = "ask/wind.json"
 ASK = {"체감": r"체감\s*(?:온도|기온)|체감(?=\s*(?:은|으로|몇|얼마|\?|$))|불쾌\s*지수", "바람": r"(?<![가-힣])(?:강|칼|찬|비)?바람|풍속|강풍|돌풍", "습도": r"습도|(?<![가-힣])(?:안\s*)?습[해하한할했]\S*|건조(?!기|대)\S*|눅눅\S*|꿉꿉\S*"}
 OTHER = (r"풍력|전력|전기|발전|수요(?!일)|요금|미세|먼지|황사|공기|오존|제습|가습|세탁|집값|아파트|전세|월세|주가|주식|물가|경기\s*(?:는|가)|바람\s*(?:쐬|쐴|쐐|직|맞|피|둥)|바람(?:대로|잡|막이|개비|인형|떡)|"
          r"태풍|파도|인구|충전|붐비|한산|때문|이유|왜|관계|상관")
-FAR_PAST = r"작년|지난해|재작년|지난\s*달|지난달|이번\s*달|올해|해마다|\d{4}\s*년|평년|예년|역대|보통|평소|가장\s*.{0,8}달(?=\s|$|[은이?])|몇\s*월"
+FAR_PAST = r"작년|지난해|재작년|지난\s*달|지난달|이번\s*달|올해|해마다|\d{4}\s*년|평년|예년|역대|보통|평소|(?:가장|제일)\s*.{0,8}달(?=\s|$|[은이?])|몇\s*월|(?:봄|여름|가을|겨울)(?=\s|에|의|$)|\d+\s*월(?!\s*\d)|바람이?\s*(?:제일|가장)\s*센\s*달"
 LAST = r"그저께|그제|어제|지난\s*주말|지난\s*주|최근|요즘"
 FILL = r"정도|얼마나|얼마|몇\s*(?:도|%|퍼센트|미터|m/s|m)\S*|많이|심하\S*|심할\S*|심해\S*|세\S*|센|셀\S*|셌\S*|강하\S*|강할\S*|강해\S*|약\S*|불\S*|부나\S*|부는\S*|부니\S*|부냐\S*|높\S*|낮\S*|어때\S*|어떨\S*|어떻\S*|어땠\S*|날씨|기온|온도|예보|예상|알려\S*|궁금\S*|좀|너무|엄청|꽤|혹시|밖에|하루|종일|전국\S*|우리나라\S*|지금|현재|오늘|이따\S*|될까\S*|돼\S*|일까\S*|이야|야|인가\S*|있\S*|없\S*|춥\S*|추[워운울웠]\S*|덥\S*|더[워운울웠]\S*|아침\S*|오전\S*|오후\S*|저녁\S*|밤\S*|새벽\S*|낮\S*|최저|최고|날|언제|며칠|요일|출근\S*|퇴근\S*|등교\S*|하교\S*|때|길\S*|안|더|덜|가장|제일|순위"
 CREDIT = "출처: 기상청 종관기상관측(ASOS), 미국 해양대기청 예보(GFS · GEFS)와 유럽중기예보센터 예보(ECMWF, CC BY 4.0)를 섞고 기상청 관측에 맞춰 고친 값"
 ASKS = ["내일 바람 세?", "내일 서울 습해?", "내일 체감온도는?"]
+FAR = "바람과 습도, 체감온도는 2024년부터 엿새 뒤까지 답할 수 있습니다. 「작년 1월 서울 바람」이나 「내일 바람 세?」처럼 때를 넣어 물어보세요."
 MAX = 7  # 한 번에 말할 곳의 수
 
 
@@ -130,13 +131,13 @@ def reply(question, data, today):
     if kind != "체감" and re.search(r"(?<![가-힣])(?:비|눈)(?:가|이|는|랑|나)?\s*(?:와|오|올|온|왔)|우산|빨래", q):  # 비를 함께 물으면 비부터 답한다
         return None
     if re.search(FAR_PAST, q):
-        return _no("바람과 습도, 체감온도는 지난 두 주와 엿새 뒤까지만 답할 수 있습니다.")
+        return old_air.reply(q, kind, data, today) or _no(FAR)
     d = data.live.get(SHEET)
     if not d or not d.get("날"):
         return _no("바람과 습도 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     got = when_of(q, today, d["날"][0], d["날"][-1])
     if not got:
-        return _no("바람과 습도, 체감온도는 지난 두 주와 엿새 뒤까지만 답할 수 있습니다.")
+        return old_air.reply(q, kind, data, today) or _no(FAR)
     a, b, past, rest = got
     if not past and a == today + timedelta(days=1) and re.search(r"(?:이번\s*주|금주)(?!\s*말|\s*[월화수목금토일]요일)", q):
         a = today  # 이번 주에는 오늘도 든다
@@ -154,6 +155,8 @@ def reply(question, data, today):
     v = _values(d, "실제" if past else "예상", key, days, at)
     if not v:
         if past:
+            if a < today - timedelta(days=2) and (old := old_air.reply(q, kind, data, today)):
+                return old
             seen = sorted(_values(d, "실제", key, d.get("지난 날") or [], at))  # 값이 다 빈 날은 아직 없는 날이다
             return _no(f"그날의 바람과 습도는 자료에 없습니다. 지금은 {seen[0]}부터 {seen[-1]}까지 있습니다. 어제 값은 오전 10시쯤 들어옵니다." if seen else "지난 바람과 습도를 아직 받지 못했습니다.")
         return _no(f"그날의 예상은 아직 없습니다. 지금은 {d['날'][-1]}까지 있습니다. 엿새 뒤까지만 답할 수 있습니다.")

@@ -61,7 +61,7 @@ class Answer(unittest.TestCase):
         shift = lambda v, i: [None if x is None else x + i for x in v]  # noqa: E731
         self.sheet = {"만든 날": days[0], "지점": places, "날": days, "예상": {k: [shift(v, i) for i in range(7)] for k, v in rows.items()}, "지난 날": past, "실제": {k: [v, v] for k, v in rows.items()},
                       "빗나감": {k: [1.0] * 7 for k in rows}, "폭": {k: [2.0] * 7 for k in rows}}
-        self.data = SimpleNamespace(live=Files(), sky=pd.DataFrame(), town=None)
+        self.data = SimpleNamespace(live=Files(), sky=pd.DataFrame(), town=None, spot_years=[])
         self.data.live.put(wind.SHEET, json.dumps(self.sheet))
 
     def ask(self, q):

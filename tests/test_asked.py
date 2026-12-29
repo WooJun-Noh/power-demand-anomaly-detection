@@ -336,7 +336,8 @@ class AskedTest(unittest.TestCase):
                     return web.reply(q, d, date(2026, 12, 25))
                 except live.Missing as need:
                     asked.append(need.args[0])
-                    d.live.put(need.args[0], files[need.args[0]])
+                    for p in need.args:
+                        d.live.put(p, files.get(p))
         self.assertIn("어제 서울 평균기온은 12.0°C", say("어제 서울 날씨")["한줄"])
         self.assertEqual(asked, [])  # 최근 것만 물으면 더 받지 않는다
         self.assertIn("서울에서 가장 추웠던 날은 1월 20일(-15.0°C)", say("올해 서울 제일 추웠던 날은?")["한줄"])
@@ -346,7 +347,7 @@ class AskedTest(unittest.TestCase):
         self.assertIn("2.0°C 따뜻했습니다", say("올봄 작년보다 따뜻했어?")["한줄"])
         self.assertIn("각각 66.0mm와 65.0mm", say("올해 비가 서울에 작년보다 많이 왔어?")["답"])
         self.assertIn("31일 가운데 2일", say("서울 7월에 며칠이나 비 왔어?")["한줄"])
-        self.assertIn("눈만 따로 잰 자료가 없어", say("작년 7월에 눈 많이 왔어?")["알림"])
+        self.assertFalse(say("작년 7월에 눈 많이 왔어?")["됨"])  # 눈은 ask/air_<해>.json에서 답한다(test_old_air.py)
         self.assertFalse(say("작년에 눈 제일 많이 쌓인 곳은?")["됨"])
         self.assertIn("2025년 12월 24일 서울", say("작년 12월 24일 서울 날씨")["한줄"])
         self.assertIn("2025년 1월 1일부터", say("2023년 여름 더웠어?")["답"])
@@ -748,7 +749,7 @@ class AskedTest(unittest.TestCase):
         for who in ("고3인데", "초등학교 3학년인데", "중2라서"):
             self.assertEqual(self.answer(f"{who} 작년에 전기 제일 많이 쓴 날은?")["한줄"], want, who)
         for q in ("첫눈 언제 왔어", "눈 언제 왔어"):
-            self.assertIn("눈만 따로 잰 자료는 없어", self.answer(q)["답"])
+            self.assertIn("눈이 온 때를 찾지 못했습니다", self.answer(q)["답"])
         self.assertIn("0원 아래로 내려간 적은 없", self.answer("도매가격 마이너스 된 적 있어?")["답"])
 
     def test_gap_between_sale_and_lease(self):
@@ -1490,6 +1491,29 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(words.typo("이번 달 비 온 날 며칠이야"), "이번 달 비 온 날 며칠이야")
         self.assertEqual(words.typo("10년 전엔 얼마였어"), "10년 전에는 얼마였어")
         self.assertEqual(words.typo("미용실 하려는데 부평 어때"), "미용실 차리려는데 부평 어때")
+
+    def test_everyday_words_are_not_neighborhoods(self):
+        """대전 자료가 들어온 뒤 「집값 가장 비싼 동네」를 서구 가장동으로 읽던 것."""
+        from analyst.ask import money
+        dong = lambda n: {"구": "서구", "동": n, "1년(%)": None, "거래": 89}  # noqa: E731
+        nation = {"대전": {"지역": "대전", "구": [], "동": [dong("가장동"), dong("둔산동")]}}
+        for q, want in (("집값 가장 비싼 동네", []), ("전세가율 가장 높은 동네는?", []), ("가장동 집값", ["가장동"]), ("둔산 집값", ["둔산동"])):
+            self.assertEqual([h[2]["동"] for h in money.found(q, nation)], want, q)
+
+    def test_less_sun_on_rainy_days(self):
+        """「비 오면 태양광 줄어?」에 해마다의 변화를 답하던 것. 같은 때의 날끼리 비교하므로 계절과 늘어난 설비는 섞이지 않는다."""
+        from types import SimpleNamespace
+        import pandas as pd
+        from analyst.ask import mix, topic
+        days = pd.date_range("2025-01-01", "2025-12-31")
+        wet = pd.Series(days.day % 5 == 0, days)
+        level = pd.Series(range(1000, 1000 + len(days)), days) * wet.map({True: .4, False: 1.0})
+        weather = pd.DataFrame({"기온": 10.0, "일조": wet.map({True: 0.5, False: 8.9}), "비온곳": wet.map({True: 90, False: 0}), "곳": 97}, days)
+        data = SimpleNamespace(gen=pd.DataFrame({"태양광": level.repeat(24).to_numpy()}, pd.date_range("2025-01-01", periods=len(days) * 24, freq="h")), weather=weather, gen_full=True, live=None)
+        self.assertIn("비가 거의 오지 않은 날보다 태양광 발전이 평균 60% 적습니다.", topic.power("비 오면 태양광 줄어?", data, date(2026, 1, 5))["답"])
+        self.assertIn("눈만 따로 가른 자료가 없어", topic.power("눈 오면 태양광 줄어?", data, date(2026, 1, 5))["답"])
+        self.assertIn("흐린 날의 2.5배쯤", mix.solar_sky(data, "맑은")["답"])
+        self.assertNotIn("널리 온 날", str(topic.power("내일 비 오면 태양광 줄어?", data, date(2026, 1, 5))))
 
     def test_does_not_suggest_what_was_just_asked(self):
         from analyst.ask import easy

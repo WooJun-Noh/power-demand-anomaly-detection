@@ -44,8 +44,11 @@ class Model(unittest.TestCase):
     def test_new_snow_is_only_what_was_added(self):
         hours = pd.date_range("2026-01-01", periods=72, freq="h")
         depth = pd.DataFrame({"가": np.r_[np.full(24, np.nan), np.full(24, 5.0), np.full(24, 4.0)]}, index=hours)
-        self.assertEqual(snow_ahead.new_snow(depth, pd.DataFrame(True, hours, ["가"]))["가"].tolist(), [0, 5, 0])
-        self.assertTrue(snow_ahead.new_snow(depth, pd.DataFrame(False, hours, ["가"]))["가"].isna().all())
+        same = lambda v: pd.DataFrame(float(v), hours, ["가"])  # noqa: E731
+        self.assertEqual(snow_ahead.new_snow(depth, same(-1), same(1))["가"].tolist(), [0, 5, 0])
+        self.assertTrue(snow_ahead.new_snow(depth, same("nan"), same(1))["가"].isna().all())
+        self.assertEqual(snow_ahead.new_snow(depth, same(9), same(1))["가"].sum(), 0)  # 따뜻한 날과 비나 눈이 없던 날의 값은 기계가 튄 것이다
+        self.assertEqual(snow_ahead.new_snow(depth, same(-1), same(0))["가"].sum(), 0)
 
     def test_score(self):
         ids = pd.read_csv(spots_sky.NAMES, dtype=str)
@@ -54,7 +57,7 @@ class Model(unittest.TestCase):
             (root / "raw" / "kma_asos").mkdir(parents=True)
             (root / "forecast" / "snow").mkdir(parents=True)
             for d, deep in (("2026-12-25", ""), ("2026-12-26", "3.0")):
-                rows = [{"stnId": i, "items": [{"tm": f"{d} {h:02d}:00", "ta": "-2", "dsnw": deep} for h in range(24)]} for i in ids["stnId"]]
+                rows = [{"stnId": i, "items": [{"tm": f"{d} {h:02d}:00", "ta": "-2", "dsnw": deep, "rn": "0.5"} for h in range(24)]} for i in ids["stnId"]]
                 (root / "raw" / "kma_asos" / f"{d}.jsonl").write_text(json.dumps({"stations": rows}), encoding="utf-8")
             pd.DataFrame({"날짜": "2026-12-26", "지점": ids["stnNm"], "쌓임": 80}).to_csv(root / "forecast" / "snow" / "2026-12-26.csv", index=False)
             s = snow_ahead.score(root).iloc[0]
