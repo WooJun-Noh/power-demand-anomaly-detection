@@ -107,10 +107,16 @@ def predict(views, temps, days):
     return p.droplevel(0).swaplevel().sort_index().rename_axis(["날짜", "지점"]).rename("쌓임").round().to_frame()
 
 
-def new_snow(depth, seen):
-    """시간마다의 적설(cm)과 관측이 있었는지 → 날마다 새로 쌓인 깊이."""
-    s = depth.fillna(0).where(seen)
-    return (s.resample("D").max() - s.resample("D").last().shift(1).fillna(0)).clip(lower=0).where(seen.resample("D").sum() >= 20)
+def new_snow(depth, temp, rain):
+    """시간마다의 적설(cm) · 기온 · 강수 → 날마다 새로 쌓인 깊이.
+
+    자동 관측이라 눈이 올 수 없는 날에도 값이 튄다(2026-11-05 성산 2.9cm, 그날 최저 14.8°C). 그래서 최저기온이 3°C를 넘거나 전날부터 비나 눈이 전혀 없던 날은 0으로 본다."""
+    seen = temp.notna()
+    before, after = depth.ffill(limit=72), depth.bfill(limit=72)  # 깊이 쌓여 있다가 값이 비고 다시 나타나면 그사이에도 쌓여 있던 것이다
+    depth = depth.fillna(np.minimum(before, after).where((before >= 5) & (after >= 5)))
+    s, fell = depth.fillna(0).where(seen), rain.reindex_like(temp).fillna(0).resample("D").sum()
+    new = (s.resample("D").max() - s.resample("D").last().shift(1).fillna(0)).clip(lower=0)
+    return new.where((temp.resample("D").min() <= 3) & (fell + fell.shift(1).fillna(0) > 0), 0).where(seen.resample("D").sum() >= 20)
 
 
 def score(store):
@@ -119,12 +125,12 @@ def score(store):
     for path in sorted((store / "raw" / "kma_asos").glob("*.jsonl"))[-10:]:
         for line in path.read_text(encoding="utf-8").splitlines():
             for st in json.loads(line)["stations"]:
-                got |= {(r["tm"], names.get(str(st["stnId"]))): (r["ta"], r.get("dsnw")) for r in st.get("items", [])}
+                got |= {(r["tm"], names.get(str(st["stnId"]))): (r["ta"], r.get("dsnw"), r.get("rn")) for r in st.get("items", [])}
     if not got:
         return pd.DataFrame()
-    t = pd.DataFrame(list(got.values()), index=pd.MultiIndex.from_tuples(list(got)), columns=["ta", "dsnw"]).apply(pd.to_numeric, errors="coerce")
-    ta, depth = (t[c].unstack().rename(index=pd.Timestamp).sort_index().asfreq("h") for c in t)
-    real = new_snow(depth, ta.notna())
+    t = pd.DataFrame(list(got.values()), index=pd.MultiIndex.from_tuples(list(got)), columns=["ta", "dsnw", "rn"]).apply(pd.to_numeric, errors="coerce")
+    ta, depth, rain = (t[c].unstack().rename(index=pd.Timestamp).sort_index().asfreq("h") for c in t)
+    real = new_snow(depth, ta, rain)
     for f in sorted((store / "forecast" / "snow").glob("20*.csv")):
         p, made = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])["쌓임"], pd.Timestamp(f.stem)
         for d, q in p.groupby(level=0):
@@ -181,9 +187,9 @@ def past(folder, temps, real):
 
 def tune(folder, temps, real_folder):
     names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
-    depth, ta = (pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(real_folder).glob(f"asos_*_{k}.csv.gz"))]).rename(columns=names) for k in ("적설", "기온"))
+    depth, ta, rain = (pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(real_folder).glob(f"asos_*_{k}.csv.gz"))]).rename(columns=names) for k in ("적설", "기온", "강수"))
     use = depth.columns[depth.notna().any()]  # 적설을 재지 않는 지점은 뺀다
-    t = past(folder, pd.read_csv(temps, parse_dates=["날짜"]).set_index(INDEX), new_snow(depth[use], ta[use].notna()))
+    t = past(folder, pd.read_csv(temps, parse_dates=["날짜"]).set_index(INDEX), new_snow(depth[use], ta[use], rain[use]))
     parts = {n: {k: t[f"{n}|{k}"] for k in ("찬양", "밤", "저녁양")} for n in (*sky_mix.SOURCES, sky_mix.PLAIN)}
     place, year, y = t.index.get_level_values("지점"), t.index.get_level_values("날짜").year, (t["깊이"] >= DEEP).astype(float)
     p = []

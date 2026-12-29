@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import air, births, budget, college, company, facts, figures, gen_ahead, mix, oil, rooms, solar_ahead, sun, wind
+from . import air, births, budget, college, company, facts, figures, gen_ahead, mix, oil, old_air, rooms, solar_ahead, sun, wind
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
 from .money import _no
@@ -44,7 +44,7 @@ NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것
     (r"지방세|복지\s*(?:시설|수준)", "지방세를 얼마나 냈는지와 복지 시설이 몇 곳인지는 자료에 없습니다. 구와 시, 군의 예산과 재정자립도는 답할 수 있습니다.", ["부평구 복지 예산 얼마야?", "재정자립도가 가장 높은 시는?"]),
     (r"졸업\s*(?:후|생)|진학률|등록금|입결|수능\s*(?:점수|등급)|취업률|경쟁률", "등록금과 입학 점수, 진학률 자료는 없습니다. 대학마다의 취업률과 경쟁률, 신입생 충원율, 중도탈락률은 답할 수 있습니다.", ["취업률이 가장 높은 대학은?", "인하대 취업률은?"]),
     (r"(?:에서|부터)\s*\S+까지\s*(?:거리|(?:차로|버스로|기차로|지하철로|KTX로|걸어서)?\s*(?:얼마나\s*(?:걸|멀)|몇\s*(?:시간|분|km|키로|킬로)|가는\s*(?:길|법|데)))|(?:에서|부터)\s*\S+까지\s*거리", "길 찾기와 거리, 걸리는 시간은 자료에 없습니다. 가실 곳의 날씨는 답할 수 있습니다.", ["주말에 비 와?", "내일 부산 추워?"]),
-    (r"(?:첫\s*눈|(?<![가-힣])눈)(?:이|은)?\s*(?:(?:올해|이번\s*겨울에?|서울에?|마지막으로)\s*)*언제\s*(?:왔|내렸|온\s*(?:거|날))|언제\s*(?:첫\s*)?눈(?:이)?\s*(?:왔|내렸)", "눈만 따로 잰 자료는 없어 눈이 언제 왔는지는 알 수 없습니다. 비와 눈을 합쳐 언제 많이 왔는지와, 엿새 뒤까지 눈이 올지는 답할 수 있습니다.", ["이번 주에 눈 와?", "주말에 비 와?"]),
+    (r"(?:첫\s*눈|(?<![가-힣])눈)(?:이|은)?\s*(?:(?:올해|이번\s*겨울에?|서울에?|마지막으로)\s*)*언제\s*(?:왔|내렸|온\s*(?:거|날))|언제\s*(?:첫\s*)?눈(?:이)?\s*(?:왔|내렸)", "눈이 온 때를 찾지 못했습니다. 「작년 서울 첫눈 언제 왔어?」처럼 물어보시면 2024년부터 눈이 쌓인 날로 답합니다. 비와 눈을 합쳐 언제 많이 왔는지와, 엿새 뒤까지 눈이 올지는 답할 수 있습니다.", ["이번 주에 눈 와?", "주말에 비 와?"]),
     (r"코로나(?=[^?]*(?:전기|전력|수요|SMP|smp|도매))|(?:전기|전력|수요|SMP|smp|도매)[^?]*코로나", "코로나19가 처음 번진 2020년의 전기 자료는 없습니다. 사용량은 2021년부터, 도매가격은 2022년부터 있어 그 뒤로 어떻게 변했는지만 답할 수 있습니다.", ["해마다 전기 사용량 늘었어?", "2022년과 2025년 도매가격 비교"]),
     (r"^(?:(?!은퇴|노후|퇴직|신혼)[가-힣]{2,6}(?:에서|에|의)?\s+)?(?:(?:제일|가장)\s*)?(?:혼자\s*)?(?:살기|거주하기|이사\s*(?:가기|하기|갈\s*만))(?:에|가)?\s*(?:(?:제일|가장)\s*)?(?:좋은|괜찮은|편한|한)\s*(?:동네|곳|데|지역|도시|구|동)(?:은|는|이|가|를|을)?(?:\s*(?:어디\S*|추천\S*|알려\S*|좀|있\S*|[가-힣]{2,6}(?:에서|에)?))*\s*[?.!]*$",
      "살기 좋은 곳인지는 사람마다 기준이 달라 하나로 답하지 않습니다. 집값이나 월세, 병원과 학원 수, 나이대별 인구처럼 원하는 조건을 적어 주시면 맞는 동네를 찾아 드립니다.", ["인천에서 카페가 제일 많은 동은?", "젊은 사람이 가장 많은 동네는?", "부평구는 어떤 동네야?"]),
@@ -350,7 +350,7 @@ def reply(question, data, today, now, again):
     for pat, to, say in WORTH:
         if re.search(pat, bare) and (r := facts.reply(re.sub(pat, to, bare), data, today)):
             return r | {"답": say + r["답"]}
-    r = (sun.reply(bare, today, data.town) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or wind.reply(bare, data, today) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
+    r = (sun.reply(bare, today, data.town) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or idea(q, data.money or {}) or births.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None
