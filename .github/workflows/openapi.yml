@@ -7,12 +7,17 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, ubuntu-24.04, macos-latest, windows-latest, ubuntu-22.04, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 3
     env:
-      DART_KEY: ${{ secrets.DART_KEY }}
       LOFIN_KEY: ${{ secrets.LOFIN_KEY }}
-      KEPCO_KEY: ${{ secrets.KEPCO_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 -u facts/try_keys.py
+      - shell: bash
+        run: |
+          curl -s -m 8 https://ipinfo.io/json | grep -E '"(city|region|country|org)"' || true
+          for u in https://www.lofin365.go.kr/ http://www.lofin365.go.kr/ https://lofin365.go.kr/ https://lofin.mois.go.kr/; do
+            echo "== $u"; curl -sk -m 12 -o out.txt -w '%{http_code} ip %{remote_ip} connect %{time_connect} tls %{time_appconnect} total %{time_total}\n' "$u" || true; done
+          curl -sk -m 12 "https://www.lofin365.go.kr/lf/hub/JFIED?Key=$LOFIN_KEY&Type=json&pIndex=1&pSize=2&fyr=2025" | head -c 1500 || true
