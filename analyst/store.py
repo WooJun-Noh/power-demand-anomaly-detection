@@ -70,6 +70,33 @@ def load_demand(root):
     return hourly.dropna().combine_first(total).combine_first(hourly).sort_index()
 
 
+def load_margin(root):
+    """전력 여유: 마지막 5분 값 [시각, 공급능력, 수요]와, 날마다 예비율이 가장 낮았던 때 [시각, 예비율(%), 예비력, 공급능력, 수요](MW). 없으면 빈 dict.
+
+    예비율 = (공급능력 - 수요) ÷ 수요. 응답의 suppReserveRate와 같다(2026-12-30 확인). 가장 낮은 때는 아침 · 저녁에 오므로 그 시간이 빈 날은 뺀다."""
+    got = {}
+    folder = Path(root) / "raw"
+    recs = [json.loads(line) for p in sorted((folder / "kpx_now").glob("*.jsonl")) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for rec in recs + [json.loads(p.read_text(encoding="utf-8")) for p in sorted((folder / "kpx_today").glob("*.json"))]:
+        for page in rec.get("pages", []):
+            for it in _items(page):
+                t = pd.to_datetime(str(it.get("baseDatetime", "")), format="%Y%m%d%H%M%S", errors="coerce")
+                able, used = _num(it.get("suppAbility")), _num(it.get("currPwrTot"))
+                if not pd.isna(t) and used > 0 and able > used:
+                    got[t] = (able, used)
+    if not got:
+        return {}
+    d = pd.DataFrame(got, index=["공급", "수요"]).T.sort_index()
+    d["율"] = (d["공급"] - d["수요"]) / d["수요"] * 100
+    days, last = {}, d.index[-1]
+    for day, g in d.groupby(d.index.normalize()):
+        n = g.groupby(g.index.hour).size()
+        if all(n.get(h, 0) >= 3 for h in (8, 9, 17, 18) if day.normalize() < last.normalize() or h < last.hour) and (day < last.normalize() or last.hour >= 10):
+            t = g["율"].idxmin()
+            days[f"{day:%Y-%m-%d}"] = [f"{t:%Y-%m-%dT%H:%M}", round(float(g.at[t, "율"]), 1), round(float(g.at[t, "공급"] - g.at[t, "수요"])), round(float(g.at[t, "공급"])), round(float(g.at[t, "수요"]))]
+    return {"지금": [f"{last:%Y-%m-%dT%H:%M}", round(float(d["공급"].iloc[-1])), round(float(d["수요"].iloc[-1]))], "날": days} if days else {}
+
+
 WEATHER = ["일조", "기온", "최저", "최고", "강수", "비온곳", "눈쌓인곳", "곳"]
 
 

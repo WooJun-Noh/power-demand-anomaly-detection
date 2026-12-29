@@ -304,6 +304,8 @@ def people(town, level, rows, name, cols, q):
         text = f"{where} 인구는 " + more + " " + first.replace(f"{where}에는 ", "지금은 ") if re.search(CHANGE, q) and more.startswith("1년") and "살았습니다" not in first else first + " " + more
         man = town.total(rows, ["남자"])
         text += f" 나이로는 {AGES[top].replace('세', '세 ')}가 {ages[top]:,}명으로 가장 많습니다. 남자는 {man:,.0f}명, 여자는 {all_ - man:,.0f}명입니다.".replace("미만가", "미만이").replace("이상가", "이상이")
+    if name == "인구" and (m := re.search(r"(?<!\d)(\d+)\s*년\s*(?:전|사이|동안|새)", q)) and int(m[1]) > 1:  # 묻는 기간과 답한 기간이 다르면 먼저 밝힌다
+        text = f"{m[1]}년 전 인구는 자료에 없어 1년 전과 비교합니다. " + text
     text += " 주민등록을 한 사람만 세므로, 주소를 옮기지 않고 사는 사람과 외국인은 빠져 있습니다."
     lines = _table(["나이", "사람 수", "비율"], [(a.replace("세", "세 "), f"{v:,}", f"{v / all_ * 100:.1f}%") for a, v in zip(AGES, ages)])
     return text, lines, [_bar(f"{where} 나이별 인구", "명", [(a.replace("세", "세 "), v) for a, v in zip(AGES, ages)])]

@@ -1532,5 +1532,45 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(aside.answer("할머니 혼자 사시는데 제천 많이 춥나요", data, ask, plain, date(2026, 12, 30))["출처"], "기상청")
 
 
+    def test_two_weeks_ago_and_new_year(self):
+        from analyst.ask import aside, words
+        from types import SimpleNamespace
+        ago = lambda q: words.twice_ago(q, date(2026, 12, 30))  # noqa: E731
+        for q, want in (("지지난주 날씨", "12월 14일~12월 20일 날씨"), ("지지난 주말 추웠어?", "12월 19일~12월 20일 추웠어?"), ("저저번 달 전기", "10월 전기"), ("그그저께 비 왔어?", "12월 27일 비 왔어?"), ("엊그제 비", "엊그제 비"), ("지난주 날씨", "지난주 날씨")):
+            self.assertEqual(ago(q), want)
+        for q, want in (("퇴근할 때 추워?", "오늘 저녁에 추워?"), ("오늘 퇴근길 추워요?", "오늘 저녁에 추워요?"), ("새해에 울산 추워?", "새해 첫날 울산 추워?"), ("어제 퇴근길 추웠어?", "어제 퇴근길 추웠어?")):
+            self.assertEqual(words.typo(q), want)
+        data = SimpleNamespace(town=SimpleNamespace(at={"울산": [0]}))
+        got = aside.alone("새해에 해돋이 보러 가는데 울산 추워?", data, lambda q: {"됨": True, "답": q, "알림": ""})
+        self.assertEqual((" ".join(got["답"].split()), got["알림"]), ("새해에 울산 추워?", ""))
+
+    def test_fuels_against_each_other_are_not_two_years(self):
+        """「작년에 가스가 석탄보다 많았어?」가 작년과 올해를 견주던 것."""
+        from analyst.ask import words
+        self.assertEqual(words.which_fuel("작년에 가스가 석탄보다 많았어?"), "작년 가스랑 석탄 뭐가 더 많아?")
+        self.assertEqual(words.which_fuel("LNG가 석탄보다 몇 배 많아 작년"), "작년 석탄이랑 LNG 몇 배 뭐가 더 많아?")
+        for q in ("원전 비중 작년보다 늘었어?", "가스가 석탄보다 많아?", "올해 석탄 작년보다 많이 썼어?"):
+            self.assertEqual(words.which_fuel(q), q)
+
+    def test_how_many_times(self):
+        from analyst.ask import aside
+        r = lambda text: lambda q: {"됨": True, "답": text, "한줄": text, "본문": [], "알림": ""}  # noqa: E731
+        for text, want in (("원자력은 30.0%(20,000MW), 태양광은 3.0%(2,000MW)입니다.", "원자력이 태양광의 10배쯤입니다."), ("전기차는 인천에 36,571대, 부산에 34,849대 등록되어 있습니다.", "인천이 부산의 1.05배로 거의 같습니다."),
+                           ("서울은 10억 5,000만 원, 인천은 3억 5,000만 원입니다.", "서울이 인천의 3.0배쯤입니다.")):
+            self.assertTrue(aside.times("둘이 몇 배 차이야?", r(text))["답"].startswith(want), aside.times("둘이 몇 배 차이야?", r(text))["답"])
+        self.assertIsNone(aside.times("서울이 더 비싸?", r("")))
+
+    def test_unfinished_month_is_matched(self):
+        """「이번 달 전기 작년 12월보다」가 다 지나지 않은 달을 꽉 찬 달과 견주던 것."""
+        from analyst.ask.analyses import pair
+        idx = pd.date_range("2025-11-01", "2026-12-20 23:00", freq="h")
+        s1, s2, _ = pair(pd.Series(1.0, idx), date(2026, 12, 1), date(2026, 12, 20), date(2025, 12, 1), date(2025, 12, 31))
+        self.assertEqual(len(s1), len(s2))
+
+    def test_asked_span_comes_first(self):
+        from analyst.ask import money
+        self.assertEqual(money.span_first("대구 아파트값은 1년 사이 1.0% 올랐습니다. 5년 전보다는 30.6% 내렸습니다.", "5년(%)", -30.6), "대구 아파트값은 5년 전보다 30.6% 내렸습니다. 1년 사이에는 1.0% 올랐습니다.")
+
+
 if __name__ == "__main__":
     unittest.main()

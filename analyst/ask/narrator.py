@@ -226,7 +226,7 @@ def versus(question, span, f):
     (a, p, v), (b, q, w) = sorted(said, key=lambda r: -r[2])
     ga = lambda n: n + ("이" if (ord(n[-1]) - 0xAC00) % 28 else "가")  # noqa: E731
     un = lambda n: n + ("은" if (ord(n[-1]) - 0xAC00) % 28 else "는")  # noqa: E731
-    return f"{span} 발전량은 {ga(a)} {b}보다 많습니다. {un(a)} {p:.1f}%({v:,}MW), {un(b)} {q:.1f}%({w:,}MW)입니다."
+    return f"{span} 발전량은 {ga(a)} {b}보다 많습니다. {un(a)} {p:.1f}%({v:,}MW), {un(b)} {q:.1f}%({w:,}MW)입니다." + (" 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다." if "태양광" in (a, b) else "")
 
 
 def grouped(question, st, f, span):

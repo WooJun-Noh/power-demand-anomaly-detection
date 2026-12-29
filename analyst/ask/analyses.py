@@ -186,6 +186,10 @@ def anomalies(data, a, b, **_):
     return f, lines
 
 
+def _month_end(d):
+    return pd.Timestamp(d).is_month_end
+
+
 def pair(x, a, b, a2, b2):
     """견줄 두 기간의 값과, 일부만 견주었으면 그 사실을 적은 말. x는 시각 → 값.
 
@@ -201,7 +205,7 @@ def pair(x, a, b, a2, b2):
         return (s1[s1.index.hour.isin(both)], s2[s2.index.hour.isin(both)], f"두 날 모두 자료가 있는 {min(both)}~{max(both)}시만")
     size = [((pd.Timestamp(q) - pd.Timestamp(p)).days + 1) * x.index.hour.nunique() for p, q in ((a, b), (a2, b2))]
     gap = (pd.Timestamp(a) - pd.Timestamp(a2)).days
-    if len(s1) >= .97 * size[0] and len(s2) >= .97 * size[1] and abs(size[0] - size[1]) <= 3 * 24:
+    if len(s1) >= .97 * size[0] and len(s2) >= .97 * size[1] and abs(size[0] - size[1]) <= 3 * 24 and not (abs(gap) >= 300 and size[0] != size[1] and not (_month_end(b) and _month_end(b2))):  # 30일까지인 12월을 31일까지인 지난해 12월과 그대로 견주지 않는다
         return s1, s2, ""
     if gap == 7 and size[0] == size[1] or abs(gap) >= 300 and min(abs(gap) % 365.25, 365.25 - abs(gap) % 365.25) <= 7:
         moved = s2.copy()

@@ -18,6 +18,7 @@ from .easy import finish
 from .ever import reply as ever_reply
 from .fuel import attach, reply as fuel_reply
 from .fuel_hours import reply as fuel_hours_reply
+from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
 from .live import Files, Missing, reply as live_reply
@@ -183,7 +184,7 @@ ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 �
 def reply(question, data, today, now=None):
     """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
-    question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.typo(ALIAS.get(question.rstrip("?!. "), question)))), today), today)
+    question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today)))))), today), today)
     now = now or now_kst()
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
     return _old_names(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today))
@@ -207,7 +208,7 @@ def _reply(question, data, today, now):
     r = live_reply(question, data.live, now)
     if not r:
         attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
-    r = r or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
+    r = r or margin_reply(question, data, today, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)
