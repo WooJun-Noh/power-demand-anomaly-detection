@@ -86,8 +86,8 @@ class TopicTest(unittest.TestCase):
         self.assertNotIn("관측 지점이 없어", self.ask("내일 서울 비 와?")["답"])
 
     def test_missing_data_is_named(self):
-        self.check(False, ("우리 구 복지 예산 적절해?", "예산 자료는 없습니다"), ("대학 등록금 비교해 줘", "등록금과 입학 점수"),
-                   ("배당 많이 주는 회사", "배당과 실적 자료는 아직 없습니다"),
+        self.check(False, ("우리 구 복지 예산 적절해?", "어느 곳의 예산인지"), ("대학 등록금 비교해 줘", "등록금과 입학 점수"),
+                   ("배당 많이 주는 회사", "자료를 받지 못했습니다"),
                    ("지금 송도에 사람 많이 몰려?", "실시간 인구는 서울시가"), ("지금 부평역 사람 많아?", "실시간 인구는 서울시가"))
 
     def test_offered_questions_are_answered(self):

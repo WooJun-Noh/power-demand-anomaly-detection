@@ -876,8 +876,6 @@ def josa(name, a, b):
 
 
 def stock(q, d, power=None):
-    if re.search(r"배당|\bPER\b|\bPBR\b|실적|영업\s*이익|매출|[적흑]자(?!동)|순이익", q):
-        return _no("회사마다의 배당과 실적 자료는 아직 없습니다. 주가가 얼마나 오르내렸는지는 답할 수 있습니다.") | {"예시": STOCK_ASKS}
     names, all_ = named(q, d["종목"]), d["종목"]
     fell = bool(re.search(r"떨어|내린|내렸|하락|빠졌|빠진", q)) and not re.search(r"오른|올랐|상승", q)
     n, word = next(((i, w) for pat, i, w in ((r"3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "1달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "3달")) if re.search(pat, q)), (5, "1년"))
