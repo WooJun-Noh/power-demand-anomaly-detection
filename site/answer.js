@@ -224,7 +224,9 @@ function niceStep(raw) {
 }
 
 function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움직이지 않는다
-  const g = box.spec, S = g["값"], n = g.x.length, bar = g["꼴"] === "막대", dots = g["꼴"] === "점";
+  const g = box.spec;
+  if (g.x.length > 1 && g.x.every(x => /^\d{4}-01-01$/.test(x))) g.x = g.x.map(x => `${x.slice(0, 4)}년`);  // 해마다의 값에 「17.01」이라 적지 않는다
+  const S = g["값"], n = g.x.length, bar = g["꼴"] === "막대", dots = g["꼴"] === "점";
   const man = v => v ? `${+(v / 1e4).toFixed(2)}만` : "0";  // 세로축의 큰 수는 「7.5만」처럼
   const num = v => v == null ? "없음" : v.toLocaleString("ko-KR") + g["단위"];
   const dashed = i => i === 2 || S[i]["점선"];  // 예측은 점선, 실제는 실선

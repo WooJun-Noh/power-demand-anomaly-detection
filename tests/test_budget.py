@@ -59,6 +59,11 @@ class BudgetTest(unittest.TestCase):
 
         self.check(False, ("공무원인데 우리 구의 복지 예산이 다른 지역에 비해 적절한 수준인지 비교하고 싶어.", "어느 곳의 예산인지"))
 
+    def test_chart_unit(self):
+        """1조가 넘으면 조 원으로 그린다."""
+        g = self.ask("부평구 예산 얼마야?")["그래프"][0]
+        self.assertEqual((g["단위"], g["값"][0]["y"][-1]), ("조 원", 1.26))
+
     def test_says_which_budget(self):
         self.assertIn("본예산", self.ask("부평구 예산 얼마야?")["답"])
 

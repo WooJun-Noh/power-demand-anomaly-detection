@@ -262,6 +262,9 @@ def spend(s, k, y):
 
 
 def year_line(title, unit, s, names, get):
+    if unit == "억 원" and max(get(k, i) for k in names for i in range(len(s.years))) >= 1e4:
+        unit, small = "조 원", get
+        get = lambda k, i: round(small(k, i) / 1e4, 2)  # noqa: E731
     return {"꼴": "선", "제목": title, "단위": unit, "x": [f"{y}-01-01" for y in s.years], "값": [{"이름": show(k), "y": [get(k, i) for i in range(len(s.years))]} for k in names]}
 
 
