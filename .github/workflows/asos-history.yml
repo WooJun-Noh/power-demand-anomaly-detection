@@ -1,4 +1,4 @@
-# 지난 해의 지점별 시간 기온 · 강수 · 바람 · 습도 · 쌓인 눈을 한 번 받아 data 브랜치 history/에 둔다(part4_forecast/asos_history.py).
+# 지난 해의 지점별 시간 기온 · 강수 · 바람 · 습도 · 쌓인 눈 · 햇빛 · 시정 · 구름을 한 번 받아 data 브랜치 history/에 둔다(part4_forecast/asos_history.py).
 # 이미 받은 달은 건너뛰므로, 포털에 닿지 않는 실행기를 만나 실패하면 다시 돌리면 된다.
 
 name: asos-history

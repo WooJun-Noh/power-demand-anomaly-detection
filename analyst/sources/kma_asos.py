@@ -15,9 +15,9 @@ NAME = "kma_asos"
 SCHEDULE = "daily"  # collect.py가 이 값으로 hourly/daily에 넣는다
 URL = "https://apis.data.go.kr/1360000/AsosHourlyInfoService/getWthrDataList"
 STATIONS_FILE = Path(__file__).with_name("asos_stations.csv")
-# 저장하는 칸: 시각 · 기온 · 강수 · 풍속 · 습도 · 일조 · 일사 · 적설. 응답 전체(지점당 60여 칸)는 하루 1.3MB가 넘어
+# 저장하는 칸: 시각 · 기온 · 강수 · 풍속 · 습도 · 일조 · 일사 · 적설 · 시정(10m) · 전운량(0~10). 응답 전체(지점당 60여 칸)는 하루 1.3MB가 넘어
 # data 브랜치가 1년에 0.5GB 가까이 커지므로 분석에 쓸 만한 칸만 남긴다.
-KEEP = ("tm", "ta", "rn", "ws", "hm", "ss", "icsr", "dsnw")
+KEEP = ("tm", "ta", "rn", "ws", "hm", "ss", "icsr", "dsnw", "vs", "dc10Tca")
 MAX_STREAK = 5  # 이만큼 잇달아 실패하면 멈춤
 PAUSE = 0.5  # 지점 사이 쉬는 초 — 서버가 연결을 끊지 않게
 
