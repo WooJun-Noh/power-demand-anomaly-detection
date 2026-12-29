@@ -295,6 +295,11 @@ def uneven(q, nation):
 def _pair(ps, q, r):
     """두 곳을 견준다. 값을 물었으면 1㎡ 가격, 아니면 1년 변화로."""
     name = lambda k, p: p["구"] if k == "구" else f"{p['구']} {p['동']}"  # noqa: E731
+    split = [(k, p) for k, p in ps if p.get("안") and p.get("㎡당(만원)") is None]
+    if split and r and all(len(gs := [g for g in r["구"] if g["구"] in p["안"]]) == len(p["안"]) and all(g.get("㎡당(만원)") for g in gs) for _, p in split) and len(ps) + sum(len(p["안"]) - 1 for _, p in split) <= 5:  # 「일산」처럼 두 구를 묶어 부르는 곳은 구마다 나란히 비교한다
+        a = _pair([x for k, p in ps for x in ([("구", g) for g in r["구"] if g["구"] in p["안"]] if (k, p) in split else [(k, p)])], q, r)
+        both = split[0][1]
+        return a | {"답": f"{_un(both['구'])} 한데 합친 값이 없어 {', '.join(g.split()[-1] for g in both['안'])}로 나누어 답합니다. " + a["답"]} if a["됨"] else a
     rows = [(name(k, p), p["1년(%)"], p["㎡당(만원)"], p["전세가율(%)"], p.get("전세 1년(%)")) for k, p in ps]
     lease = re.search(r"전세(?!가율)", q) and all(x[4] is not None for x in rows)
     dear = re.search(r"비싸|비싼|싸|싼|얼마|가격|높|낮", q) and not lease
@@ -306,7 +311,7 @@ def _pair(ps, q, r):
                     [_bar("84㎡ 안팎 전세금 중간값", "만 원", [(n.split()[-1], v) for n, v in ls])], "집")
     col = 4 if lease else 2 if dear else 1
     if whole := [p for _, p in ps if p.get("안") and p.get("㎡당(만원)") is None]:
-        return _no(f"{', '.join(p['구'] for p in whole)}는 구별 값만 있고 전체를 합친 값은 아직 계산해 두지 않아 비교하지 못합니다.") | {"예시": [f"{whole[0]['구'].removesuffix('시')} 집값", f"{whole[0]['안'][0]} 집값"]}
+        return _no(f"{_un(', '.join(p['구'] for p in whole))} 구별 값만 있고 전체를 합친 값은 아직 계산해 두지 않아 비교하지 못합니다.") | {"예시": [f"{whole[0]['구'].removesuffix('시')} 집값", f"{whole[0]['안'][0]} 집값"]}
     if any(x[col] is None for x in rows):
         return _no("거래가 모자란 곳이 있어 비교하지 못했습니다.")
     cheap = dear and re.search(CHEAP, q) and not re.search(DEAR, q)

@@ -192,7 +192,7 @@ def reply(q, data, today, wide=False):
     which = "오피스텔" in q and re.search(r"빌라|다세대|연립", q) and side and not re.search(r"동네|곳|지역|데|제일|가장|젤", q)  # 「오피스텔이랑 빌라 어디가 싸」는 곳이 아니라 종류를 고르는 말이다
     if (re.search(RANK, q) or top or not side) and not which:
         dear = bool(re.search(r"비싼|비싸|높", q))
-        by_gu = not side or not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한])\s*(?:구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q)
+        by_gu = not side or not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한는인])\s*(?:구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q)
         if by_gu:
             rows = [(f"{s} {g}" if not side else g, v[f"{one} {size}"]) for s, x in sheet["시도"].items() if not side or s == side for g, v in x["구"].items() if f"{one} {size}" in v]
         else:
@@ -207,7 +207,7 @@ def reply(q, data, today, wide=False):
         unit = "시군구" if by_gu else "동"
         if top:
             hit = [r for r in rows if (r[1][n] <= top if side_ == "이하" else r[1][n] < top if side_ == "미만" else r[1][n] > top if side_ == "초과" else r[1][n] >= top)] if not band else [r for r in rows if top <= r[1][n] <= top + (99 if top % 100 == 0 else 9)]
-            text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대인' if band else '을 넘는' if side_ == '초과' else f' {side_}인'} {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{'비싼' if dear else '싼'} 곳부터 {', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 {'비싼' if side_ in ('이상', '초과') else '싼'} 곳은 {show((max if side_ in ('이상', '초과') else min)(rows, key=lambda r: r[1][n]))}입니다. ")
+            text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대인' if band else '을 넘는' if side_ == '초과' else f' {side_}인'} {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{('비싼' if dear else '싼') + ' 곳부터 ' if len(hit) > 1 else ''}{', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 {'비싼' if side_ in ('이상', '초과') else '싼'} 곳은 {show((max if side_ in ('이상', '초과') else min)(rows, key=lambda r: r[1][n]))}입니다. ")
             rows = hit or rows
         else:
             text = f"{name}에서 {what} {eun(pay)[:-1]}{'이' if eun(pay)[-1] == '은' else '가'} 가장 {'비싼' if dear else '싼'} {eun(unit)} {show(rows[0])}입니다. 그다음은 {', '.join(map(show, rows[1:4]))}입니다. 계약이 10건 이상인 {len(rows)}곳을 비교했습니다. "

@@ -868,7 +868,7 @@ class NationAskedTest(unittest.TestCase):
         self.assertTrue(self.say("서울 84제곱 얼마야")["됨"])
         self.assertTrue(self.say("수원에서 제일 비싼 동네")["답"].startswith("수원시에서 아파트 1㎡ 값이 가장 비싼 동은 수원 영통구 이의동"))
         self.assertTrue(self.say("수원 장안구 집값")["답"].startswith("수원 장안구 아파트값은"))
-        self.assertFalse(self.say("수원이랑 시흥 집값 비교")["됨"])
+        self.assertTrue(self.say("수원이랑 시흥 집값 비교")["답"].startswith("수원시는 한데 합친 값이 없어 영통구, 장안구로 나누어 답합니다. "), self.say("수원이랑 시흥 집값 비교")["답"])
 
     def test_city_with_its_own_value(self):
         n = two_sidos()
@@ -1473,6 +1473,17 @@ class HourAndHabitTest(unittest.TestCase):
     def test_which_fuel_is_more_and_least_hour(self):
         self.assertRegex(self.answer("작년 밤에 석탄이랑 가스 중에 뭐가 더 많아")["한줄"], r"^밤에는 \S+ \S+보다 많습니다|거의 같습니다")
         self.assertNotIn("공휴일", self.answer("작년 주말에 석탄이랑 원전 중에 뭐가 많아")["답"])
+
+    def test_two_districts_under_one_name_are_compared_side_by_side(self):
+        from analyst.ask import money
+        gu = lambda n, v: {"구": n, "1년(%)": 1.0, "㎡당(만원)": v, "전세가율(%)": 60.0, "전세 1년(%)": 2.0}  # noqa: E731
+        east, west, other = gu("고양 일산동구", 589), gu("고양 일산서구", 504), gu("성남 분당구", 2196)
+        whole = {"구": "일산", "안": ["고양 일산동구", "고양 일산서구"], "1년(%)": None, "㎡당(만원)": None, "전세가율(%)": None}
+        a = money._pair([("구", whole), ("구", other)], "일산이랑 분당 집값 어디가 비싸", {"지역": "경기", "구": [east, west, other], "동": []})
+        self.assertTrue(a["됨"])
+        self.assertTrue(a["답"].startswith("일산은 한데 합친 값이 없어 일산동구, 일산서구로 나누어 답합니다. "), a["답"])
+        self.assertIn("성남 분당구가 2,196만 원으로 가장 비쌉니다", a["답"])
+        self.assertFalse(money._pair([("구", whole), ("구", other)], "일산이랑 분당 집값 어디가 비싸", None)["됨"])
 
     def test_which_day_and_long_ago(self):
         self.assertEqual(words.typo("올해 제일 추웠던 날 며칠이야"), "올해 제일 추웠던 날 언제야")
