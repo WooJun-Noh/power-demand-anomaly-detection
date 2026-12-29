@@ -1,0 +1,69 @@
+"""첫 화면 탭의 카드 값(analyst/cards.py): 자료가 없거나 깨져도 나머지는 나오고, 화면에 적는 말과 값이 어긋나지 않는지 본다."""
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from analyst import cards
+
+
+class CardsTest(unittest.TestCase):
+    def test_nothing_yet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = cards.build(Path(tmp), datetime(2027, 1, 5, 10))
+        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해"})  # 해 뜨는 때는 계산이라 늘 있다
+        self.assertFalse(any(got["생활"].values()))
+        json.dumps(got, allow_nan=False)
+
+    def test_one_broken_file_leaves_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ask").mkdir()
+            (Path(tmp) / "ask" / "open.json").write_text(json.dumps({"환율": {"날": {"2027-01-04": {}}}, "인구동향": people()}), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                got = cards.build(Path(tmp), datetime(2027, 1, 5, 10))
+        self.assertIsNone(got["생활"]["환율"])
+        self.assertIn("::warning::첫 화면 카드를 만들지 못함: 환율", said.getvalue())
+        self.assertEqual(got["생활"]["출생"]["전국"], [330, 10.0])
+
+    def test_births_compare_the_same_months(self):
+        got = cards.born(people())
+        self.assertEqual([got["해"], got["달"], got["출산율"]], [2026, 3, [2025, .8]])  # 지난해 4월 뒤는 넣지 않는다
+        self.assertEqual(got["시도"], [["서울", 330, 10.0]])
+
+    def test_fuel_takes_whole_days_only(self):
+        hours = pd.date_range("2026-12-01", "2026-12-28 09:00", freq="h")
+        g = pd.DataFrame(0.0, index=hours, columns=["원자력", "유연탄", "국내탄", "가스", "태양광", "신재생", "수력", "유류", "양수"])
+        g["원자력"], g["유연탄"] = 60.0, 40.0
+        got = cards.fuel(g)
+        self.assertEqual(got["날"], "2026-12-27")
+        self.assertEqual(got["비중"][:2], [["원자력", 60.0, 60.0], ["석탄", 40.0, 40.0]])
+        self.assertNotIn("양수", dict((r[0], r[1]) for r in got["비중"]))
+
+    def test_highway_stations_are_told_by_name(self):
+        for name in ("대보건설㈜이천(하남)주유소/충전소", "대보건설(주) 성남(구리방향)주유소", "대보유통㈜ 청통(대구)주유소/충전소"):
+            self.assertTrue(cards.HIGHWAY.search(name), name)
+        for name in ("(주)우양네트웍스 하마정주유소", "㈜신우 홍성지점", "신우(주)주유소", "(유)미래이앤에스", "대보3주유소"):
+            self.assertFalse(cards.HIGHWAY.search(name), name)
+
+    def test_colleges_wait_until_almost_all_are_in(self):
+        self.assertIsNone(cards.jobs({"해": 2025, "학교": {str(n): {} for n in range(10)}, "값": {"취업률": {str(n): {} for n in range(8)}}}))
+
+    def test_sunrise_is_the_same_as_the_answer(self):
+        got = cards.sunrise(date(2026, 12, 29))
+        self.assertEqual(list(got), ["2026-12-29", "2026-12-30", "2026-12-31"])
+        self.assertEqual(got["2026-12-30"][0][:3], ["서울", "오전 7시 46분", "오후 5시 22분"])
+
+
+def people():
+    months = {f"2025{m:02d}": 100 for m in range(1, 13)} | {f"2026{m:02d}": 110 for m in range(1, 4)}
+    return {"달": {"출생아": {"전국": months, "서울": months}}, "해": {"합계출산율": {"전국": {"2024": .75, "2025": .8}}}}
+
+
+if __name__ == "__main__":
+    unittest.main()
