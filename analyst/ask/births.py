@@ -1,7 +1,8 @@
 """출산율 · 출생 · 혼인 · 이혼 · 사망 · 초혼 나이 · 기대수명을 묻는 질문에 답한다.
 
 숫자는 facts/openapi.py가 낸 ask/open.json의 「인구동향」에서만 가져온다. 해마다의 값과 달마다의 값(최근 세 해)이 있고, 지역은 시도까지다.
-맞는 질문이 아니면 None을 돌려준다. 앞날의 값과, 왜 늘거나 줄었는지는 말하지 않는다.
+맞는 질문이 아니면 None을 돌려준다. 왜 늘거나 줄었는지는 말하지 않는다.
+앞날은 태어날 아기 수만, 열두 달까지만 답한다. 그 값은 part6_ahead/births.py가 낸 ask/births_ahead.json의 것이고, 물을 때 받는다.
 """
 
 import re
@@ -10,6 +11,7 @@ from .money import _bar, _no, _table
 from .town import eun
 
 SHEET = "ask/open.json"
+AHEAD = "ask/births_ahead.json"
 WAIT = "자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
 CREDIT = "국가데이터처 인구동향조사 · 생명표(KOSIS)"
 ASKS = ["출산율이 어떻게 변했어?", "출산율이 가장 높은 시도는?", "올해 혼인 건수 작년보다 늘었어?"]
@@ -223,6 +225,58 @@ def versus(d, kind, names, year):
     return out(text, f"{', '.join(n for n, _ in rows)}의 {what} 비교", _table(["시도", what], [(n, show(kind, x)) for n, x in rows]), [line(f"해마다 {what}", kind, [(n, v[n]) for n, _ in rows])])
 
 
+def coming(q, data, kind):
+    """앞으로 열두 달 동안 태어날 아기 수. 다른 것의 앞날을 물었거나 자료가 없으면 None."""
+    if kind not in ("출생아", "합계출산율", "자연") or re.search(r"사망|죽", q):
+        return None
+    s = data.live.get(AHEAD)
+    if not s:
+        return None
+    names, small = sides(q, data.town)
+    near = lambda n: n if n in s["곳"] else "전국"  # noqa: E731
+    front = "출산율은 따로 예상하지 않아 태어날 아기 수로 답합니다. " if kind == "합계출산율" else ""
+    if re.search(r"내후년|20[3-9]\d|(?:[2-9]|\d\d)\s*년\s*(?:뒤|후|안|동안)|미래|절벽", q):
+        front = front.replace("답합니다. ", "답하고, ") + "한 해보다 먼 앞날은 예상하지 않아 앞으로 열두 달로 답합니다. "
+    lost = [n for n in names if n not in s["곳"]]
+    if len(names) > 1 and lost and len(lost) < len(names):
+        front += f"{eun('·'.join(lost))} 이어진 자료가 짧아 예상하지 못해 빼고 답합니다. "
+        names, small = [n for n in names if n not in lost], None
+    if len(names) == 1 and near(names[0]) != names[0]:
+        front += f"{eun(names[0])} 이어진 자료가 짧아 따로 예상하지 못해 전국으로 답합니다. "
+    elif len(names) == 1 and small and small != names[0]:
+        front += f"{eun(small)} 따로 나눈 값이 없어 {names[0]} 전체로 답합니다. "
+    if len(names) == 1 and near(names[0]) == names[0]:
+        side = names[0]
+    else:
+        side = "전국"
+    v, wide = s["곳"][side], s["폭"]["전국" if side == "전국" else "시도"]
+    a, b = (month(m.replace("-", "")) for m in (s["기준"], s["끝"]))
+    y, n = map(int, s["기준"].split("-"))
+    first = f"{y + n // 12}년 {n % 12 + 1}월"
+    g = v["예상(%)"]
+    how = lambda g: "지난 열두 달과 거의 같을" if abs(g) < .5 else f"지난 열두 달보다 {abs(g):.1f}% {'많을' if g > 0 else '적을'}"  # noqa: E731
+    where = "" if side == "전국" else f"{side}에서 "
+    text = f"{first}부터 {b}까지 열두 달 동안 {where}태어날 아기는 {round(v['앞으로 열두 달'], -2):,}명쯤으로, {how(g)} 것으로 예상합니다. "
+    many = [n for n in names if n in s["곳"]] if len(names) > 1 else []
+    if len(many) > 1:
+        text = f"{first}부터 {b}까지 열두 달 동안 태어날 아기는 " + ", ".join(f"{n} {round(s['곳'][n]['앞으로 열두 달'], -2):,}명쯤" for n in many) + "으로 예상합니다. " + " ".join(f"{eun(n)} {how(s['곳'][n]['예상(%)'])} 것으로 봅니다." for n in many) + " "
+        wide = s["폭"]["시도"]
+        g = min((s["곳"][n]["예상(%)"] for n in many), key=abs)
+    else:
+        text += f"{a}까지 열두 달 동안에는 {v['지난 열두 달']:,}명이 태어났고, 그 전 열두 달보다 {move(100 + v['지난 변화(%)'], 100)}. ".replace("보다 거의 같습니다", "과 거의 같습니다")
+    text += "혼인이 늘거나 준 뒤에 태어나는 아기도 따라 변하는 것을 배워 낸 예상입니다. "
+    text += f"지난 {round(s['잰 달'] / 12)}년에 같은 방법을 써 보니, 열에 아홉은 실제와의 차이가 {wide}%p 안이었습니다. " + ("그래서 늘지 줄지도 틀릴 수 있습니다. " if abs(g) < wide else "")
+    last = s["지난 예측"][-1]
+    if side == "전국" and not many and abs(last[1] - last[2]) > wide:
+        text += f"한 해 전에 이 방법을 썼다면 {month(s['기준'].replace('-', ''))}까지의 열두 달은 {abs(last[1]):.1f}% {'늘어날' if last[1] > 0 else '줄어들'} 것으로 예상했겠지만 실제로는 {abs(last[2]):.1f}% {'늘었' if last[2] > 0 else '줄었'}습니다. "
+    rows = [[k, f"{round(x['앞으로 열두 달'], -2):,}명", f"{x['예상(%)']:+.1f}%", f"{x['지난 변화(%)']:+.1f}%"] for k, x in s["곳"].items()]
+    lines = _table(["곳", "앞으로 열두 달(예상)", "변화 예상", "지난 열두 달의 변화"], rows)
+    if side == "전국":
+        lines += ["", "같은 방법으로 지난 때를 예상했다면", *_table(["열두 달의 끝", "예상", "실제"], [[month(f"{int(m[:4]) + 1}{m[5:]}"), f"{p:+.1f}%", f"{r:+.1f}%"] for m, p, r in s["지난 예측"][::-1]])]
+    bars = [_bar("앞으로 열두 달 동안 태어날 아기(예상)", "명", [(n, round(s["곳"][n]["앞으로 열두 달"], -2)) for n in many])] if many else [_bar(f"{where}태어난 아기와 태어날 아기", "명", [("지난 열두 달", v["지난 열두 달"]), ("앞으로 열두 달(예상)", round(v["앞으로 열두 달"], -2))])]
+    return out(front + text, f"{where}앞으로 열두 달 동안 태어날 아기 수", lines, bars) | {"메모": [f"출처: 직접 만든 모델, {s['출처']}"]}
+
+
 def reply(q, data, today):
     if data.live is None or not re.search(PAT, q) or re.search(r"신혼|집값|아파트|전세|월세|전기|전력|수요|SMP|smp|주가|교통\s*사고|산업\s*재해|화재|범죄|살인|축의금|결혼식|예식|웨딩|지원금|장려금|혜택|수당|방법|절차|서류|카페|가게|병원|산부인과", q):
         return None
@@ -230,8 +284,8 @@ def reply(q, data, today):
     if not d:
         return _no(WAIT)
     kind = next(k for pat, k in KINDS if re.search(pat, q))
-    if re.search(r"내년|앞으로|예상|예측|전망|[오내늘줄]\S*까(?:요)?\?*$|될까|미래|20[3-9]\d", q):
-        return _no("앞으로의 값은 답하지 못합니다. 지금까지 어떻게 변했는지는 답할 수 있습니다.") | {"예시": ASKS}
+    if re.search(rf"내년|내후년|앞으로|예상|예측|전망|[오내늘줄]\S*까(?:요)?\?*$|될까|태어날|미래|20[3-9]\d|{today.year + 1}|\d\s*년\s*(?:뒤|후)", q):
+        return coming(q, data, kind) or _no("앞으로의 값은 태어날 아기 수만 한 해 앞까지 예상합니다. 지금까지 어떻게 변했는지는 답할 수 있습니다.") | {"예시": ["내년에 아기가 더 많이 태어날까?", *ASKS[:2]]}
     if re.search(r"미국|일본|중국|세계|OECD|외국|해외|북한|유럽", q):
         return _no("우리나라 자료만 있습니다.") | {"예시": ASKS}
     names, small = sides(q, data.town)

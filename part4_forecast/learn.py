@@ -152,8 +152,9 @@ def turn(folder: Path, actual: pd.Series, least: int, day, first: str) -> str:
 
 # ---------- 화면이 읽는 요약 ----------
 
-BLOCKS = {"수요": ("MW", 0), "가격": ("원/kWh", 2), "기온": ("°C", 2), "집값": ("%p", 2)}
-MONTHLY = {"집값"}  # 한 줄이 하루가 아니라 한 달인 분야(part6_ahead)
+BLOCKS = {"수요": ("MW", 0), "가격": ("원/kWh", 2), "기온": ("°C", 2), "집값": ("%p", 2), "출생": ("%p", 2)}
+FIXED = {"출생"}  # 이어진 달의 정답이 크게 겹쳐, 점수만 쌓고 방법은 저절로 바꾸지 않는 분야(part6_ahead/births.py)
+MONTHLY = {"집값", "출생"}  # 한 줄이 하루가 아니라 한 달인 분야(part6_ahead)
 
 
 def summary(root, today) -> dict:
@@ -174,7 +175,7 @@ def summary(root, today) -> dict:
                 rows.append({"방법": way, "날": c["날"], "지금 오차": None if c["지금 오차"] is None else round(c["지금 오차"], nd),
                              "오차": None if c["오차"] is None else round(c["오차"], nd),
                              "줄어든(%)": None if c["줄어든 비율"] is None else round(c["줄어든 비율"] * 100, 1), "까닭": why_not(c)})
-        out[what] = {"단위": unit, "세는 말": "달" if what in MONTHLY else "일", "지금": now, "부터": state["부터"], "필요한 날": MIN_DAYS, "잰 날": len(s), "되짚은 날": int((s.index <= pd.Timestamp(state["되짚음"])).sum()) if state.get("되짚음") else 0,
+        out[what] = {"단위": unit, "세는 말": "달" if what in MONTHLY else "일", "안 바꿈": what in FIXED, "지금": now, "부터": state["부터"], "필요한 날": MIN_DAYS, "잰 날": len(s), "되짚은 날": int((s.index <= pd.Timestamp(state["되짚음"])).sum()) if state.get("되짚음") else 0,
                      "첫날": f"{s.index[0]:%Y-%m-%d}" if len(s) else None,
                      "배움": None if log.empty else {"시간": int(log["배운 시간"].iloc[-1]), "때": log["배운 때"].iloc[-1],
                                                  "앞": int(log["배운 시간"].iloc[-2]) if len(log) > 1 else None},
