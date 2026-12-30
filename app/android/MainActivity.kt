@@ -28,7 +28,7 @@ class MainActivity : TauriActivity() {
     }
     paint("#ffffff")
     // 기기가 띄운 표지를 첫 화면이 준비될 때까지 둔다. 그러지 않으면 표지와 첫 장면 사이에 빈 화면이 보인다
-    val late = SystemClock.uptimeMillis() + 4000
+    val late = SystemClock.uptimeMillis() + 10000
     all.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
       override fun onPreDraw(): Boolean {
         if (!ready && SystemClock.uptimeMillis() < late) return false
@@ -36,7 +36,7 @@ class MainActivity : TauriActivity() {
         return true
       }
     })
-    all.postDelayed({ all.invalidate() }, 4100)
+    all.postDelayed({ all.invalidate() }, 10100)
   }
 
   override fun onWebViewCreate(webView: WebView) {

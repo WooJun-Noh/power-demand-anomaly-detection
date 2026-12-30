@@ -249,6 +249,8 @@ impl Store {
                 let q = decode(request.uri().query().unwrap_or(""));
                 OFF.store(q.starts_with("끊기"), Ordering::Relaxed);
                 println!("TRY {q}");
+                let at = self.dir.join("try.log"); // 아이폰은 println이 밖에서 보이지 않는다
+                let _ = fs::create_dir_all(&self.dir).and_then(|_| fs::OpenOptions::new().create(true).append(true).open(at)).and_then(|mut f| io::Write::write_all(&mut f, format!("TRY {q}\n").as_bytes()));
                 say(200, "", vec![])
             }
             _ => self.page(&path),

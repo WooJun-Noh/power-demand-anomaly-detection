@@ -15,7 +15,9 @@
   const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < ms) await rest(100); return `${((performance.now() - t) / 1000).toFixed(1)}초${f() ? "" : " 안에 안 됨"}`; };
   const ask = async q => {
     if (new URLSearchParams(location.search).get("q") !== q) { $("#q").value = q; $("#form").requestSubmit(); await rest(300); }
-    const t = await until(() => $("#answers article:first-child .head"), 90000);
+    const t0 = performance.now(), seen = [];
+    const t = await until(() => { const w = text("#answers article:first-child .wait p"); if (w !== "없음" && !seen.some(x => x.startsWith(w))) seen.push(`${w} ${((performance.now() - t0) / 1000).toFixed(1)}초부터`); return $("#answers article:first-child .head"); }, 150000);
+    if (seen.length) log("기다림", ...seen);
     log("물음", q, "→", text("#answers article:first-child .head"), t);
   };
   const steps = [
@@ -35,10 +37,12 @@
     async () => { await rest(500); return "."; },
     async () => { await until(() => $("#lead").innerText.trim(), 20000); await rest(1500); log("연결 없는 첫 화면", text("#head"), "| 경고:", text("#bad"), "| 상태", text("#status")); return "site/ask.html?q=" + encodeURIComponent("연수구 인구 몇 명이야?"); },
     async () => { await ask("연수구 인구 몇 명이야?"); await ask("지금 홍대 붐벼?"); log("끝"); }];
-  addEventListener("load", async () => {
+  const run = async () => {
     if (!steps[at]) return;
     const to = await steps[at]().catch(e => log("오류", String(e)));
     sessionStorage.tryAt = at + 1;
     if (to) location.href = to;
-  });
+  };
+  addEventListener("load", run);
+  addEventListener("pageshow", e => { if (e.persisted) location.reload(); });  // 뒤로 갔을 때 담아 둔 화면이 그대로 나오면 다음 것을 이어서 한다
 })();
