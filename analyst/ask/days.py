@@ -47,7 +47,7 @@ def calendar(year):
 
 
 def out(text, read, lines=()):
-    return {"됨": True, "답": " ".join(text.split()), "읽은 뜻": read, "메모": ["출처: 한국 공휴일 달력(대체공휴일 포함). 새로 정해지는 임시공휴일은 없을 수 있습니다."], "줄": list(lines), "그래프": [], "예시": ASKS}
+    return {"됨": True, "답": " ".join(text.split()), "읽은 뜻": read, "메모": ["출처: 한국 공휴일 달력(대체공휴일 포함). 새로 정해지는 임시공휴일은 없을 수 있습니다"], "줄": list(lines), "그래프": [], "예시": ASKS}
 
 
 def year_of(w, today):
