@@ -15,7 +15,7 @@ from pathlib import Path
 import holidays
 import pandas as pd
 
-from part4_forecast import spots_sky
+from part4_forecast import spots_sky, week_top
 
 from . import store
 from .ask import births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, sun
@@ -151,8 +151,8 @@ def guess(root):
         if str(d["만든 시각"].iloc[0]) < f"{f.stem} 01":
             rows.append(d.reindex(columns=["모델", "범위 아래", "범위 위"]))
     old = pd.concat(rows).asfreq("h")
-    weeks = sorted((folder / "week").glob("20*.csv"))
-    ahead = pd.read_csv(weeks[-1], index_col="시각", parse_dates=True)["모델"] if weeks else old["모델"][:0]
+    week = week_top.latest(root)
+    ahead = week["예측"] if len(week) else old["모델"][:0]
     ahead = ahead[ahead.index > old.index[-1]]
     n = lambda x: [None if pd.isna(v) else round(float(v)) for v in x]  # noqa: E731
     return {"시작": f"{old.index[0]:%Y-%m-%dT%H}", "예측": n(old["모델"]), "아래": n(old["범위 아래"]), "위": n(old["범위 위"]), "실제": n(real.reindex(old.index)),
