@@ -216,6 +216,23 @@ def new_week(q, today):
 FORESEEN = r"추[워운울]|춥|더[워운울]|덥|따뜻|기온|날씨|몇\s*도|(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)|바람"  # 앞날을 며칠씩 답할 수 있는 말(미세먼지는 글피까지뿐이라 뺐다)
 
 
+def near_break(today):
+    """주말과 공휴일이 사흘 넘게 이어지는 가장 가까운 때의 (첫날, 마지막 날). 오늘이 그 안이면 그때. 아홉 주 안에 없으면 None."""
+    red = {d for y in (today.year, today.year + 1) for d in holidays.country_holidays("KR", years=y)}
+    off = lambda d: d in red or d.weekday() > 4  # noqa: E731
+    a = today
+    while off(a - timedelta(days=1)) and off(a):
+        a -= timedelta(days=1)
+    while a < today + timedelta(days=63):
+        b = a
+        while off(b):
+            b += timedelta(days=1)
+        if (b - a).days > 2:
+            return a, b - timedelta(days=1)
+        a = b + timedelta(days=1)
+    return None
+
+
 def this_break(q, today):
     """「이번 연휴 평창 추워?」를 날짜로. 주말과 공휴일이 사흘 넘게 이어지는 가장 가까운 때이고, 엿새 안에 시작할 때만 읽는다. 두면 지난 날씨로 답한다."""
     if re.search(FORESEEN, q):  # 「내일 등산 갈건데 추워?」 「스키장 갈건데 평창 추워?」의 가는 일은 물음이 아니다
@@ -223,17 +240,10 @@ def this_break(q, today):
     m = re.search(r"(?<![가-힣])(?:이번\s*|다가오는\s*|새해\s*|신정\s*)?연휴(?:\s*(?:때|동안|기간|내내))?(?:에는|에|엔|은|는)?(?=\s)", q)
     if not m or not re.search(FORESEEN + r"|미세\s*먼지", q) or re.search(r"설|추석|명절|작년|지난|저번|[왔였했었았겼렸웠]|전기|전력|크리스마스", q):
         return q
-    red = {d for y in (today.year, today.year + 1) for d in holidays.country_holidays("KR", years=y)}
-    off = lambda d: d in red or d.weekday() > 4  # noqa: E731
-    a = next((d for n in range(7) if off(d := today + timedelta(days=n))), None)
-    if not a:
+    if not (near := near_break(today)):
         return q
-    first, b = a, a
-    while off(first - timedelta(days=1)):
-        first -= timedelta(days=1)
-    while off(b + timedelta(days=1)):
-        b += timedelta(days=1)
-    if (b - first).days < 2:
+    a, b = max(near[0], today), near[1]
+    if (a - today).days > 6:
         return q
     if re.search(r"미세\s*먼지", q):  # 미세먼지의 앞날은 글피까지뿐이라 첫날로 묻는다
         return q.replace(m[0], ("오늘", "내일", "모레", "글피")[(a - today).days], 1) if (a - today).days < 4 else q

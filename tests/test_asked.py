@@ -2180,6 +2180,9 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("설 연휴 추워?", "지난 연휴 추웠어?", "연휴에 전기 덜 써?", "연휴 언제야", "크리스마스 연휴 날씨"):
             self.assertEqual(words.this_break(q, d), q)
         self.assertEqual(words.this_break("연휴에 추워?", date(2026, 12, 14)), "연휴에 추워?")
+        self.assertTrue(days.reply("이번 연휴 언제까지야", d)["답"].startswith("이번 연휴는 2027년 1월 1일(금)부터 1월 3일(일)까지이고, 사흘을 이어서 쉽니다."))
+        self.assertIn("오늘을 넣어 2일 남았습니다.", days.reply("이번 연휴 며칠이야", date(2027, 1, 2))["답"])
+        self.assertTrue(days.reply("다음 연휴 언제야", date(2027, 1, 5))["답"].startswith("가장 가까운 연휴는 2027년 2월 6일(토)부터 2월 9일(화)까지"))
 
     def test_dearest_month_within_the_year(self):
         """「올해 배추값 언제 제일 비쌌어」에 열 해 가운데 최고로 답하던 것."""
