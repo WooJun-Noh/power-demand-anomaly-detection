@@ -157,7 +157,7 @@ def highest(q, now, d):
     v, same = rows[0][1], [r[0] for r in rows if r[1] == rows[0][1]]
     date = f"{day.month}월 {day.day}일"
     text = f"{date} 자외선지수는 모든 시도에서 가장 높을 때 {ro(v)} 같습니다. 「{step(v)}」 단계입니다." if len(same) == len(rows) else f"{date} 자외선지수가 가장 {'낮은' if rows[0][1] < rows[-1][1] else '높은'} 시도는 {', '.join(same)}입니다. 가장 높을 때 {ro(v)} 「{step(v)}」 단계입니다."
-    return {"됨": True, "답": text, "읽은 뜻": f"{date} 시도마다의 자외선지수", "메모": [f"출처: {CREDIT} 생활기상지수. 시도마다 시군구의 가운데 값입니다."], "줄": _table(["시도", "자외선지수", "단계"], rows), "그래프": [], "예시": ["내일 부산 자외선 지수 어때?", *ASKS[:2]]}
+    return {"됨": True, "답": text, "읽은 뜻": f"{date} 시도마다의 자외선지수", "메모": [f"출처: {CREDIT} 생활기상지수. 시도마다 시군구의 가운데 값"], "줄": _table(["시도", "자외선지수", "단계"], rows), "그래프": [], "예시": ["내일 부산 자외선 지수 어때?", *ASKS[:2]]}
 
 
 def uv(q, data, now, d):
@@ -186,7 +186,7 @@ def uv(q, data, now, d):
     left = "지금은 해가 져서 내일 값으로 답합니다. " if late else ""
     now_v = "" if n or late else next((f"지금은 {v}({step(v)})입니다. " for t, v in reversed(rows) if t <= now.replace(tzinfo=None)), "")
     text = f"{front}{left}{word} {name}의 자외선지수는 가장 높을 때 {ro(top[1])} 「{step(top[1])}」 단계입니다. {now_v}{CARE[step(top[1])]}" + ("" if exact or not towns else " 시군구의 값을 찾지 못해 시도의 가운데 값으로 답했습니다.")
-    return {"됨": True, "답": text, "읽은 뜻": f"{word} {name}의 자외선지수", "메모": [f"출처: {CREDIT} 생활기상지수. 0~2 낮음, 3~5 보통, 6~7 높음, 8~10 매우 높음, 11부터 위험입니다."],
+    return {"됨": True, "답": text, "읽은 뜻": f"{word} {name}의 자외선지수", "메모": [f"출처: {CREDIT} 생활기상지수. 0~2 낮음, 3~5 보통, 6~7 높음, 8~10 매우 높음, 11부터 위험"],
             "줄": _table(["날", "가장 높을 때", "단계"], [(DAYS[k], max(x), step(max(x))) for k in range(n or late, 4) if (x := [v for t, v in hours if (t.date() - now.date()).days == k])]), "그래프": [], "예시": ["내일 부산 자외선 지수 어때?", *ASKS[:2]]}
 
 
