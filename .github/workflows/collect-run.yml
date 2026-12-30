@@ -158,22 +158,6 @@ jobs:
           pip install -q eccodes
           python part4_forecast/spots_sky.py --store store --date "$DAY"
 
-      # 위의 최저 · 최고기온과 비 확률로 눈이 1cm 넘게 쌓일 확률을 낸다(「내일 눈 쌓여?」의 답, 11월부터 3월까지, 1분 안). 아침에는 채점한다
-      - name: 지역별 눈이 쌓일 확률
-        if: always() && steps.collect.outcome != 'skipped'
-        continue-on-error: true
-        timeout-minutes: 6
-        run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
-          case "$DAY" in *-0[4-9]-*|*-10-[01]*|*-10-2[0-5]) echo "눈이 쌓이는 철이 아님"; exit 0;; esac
-          if [ -f "store/forecast/snow/$DAY.csv" ]; then
-            if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/snow_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
-            exit 0
-          fi
-          if [ ! -f "store/forecast/sky/$DAY.csv" ]; then echo "오늘의 최저 · 최고기온 예상이 아직 없음"; exit 0; fi
-          pip install -q eccodes
-          python part4_forecast/snow_ahead.py --store store --date "$DAY"
-
       # 위의 최저 · 최고기온에 바람과 습도 예보를 더해 바람 · 습도 · 체감온도를 낸다(「내일 바람 세?」의 답, 1분 안). 아침에 어제 실제 값이 들어오면 채점한다
       - name: 지역별 바람과 습도 예상
         if: always() && steps.collect.outcome != 'skipped'
@@ -189,7 +173,23 @@ jobs:
           pip install -q eccodes
           python part4_forecast/wind_damp.py --store store --date "$DAY"
 
-      # 전기를 무엇으로 만들지(석탄 · 가스 · 원자력)를 오늘과 내일의 시간마다 예측한다. 수요 예측이 받아 둔 예보와 바로 위 단계가 남긴 바람 지도를 쓴다(2분 안)
+      # 위의 최저 · 최고기온과 비 확률, 바람 지도로 눈이 1cm 넘게 쌓일 확률을 낸다(「내일 눈 쌓여?」의 답, 11월부터 3월까지, 1분 안). 아침에는 채점한다
+      - name: 지역별 눈이 쌓일 확률
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          case "$DAY" in *-0[4-9]-*|*-10-[01]*|*-10-2[0-5]) echo "눈이 쌓이는 철이 아님"; exit 0;; esac
+          if [ -f "store/forecast/snow/$DAY.csv" ]; then
+            if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/snow_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
+            exit 0
+          fi
+          if [ ! -f "store/forecast/sky/$DAY.csv" ]; then echo "오늘의 최저 · 최고기온 예상이 아직 없음"; exit 0; fi
+          pip install -q eccodes
+          python part4_forecast/snow_ahead.py --store store --date "$DAY"
+
+      # 전기를 무엇으로 만들지(석탄 · 가스 · 원자력)를 오늘과 내일의 시간마다 예측한다. 수요 예측이 받아 둔 예보와 바람 단계가 남긴 바람 지도를 쓴다(2분 안)
       - name: 발전원 예측
         if: always() && steps.collect.outcome != 'skipped'
         continue-on-error: true

@@ -3,7 +3,7 @@
 - 정답: 앞이 1km도 안 보이고 습도가 90% 이상인 시각이 하루에 한 번이라도 있었는가(기상청 ASOS 시간자료의 시정 · 습도)
 - 입력: 미국 예보(GFS)의 0 · 3 · 6 · 9시 시정, 기온과 이슬점의 차이, 땅과 공기의 온도 차이, 낮은 구름, 바람, 750m 위의 기온과 습도, 공기가 섞이는 높이.
   그날 낸 최저 · 최고기온과 비 확률, 지점마다 따뜻한 때와 추운 때에 안개가 끼는 잦기
-- 로지스틱 회귀 하나에 꺾이는 자리와 곱을 넣은 것(BASE). 나무 모델은 조금 낫지만 날마다 다시 배워야 해 쓰지 않는다(README)
+- 로지스틱 회귀 하나에 꺾이는 자리와 곱을 넣은 것(BASE)에, 전국 예보 지도로 닮은 날을 찾은 값(spots_odds.py)을 반 섞는다. 나무 모델은 조금 낫지만 날마다 다시 배워야 해 쓰지 않는다(README)
 
 data 브랜치 forecast/fog/<만든 날>.csv(고치지 않음) · forecast/fog_scores.csv, 질문 화면이 읽는 ask/fog.json에 남긴다.
 
@@ -25,6 +25,7 @@ import pandas as pd
 HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import sky_mix  # noqa: E402
+import spots_odds  # noqa: E402
 import spots_sky as sky  # noqa: E402
 from clear_ahead import foggy  # noqa: E402
 
@@ -157,6 +158,18 @@ def predict(x, temps, first):
     return pd.DataFrame({"안개": p.to_numpy().round(1), "보통": usual}, index=at).sort_index().dropna()
 
 
+def with_maps(p, store, day, x):
+    """예보 지도 전체로 본 값(spots_odds.py)을 반 섞는다."""
+    try:
+        spots_odds.keep_fog(store, day, x)
+        real = foggy(*spots_odds.hourly(store, {"vs": "시정", "hm": "습도"}, day)).gt(0).astype(float).where(lambda t: t.notna())
+        got = spots_odds.forecast(spots_odds.fog_maps(store, day), real, day, DAYS)
+        print("안개: 예보 지도에서 닮은 날도 찾아 섞음")
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        got = print(f"예보 지도로 보지 못함: {e!r}")
+    return p.assign(안개=spots_odds.blend(p["안개"], got).round(1))
+
+
 def sheet(p, day, real):
     """질문 화면이 읽는 것."""
     days, spots = p.index.get_level_values(0).unique(), list(p.index.get_level_values(1).unique())
@@ -174,7 +187,7 @@ def run(store, day, only_score=False):
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, index_col=["날짜", "지점"], parse_dates=["날짜"])
         with ThreadPoolExecutor(12) as ex:
             x = np.array(list(ex.map(lambda j: one(first, *j), [(a, h) for a in DAYS for h in HOURS]))).reshape(len(DAYS), len(HOURS), len(FIELDS), -1)
-        p = predict(x, temps, first)
+        p = with_maps(predict(x, temps, first), store, day, x)
         folder.mkdir(parents=True, exist_ok=True)
         p.to_csv(path, encoding="utf-8")
         print(f"안개가 낄 확률: {path.name} · {len(p)}줄 · 20% 넘는 곳 {(p['안개'] >= 20).groupby(level=0).sum().tolist()}")
@@ -217,7 +230,8 @@ def tune(folder, temps, real_folder):
         x = shape(t, given, place_of(t.index, places(y[on & once], spot[on & once], warm[on & once])))
         p.append(apply(x[~on], learn(x[on], y[on])))
         usual.append(pd.Series(month(on).reindex(pd.MultiIndex.from_arrays([spot[~on], days.month[~on]])).to_numpy(), t.index[~on]))
-    p, usual, rows = pd.concat(p).reindex(t.index) / 100, pd.concat(usual).reindex(t.index), {}
+    more = spots_odds.past(spots_odds.fog_maps(), real.gt(0).astype(float).where(real.notna()))
+    p, usual, rows = spots_odds.blend(pd.concat(p).reindex(t.index), more) / 100, pd.concat(usual).reindex(t.index), {}
     for when, keep in (("모두", days.year > 0), *((str(z), days.year == z) for z in sorted(set(days.year)))):
         for a in DAYS:
             i = keep & (ahead == a)
