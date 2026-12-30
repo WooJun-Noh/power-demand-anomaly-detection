@@ -36,6 +36,59 @@ class Fetch(unittest.TestCase):
             pages("x", {}, "k", 2, lambda u: json.dumps(
                 {"totalCount": 3, "items": {"item": [{"p": 1}] if "pageNo=1&" in u else []}}))
 
+    def test_parking_asks_only_the_cut_pages_again(self):
+        """느려진 서버(2026-12-30): 끊긴 쪽만 다시 묻고, 시간이 다 되면 받은 쪽만 쌓고 몇 쪽이 빠졌는지 적는다"""
+        now, asked, bad = [0], [], {}
+        self.enterContext(mock.patch("time.sleep"))
+        self.enterContext(mock.patch("time.monotonic", lambda: now[0]))
+
+        def fake(url):
+            page = int(url.split("pageNo=")[1].split("&")[0])
+            asked.append(page)
+            now[0] += 1
+            if bad.get(page):
+                said = bad[page].pop()
+                if said.startswith("\r"):
+                    return said
+                raise RuntimeError(said)
+            return json.dumps({"totalCount": "60", "PrkRealtimeInfo": [{"p": page}] * 2})
+        bad = {2: ["요청 실패: RemoteDisconnected", "\r\n{ result_desc:'fail', result_code:'-999' }"], 25: ["요청 실패: TimeoutError"]}
+        rows, errors = sources.parking("k", fake, 2)
+        self.assertEqual((sorted({r["p"] for r in rows}), len(rows), errors), (list(range(1, 31)), 60, []))
+        self.assertEqual((asked.count(2), asked.count(25), len(asked)), (3, 2, 33))
+        bad = {7: ["요청 실패: TimeoutError"] * 999}
+        rows, errors = sources.parking("k", fake, 2)
+        self.assertEqual((len(rows), errors), (58, ["1쪽을 못 받음(요청 실패: TimeoutError)"]))
+        for said in ("API 오류 22 LIMITED", "포털에 닿지 않는 서버"):  # 다시 물어도 같은 것은 바로 그만둔다
+            asked.clear()
+            bad = {p: [said] * 99 for p in range(1, 99)}
+            with self.assertRaisesRegex(RuntimeError, said):
+                sources.parking("k", fake, 2)
+            self.assertLess(len(asked), 7)
+
+    def test_partial_is_taken_again_at_once(self):
+        got = [([{"v": 1}], ["3쪽을 못 받음"]), ([{"v": 2}], []), ([{"v": 3}], [])]
+        for eager, want in ((True, 2), (False, 1)):
+            root, left = self.root(), list(got)
+            for i in range(3):
+                run.collect(root, {"DATA_GO_KR_KEY": "k"}, T + timedelta(minutes=12 * i), [src("p", lambda key: left.pop(0), gap=28, eager=eager)])
+            self.assertEqual(len(list(root.glob("live/p/*/*"))), want)
+
+    def root(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        return d
+
+    def test_blocked_server_asks_for_a_new_one(self):
+        """포털이 막은 서버였다고 워크플로에 알려야 새 서버에서 다시 돈다"""
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        for open_, want in ((False, "blocked=true\n"), (True, "")):
+            (out / "o").write_text("")
+            with mock.patch.dict("os.environ", {"GITHUB_OUTPUT": str(out / "o")}), mock.patch.object(run, "collect"), mock.patch.object(run, "reached", lambda: open_):
+                run.main(["collect", "--root", str(out)])
+            self.assertEqual((out / "o").read_text(), want)
+
     def test_blocked_server_gives_up_at_once(self):
         """포털이 막은 서버에서는 한 번만 두드리고 포털 자료를 모두 건너뛴다. 다른 곳(서울시)은 그대로 받는다"""
         self.addCleanup(sources.reached.cache_clear)

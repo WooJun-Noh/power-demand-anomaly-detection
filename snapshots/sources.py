@@ -7,6 +7,7 @@
 import functools
 import http.client
 import json
+import random
 import re
 import time
 import urllib.error
@@ -128,19 +129,22 @@ def rows_of(resp):
     return walk(resp) or []
 
 
+def page_of(path, params, key, page, size, fetch=get, *how):
+    """한 쪽의 응답. how는 get에 넘길 기다릴 시간과 시도 수."""
+    q = urllib.parse.urlencode({"serviceKey": key, "pageNo": page, "numOfRows": size, **params})
+    url = f"{PORTAL}{path}?{q}"
+    resp = parse(fetch(url, *how) if fetch is get else fetch(url))
+    code = find(resp, "resultCode")
+    if str(code) in ("3", "03", "K3"):  # NODATA. 창구나 출국장이 닫힌 때
+        return {"totalCount": 0}
+    if code is not None and str(code) not in ("0", "00", "000", "K0"):
+        raise RuntimeError(f"API 오류 {code} {find(resp, 'resultMsg')}")
+    return resp
+
+
 def pages(path, params, key, size=1000, fetch=get, workers=1, timeout=30, short=0.01):
     """모든 쪽의 행. 한 쪽이라도 실패하면 그 회차 전체를 버린다(반쪽 표를 온전한 것으로 남기지 않는다)."""
-    def one(page):
-        q = urllib.parse.urlencode({"serviceKey": key, "pageNo": page, "numOfRows": size, **params})
-        url = f"{PORTAL}{path}?{q}"
-        resp = parse(fetch(url, timeout) if fetch is get else fetch(url))
-        code = find(resp, "resultCode")
-        if str(code) in ("3", "03", "K3"):  # NODATA. 창구나 출국장이 닫힌 때
-            return {"totalCount": 0}
-        if code is not None and str(code) not in ("0", "00", "000", "K0"):
-            raise RuntimeError(f"API 오류 {code} {find(resp, 'resultMsg')}")
-        return resp
-
+    one = lambda page: page_of(path, params, key, page, size, fetch, timeout)  # noqa: E731
     first = one(1)
     out = list(rows_of(first))
     try:
@@ -235,6 +239,39 @@ def bikes(key, fetch=get):
     return rows, errors
 
 
+def parking(key, fetch=get, size=250, patience=240):
+    """이 서버는 2026-12-30 낮부터 느려져 1,000줄은 모두 끊기고, 250줄은 셋 중 하나쯤이 10~45초 만에 온다. 작게 나누어 patience(초) 동안 끊긴 쪽만 다시 묻는다.
+    그래도 못 받은 쪽이 있으면 받은 쪽만 쌓고 몇 쪽이 빠졌는지 적는다(지난 값은 다시 받을 수 없다). 지금 값을 낼 때는 spare.py가 앞 회차로 빈 곳을 채운다."""
+    end, got, why = time.monotonic() + patience, {}, "?"
+
+    def one(page):
+        nonlocal end, why
+        if time.monotonic() >= end:
+            return
+        try:
+            got[page] = page_of("B553881/Parking_v1/PrkRealtimeInfo_v1", {"format": 2}, key, page, size, fetch, 50, 1)
+        except NotApproved:
+            raise
+        except (RuntimeError, ValueError, ET.ParseError) as err:  # 끊지 않고 JSON이 아닌 글(「result_code:'-999'」)을 주기도 한다
+            why = str(err) if isinstance(err, RuntimeError) else "JSON이 아닌 답"
+            if re.search(r"API 오류|HTTP 4|닿지 않는", why):  # 다시 물어도 같은 것
+                end = 0
+
+    left = list(range(1, 21))
+    while left and time.monotonic() < end:
+        random.shuffle(left)  # 회차마다 같은 쪽이 빠지지 않게
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(one, left))
+        total = max((int(find(r, "totalCount") or 0) for r in got.values()), default=20 * size)
+        left = [p for p in range(1, -(-total // size) + 1) if p not in got]
+        if left and time.monotonic() < end:
+            time.sleep(2)
+    rows = [r for p in sorted(got) for r in rows_of(got[p])]
+    if not rows:
+        raise RuntimeError(why)
+    return rows, [f"{len(left)}쪽을 못 받음({why})"] if left else []
+
+
 def bank_queue(key, fetch=get):
     """전 영업점이 한 번에 온다. 창구 목록이 영업점 안에 들어 있어 영업점 하나를 한 줄로 둔다."""
     resp = parse(fetch(f"{PORTAL}B190021/totBrStateInq/gettotBrStateInq?{urllib.parse.urlencode({'serviceKey': key})}"))
@@ -273,6 +310,7 @@ class Source:
     fetch: Callable = field(repr=False)
     key: str = "DATA_GO_KR_KEY"
     key_optional: bool = False
+    eager: bool = False  # 일부만 받았으면 gap을 기다리지 않고 다음 회차에 다시 받는다
     may_be_empty: bool = False  # 밤 · 휴일에 0줄이 정상인 자료. 0줄이면 파일 없이 받은 것으로만 친다
 
 
@@ -284,8 +322,6 @@ SOURCES = [
     # 10분 창이 계속 움직여 쪽 사이에 행이 바뀐다(16,635줄 중 16,442줄이 온 적 있음)
     Source("ev_status", "전국 전기차 충전기 상태 변화", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 9,
            simple("B552584/EvCharger/getChargerStatus", {"period": 10, "dataType": "JSON"}, 9999, short=0.05)),
-    Source("parking", "전국 주차장 실시간 빈자리", "한국교통안전공단", FREE, D % 15099883, 28,
-           simple("B553881/Parking_v1/PrkRealtimeInfo_v1", {"format": 2})),
     Source("bike", "전국 공영자전거 대여소별 남은 자전거", "행정안전부 · 한국지역정보개발원", FREE, D % 15126639, 28, bikes),
     # v2(김해 · 청주 · 대구)는 v1과 같은 행을 돌려줘 v1만 받는다(2026-12-26)
     Source("airport_crowd", "공항 혼잡도", "한국공항공사", FREE, D % 15159598, 18,
@@ -303,6 +339,8 @@ SOURCES = [
            simple("B551982/plr_v3/rlt_rdrm_info_v3", {"type": "JSON"}), may_be_empty=True),
     Source("locker", "역 · 관광지 공영 물품보관함 빈 칸", "행정안전부 · 한국지역정보개발원", FREE, D % 15142469, 28,
            simple("B551982/psl_v3/locker_realtime_use_v3", {"type": "JSON"}), may_be_empty=True),
+    # 느릴 때는 5분까지 걸려, 다른 자료가 기다리지 않게 뒤에 둔다. 다음 회차(12분)는 막지 않는다
+    Source("parking", "전국 주차장 실시간 빈자리", "한국교통안전공단", FREE, D % 15099883, 28, parking, eager=True),
     # 53만 대 · 54쪽 · 쪽마다 12초쯤(2026-12-26). 오래 걸리므로 맨 뒤에 둔다
     Source("ev_charger", "전국 전기차 충전기 목록", "한국환경공단", KOGL1 + " · 제3자 권리(저작권 표시)", D % 15076352, 7 * 1440 - 30,
            simple("B552584/EvCharger/getChargerInfo", {"dataType": "JSON"}, 9999, workers=4, timeout=90)),
