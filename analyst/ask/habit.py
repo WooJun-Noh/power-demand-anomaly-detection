@@ -21,7 +21,7 @@ def red_days(q, data, today):
         return None
     if re.search(rf"{PRICE}|제일|가장|예측|예상|내일|모레|다음|요금|발전|원전|태양광|날씨|기온|몇\s*시|언제|며칠|토요일|일요일|주말|\d\s*(?:월|일)|추석|설날?(?![가-힣])|크리스마스|신정", q):
         return None
-    from .days import calendar
+    from .days import CALL, calendar
     x = data.demand.dropna()
     said = re.search(r"(20\d\d)\s*년|작년|지난해|올해", q)
     if said:
@@ -43,7 +43,8 @@ def red_days(q, data, today):
     gap = lambda r: (r[2] / r[3] - 1) * 100  # noqa: E731
     by = {}
     for r in rows:
-        by.setdefault(re.sub(r"\s*(?:다음\s*날|전날|대체\s*(?:공)?휴일|연휴)|[()]", "", r[1]).strip() or "대체공휴일", []).append(gap(r))
+        name = re.sub(r"\s*(?:다음\s*날|전날|대체\s*(?:공)?휴일|연휴)|[()]", "", r[1]).strip() or "대체공휴일"
+        by.setdefault(CALL.get(name, name), []).append(gap(r))  # 대체공휴일에는 「부처님오신날」로 붙어 와서 막대가 둘로 갈렸다
     mean = sorted(((sum(v) / len(v), k, len(v)) for k, v in by.items() if len(v) >= 2 or len(rows) < 12))
     text = (f"{f'{rows[0][0].year}년 ' if said else ''}공휴일에는 같은 요일의 평일보다 전기를 평균 {abs(a / b - 1) * 100:.1f}%({abs(a - b):,.0f}MW) {'덜' if a < b else '더'} {'썼습니다' if said else '씁니다'}. 평균은 공휴일이 {a:,.0f}MW, 평일이 {b:,.0f}MW입니다. ")
     if len(mean) >= 3:
