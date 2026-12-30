@@ -69,6 +69,39 @@ def record(q, data, today):
     return {"됨": True, "답": text, "읽은 뜻": f"{day}의 최대와 역대 최대", "메모": [CREDIT], "줄": [], "그래프": [{"꼴": "막대", "제목": "가장 많이 쓴 한 시간", "단위": "MW", "x": ["역대 최고", m[0]], "값": [{"이름": "최대", "y": [round(float(x[top])), round(float(d[at]))]}]}], "예시": ["역대 최대수요는 언제였어?"]}
 
 
+BROKE = r"(?:신기록|기록)(?:이|을|은)?\s*(?:또\s*|다시\s*|벌써\s*)?(?:깼|깨졌|깨진|갱신[했됐된한]|경신[했됐된한]|바뀌었|바꿨|넘었|넘겼)\S*"
+
+
+def broke(question, data, today):
+    """「올겨울 최대전력 신기록 났어?」. 그 기간의 가장 높은 때가 그 앞의 모든 자료보다 높은지. 기간을 말하지 않았으면 None."""
+    if not re.search(BROKE, question) or not re.search(r"수요|전기|전력|사용량|피크|부하", question) or re.search(rf"{PRICE}|{AHEAD}|발전|기온|더[웠운위]|추[웠운위]|언제", question):
+        return None
+    from .planner import SCAN
+    x = data.demand.dropna()
+    q = words.plain(re.sub(BROKE, " ", question), today, x, data.smp["SMP"].dropna())
+    if x.empty or not SCAN.search(q):
+        return None
+    part, span = _span(x, q, today)
+    if part is None or part.empty:
+        return None
+    old = x[:part.index[0] - pd.Timedelta(hours=1)]
+    if len(old) < 8760:
+        return None
+    at, top = part.idxmax(), old.idxmax()
+    new = part[at] > old[top]
+    a, b = span.split("~") if "~" in span else (span, span)
+    when = f"{at:%Y-%m-%d} {at.hour}시의 {part[at]:,.0f}MW"
+    text = (f"네, 새 기록이 나왔습니다. {when}가 그 앞의 가장 높은 때였던 {top:%Y-%m-%d} {top.hour}시({old[top]:,.0f}MW)보다 {part[at] - old[top]:,.0f}MW 많습니다. " if new else
+            f"아니요, 기록을 넘지 못했습니다. {span}에 전기를 가장 많이 쓴 때는 {when}입니다. 역대 가장 많았던 {top:%Y-%m-%d} {top.hour}시({old[top]:,.0f}MW)보다 {old[top] - part[at]:,.0f}MW({(1 - part[at] / old[top]) * 100:.1f}%) 적습니다. ")
+    cold = lambda t: t.month in (12, 1, 2)  # noqa: E731
+    if not new and cold(at) and not cold(top) and len(w := old[[cold(t) for t in old.index]]):  # 여름 기록과만 견주면 겨울치고 많았는지 알 수 없다
+        k = w.idxmax()
+        text += f"겨울끼리만 보아도 {k:%Y-%m-%d} {k.hour}시({w[k]:,.0f}MW)가 더 많았습니다. " if w[k] >= part[at] else f"다만 겨울 가운데서는 가장 많습니다. 그 앞의 겨울 최고는 {k:%Y-%m-%d} {k.hour}시의 {w[k]:,.0f}MW였습니다. "
+    text += f"{x.index[0].year}년부터의 자료에서 찾은 기록입니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"{span}의 최대와 그 앞의 기록", "메모": [CREDIT], "줄": [],
+            "그래프": [{"꼴": "막대", "제목": "가장 많이 쓴 한 시간", "단위": "MW", "x": ["그 앞의 최고", "물은 기간"], "값": [{"이름": "최대", "y": [round(float(old[top])), round(float(part[at]))]}]}], "예시": ["역대 최대수요는 언제였어?", "이번 겨울 최대수요 기록 깰까?"]}
+
+
 DAYS = r"며칠|몇\s*(?:일|번)"  # 있었는지가 아니라 몇 날이었는지를 물었다
 DEGREE = r"영하\s*(?P<cold>\d+)\s*도|(?P<zero>영하)|(?P<n>\d+)\s*도"
 EXTREME = r"(?:제일|가장)\s*(?P<w>더운|더울|더웠던|추운|추울|추웠던)\s*(?:날|때)(?:에는|에|엔|은|는)?"
@@ -274,6 +307,8 @@ def reply(question, data, today):
     from .narrator import FUEL
     from .planner import cannot
     q = words.spell(question)
+    if got := broke(question, data, today):
+        return got
     if got := on_busiest(q, data, today) or habit.reply(q, data, today):
         return got
     if got := waves(q, data, today) or record(q, data, today):

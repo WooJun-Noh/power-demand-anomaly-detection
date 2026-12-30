@@ -23,7 +23,7 @@ KINDS = [  # (질문의 말, 부르는 이름, 자료의 업종, 덧붙일 말)
     (r"카페|커피\s*숍|커피\s*전문점|커피집|커피|찻집", "카페", ["비알코올"], "카페에는 커피뿐 아니라 차나 음료를 주로 파는 가게도 들어 있습니다."),
     (r"한식\w*|백반집", "한식집", ["한식"], ""), (r"중국집|중식\w*|중국\s*음식점", "중식집", ["중식"], ""), (r"일식\w*|초밥집|횟집", "일식집", ["일식"], ""),
     (r"양식집|양식당|레스토랑|파스타집", "양식집", ["서양식"], ""), (r"베트남\s*음식점|쌀국수집|태국\s*음식점", "동남아 음식점", ["동남아시아"], ""),
-    (r"치킨집?|피자집?|빵집|베이커리|분식집?|김밥집|햄버거\s*가게|햄버거집|패스트푸드\w*|떡집|아이스크림\s*가게", "간이 음식점", ["기타 간이"], "자료에 빵집, 치킨집, 피자집, 분식집 등이 한데 묶여 있어 따로 세지 못합니다."),
+    (r"치킨집?|피자집?|빵집|베이커리|분식집?|떡볶이집?|떡볶이\s*가게|만두집|도넛\s*가게|샌드위치\s*가게|핫도그\s*가게|김밥집|햄버거\s*가게|햄버거집|패스트푸드\w*|떡집|아이스크림\s*가게", "간이 음식점", ["기타 간이"], "자료에 빵집, 치킨집, 피자집, 분식집 등이 한데 묶여 있어 따로 세지 못합니다."),
     (r"술집|주점|호프집?|포차|이자카야", "술집", ["주점"], ""),
     (r"편의점|슈퍼마켓|슈퍼|마트", "편의점과 슈퍼", ["종합 소매"], "자료에 편의점, 슈퍼, 마트가 한데 묶여 있어 따로 세지 못합니다."),
     (r"정육점|반찬\s*가게|과일\s*가게|채소\s*가게", "식료품 가게", ["식료품 소매"], "자료에 식료품 가게가 한데 묶여 있어 따로 세지 못합니다."),
@@ -267,7 +267,7 @@ def unread(q):
     q = re.sub(THEN, " ", q)
     q = re.sub(r"\d+\s*(?:년|달|개월)\s*(?:동안|사이|간|새|전|전에|전보다|만에)?", " ", q)
     known = re.compile(rf"(?:{NOUN}|{VERB}|{PART}|{MORE}|인구수?|주민|거주\w*|살\w*|사는|사나|사람\w*|명|동네|동|구|군|시|도|읍|면|도시|지역|시군구|시도|곳|데|군데|개수|개|어디\w*|여자|여성|남자|남성|인원|나라|전국|\w*[년달]|"
-                       r"대략|대충|진짜|정말|혹시|내|나|우리|제|및|vs|VS|변동\w*|밀집\w*|몰려\w*|몰린|모여\w*|활발\w*|젊\w*|늙\w*|나이|연령\w*|성별|\d+대?|이상|이하|미만|광역시|세|불어\w*|빠\w+|준|떠난|빨리|빠르게|가파\w*|비율\w*|감소율\w*|증가율\w*)+")
+                       r"대략|대충|진짜|정말|혹시|내|나|우리|제|및|vs|VS|변동\w*|밀집\w*|몰려\w*|몰린|모여\w*|활발\w*|젊\w*|늙\w*|나이|연령\w*|성별|\d+대?|이상인?|이하인?|미만인?|초과\w*|광역시|세|불어\w*|빠\w+|준|떠난|빨리|빠르게|가파\w*|비율\w*|감소율\w*|증가율\w*)+")
     return list(dict.fromkeys(out + [w for w in re.findall(r"\w+", q) if not known.fullmatch(w)]))
 
 
@@ -399,6 +399,8 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     unit = said if said and not (said == "시도" and level != "나라") and level in ("나라", "시도") else "동"
     if re.search(r"지역", q) and level == "나라":
         unit = "시군구"
+    elif unit == "동" and level in ("나라", "시도") and re.search(BARRED.replace("(시도|[구군시])", "시"), q):  # 「인구 5만 명 이하인 시」에 군을 답하지 않는다
+        unit = "도시"
     metro = level == "나라" and re.search(METRO, q)  # 「인구가 가장 적은 광역시」
     if metro:
         unit = "도시"
@@ -559,7 +561,7 @@ def above(vals, cut, kind, name, where, unit, only, level, town, note):
         text = f"{where}에 {_ga(what)[:-1]}{'은' if (ord(what[-1]) - 0xAC00) % 28 else '는'} 없습니다. 가장 {'많은' if more else '적은'} 곳은 {far[0]}({far[1]:,.0f}{u})입니다."
     else:
         show = len(hit) if len(hit) <= 12 else 8
-        text = f"{where}에 {eun(what)} 모두 {len(hit)}곳입니다. {'많은' if more else '적은'} 곳부터 " + ", ".join(f"{k}({v:,.0f}{u})" for k, v in hit[:show]) + ("입니다." if len(hit) <= show else " 순이고, 나머지는 아래 표에 있습니다.")
+        text = f"{where}에 {eun(what)} {hit[0][0]}({hit[0][1]:,.0f}{u}) 한 곳뿐입니다." if len(hit) == 1 else f"{where}에 {eun(what)} 모두 {len(hit)}곳입니다. {'많은' if more else '적은'} 곳부터 " + ", ".join(f"{k}({v:,.0f}{u})" for k, v in hit[:show]) + ("입니다." if len(hit) <= show else " 순이고, 나머지는 아래 표에 있습니다.")
     text += f" {len(vals):,}곳을 살펴봤습니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})." + (f" {JOB_NOTE}" if kind == "일자리" else f" {note}" if note else "")
     return _out(text, f"{where}에서 {what}", _table([thing, name], [(k, f"{v:,.0f}{u}") for k, v in hit[:100]]) if hit else [], [_bar(what, u, [(k.split()[-1], int(v)) for k, v in hit[:10]])] if len(hit) > 1 else [], [kind])
 
