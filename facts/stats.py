@@ -85,6 +85,32 @@ def changes(s):
     return out
 
 
+FED = "https://markets.newyorkfed.org/api/rates/unsecured/effr/last/60.json"
+ECB = "https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.DFR.LEV?lastNObservations=90&format=jsondata"
+
+
+def lately(get=fetch):
+    """한국은행의 표는 지난달까지라, 미국과 유로 지역은 중앙은행이 날마다 내는 값으로 그 뒤를 잇는다. {나라: {"날": 본 날, "값": 값, "바뀐 날": 그 값이 된 날(보이지 않으면 "")}}. 못 받으면 뺀다."""
+    out = {}
+    try:  # 연준은 0.25%p 폭의 범위로 정한다. 윗값
+        out["미국"] = {r["effectiveDate"]: float(r["targetRateTo"]) for r in get(FED)["refRates"] if r.get("targetRateTo") is not None}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("미국의 요즘 금리를 못 받음", type(e).__name__, flush=True)
+    try:
+        d = get(ECB)
+        days = [x["id"] for x in d["structure"]["dimensions"]["observation"][0]["values"]]
+        s = next(iter(d["dataSets"][0]["series"].values()))["observations"]
+        out["유로 지역"] = {days[int(n)]: float(v[0]) for n, v in s.items()}
+    except (OSError, ValueError, KeyError, TypeError, IndexError, StopIteration) as e:
+        print("유로 지역의 요즘 금리를 못 받음", type(e).__name__, flush=True)
+    done = {}
+    for k, s in out.items():
+        if s and 0 <= s[max(s)] < 20:
+            c = changes({t.replace("-", ""): v for t, v in s.items()})
+            done[k] = {"날": max(s), "값": c[-1][1], "바뀐 날": c[-1][0] if len(c) > 1 else ""}
+    return done
+
+
 def rates(key, today, get=fetch):
     now, month = today.strftime("%Y%m%d"), today.strftime("%Y%m")
     with ThreadPoolExecutor(3) as ex:
@@ -104,7 +130,8 @@ def rates(key, today, get=fetch):
     last = max(loans["주택담보대출"])
     if not 0 < base[max(base)] < 10 or not 1 < loans["주택담보대출"][last] < 15 or last != max(loans["정기예금"]):
         raise ValueError("금리가 이상함")
-    return {"달": {k: dict(sorted(s.items())) for k, s in (loans | others).items()}, "나라": {k: {"끝": max(s), "바뀐 때": changes(s)} for k, s in nations.items()}, "기준금리": changes(base), "기준금리 본 날": max(base), "시장": market}
+    now = lately(get)
+    return {"달": {k: dict(sorted(s.items())) for k, s in (loans | others).items()}, "나라": {k: {"끝": max(s), "바뀐 때": changes(s)} | ({"요즘": now[k]} if k in now else {}) for k, s in nations.items()}, "기준금리": changes(base), "기준금리 본 날": max(base), "시장": market}
 
 
 # ── KOSIS 통계표 ──
