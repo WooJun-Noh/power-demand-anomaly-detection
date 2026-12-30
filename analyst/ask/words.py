@@ -143,6 +143,8 @@ def typo(q):
     q = re.sub(r"고령화(?:가|는|율이|율)?\s*(?:제일|가장)\s*(?:심|높)\S*(?=\s*[?.!]*$)", "60세 이상 비율이 가장 높은 곳", q)
     if re.search(r"인구|사람|주민|명", q):  # 「만 명도 안 되는 군」. 「몇만 명」은 그대로 둔다
         q = re.sub(r"(?<![\d가-힣.,])(?<!\d )(?<!몇 )(백만|십만|만|천)\s*명", lambda m: {"백만": "100만", "십만": "10만", "만": "1만", "천": "1000"}[m[1]] + " 명", q)
+        many = {"천만": "1000만", "오백만": "500만", "삼백만": "300만", "이백만": "200만", "백만": "100만", "오십만": "50만", "삼십만": "30만", "이십만": "20만", "십만": "10만", "오만": "5만", "삼만": "3만"}
+        q = re.sub(rf"(?<![\d가-힣.,])(?<!\d )(?<!몇 )({'|'.join(many)})(?=\s*(?:명\s*)?(?:이|도|을|를|은|보다)?\s*(?:도\s*)?(?:안\s*[되돼]|넘|이하|이상|아래|미만|못\s*[되돼미]|적|많))", lambda m: many[m[1]], q)  # 「인구 십만 안 되는 시」
     q = re.sub(r"(?<![가-힣])(밤|새벽|낮|아침|저녁)(?:에|에는)?\s*(?:전기|전력)(?:를|을)?\s*(?:많이\s*|덜\s*|적게\s*)?(?:쓰는|쓸|사용하는)\s*(?:게|것이|편이|거)\s*(?:더\s*)?(?:이득|이익|유리|싸|싼|저렴|좋)[가-힣]*(?=\s*[?.!]*$)", r"\1에 도매가격 더 싸", q)
     q = re.sub(r"(?:나들이|놀러|소풍|캠핑|여행|산책)\s*(?:가기|하기)?(?:에)?\s*(?:좋은|괜찮은)\s*(?:데|곳)\s*(?=날씨)", "", q)
     q = re.sub(r"얼마씩\s*(?=하|해)", "얼마 ", q)
@@ -209,6 +211,46 @@ def new_week(q, today):
     if a > b or re.search(r"[왔였했었았겼렸웠]|작년", q):
         return q
     return re.sub(r"(?:(?:새해|내년|신년|올해)\s*첫\s*|(?<!\d)1월\s*첫\s*(?:째\s*)?)주(?!\s*(?:말|식))(?:에는|에|은|는)?", f"1월 {a.day}일부터 1월 {b.day}일까지 " if a < b else f"1월 {a.day}일 ", q)
+
+
+FORESEEN = r"추[워운울]|춥|더[워운울]|덥|따뜻|기온|날씨|몇\s*도|(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)|바람"  # 앞날을 며칠씩 답할 수 있는 말(미세먼지는 글피까지뿐이라 뺐다)
+
+
+def near_break(today):
+    """주말과 공휴일이 사흘 넘게 이어지는 가장 가까운 때의 (첫날, 마지막 날). 오늘이 그 안이면 그때. 아홉 주 안에 없으면 None."""
+    red = {d for y in (today.year, today.year + 1) for d in holidays.country_holidays("KR", years=y)}
+    off = lambda d: d in red or d.weekday() > 4  # noqa: E731
+    a = today
+    while off(a - timedelta(days=1)) and off(a):
+        a -= timedelta(days=1)
+    while a < today + timedelta(days=63):
+        b = a
+        while off(b):
+            b += timedelta(days=1)
+        if (b - a).days > 2:
+            return a, b - timedelta(days=1)
+        a = b + timedelta(days=1)
+    return None
+
+
+def this_break(q, today):
+    """「이번 연휴 평창 추워?」를 날짜로. 주말과 공휴일이 사흘 넘게 이어지는 가장 가까운 때이고, 엿새 안에 시작할 때만 읽는다. 두면 지난 날씨로 답한다."""
+    if re.search(FORESEEN, q) and not re.search(r"혼잡|한산|붐|추천|장소|어디", q):  # 「내일 등산 갈건데 추워?」 「스키장 갈건데 평창 추워?」의 가는 일은 물음이 아니다
+        q = re.sub(r"(?<![가-힣])(?:(?:등산|산행|캠핑|나들이|소풍|낚시|(?<=\s)여행)(?:을|를|하러)?\s*|(?<=스키장\s)|(?<=스키장에\s))갈\s*건데(?:요)?[,.]?\s+(?=\S)", "", q)
+    m = re.search(r"(?<![가-힣])(?:이번\s*|다가오는\s*|새해\s*|신정\s*)?연휴(?:\s*(?:때|동안|기간|내내))?(?:에는|에|엔|은|는)?(?=\s)", q)
+    if not m or not re.search(FORESEEN + r"|미세\s*먼지", q) or re.search(r"설|추석|명절|작년|지난|저번|[왔였했었았겼렸웠]|전기|전력|크리스마스", q):
+        return q
+    if not (near := near_break(today)):
+        return q
+    a, b = max(near[0], today), near[1]
+    if (a - today).days > 6:
+        return q
+    if re.search(r"미세\s*먼지", q):  # 미세먼지의 앞날은 글피까지뿐이라 첫날로 묻는다
+        return q.replace(m[0], ("오늘", "내일", "모레", "글피")[(a - today).days], 1) if (a - today).days < 4 else q
+    b = min(b, today + timedelta(days=6))
+    if x := re.match(r"\s*[^?!.,]{1,20}?(?:건데|는데|은데|인데)(?:요)?[,.]?\s+(?=\S)", q[m.end():]):  # 「이번 연휴에 스키장 갈건데 평창 추워?」의 날짜는 물음 쪽에 붙인다
+        q = q[:m.start()] + q[m.end():m.end() + x.end()].lstrip() + m[0] + " " + q[m.end() + x.end():]
+    return q.replace(m[0], f"{a.month}월 {a.day}일부터 {b.month}월 {b.day}일까지" if a < b else f"{a.month}월 {a.day}일", 1)
 
 
 def year_round(q):

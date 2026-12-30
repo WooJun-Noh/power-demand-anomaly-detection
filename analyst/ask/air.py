@@ -412,6 +412,7 @@ def reply(q, files, now):
         return None
     now = now.replace(tzinfo=None)
     q = re.sub(r"내일\s*모레", "모레", dated(q, now.date()))
+    q = re.sub(r"(?<=[가-힣])\s*동안(?:에는|에|은)?(?=\s)", "", q) if not re.search(r"안양|경기", q) else q  # 「일주일 동안 부산 미세먼지」를 안양 동안구로 읽던 것
     for k, gus in NICK_GU.items():  # 「광교」 「마곡나루」
         if len(gus) == 1 and k not in LANDMARK:
             q = re.sub(rf"(?<![가-힣]){k}(?:역)?", gus[0], q)

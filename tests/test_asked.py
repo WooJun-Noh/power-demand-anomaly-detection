@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, bill, births, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, sky, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2092,6 +2092,111 @@ class HourAndHabitTest(unittest.TestCase):
     def test_how_much_less_on_a_holiday(self):
         for q in ("작년 설 연휴에 전기 얼마나 줄었어", "작년 설날에 전기 많이 줄어?", "작년 설 연휴 전기 사용량 얼마나 줄어"):
             self.assertIn("일주일 전 같은 요일보다 전기를 평균", self.answer(q)["답"], q)
+
+    def test_closed_or_open(self):
+        """「내일 은행 문 열어?」. 쉬는 날이 정해진 곳은 여는지 말하고, 가게는 자료가 없다고 하되 공휴일인지는 말한다."""
+        t = date(2026, 12, 31)
+        say = lambda q, day=t: (closed.reply(q, day) or {}).get("답", "")  # noqa: E731
+        self.assertTrue(say("1월 1일 은행 문 열어?").startswith("은행은 내일 쉽니다. 내일은 2027년 1월 1일(금)이고, 공휴일(새해 첫날)입니다."))
+        self.assertIn("다음으로 여는 날은 1월 4일(월)", say("내일 은행 문 열어?"))
+        self.assertTrue(say("오늘 은행 해?").startswith("은행은 오늘 문을 엽니다"))
+        self.assertTrue(say("주식시장 언제 열어").startswith("주식시장은 오늘 쉽니다"))  # 12월 31일은 휴장
+        self.assertIn("오전 10시에 시작합니다", say("내일 주식 하나"))
+        self.assertTrue(say("모레 주식시장 여나", date(2027, 1, 5)).startswith("주식시장은 모레 엽니다"))
+        self.assertIn("2월 10일(수)", say("설날에 주민센터 여나"))
+        r = closed.reply("내일 새해 첫날인데 마트 문 열어?", t)
+        self.assertFalse(r["됨"])
+        self.assertIn("공휴일(새해 첫날)", r["답"])
+        for q in ("은행지주 영업이익", "배달 음식점을 하려는데 인구랑 직장인 중에 뭘 봐야 해", "은행 이자 얼마나 해", "내일 부평구에 여는 약국", "인천에 마트 몇 개야", "코스피 얼마나 올랐어", "카페 차리면 잘돼?", "버스 정류장 몇 개야", "시장 장날 언제야", "어제 은행 문 열었어?"):
+            self.assertIsNone(closed.reply(q, t), q)
+
+    def test_day_off_and_long_break(self):
+        t = date(2026, 12, 31)
+        self.assertIn("2027년 1월 2일(토)은 공휴일이 아닌 토요일입니다", days.reply("1월 2일 쉬는 날이야?", t)["답"])
+        self.assertIn("2027년 3월 1일(월)은 공휴일(삼일절)입니다", days.reply("3월 1일 쉬는 날이야?", t)["답"])
+        for q in ("내년에 연휴 긴 거 언제야", "내년 황금연휴 언제", "2027년 제일 긴 연휴"):
+            self.assertIn("설날 연휴(2월 6일(토)부터 2월 9일(화)까지)이고, 나흘을 이어서 쉽니다", days.reply(q, t)["답"], q)
+
+    def test_korean_number_words_for_people(self):
+        for q, want in (("인구 십만 안되는 시 몇 개야", "10만 안"), ("인구 백만 넘는 도시", "100만 넘"), ("인구가 오십만이 넘는 구", "50만이 넘")):
+            self.assertIn(want, words.spell(words.typo(q)), q)
+        self.assertIn("몇 십만", words.typo("인구 몇 십만 넘어?"))
+
+    def test_mountain_wind_and_region_before_it(self):
+        """「설악산 바람 세?」를 모르는 말이라 하던 것."""
+        asked = []
+        ask = lambda q: asked.append(q) or {"됨": True, "답": "값입니다.", "알림": "", "본문": []}  # noqa: E731
+        for q, want in (("내일 등산 가는데 설악산 바람 세?", "내일 속초 바람 세?"), ("제주도 한라산 눈 왔어?", "제주 눈 왔어?"), ("한라산 정상 추워?", "제주 추워?")):
+            self.assertTrue(topic.mountain(q, ask), q)
+            self.assertEqual(" ".join(asked[-1].split()), want)
+
+    def test_turned_questions(self):
+        """바꾸어 다시 묻는 말들."""
+        asked = []
+        ask = lambda q: asked.append(q) or {"됨": True, "답": "값입니다.", "알림": ""}  # noqa: E731
+        for q, want in (("강남 3구 집값", "강남구랑 서초구랑 송파구 집값 비교"), ("강남구 서초구 송파구 집값 비교", "강남구랑 서초구랑 송파구 집값 비교"), ("냉방이랑 난방 중에 전기 더 쓰는 게 뭐야", "여름이랑 겨울 중에 언제 전기 더 써"),
+                        ("내년 여름 덥나", "올해 여름 평균기온은"), ("오늘 저녁 7시에 비 와?", "오늘 저녁에 비 와?"), ("올해 마지막 해넘이 어디서 봐", "해넘이 행사 어디서 해"), ("해돋이 어디서 봐", "해돋이 보기 좋은 곳"), ("제야의 종 칠 때 보신각 붐빌까", "보신각 붐빌까")):
+            self.assertTrue(aside.turned(q, ask), q)
+            self.assertEqual(asked[-1], want)
+        for q in ("내일 해돋이 축제 있어?", "수원시 영통구 집값", "내일 비 와?", "에어컨 전기요금 얼마", "해넘이 몇 시야", "새해 해돋이 어디가 제일 빨라"):
+            self.assertIsNone(aside.turned(q, ask), q)
+
+    def test_hottest_and_coldest_together(self):
+        """둘을 물었는데 하나만 답하던 것."""
+        say = {"올해 가장 더웠던 날은?": "가장 더웠던 날은 8월 1일(30.2°C)입니다.", "올해 가장 추웠던 날은?": "가장 추웠던 날은 1월 22일(-6.3°C)입니다.", "오늘 전국 추워?": "오늘 전국 평균기온은 2.5°C쯤으로 예상합니다."}
+        ask = lambda q: {"됨": True, "답": say[q], "한줄": say[q], "본문": [], "알림": "", "줄": []}  # noqa: E731
+        r = aside.both_ends("올해 가장 더웠던 날이랑 가장 추웠던 날", ask)
+        self.assertIn("8월 1일(30.2°C)입니다. 가장 추웠던 날은 1월 22일", r["답"])
+        self.assertTrue(aside.record_day("오늘이 올해 제일 추운 날이야?", ask)["답"].startswith("오늘이 올해 가장 추운 날은 아닐 것으로 봅니다"))
+        self.assertIsNone(aside.both_ends("올해 가장 더웠던 날 전기", ask))
+
+    def test_sum_of_this_year_and_month(self):
+        x = pd.Series(50000.0, pd.date_range("2025-01-01", "2026-12-24 23:00", freq="h"))
+        d = replace(self.data, demand=x)
+        r = habit.so_far("올해 전기 총 얼마나 썼어", d, TODAY)["답"]
+        self.assertIn("올해 1월 1일부터 12월 24일까지 우리나라가 쓴 전기는 모두 4,296억 kWh", r)
+        self.assertIn("거의 같습니다", r)
+        self.assertIn("2026년 11월 우리나라가 쓴 전기는 모두 360억 kWh", habit.so_far("11월 전기 총 사용량", d, TODAY)["답"])
+        for q in ("작년 전기 총 사용량", "올해 전기 얼마나 썼어", "올해 총 전기요금 얼마"):
+            self.assertIsNone(habit.so_far(q, d, TODAY), q)
+
+    def test_price_with_only_the_amount(self):
+        for q in ("계란 30개", "배추 한포기", "한우 등심 100그램", "쌀 20키로"):
+            self.assertTrue(basket.priced(q).endswith("얼마"), q)
+        for q in ("사과", "계란 30개 삶는 법", "오이 농사"):
+            self.assertEqual(basket.priced(q), q)
+
+    def test_this_year_prices_say_one_year(self):
+        r = money.reply("올해 인천 집값 얼마나 올랐어", {"nation": NATION})["답"]
+        self.assertTrue(r.startswith("올해 들어서의 변화는 따로 계산해 두지 않아 지난 1년의 변화로 답합니다."), r)
+        self.assertNotIn("「올해」", r)
+
+    def test_break_weather_turns_into_dates(self):
+        """「이번 연휴 평창 추워?」에 지난 날씨로 답하던 것."""
+        d = date(2026, 12, 31)
+        for q, want in (("이번 연휴 평창 추워?", "1월 1일부터 1월 3일까지 평창 추워?"), ("연휴에 제주 비 와?", "1월 1일부터 1월 3일까지 제주 비 와?"), ("연휴 동안 부산 미세먼지 어때", "내일 부산 미세먼지 어때"),
+                        ("이번 연휴에 부산 놀러 가는데 비 와?", "부산 놀러 가는데 1월 1일부터 1월 3일까지 비 와?"), ("내일 등산 갈건데 추워?", "내일 추워?"), ("이번 연휴에 스키장 갈건데 평창 추워?", "1월 1일부터 1월 3일까지 스키장 평창 추워?")):
+            self.assertEqual(words.this_break(q, d), want)
+        for q in ("주말에 서울 나들이 갈 건데 혼잡도랑 날씨 보고 추천해 줘", "설 연휴 추워?", "지난 연휴 추웠어?", "연휴에 전기 덜 써?", "연휴 언제야", "크리스마스 연휴 날씨"):
+            self.assertEqual(words.this_break(q, d), q)
+        self.assertEqual(words.this_break("연휴에 추워?", date(2026, 12, 14)), "연휴에 추워?")
+        self.assertTrue(days.reply("이번 연휴 언제까지야", d)["답"].startswith("이번 연휴는 2027년 1월 1일(금)부터 1월 3일(일)까지이고, 사흘을 이어서 쉽니다."))
+        self.assertIn("오늘을 넣어 2일 남았습니다.", days.reply("이번 연휴 며칠이야", date(2027, 1, 2))["답"])
+        self.assertTrue(days.reply("다음 연휴 언제야", date(2027, 1, 5))["답"].startswith("가장 가까운 연휴는 2027년 2월 6일(토)부터 2월 9일(화)까지"))
+
+    def test_dearest_month_within_the_year(self):
+        """「올해 배추값 언제 제일 비쌌어」에 열 해 가운데 최고로 답하던 것."""
+        months = [f"{y}{m:02d}" for y in (2025, 2026) for m in range(1, 13)][:23]
+        v = {t: 100 + n for n, t in enumerate(months)}
+        v["202503"], v["202602"] = 300, 90
+
+        class S:
+            at = {"배추": ("A021", "배추")}
+            m = staticmethod(lambda k: v)
+            y = staticmethod(lambda k: {"2025": 115.0})
+        r = lambda q, inside: prices.one(q, S, "배추", "배추값", 1, None, None, "", inside)["답"]  # noqa: E731
+        self.assertTrue(r("올해 배추값 언제 제일 비쌌어", 2026).startswith("2026년에 배추값이 가장 비쌌던 달은 2026년 11월, 가장 쌌던 달은 2026년 2월입니다."))
+        self.assertIn("가장 비쌌던 때는 2025년 3월", r("배추값 언제 제일 비쌌어", None))
 
 
 if __name__ == "__main__":
