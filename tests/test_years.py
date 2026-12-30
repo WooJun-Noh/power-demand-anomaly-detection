@@ -41,7 +41,7 @@ class YearsTest(unittest.TestCase):
         self.assertIn("비나 눈이 온 날은 2024년 12일, 2025년 12일, 2026년 12일입니다.", years.reply("서울 해마다 비 며칠이나 왔어", data(), TODAY)["답"])
 
     def test_others_answer_the_rest(self):
-        for q in ("해마다 전기 사용량", "해마다 평균기온 전기 사용량", "해마다 가장 더웠던 날", "올해 평균기온", "해마다 습도", "서울 부산 해마다 기온", "해마다 집값 추이", "내일 더워?"):
+        for q in ("해마다 전기 사용량", "해마다 평균기온 전기 사용량", "해마다 가장 더웠던 도시", "올해 평균기온", "해마다 습도", "서울 부산 해마다 기온", "해마다 집값 추이", "내일 더워?"):
             self.assertIsNone(years.reply(q, data(), TODAY), q)
         self.assertIsNone(years.reply("해마다 평균기온", data(first="2026-01-01"), TODAY))  # 견줄 해가 하나뿐이다
 

@@ -144,6 +144,8 @@ def snow(q, data, today):
         return None
     if re.search(r"내일|모레|글피|주말|다음|앞으로|오늘|지금|올까|올지|쌓일|예보|확률|\S보다", s) and not re.search(r"첫\s*눈\S*\s*(?:이\s*)?언제\s*(?:왔|내렸|쌓였)", s):
         return None
+    if re.search(r"(?:이번|금)\s*주", s) and not re.search(r"[왔렸였했었]|온(?=\s|$)|쌓인|첫\s*눈|까지", s):  # 「이번 주에 눈 와?」는 지나간 월요일이 아니라 앞으로 올지를 묻는 말이다(sky.py)
+        return None
     return reply(s, "눈", data, today)
 
 

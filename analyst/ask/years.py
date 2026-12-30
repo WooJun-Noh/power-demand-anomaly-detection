@@ -27,10 +27,63 @@ def span(y, first, last):
     return date(y, first, 1), date(end, last, monthrange(end, last)[1])
 
 
+def peak(question, data, today):
+    """「해마다 가장 더웠던 날」. 해마다 하루씩 고른다. 전에는 해마다라는 말을 놓치고 어제 날씨로 답했다."""
+    said, rest = spots.find(question, spots.names(data))
+    rest = re.sub(MOST, " ", rest)
+    wet, cold = re.search(WET, rest), re.search(r"추[워운웠울]|춥|낮", rest)
+    if len(said) > 1 or not (wet or re.search(WARM, rest)) or not re.search(r"날|언제|며칠|기온|온도", rest) or re.search(r"곳|지역|도시|어디|눈|달(?![가-힣])", rest):
+        return None
+    left = re.sub(rf"{EACH}|{WET}|{WARM}|{MOST}|많이|높\S*|낮\S*|언제\S*", " ", rest)
+    if re.sub(rf"(?<![가-힣])(?:{SMALL}|최고|최저|이었\S*|였\S*|인지)(?![가-힣])|[\s?.!,~]", "", left):
+        return None
+    if said:
+        begin = min(data.spot_years or [data.spots.index.get_level_values(0).min().year]) if len(data.spots) else today.year
+        d = spots.during(data, date(begin, 1, 1), today)
+        d = d[d.index.get_level_values(1).isin(said[0][1])]
+        day = d[[c for c in ("기온", "최저", "최고", "강수") if c in d]].groupby(level=0).mean()
+    else:
+        day = data.weather
+    col = "강수" if wet else "최고" if re.search("최고", rest) else "최저" if re.search("최저", rest) else "기온"
+    if col not in day or not day[col].notna().any():
+        return None
+    v, rows = day[col].dropna(), []
+    for y in range(v.index.min().year, today.year + 1):
+        got = v[str(y)]
+        if len(got) >= FULL * ((min(today, date(y, 12, 31)) - date(y, 1, 1)).days + 1):
+            t = got.idxmin() if cold and not wet else got.idxmax()
+            rows.append((y, t, float(got[t])))
+    if len(rows) < 2:
+        return None
+    unit, name = "mm" if wet else "°C", said[0][0] if said else "전국"
+    what = "비나 눈이 가장 많이 온 날" if wet else "가장 추웠던 날" if cold else "가장 더웠던 날"
+    kind = "비와 눈의 양" if wet else "평균기온" if col == "기온" else col + "기온"
+    text = f"해마다 {name}에서 {what}은 " + ", ".join(f"{y}년 {t.month}월 {t.day}일({x:.1f}{unit})" for y, t, x in rows) + "입니다."
+    text += f" 하루 {kind}으로 골랐습니다." + ("" if said else " 전국 97개 지점의 평균입니다.")
+    if not re.search(rf"{YEARLY}|매\s*해(?![가-힣])|년도\s*별", question):  # 「최근 3년 동안 가장 더웠던 날」은 하루를 물은 것
+        m = re.search(r"(\d+|몇|[두세네])\s*(?:년|해)", question)
+        n = {"두": 2, "세": 3, "네": 4, "몇": len(rows)}.get(m[1]) or int(m[1]) if m else len(rows)
+        if n < 2:
+            return None
+        rows = rows[-n:]
+        y, t, x = (min if cold and not wet else max)(rows, key=lambda r: r[2])
+        few = f"{rows[0][0]}년부터 {rows[-1][0]}년까지 "
+        text = f"{few}{name}에서 {what}은 {y}년 {t.month}월 {t.day}일({x:.1f}{unit})입니다. " + "해마다 보면 " + ", ".join(f"{y}년 {t.month}월 {t.day}일({x:.1f}{unit})" for y, t, x in rows) + "입니다. " + text.split("입니다. ", 1)[1]
+        if n > len(rows):
+            text += f" 날씨 자료는 {rows[0][0]}년부터 있습니다."
+    if rows[-1][0] == today.year and today < date(today.year, 12, 31):
+        text += f" {today.year}년은 {v.index.max().month}월 {v.index.max().day}일까지입니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"해마다 {name} {what}", "메모": ["출처: 기상청 종관기상관측(ASOS)"], "줄": [],
+            "그래프": [{"꼴": "막대", "제목": f"해마다 {what}의 {kind}", "단위": unit, "x": [f"{y}년" for y, *_ in rows], "값": [{"이름": name, "y": [round(x, 1) for *_, x in rows]}]}],
+            "예시": ["해마다 평균기온", f"올해 {'가장 추웠던' if not cold else '가장 더웠던'} 날은?"]}
+
+
 def reply(question, data, today):
     """해를 나란히 놓은 기온이나 비. 그런 질문이 아니거나 견줄 해가 둘이 안 되면 None."""
-    if not re.search(EACH, question) or re.search(MOST, question) or not len(data.weather):
+    if not re.search(EACH, question) or not len(data.weather):
         return None
+    if re.search(MOST, question):
+        return peak(question, data, today) if not re.search(r"점점|갈수록|추이|추세", question) else None
     said, rest = spots.find(question, spots.names(data))
     wet = re.search(WET, rest)
     if not (wet or re.search(WARM, rest)) or len(said) > 1:
