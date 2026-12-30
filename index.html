@@ -71,7 +71,7 @@ const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-ano
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const tie = s => soft(s).replace(/\)(?=[가-힣])/g, ")\u2060").replace(/µg\/m³/g, "µg\u2060/\u2060m³").replace(/\((?=[일월화수목금토]\))/g, "\u2060(").replace(/(\d월|[\d만억천조]) (?=\d+일|원)/g, "$1\u00a0");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
-const soft = s => s.replace(/(대학교|대학|재단|법인|센터|바깥|북쪽|남쪽|동쪽|서쪽)(?=[가-힣]{4,})/g, "$1\u200b").replace(/(?<=[가-힣]{4})(의료재단|부속병원|의료원|병원)/g, "\u200b$1").replace(/(?<=\d{2})(소아청소년과)/g, "\u200b$1").replace(/\)(?=\d)/g, ")\u200b");  // 띄어 쓰지 않은 긴 이름은 뜻이 나뉘는 데서 줄을 바꾼다
+const soft = s => s.replace(/(대학교|대학|재단|법인|센터|바깥|북쪽|남쪽|동쪽|서쪽)(?=[가-힣]{4,})/g, "$1\u200b").replace(/(?<=[가-힣]{4})(의료재단|부속병원|의료원|병원)/g, "\u200b$1").replace(/(?<=[가-힣]{3}|\d{2})(소아청소년과)/g, "\u200b$1").replace(/\)(?=\d)/g, ")\u200b");  // 띄어 쓰지 않은 긴 이름은 뜻이 나뉘는 데서 줄을 바꾼다
 const num = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(0(\.0+)?)$/, "$1");  // 「-0.0」은 0.0으로 적는다
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 // 보는 사람이 어디에 있든 한국 날짜로 말한다
