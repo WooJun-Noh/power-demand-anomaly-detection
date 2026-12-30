@@ -729,7 +729,7 @@ class AskedTest(unittest.TestCase):
             self.assertEqual((st["시작"], st["끝"], st["비교_시작"], st["비교_끝"]), ("2026-12-21", "2026-12-23", "2026-12-14", "2026-12-16"), q)
         monday = self.answer("이번 주 전기 지난주보다 많이 썼어?", date(2026, 12, 21))
         self.assertIn("지난주 월요일과 비교해 답합니다", monday["알림"])
-        a = self.answer("이번 주 날씨 지난주보다 추워?", date(2026, 12, 26))
+        a = self.answer("이번 주 날씨 지난주보다 추웠어?", date(2026, 12, 26))
         self.assertRegex(a["한줄"], "12월 21일~12월 25일은 12월 1[45]일~12월 18일")  # 두 쪽 모두 잰 날까지만
 
     def test_going_home_and_this_morning(self):
@@ -1673,6 +1673,68 @@ class HourAndHabitTest(unittest.TestCase):
         d = {"날": "2026-12-28", "출처": "금융위원회", "종목": {"삼성전자": ["005930", 178700, 10447000, -.2, -33.8, 52.7, 127.6]}}
         self.assertIn("한 달 사이에는 0.2%, 석 달 사이에는 33.8% 내렸고, 3년 사이에는 127.6% 올랐습니다. ", facts.stock("삼성전자 주가 얼마야?", d)["답"])
         self.assertIn("삼성전자는 석 달 사이 33.8% 떨어졌습니다. ", facts.stock("삼성전자 주가 석 달 동안 어땠어", d)["답"])
+
+    def test_days_ahead_against_days_past(self):
+        """「이번 주말 전기 지난 주말보다 많이 써?」에 예측만 말하고 비교하지 못한다던 것."""
+        from analyst.ask import versus
+        d, today = full(), date(2026, 12, 30)
+        hours = pd.date_range("2025-12-01", "2026-12-30 10:00", freq="h")
+        ahead = pd.date_range("2026-12-30", "2027-01-05 23:00", freq="h")
+        d.demand = pd.Series(50000.0, hours)
+        d.fixed = d.model = pd.Series(dtype=float)
+        d.week = pd.DataFrame({"예측": 55000.0, "오차율(%)": 2.5}, index=ahead)
+        got = versus.reply("이번 주말 전기 지난 주말보다 많이 써?", d, today)["답"]
+        self.assertTrue(got.startswith("이번 주말에는 지난 주말보다 전기를 평균 10.0% 더 쓸 것으로 예측합니다. 평균은 2027년 1월 2~3일 예측이 약 55,000MW, 2026년 12월 26~27일 실제가 50,000MW입니다."), got)
+        self.assertIn("1년 전 같은 주말보다", versus.reply("이번 주말 전기 작년보다 많이 쓸까?", d, today)["답"])
+        self.assertIn("일만, 같은 요일끼리 비교했습니다", versus.reply("다음 주 전기 이번 주보다 많이 쓸까?", d, today)["답"])
+        for q in ("지난 주말 전기 작년보다 많이 썼어?", "이번 주 전기 지난주보다 많이 썼어?", "이번 주말 도매가격 지난 주말보다 비싸?", "이번 주말 전기 얼마나 써?"):
+            self.assertIsNone(versus.reply(q, d, today), q)
+        d.outlook = pd.DataFrame({"기온": -3.0, "폭": 1.0}, index=pd.date_range("2026-12-30", periods=7))
+        d.weather = pd.DataFrame({"기온": 1.0}, index=pd.date_range("2025-12-01", "2026-12-29"))
+        d.spots_ahead = pd.DataFrame({"부산": 2.0, "서울": -5.0}, index=d.outlook.index)
+        self.assertTrue(versus.reply("이번 주말 지난 주말보다 추워?", d, today)["답"].startswith("이번 주말은 지난 주말보다 평균 4.0°C 추울 것으로 예상합니다."))
+        self.assertIn("12월 21~27일 1.0°C", versus.reply("이번 주 지난주보다 추워?", d, today)["답"])
+        for q in ("내일 오늘보다 추워?", "이번 주말 작년보다 비 많이 와?", "이번 주말 추워?"):
+            self.assertIsNone(versus.reply(q, d, today), q)
+
+    def test_snow_this_week_looks_ahead(self):
+        """「이번 주에 눈 와?」에 지나간 월요일에 쌓인 눈을 말하던 것."""
+        from analyst.ask import old_air
+        for q in ("이번 주에 눈 와?", "금주 서울 눈 오나"):
+            self.assertIsNone(old_air.snow(q, full(), date(2026, 12, 30)))
+        d = full()
+        d.sky["쌓임"] = 70.0
+        a = web.reply("이번 주에 서울 눈 와?", d, date(2026, 12, 26))["답"]
+        self.assertIn("눈이 쌓일 가능성이 가장 높은 날은", a)
+        d.sky["쌓임"] = 0.0
+        a = web.reply("이번 주말에 서울 눈 와?", d, date(2026, 12, 26))["답"]
+        self.assertIn("니다. 눈이 쌓이지 않을 것으로 예상합니다.", a)
+
+    def test_tonight_exam_day_and_two_cities(self):
+        same = lambda f, *a: f(*a)  # noqa: E731
+        today = date(2026, 12, 30)
+        for q, want in (("서울이 부산보다 몇 도 추워?", "오늘 서울이랑 부산 중에 어디가 더 추워"), ("서울하고 부산 기온 차이 얼마야", "오늘 서울이랑 부산 중에 어디가 더 추워"),
+                        ("오늘 서울이 대관령보다 얼마나 따뜻해?", "오늘 서울이랑 대관령 중에 어디가 더 따뜻해"), ("서울이랑 부산 집값 차이", None), ("서울이 부산보다 집값 얼마나 높아?", None), ("요즘이 작년보다 얼마나 추워?", None)):
+            self.assertEqual(same(aside.today_sky, q), want or q)
+        for q, want in (("작년 수능 때 추웠어?", "2025년 11월 13일 추웠어?"), ("수능 날 추웠어?", "2026년 11월 19일 추웠어?"), ("수능 끝나고 12월에 비 온 날 며칠", None), ("수능 끝난 딸이랑 갈 대학", None), ("수능 최저등급이 뭐야?", None)):
+            self.assertEqual(aside.exam(q, today), want or q)
+        a = web.reply("오늘 밤에 서울 몇 도까지 떨어져", full(), date(2026, 12, 26))
+        self.assertIn("서울 최저기온은 오늘 -5.0°C, 내일 -8.0°C쯤으로 예상합니다", a["답"])
+        self.assertTrue(a["알림"].endswith("이틀의 최저기온으로 답합니다."))
+
+    def test_hottest_day_of_each_year(self):
+        """「해마다 가장 더웠던 날」에 어제 날씨로 답하던 것."""
+        from analyst.ask import years
+        days = pd.date_range("2024-01-01", "2026-12-29")
+        w = pd.DataFrame({"기온": 10.0, "최저": 5.0, "최고": 15.0, "강수": 0.0, "비온곳": 0, "곳": 97}, index=days)
+        w.loc["2024-08-03", "기온"], w.loc["2025-07-27", "기온"], w.loc["2026-08-01", "기온"] = 30.0, 29.4, 30.2
+        d = SimpleNamespace(weather=w, spots=pd.DataFrame(), spot_years=[], spots_ahead=pd.DataFrame(), sky=pd.DataFrame())
+        with mock.patch.object(spots, "names", lambda _: []):
+            say = lambda q: years.reply(q, d, date(2026, 12, 30))  # noqa: E731
+            self.assertTrue(say("해마다 가장 더웠던 날")["답"].startswith("해마다 전국에서 가장 더웠던 날은 2024년 8월 3일(30.0°C), 2025년 7월 27일(29.4°C), 2026년 8월 1일(30.2°C)입니다."))
+            self.assertTrue(say("최근 2년 동안 가장 더웠던 날")["답"].startswith("2025년부터 2026년까지 전국에서 가장 더웠던 날은 2026년 8월 1일(30.2°C)입니다. 해마다 보면 2025년"))
+            for q in ("올해 가장 더웠던 날", "해마다 가장 더운 도시", "해마다 전기 가장 많이 쓴 날"):
+                self.assertIsNone(say(q), q)
 
 
 if __name__ == "__main__":
