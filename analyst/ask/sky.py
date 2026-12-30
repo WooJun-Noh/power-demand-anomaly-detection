@@ -10,6 +10,7 @@ import pandas as pd
 
 from . import ahead, spots, words
 
+FAR_DAYS = " 먼 날일수록 잘 맞지 않습니다."
 PARTS = ["새벽", "오전", "오후", "밤"]  # 0시부터 여섯 시간씩
 WHEN = {"새벽": r"새벽", "오전": r"아침|오전|출근\S*(?:\s*(?:시간|때|길)\S*)?", "오후": r"점심\S*|한낮|대낮|(?<![가-힣])낮(?:에|에는|엔)?(?=\s|$)|오후", "밤": r"저녁|(?<![가-힣])밤|퇴근\S*(?:\s*(?:시간|때|길)\S*)?"}
 UMBRELLA, LAUNDRY = r"우산\S*(?:\s*(?:챙|가져|들고|가지고|필요|있어야|써야|쓰)\S*)*(?:\s*(?:가야|나가|해야|할까|해|하나|돼|되나|될까)\S*)*", r"(?:빨래|세탁|이불)\S*(?:\s*(?:밖에|널|말려|말리|마를|해도|하기|돌려)\S*)*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
@@ -62,9 +63,15 @@ def days(question, today):
     q = words.spell(question)
     q = re.sub(r"이번\s*주말|주말(?=에|은|\s|$)", "오늘" if today.weekday() == 6 else "이번 주말", re.sub(r"다음\s*주말", "다음 주 토요일이랑 다음 주 일요일", q))
     q = re.sub(rf"(?<!앞으로 )({words.N})\s*(?:동안|간)", r"앞으로 \1", q)
-    got = ahead.find(q + " 예상", today)
+    this = re.search(r"(?:이번\s*주|금주)(?!\s*(?:말|[월화수목금토일]요일))", q)
+    if this and re.search(r"[왔렸였했었]|온(?=\s|$)|내린(?=\s|$)", q):  # 「이번 주에 비 왔어?」는 지난 며칠을 묻는다
+        return None
+    got = ahead.find(q.replace("금주", "이번 주") + " 예상", today)
+    if this and not got:  # 일요일에 말하는 이번 주는 오늘만 남았다
+        return today, today, re.sub(r"이번\s*주|금주", " ", q)
     if got:
         a, b, rest = got
+        a = today if this and a == today + pd.Timedelta(days=1) else a
         weekend = today.weekday() == 5 and "이번 주말" in q
         return today if weekend or re.search(r"오늘|지금", rest) else a, b, re.sub(r"오늘|지금|예상$", " ", rest)
     if re.search(r"어제|그제|그저께|지난|저번|작년|재작년|[왔았었렸]|온\s|내린\s|최근|이번\s*달|올해|\d", q):
@@ -134,6 +141,10 @@ def rain(question, data, today):
     here = d[d.index.isin(stations, level=1)] if stations else d
     by = here.groupby(level=0).mean()
     if n > 1:
+        pile = piled(d, said, when, None, question) if only_snow else None  # 며칠 안에 눈이 오는지 물으면 쌓일지도 함께 말한다
+        if pile:
+            return _ok(many(by, name, when, kind, asked).replace(FAR_DAYS, "") + " " + re.sub(rf"^{re.escape(when)}에(?:는)?(?: {re.escape(name)}에(?:는)?)? ", "", pile[0]) + late, f"눈 예상 {when}", ["내일 대관령 눈 쌓여?", "이번 주에 서울 눈 와?"], 그래프=pile[1] or [{"꼴": "막대", "제목": f"{name} 비나 눈이 올 확률", "단위": "%", "x": [f"{x:%m-%d}" for x in by.index], "값": [{"이름": "확률", "y": [int(round(v)) for v in by["비"]]}]}],
+                       **{**more, "풀이": [*more["풀이"], PILED]})
         return _ok((fair(by, name, when, kind) if dry and re.search(r"날|언제", question) else many(by, name, when, kind, asked) + (heavy(by, big) if said and kind != "눈" else heavy(d["큰비"].groupby(level=1).max().to_frame() if "큰비" in d else d, True, False) if big else "")) + late, read, [f"내일 {name if said else '서울'} 비 와?"], 그래프=[{"꼴": "막대", "제목": f"{name} 비나 눈이 올 확률", "단위": "%",
                    "x": [f"{x:%m-%d}" for x in by.index], "값": [{"이름": "확률", "y": [int(round(v)) for v in by["비"]]}]}], **more)
     r = by.iloc[0]
