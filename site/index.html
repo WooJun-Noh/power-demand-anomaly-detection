@@ -3,54 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>전력 사용량 진단 — Siriusnaut</title>
+<title>전기요금 진단, Siriusnaut</title>
 <meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 브라우저 안에서만 돕니다.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <style>
   @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
-  :root { --wide: 960px; }
-  main > .panel:first-child { margin-top: 0; }
+  :root { --wide: 960px; --c: var(--전기); }
   .panel h2:not(:first-child) { font-size: 1.1rem; }
-  .row { display: flex; flex-wrap: wrap; gap: 14px 12px; align-items: end; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 16px; align-items: end; }
   .row > div { flex: 1 1 210px; min-width: 0; }
   label { display: block; font-size: var(--small); color: var(--sub); margin-bottom: 4px; }
-  select, main input { font: inherit; font-size: 1rem; width: 100%; min-height: 48px; color: var(--ink); background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; }
-  input[type=file]::file-selector-button { font: inherit; font-size: var(--note); color: var(--accent); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; margin-right: 10px; }
-  main button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; min-height: 48px; border: 1px solid var(--accent); cursor: pointer; background: var(--accent); color: var(--accent-ink); }
-  button.ghost { background: transparent; color: var(--accent); }
+  select, main input { width: 100%; min-height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 12px; }
+  input[type=file] { padding: 8px; font-size: var(--note); }
+  input[type=file]::file-selector-button { font: inherit; color: inherit; background: var(--soft); border: 0; border-radius: 4px; padding: 5px 12px; margin-right: 10px; }
+  main button:where(:not(.cols)) { font-weight: 600; border-radius: 6px; padding: 9px 20px; min-height: 48px; border: 1.5px solid var(--ink); background: var(--ink); color: var(--bg); }
+  button.ghost { background: transparent; color: var(--ink); }
   button:disabled { opacity: .5; cursor: default; }
   .how { margin-top: 6px; }
-  .how > summary, #peak summary { padding: 10px 0; }
-  .how p:first-of-type { margin-top: 10px; }
+  .how > summary, #peak summary { padding: 11px 0; width: max-content; }
   .status { margin-top: 14px; min-height: 1.65em; }
-  .status.busy::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -.08em; }
+  .status.busy::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--ink); border-radius: 50%; vertical-align: -.08em; }
   @media (prefers-reduced-motion: no-preference) { .status.busy::before { animation: turn .9s linear infinite; } }
   @keyframes turn { to { transform: rotate(1turn); } }
   .status.err { color: var(--hot); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .card .n { font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.35; font-variant-numeric: tabular-nums; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 16px 24px; margin: 14px 0 20px; }
+  .card .n { font-size: 1.75rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.3; }
   .card .k { font-size: var(--small); line-height: 1.5; color: var(--sub); }
-  .limit { margin: 16px 0 0; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 12px 14px; font-size: var(--note); }
+  .limit { margin: 16px 0 0; border-left: 2px solid var(--rail); padding-left: 14px; font-size: var(--note); }
   td.reason { white-space: normal; min-width: 18em; }
-  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--small); border: 1px solid currentColor; }
-  .tag.up { color: var(--hot); } .tag.down { color: var(--cold); } .tag.hol { color: var(--hol); }
+  .tag { font-weight: 600; white-space: nowrap; }
+  .tag.up { color: var(--hot); } .tag.down { color: var(--cold); } .tag.hol { color: var(--hol); font-weight: 400; }
   .panel > svg, #chart svg { width: 100%; height: auto; display: block; }
   .legend { margin-top: 6px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 </style>
 </head>
 <body>
-<header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
-  <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html">매일 보고</a><a href="./" aria-current="page">요금 진단</a></nav></div></header>
-<section class="top"><div>
+<header class="top">
+  <a class="home" href="../" aria-label="Siriusnaut 첫 화면"><i></i></a>
+  <form class="ask" id="form" action="ask.html" method="get" role="search">
+    <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 내일 비 와?">
+    <button type="submit" aria-label="묻기"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg></button>
+  </form>
+  <nav class="links" aria-label="다른 화면"><a href="dashboard.html">매일 보고</a><a href="./" aria-current="page">요금 진단</a></nav>
+</header>
+<main class="doc">
   <h1>내 전기요금 진단</h1>
   <p>가게나 공장의 시간별 전기 사용량 파일(CSV)을 넣어 보세요. 평소와 다르게 쓴 때와 그 이유, 더 싼 요금제를 찾아 드립니다. 파일은 이 브라우저 밖으로 나가지 않습니다.</p>
-</div></section>
-<main>
-
   <section class="panel" aria-labelledby="h-in">
     <h2 id="h-in">1. 파일 넣기</h2>
     <p class="note">파일이 없다면 「가상 데이터로 먼저 보기」를 눌러 보세요.</p>
@@ -112,8 +114,8 @@
     <div class="cards" id="cards"></div>
     <div id="chart"></div>
     <div class="legend">
-      <span><span class="dot" style="background:var(--hot)"></span>이상 · 평소보다 높음</span>
-      <span><span class="dot" style="background:var(--cold)"></span>이상 · 평소보다 낮음</span>
+      <span><span class="dot" style="background:var(--hot)"></span>평소보다 높음</span>
+      <span><span class="dot" style="background:var(--cold)"></span>평소보다 낮음</span>
       <span><span class="dot" style="background:var(--hol)"></span>공휴일(정상)</span>
     </div>
     <h2 style="margin-top:24px">평소와 달랐던 때 <span class="note" id="segnote"></span></h2>
@@ -330,15 +332,15 @@ const dayHour = (t) => t ? `${+t.slice(8, 10)}일(${wd(t.slice(0, 10))}) ${parse
 
 function render(r) {
   $("result").hidden = false;
-  $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간${r.per_hour > 1 ? ` · ${60 / r.per_hour}분 값을 한 시간씩 더함` : ""} · 방법 ${r.method}` +
-    (r.method === "W" ? " · 아래 표의 값, 기준선, 차이는 그 주 평균에 대한 비율이고, 그래프는 사용량 그대로입니다" : "");
+  $("period").textContent = `${r.name}, ${r.start} ~ ${r.end}, ${num(r.n)}시간${r.per_hour > 1 ? `(${60 / r.per_hour}분 값을 한 시간씩 더함)` : ""}, 방법 ${r.method}` +
+    (r.method === "W" ? ". 아래 표의 값, 기준선, 차이는 그 주 평균에 대한 비율이고, 그래프는 사용량 그대로입니다." : "");
   const c = r.counts;
   $("cards").innerHTML = [
     ["이상", c["이상"], `${r.nseg["이상"]}구간`],
     ["공휴일(정상)", c["공휴일(정상)"], `${r.nseg["공휴일(정상)"]}구간`],
     ["판정 불가", c["판정 불가"], "값이 없거나 비교할 자료가 모자람"],
     ["정상", c["정상"], ""],
-  ].map(([k, n, s]) => `<div class="card"><div class="n">${num(n)}<span class="k"> 시간</span></div><div class="k">${k}${s ? " · " + s : ""}</div></div>`).join("");
+  ].map(([k, n, s]) => `<div class="card"><div class="n">${num(n)}<span class="k"> 시간</span></div><div class="k">${k}${s ? ", " + s : ""}</div></div>`).join("");
   $("limit").textContent = r.limit;
   drawChart(r);
 
@@ -350,7 +352,7 @@ function render(r) {
     : `<thead><tr><th>언제</th><th>시간 수</th><th>분류</th><th class="num opt">평소 폭의 몇 배</th><th>이유</th></tr></thead><tbody>` +
       show.map((s) => {
         const cls = s["분류"] === "공휴일(정상)" ? "hol" : s["방향"] === "높음" ? "up" : "down";
-        const label = s["분류"] === "공휴일(정상)" ? "공휴일(정상)" : `이상 · ${s["방향"]}`;
+        const label = s["분류"] === "공휴일(정상)" ? "공휴일(정상)" : `평소보다 ${s["방향"]}`;
         return `<tr><td>${esc(span(s["시작"], s["끝"]))}</td><td>${s["시간 수"]}시간</td>` +
           `<td><span class="tag ${cls}">${label}</span></td><td class="num opt">${Number(s["최대 |z|"]).toFixed(2)}</td><td class="reason">${esc(Tables.why(s["이유"]))}</td></tr>`;
       }).join("") + `</tbody>`;
@@ -369,7 +371,7 @@ function renderBill(rows) {
   const src = top && rows.find((b) => b["월"] === top[0]);
   const own = rows.length > 1 && rows.every((b) => b["정한 달"] === b["월"]);
   $("bill-sum").textContent = own ? "달마다 그달의 최대가 그대로 요금적용전력 후보가 됐습니다." : top && src
-    ? `${rows.length}개월 중 ${top[1]}개월은 ${top[0]}의 최대(${num(src["요금 대상 최대"])} · ${src["그 시각"]})가 요금적용전력 후보가 됐습니다.`
+    ? `${rows.length}개월 중 ${top[1]}개월은 ${top[0]}의 최대(${num(src["요금 대상 최대"])}, ${src["그 시각"]})가 요금적용전력 후보가 됐습니다.`
     : "요금을 정하는 시간의 자료가 없어 후보를 구하지 못했습니다.";
   const v = (x) => (x === null || x === undefined ? "—" : num(x));
   $("peak-bill").innerHTML = `<thead><tr><th>월</th><th class="num opt">요금 대상 최대</th><th class="opt">그 시각</th><th class="num${has("기본요금(원)") ? " opt" : ""}">요금적용전력 후보</th><th>정한 달</th><th class="num opt">직전 12개월 중 값 있는 달</th>` +
@@ -381,7 +383,7 @@ function renderBill(rows) {
 function renderPeak(r) {
   $("peak").hidden = false;
   const se = r.peak_season;
-  const card = (k, v) => v ? `<div class="card"><div class="n">${num(v["최대"])}</div><div class="k">${k} · ${esc(v["시각"])}</div></div>` : "";  // 자료에 없는 철은 뺀다
+  const card = (k, v) => v ? `<div class="card"><div class="n">${num(v["최대"])}</div><div class="k">${k}, ${esc(v["시각"])}</div></div>` : "";  // 자료에 없는 철은 뺀다
   $("peak-cards").innerHTML = card("기간 전체 최대", se["전체"]) + card("하계(7~9월) 최대", se["하계(7~9월)"]) + card("동계(12~2월) 최대", se["동계(12~2월)"]);
   $("peak-month").innerHTML = `<thead><tr><th>월</th><th class="num">최대</th><th>가장 많이 쓴 때</th><th class="num opt">평균</th><th class="num opt">부하율(평균/최대)</th></tr></thead><tbody>` +
     r.peak_month.map((m) => `<tr><td>${esc(m["월"])}</td><td class="num">${num(m["최대"])}</td><td>${esc(dayHour(m["최대 시각"]))}</td><td class="num opt">${num(m["평균"])}</td><td class="num opt">${Number(m["부하율"]).toFixed(3)}</td></tr>`).join("") + `</tbody>`;
@@ -392,7 +394,7 @@ function renderPeak(r) {
     sh.map((s) => `<tr><td>최대의 ${s["상한(요금 대상 최대의 %)"]}%</td><td class="num opt">${num(s["상한값"])}</td><td class="num">${num(s["넘친 시간"])}시간</td><td class="num opt">${num(s["넘친 날"])}</td><td class="num opt">${num(s["넘친 양(값×시간)"])}</td><td class="num opt">${(s["전체 사용량 중 몫"] * 100).toFixed(2)}%</td>` +
       `<td class="num opt">${num(s["요금적용전력 합(전)"])} → ${num(s["요금적용전력 합(후)"])}</td><td class="num${won ? " opt" : ""}">${num(s["줄어든 합(값×달)"])}</td>` + (won ? `<td class="num">${num(s["기본요금 절감(원)"])}</td>` : "") + `</tr>`).join("") + `</tbody>`;
   $("peak-hours").textContent = `사용량이 가장 많았던 상위 1%(${r.peak_n}시간)가 몰린 시각: ` +
-    r.peak_hours.map(([h, c]) => `${h}시 ${c}시간`).join(" · ");
+    r.peak_hours.map(([h, c]) => `${h}시 ${c}시간`).join(", ");
   $("peak-note").textContent = r.peak_note;
   renderBill(r.peak_bill);
 }
@@ -470,7 +472,7 @@ $("run").addEventListener("click", async () => {
 });
 $("sample").addEventListener("click", () => {
   $("country").value = "KR";
-  analyze(new TextEncoder().encode(sampleCsv()), "가상 데이터(9주 · 지어낸 값)");
+  analyze(new TextEncoder().encode(sampleCsv()), "가상 데이터(9주, 지어낸 값)");
 });
 $("dl-seg").addEventListener("click", () => last && download(`구간별_${last.method}.csv`, last.segs_csv));
 $("dl-hour").addEventListener("click", () => last && download(`시간별_${last.method}.csv`, last.hours_csv));

@@ -43,7 +43,7 @@ function digits(el) {
 /* 새로 나온 것이 차례로 올라온다. x를 주면 옆에서 들어온다(탭을 넘긴 쪽) */
 const enter = (els, x = 0) => seen([...els], (el, i) => {
   go(el, [{ opacity: 0, transform: x ? `translateX(${x}px)` : "translateY(18px)" }, { opacity: 1, transform: "none" }], 460, Math.min(i * 55, 385));
-  el.querySelectorAll(":scope > summary strong, :scope > .n").forEach(digits);
+  el.querySelectorAll(":scope > .v, :scope > .n").forEach(digits);
 });
 
 /* 그래프 하나. 선은 흐르는 쪽으로 그어지고(.flow), 막대는 0에서 자라고(.bar), 점은 튀어나온다(.pop) */
@@ -56,11 +56,12 @@ const play = box => seen([box], () => {
   pops.forEach((p, i) => go(p, [{ transform: "scale(0)" }, { transform: "scale(1.35)", offset: .6 }, { transform: "none" }], 360, (flow ? 850 : 60) + Math.min(i * 14, 560)));
 });
 
-/* el이 from이 있던 자리에서 제자리로 옮겨 온다. 파란 머리 위를 지나는 동안에도 읽히게 흰 바탕을 깔았다가 걷는다 */
+/* el이 from이 있던 자리에서 제자리로 옮겨 온다. 다른 글 위를 지나는 동안에도 읽히게 바탕색을 깔았다가 걷는다 */
 function fly(el, from) {
   if (!on()) return;
+  const css = getComputedStyle(document.documentElement), paper = css.getPropertyValue("--bg"), sheet = { color: css.getPropertyValue("--ink"), backgroundColor: paper, boxShadow: `0 0 0 6px ${paper}` };
   const a = from.getBoundingClientRect(), b = el.getBoundingClientRect();
-  go(el, [{ transform: `translate(${a.left - b.left}px, ${a.top - b.top + (a.height - b.height) / 2}px)`, color: "#12152a", backgroundColor: "#fff", boxShadow: "0 0 0 6px #fff", borderRadius: "4px" }, { color: "#12152a", backgroundColor: "#fff", boxShadow: "0 0 0 6px #fff", borderRadius: "4px", offset: .5 }, { transform: "none" }], 560);
+  go(el, [{ transform: `translate(${a.left - b.left}px, ${a.top - b.top + (a.height - b.height) / 2}px)`, ...sheet }, { ...sheet, offset: .5 }, { transform: "none" }], 560);
 }
 /* 위에 새것이 끼어 밀려난 것들이, 있던 자리에서 미끄러져 내려온다 */
 const push = (els, dy) => { if (on()) for (const el of els) go(el, [{ transform: `translateY(${-dy}px)` }, { transform: "none" }], 460); };
