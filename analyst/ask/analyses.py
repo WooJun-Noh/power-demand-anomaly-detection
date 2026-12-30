@@ -389,6 +389,12 @@ def forecast(data, a, b, **_):
         if f:
             return f, lines
         return None, [f"{a}~{b}에는 예측수요와 실제 수요가 함께 있는 시간이 없습니다."]
+    if f and "채점 시간" in f["우리 모델"]:  # 두 예측은 같은 시간끼리 비교한다. 거래소의 한 달과 우리의 엿새를 나란히 적으면 어느 쪽이 나은지 잘못 읽힌다(2026-12-31)
+        same = j[j.index.isin(ours.index)]
+        if len(same) and len(same) < len(j):
+            e = (same["실제"] - same["예측"]).abs()
+            f["같은 시간"] = {"시간": int(len(same)), "모두": len(same) == f["우리 모델"]["채점 시간"], "평균 절대 오차": round(float(e.mean())), "평균 절대 오차(%)": round(float((e / same["실제"]).mean() * 100), 1)}
+            lines += [f"- 그 가운데 {len(same)}시간을 전력거래소의 하루 전 예측은 평균 {mw(f['같은 시간']['평균 절대 오차'])}({f['같은 시간']['평균 절대 오차(%)']:.1f}%) 빗나감", ""]
     err = j["실제"] - j["예측"]
     ape = (err.abs() / j["실제"] * 100)
     worst = err.abs().idxmax()

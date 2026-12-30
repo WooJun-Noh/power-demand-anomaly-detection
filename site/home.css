@@ -25,7 +25,7 @@
 .modes button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 .modes button[aria-pressed="true"]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 1px; }
 .stage { position: relative; margin: 10px 0 0; min-height: 280px; }
-.stage.none { min-height: 0; }
+.stage.none, .stage:has(.bars) { min-height: 0; }
 .stage > .sk { height: 240px; }
 .unit { font-size: var(--small); color: var(--sub); margin: 0 0 6px; }
 .chart + .unit { margin: 10px 0 0; }

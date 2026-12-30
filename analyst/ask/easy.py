@@ -8,6 +8,12 @@ import re
 SENTENCE = re.compile(r"(?:(?<=[다요]\.)|(?<=\)\.))\s+")  # 「가장 쌉니다(98.26원/kWh).」처럼 괄호로 끝나는 문장도 자른다
 NOTICE = re.compile(r"답에 넣지 못했습니다\.$|^앞으로 오를지|답합니다\.$")  # left.lead · money.NOT_AHEAD · money.HERE_NOTE의 문장
 
+
+def oclock(h, m=0):
+    """「오전 7시 5분」 「낮 12시 30분」 「0시 21분」. 자정을 「오전 12시」라고 하면 낮으로도 읽힌다. index.html과 site/view.js의 clock도 같다."""
+    return f"{'' if h == 0 else '오전 ' if h < 12 else '낮 ' if h == 12 else '오후 '}{h % 12 or h}시" + (f" {m}분" if m else "")
+
+
 WORDS = [  # (답에 이 말이 있으면, 이렇게 푼다)
     (r"\dMW", "MW는 한순간에 전기를 얼마나 쓰고 있는지 나타내는 단위입니다. 1MW는 1,000W 전열기 1,000대를 한꺼번에 켠 것과 같습니다."),
     (r"SMP", "도매가격(SMP)은 발전소가 전기를 팔 때 받는 값입니다. 집에서 내는 전기요금과는 다릅니다."),

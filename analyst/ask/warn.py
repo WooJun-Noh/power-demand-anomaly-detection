@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 
 from . import air
+from .easy import oclock
 from .facts import SIDO, asked
 from .money import _no, _table
 
@@ -29,8 +30,7 @@ def when(t, now):
     """「오늘 오후 4시」."""
     t = datetime.fromisoformat(t)
     d = {0: "오늘", 1: "어제", -1: "내일"}.get((now.date() - t.date()).days, f"{t.month}월 {t.day}일")
-    h = t.hour % 12 or 12
-    return f"{d} {'오전' if t.hour < 12 else '오후'} {h}시{f' {t.minute}분' if t.minute else ''}"
+    return f"{d} {oclock(t.hour, t.minute)}"
 
 
 def side(name):
@@ -93,7 +93,7 @@ def warnings(q, data, now, d):
         if kind and not name and w["지금"]:
             text += f"다른 특보로는 {', '.join(r[0] for r in w['지금'])}가 있습니다. "
     if soon:
-        text += " ".join(f"{r[1]}에는 {places(a)}에 {r[0]}가 내려질 수 있다고 미리 알렸습니다." if "예비" not in r[0] else f"{r[0]}는 {places(a)}에 {r[1]}로 예고되어 있습니다." for r, a in soon[:3]) + " "
+        text += " ".join(f"{r[1]}에는 {places(a)}에 {r[0]}가 내려질 수 있다고 미리 알렸습니다." if "예비" not in r[0] else f"{r[0]}는 {places(a)}에 {r[1]}부터 내려질 수 있다고 미리 알렸습니다." for r, a in soon[:3]) + " "
     elif re.search(r"내일|모레|글피|앞으로|예정|예비|내려[질지]|내릴", q):
         text += f"앞으로 내리겠다고 미리 알린 {what}도 없습니다. "
     if towns and on and any(not x[1] for _, a in on for x in a):
