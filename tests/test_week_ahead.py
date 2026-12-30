@@ -32,7 +32,7 @@ class TableTest(unittest.TestCase):
         rng = np.random.default_rng(0)
         idx = pd.date_range("2025-03-01", "2025-05-31 23:00", freq="h")
         x = pd.Series(rng.normal(60000, 5000, len(idx)), idx)
-        cols = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"] + sun_hints.COLUMNS
+        cols = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"] + sun_hints.COLUMNS + sun_hints.WIDE_COLUMNS
         days = pd.date_range("2025-03-01", "2025-05-31")
         gfs = pd.DataFrame(rng.normal(10, 3, (len(days), len(cols))), days, cols)
         target = pd.Timestamp("2025-05-20")
@@ -43,7 +43,7 @@ class TableTest(unittest.TestCase):
             near[known + pd.Timedelta(days=1):] = 99.0
             one, two = (week_ahead.make_table(v, gfs, n, a).loc["2025-05-20"].drop(columns="수요") for v, n in ((x, gfs), (y, near)))
             self.assertFalse(one.isna().any().any(), a)
-            self.assertLessEqual(set(sun_hints.HINTS), set(one))
+            self.assertLessEqual({*sun_hints.HINTS, *sun_hints.WIDE}, set(one))
             pd.testing.assert_frame_equal(one, two)
             self.assertEqual(one["어제 같은 시각"].iloc[5], x[known + pd.Timedelta(hours=5)])
 
@@ -56,7 +56,7 @@ class TableTest(unittest.TestCase):
         self.assertEqual(week_ahead.shares("전 방법", 2)["나무"], .5)
 
     def test_falls_back_without_sun(self):
-        """습도와 햇빛 예보를 하루라도 못 받으면 전 방법으로 낸다."""
+        """전국의 햇빛이나 습도를 하루라도 못 받으면 그것 없이 낸다."""
         from unittest import mock
 
         import sun_hints
@@ -66,7 +66,7 @@ class TableTest(unittest.TestCase):
         x = pd.Series(60000 + idx.hour * 100.0, idx)
         days = pd.date_range("2025-03-01", day)
         base = [f"기온_{h:02d}" for h in range(0, 24, 3)] + ["일사_03_09", "일사_09_15", "일사_15_21"]
-        gfs = pd.DataFrame(10.0, days, base + sun_hints.COLUMNS)
+        gfs = pd.DataFrame(10.0, days, base + sun_hints.COLUMNS + sun_hints.WIDE_COLUMNS)
         used = []
 
         def mix(jobs, ways, days):
@@ -76,10 +76,23 @@ class TableTest(unittest.TestCase):
             full = {a: dict.fromkeys(gfs, 10.0) for a in week_ahead.DAYS}
             week, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01, "전 방법": .02})
             self.assertEqual((len(week), way, week["모델"].iloc[0]), (144, "새 방법", 60600))
+            full[5] = dict.fromkeys(base + sun_hints.COLUMNS, 10.0)
+            self.assertEqual(week_ahead.predict(x, gfs, full, day, {})[1], week_ahead.CITY)
             full[4] = dict.fromkeys(base, 10.0)
             week, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01, "전 방법": .02})
             self.assertEqual((way, week["모델"].iloc[0]), ("전 방법", 61200))
-        self.assertEqual(used, ["새 방법", "전 방법"])
+        self.assertEqual(used, ["새 방법", week_ahead.CITY, "전 방법"])
+
+    def test_saved_sun_must_be_from_last_night(self):
+        import sun_hints
+        import week_ahead
+        day = pd.Timestamp("2026-12-31")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(week_ahead.saved_sun(Path(tmp), day).empty)
+            (Path(tmp) / "solar_forecast").mkdir()
+            pd.DataFrame(1.0, pd.date_range(day, periods=6, name="날짜"), sun_hints.WIDE_COLUMNS).to_csv(Path(tmp) / "solar_forecast" / "far_weather.csv")
+            self.assertEqual(len(week_ahead.saved_sun(Path(tmp), day)), 6)
+            self.assertTrue(week_ahead.saved_sun(Path(tmp), day + pd.Timedelta(days=1)).empty)
 
 
     def test_again_knows_only_until_then(self):

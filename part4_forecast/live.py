@@ -56,7 +56,8 @@ def known(recent: pd.Series, new_gfs: Path) -> tuple:
     gfs = gfs[~gfs.index.duplicated(keep="last")].sort_index()  # 연말에는 연간 파일과 그동안 받은 것이 겹친다
     past = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")])
     more = sun_hints.load(Path(new_gfs).with_name("gfs_more.csv"))
-    return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D").join(more)
+    wide = sun_hints.load_wide(Path(new_gfs).parents[1] / "solar_forecast" / "weather.csv")
+    return collected.with_history(recent, past[f"{FIRST_YEAR}":]), gfs.asfreq("D").join(more).join(wide)
 
 
 def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
@@ -71,6 +72,10 @@ def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
         more = sun_hints.hints(table.index, gfs, x)
         if more[day:].notna().all(axis=None):  # 오늘 것을 못 받았으면 이 힌트를 쓰는 방법을 뺀다
             table = table.join(more)
+            if set(sun_hints.WIDE_COLUMNS) <= set(gfs):
+                wide = sun_hints.wide_hints(table.index, gfs)
+                if wide[day:].notna().all(axis=None):
+                    table = table.join(wide)
     today = table.loc[day:]
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:

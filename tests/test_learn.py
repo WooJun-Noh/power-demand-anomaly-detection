@@ -155,6 +155,23 @@ class Learn(unittest.TestCase):
         self.assertEqual(sorted(asked), sorted(f"{k}#{i}" for k in learn_ways.SUN_NETS for i in range(learn_ways.TURNS)))
         self.assertTrue(np.allclose(out[learn_ways.SUN_LAST], 120 * 1.05))
         self.assertEqual(learn_ways.possible(t, learn_ways.SUN_LAST), learn_ways.NET_MIX)  # 햇빛 예보를 못 받은 날
+        self.assertEqual(learn_ways.possible(t, learn_ways.WIDE_LAST), learn_ways.NET_MIX)
+        import sun_hints
+        sunny = t.join(pd.DataFrame(1.0, t.index, sun_hints.HINTS))
+        self.assertEqual(learn_ways.possible(sunny, learn_ways.WIDE_LAST), learn_ways.SUN_LAST)  # 전국의 햇빛만 못 받은 날
+        self.assertEqual(learn_ways.possible(sunny.join(pd.DataFrame(1.0, t.index, sun_hints.WIDE)), learn_ways.WIDE_LAST), learn_ways.WIDE_LAST)
+
+    def test_each_net_sees_only_its_own_hints(self):
+        import neural
+        import sun_hints
+        t = pd.DataFrame(1.0, pd.date_range("2027-01-05", periods=24, freq="h"), ["수요", *sun_hints.HINTS, *sun_hints.WIDE])
+        seen = {}
+        with mock.patch.object(neural, "fit_predict", lambda past, today, degrees, turn: seen.update({(degrees, turn): (set(past), set(today))})):
+            for turn, kind in enumerate(("신경망", learn_ways.SUN_NETS[0], learn_ways.WIDE_NETS[0])):
+                learn_ways._demand_part((f"{kind}#{turn}", t, t))
+        want = [{"수요"}, {"수요", *sun_hints.HINTS}, set(t)]
+        for turn, w in enumerate(want):
+            self.assertEqual(seen[False, turn], (w, w))
 
     def test_new_way_is_added_to_days_already_made(self):
         """되짚은 예측을 넣을 때, 그날 미리 내 둔 값은 그대로 두고 없던 방법의 칸만 더한다."""
@@ -166,8 +183,8 @@ class Learn(unittest.TestCase):
             learn_ways.begin_demand(folder)
             got = pd.read_csv(folder / f"{day:%Y-%m-%d}.csv", index_col=0)
             self.assertTrue((got[learn_ways.NET] == 1).all())
-            self.assertTrue((got[learn_ways.SUN_LAST] > 30000).all())
-            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.SUN_LAST)
+            self.assertTrue((got[learn_ways.WIDE_LAST] > 30000).all())
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.WIDE_LAST)
 
     def test_sun_hints(self):
         """여섯 시간 평균을 세 시간씩으로 풀고, 그날 뒤의 예보는 보지 않는다."""
@@ -188,6 +205,32 @@ class Learn(unittest.TestCase):
         later.loc["2026-06-10"] += 9
         y["2026-06-09":] += 5000  # 9일의 힌트는 9일의 수요를 모른다
         pd.testing.assert_frame_equal(h[:"2026-06-09"], sun_hints.hints(index, later, y)[:"2026-06-09"])
+
+    def test_way_that_was_dropped_is_never_chosen(self):
+        days = pd.date_range("2026-08-01", periods=100)
+        s = pd.DataFrame({"가": 100.0, "나": 80.0}, days) + np.random.default_rng(0).normal(0, 1, (100, 2))
+        self.assertEqual(learn.step(s, learn.start("가"), "2026-11-10")["지금"], "나")
+        self.assertEqual(learn.step(s, learn.start("가") | {"그만둠": ["나"]}, "2026-11-10")["지금"], "가")
+
+    def test_wide_hints(self):
+        """전국의 햇빛을 시각마다 펴고, 며칠 뒤를 볼 때 「어제」 자리에는 그때 아는 마지막 날의 예보를 쓴다."""
+        import sun_hints
+        days = pd.date_range("2026-06-01", periods=12)
+        w = pd.DataFrame(0.0, days, sun_hints.WIDE_COLUMNS)
+        w["많은 곳_12"] = range(12)
+        w["곳20_12"] = 5.0
+        index = pd.date_range(days[0], periods=288, freq="h")
+        h = sun_hints.wide_hints(index, w)
+        self.assertEqual(list(h), sun_hints.WIDE)
+        at = pd.Timestamp("2026-06-10 13:00")
+        self.assertEqual(h.loc[at, ["많은 곳 시각", "많은 곳 이은", "많은 곳 이은 - 어제", "많은 곳 이은 - 지난주", "많은 곳 하루 - 어제", "곳20 이은"]].tolist(), [9, 9, 1, 7, .5, 5])
+        self.assertEqual(h.at[pd.Timestamp("2026-06-10 02:00"), "많은 곳 시각"], 0)
+        far = sun_hints.wide_hints(index, w + 100, w, 3)
+        self.assertEqual(far.at[at, "많은 곳 이은 - 어제"], 103)
+        self.assertTrue(sun_hints.wide_hints(index, w.drop(days[4]).asfreq("D")).loc["2026-06-05"].isna().any(axis=None))
+        old = sun_hints.load_wide()
+        self.assertEqual(old.index[0], pd.Timestamp("2022-01-01"))
+        self.assertFalse(old[:"2026-12-24"].isna().any(axis=None))
 
     def test_price_starts_with_new_way_unless_it_has_moved(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -211,7 +254,7 @@ class Learn(unittest.TestCase):
             learn_ways.begin_demand(folder)
             self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW)
             self.assertIn(",1,", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
-            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-28")
+            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-29")
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
             for f in folder.glob("20*.csv"):
                 f.unlink()

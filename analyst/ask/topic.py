@@ -2,7 +2,7 @@
 
 1. 사는 사람이나 가게를 엮어야 하는 질문(경쟁이 덜한 곳, 은퇴하고 살 곳)을 mix.py의 계산으로 보낸다.
 2. 자료에 없는 말을 가까운 자료로 바꾸어 다시 묻고(신혼부부 → 30대), 바꿨다고 밝힌다.
-3. 공휴일과 요일은 days.py, 누가 살지를 말하고 동네를 찾는 말(「아이 키우기 좋은 동네」)은 people.py, 동네를 통째로 묻는 말(「송도 살기 좋아?」)은 living.py, 출산 · 혼인은 births.py(구와 시, 군은 births_town.py), 대학은 college.py, 오피스텔 · 빌라 월세는 rooms.py, 기름값은 oil.py, 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py, 회사의 배당과 실적은 company.py, 구와 시의 예산은 budget.py, 실업률 · 월급 · 물가 같은 나라의 통계는 figures.py, 대출과 예금의 금리와 기준금리는 rates.py, 라면값 · 전기 요금처럼 품목마다의 물가는 prices.py가 답한다.
+3. 공휴일과 요일은 days.py, 누가 살지를 말하고 동네를 찾는 말(「아이 키우기 좋은 동네」)은 people.py, 동네를 통째로 묻는 말(「송도 살기 좋아?」)은 living.py, 출산 · 혼인은 births.py(구와 시, 군은 births_town.py), 대학은 college.py, 오피스텔 · 빌라 월세는 rooms.py, 기름값은 oil.py, 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py, 회사의 배당과 실적은 company.py, 구와 시의 예산은 budget.py, 실업률 · 월급 · 물가 같은 나라의 통계는 figures.py, 대출과 예금의 금리와 기준금리는 rates.py, 집을 사거나 돈을 빌렸을 때 다달이 갚는 돈은 loan.py, 집에서 쓴 전기의 요금은 bill.py, 라면값 · 전기 요금처럼 품목마다의 물가는 prices.py가 답한다.
 4. 자료가 아예 없는 것은 무엇이 없는지와, 대신 물어볼 만한 것을 말한다. 예로 든 질문은 실제로 답이 나와야 한다(tests/test_topic.py).
 
 맞는 질문이 아니면 None을 돌려준다.
@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import air, births, births_town, budget, clear, college, company, days, dust_days, facts, figures, fog, fuel, gen_ahead, living, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, wind
+from . import air, bill, births, births_town, budget, clear, college, company, days, dust_days, facts, figures, fog, fuel, gen_ahead, living, loan, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, wind
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
 from .money import _no
@@ -364,7 +364,7 @@ def reply(question, data, today, now, again):
     for pat, to, say in WORTH:
         if re.search(pat, bare) and (r := facts.reply(re.sub(pat, to, bare), data, today)):
             return r | {"답": say + r["답"]}
-    r = (days.reply(bare, today) or people.reply(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
+    r = (days.reply(bare, today) or bill.reply(q, today) or loan.reply(q, data, today) or people.reply(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

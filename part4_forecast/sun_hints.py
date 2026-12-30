@@ -27,6 +27,11 @@ COLUMNS = [*DEW.values(), *SUN.values()]
 HINTS = ["햇빛 시각", "햇빛 이은", "햇빛 이은 - 어제", "햇빛 이은 - 지난주", "햇빛 하루 - 어제",
          "이슬점", "이슬점 하루", "이슬점 하루 - 지난주", "불쾌 넘침", "불쾌 넘침 어제", "흐른 날",
          "어제 밤 - 지난주 밤", "어제 밤 - 그제 밤", "어제 저녁 - 지난주 저녁", "어제 23시 - 22시", "어제 밤 이음"]
+# 전국 108곳의 햇빛(예보 셋을 섞은 것, solar.py가 전날 밤에 받아 둔다). 태양광이 많은 곳에 무게를 둔 것과 나라를 여섯으로 나눈 것
+RICH, PARTS = "많은 곳", ["곳00", "곳01", "곳10", "곳11", "곳20", "곳21"]
+WIDE_COLUMNS = [f"{n}_{h:02d}" for n in (RICH, *PARTS) for h in range(3, 21, 3)]
+WIDE = ["많은 곳 이은", "많은 곳 시각", "많은 곳 이은 - 어제", "많은 곳 이은 - 지난주", "많은 곳 하루 - 어제", *(f"{n} 이은" for n in PARTS)]
+WIDE_OLD = Path(__file__).resolve().parents[1] / "analyst" / "history" / "solar_weather_2022.csv"
 SULTRY = 68  # 불쾌지수가 이보다 높은 만큼을 냉방 힌트로 준다
 HOURS = range(0, 24, 3)
 
@@ -85,6 +90,38 @@ def load(new: Path | None = None) -> pd.DataFrame:
     return t[~t.index.duplicated(keep="last")].sort_index()
 
 
+def load_wide(new: Path | None = None) -> pd.DataFrame:
+    """전국의 햇빛: 2022년 것 · 태양광 예측이 배우는 것(solar.WEATHER) · 매일 받은 것(new)을 이은 표. WIDE_COLUMNS만."""
+    import solar
+    t = pd.concat([pd.read_csv(WIDE_OLD, index_col="날짜", parse_dates=True), solar.load_weather(new)])
+    return t[~t.index.duplicated(keep="last")].sort_index()[WIDE_COLUMNS]
+
+
+def _steps(sun: pd.DataFrame) -> tuple:
+    """세 시간마다의 평균(칸은 시작 시각 0 · 3 · … · 21) → 날짜 × 24시각의 (그대로, 앞뒤로 이은 것)."""
+    step = sun.reindex(columns=range(24)).ffill(axis=1)
+    return step, pd.DataFrame({h: step[[max(h - 1, 0), h, min(h + 1, 23)]].mean(axis=1, skipna=False) for h in range(24)})
+
+
+def _hourly(t: pd.DataFrame, index: pd.DatetimeIndex):
+    """날짜 × 24시각의 표 → index 순서의 값."""
+    row = t.index.get_indexer(index.normalize())
+    return np.where(row >= 0, t.to_numpy()[row, index.hour], np.nan)
+
+
+def wide_hints(index: pd.DatetimeIndex, wide: pd.DataFrame, near: pd.DataFrame | None = None, ahead: int = 1) -> pd.DataFrame:
+    """시각마다의 WIDE. wide는 WIDE_COLUMNS가 있는 하루 한 줄의 표(날짜가 이어져 있어야 한다). near와 ahead는 hints()와 같다."""
+    def parts(t, name):
+        sun = t[[f"{name}_{h:02d}" for h in range(3, 21, 3)]].set_axis(range(3, 21, 3), axis=1)
+        return *_steps(sun.assign(**{"0": sun[3] * 0, "21": sun[3] * 0}).rename(columns={"0": 0, "21": 21}).sort_index(axis=1)), sun[[9, 12]].mean(axis=1, skipna=False)
+    step, smooth, noon = parts(wide, RICH)
+    _, old, old_noon = (step, smooth, noon) if near is None else parts(near, RICH)
+    past = lambda t, days: t.shift(days).reindex(wide.index)  # noqa: E731
+    out = {"많은 곳 이은": smooth, "많은 곳 시각": step, "많은 곳 이은 - 어제": smooth - past(old, ahead), "많은 곳 이은 - 지난주": smooth - past(old, 7)}
+    out = {k: _hourly(t, index) for k, t in out.items()} | {"많은 곳 하루 - 어제": (noon - past(old_noon, ahead)).reindex(index.normalize()).to_numpy()}
+    return pd.DataFrame(out | {f"{n} 이은": _hourly(parts(wide, n)[1], index) for n in PARTS}, index=index)[WIDE]
+
+
 def _shapes(gfs: pd.DataFrame) -> dict:
     """하루 한 줄의 예보에서 날짜 × 24시각의 표를 만든다."""
     three = lambda name: gfs[[f"{name}_{h:02d}" for h in HOURS]].set_axis(HOURS, axis=1)  # noqa: E731
@@ -93,8 +130,7 @@ def _shapes(gfs: pd.DataFrame) -> dict:
     none = s[6] * 0
     # 여섯 시간 평균에서 앞 세 시간 몫을 빼 세 시간마다의 평균으로 푼다
     sun = pd.DataFrame({0: none, 3: s[6], 6: 2 * s[9] - s[6], 9: s[12], 12: 2 * s[15] - s[12], 15: s[18], 18: 2 * s[21] - s[18], 21: none}).clip(lower=0)
-    step = sun.reindex(columns=range(24)).ffill(axis=1)
-    smooth = pd.DataFrame({h: step[[max(h - 1, 0), h, min(h + 1, 23)]].mean(axis=1, skipna=False) for h in range(24)})
+    step, smooth = _steps(sun)
     temp, dew = three("기온"), three("이슬점")
     wet = np.clip(np.exp(17.27 * dew / (237.7 + dew) - 17.27 * temp / (237.7 + temp)), 0, 1)  # 상대습도
     sultry = (1.8 * temp - .55 * (1 - wet) * (1.8 * temp - 26) + 32 - SULTRY).clip(lower=0)
@@ -107,11 +143,7 @@ def hints(index: pd.DatetimeIndex, gfs: pd.DataFrame, x: pd.Series, near: pd.Dat
     며칠 뒤를 예측할 때는 near에 지난날의 하루 뒤 예보를 따로 주고, 「어제」 자리에는 ahead일 전을 쓴다."""
     day = index.normalize()
     daily = lambda s: s.reindex(day).to_numpy()  # noqa: E731
-
-    def hourly(t):  # 날짜 × 24시각 → index 순서의 값
-        row = t.index.get_indexer(day)
-        return np.where(row >= 0, t.to_numpy()[row, index.hour], np.nan)
-
+    hourly = lambda t: _hourly(t, index)  # noqa: E731
     now = _shapes(gfs)
     old = now if near is None else _shapes(near)
     past = lambda name, days: old[name].shift(days).reindex(gfs.index)  # noqa: E731
@@ -137,7 +169,7 @@ def load_table() -> pd.DataFrame:
     t = neural.load_table()
     x = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")]).asfreq("h")
     gfs = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D")
-    return t.join(hints(t.index, gfs.join(load()), x)).dropna(subset=HINTS)
+    return t.join(hints(t.index, gfs.join(load()), x)).join(wide_hints(t.index, load_wide().asfreq("D"))).dropna(subset=HINTS + WIDE)
 
 
 def _part(job):
@@ -155,7 +187,7 @@ def walk(edges=None) -> pd.DataFrame:
     import neural
     edges = [pd.Timestamp(e) for e in edges or [*neural.EDGES[:-2], "2025-11-01"]]
     t = load_table()
-    jobs = [(kind, t[t.index < a], t[(t.index >= a) & (t.index < b)]) for a, b in zip(edges, edges[1:]) for kind in learn_ways.SUN_NETS]
+    jobs = [(kind, t[t.index < a], t[(t.index >= a) & (t.index < b)]) for a, b in zip(edges, edges[1:]) for kind in learn_ways.WIDE_NETS]
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         guess = pd.concat(pool.map(_part, jobs)).groupby(level=0).mean()
     real = t["수요"].reindex(guess.index)

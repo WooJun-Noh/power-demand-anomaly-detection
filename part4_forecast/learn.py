@@ -13,7 +13,7 @@
 data 브랜치 learn/<분야>/ 에 남긴다.
 - <날짜>.csv: 그날의 방법별 예측. 한 번 만들면 고치지 않는다
 - scores.csv: 날마다 방법별 평균 절대 오차
-- state.json: 지금 쓰는 방법과 바꾼 기록. 「되짚음」이 있으면 그날까지의 예측은 미리 낸 것이 아니라 나중에 그날 앞선 자료만으로 다시 낸 것이다
+- state.json: 지금 쓰는 방법과 바꾼 기록. 「그만둠」은 더 겨루지 않는 방법. 「되짚음」이 있으면 그날까지의 예측은 미리 낸 것이 아니라 나중에 그날 앞선 자료만으로 다시 낸 것이다
 """
 
 import json
@@ -93,7 +93,7 @@ def step(scores: pd.DataFrame, state: dict, day) -> dict:
             return move(before, "되돌림", c, None)
     # 되돌린 뒤에는 새로 쌓인 점수로만 다시 고른다
     back = [r["날짜"] for r in state["기록"] if r["일"] == "되돌림"]
-    others = [compare(scores, now, w, back[-1] if back else None) for w in scores.columns if w != now and now in scores]
+    others = [compare(scores, now, w, back[-1] if back else None) for w in scores.columns if w != now and now in scores and w not in state.get("그만둠", [])]
     ready = [c for c in others if why_not(c) is None]
     if ready:
         c = min(ready, key=lambda c: c["오차"] / c["지금 오차"])
@@ -170,7 +170,7 @@ def summary(root, today) -> dict:
         now, rows = state["지금"], []
         back = [r["날짜"] for r in state["기록"] if r["일"] == "되돌림"]
         for way in s.columns:
-            if way != now and now in s:
+            if way != now and now in s and way not in state.get("그만둠", []):
                 c = compare(s, now, way, back[-1] if back else None)
                 rows.append({"방법": way, "날": c["날"], "지금 오차": None if c["지금 오차"] is None else round(c["지금 오차"], nd),
                              "오차": None if c["오차"] is None else round(c["오차"], nd),
