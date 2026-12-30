@@ -33,6 +33,7 @@ sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import alike  # noqa: E402
 import live  # noqa: E402
 import solar  # noqa: E402
+import spots_map  # noqa: E402
 import sun_hints  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
@@ -46,7 +47,8 @@ NEAR, SHARE = "닮은 날", .5  # alike.py의 셈으로 만든 모델과 그 몫
 WAYS = ("나무", "신경망", NEAR)
 WEIGHTS = Path(__file__).with_name("gen_alike.csv")
 EARLY, LATE = "2024년 6월까지", "2025년까지"  # 무게를 정할 때 본 자료. 2026년부터의 예측에는 뒤의 것을 쓴다
-GROUPS = [("요일", "^요일|쉼$"), ("때", "^[sc]$"), ("햇빛", "햇빛|일사"), ("습도", "이슬"), ("기온", "기온|난방|냉방"), ("태양광", "태양광|신재생"),
+WIND, WIND_WEIGHT = "바람 지도", 1.  # 전국 36칸의 하루 평균 바람(spots_map.py). 닮은 날 모델만 본다
+GROUPS = [(WIND, f"^{WIND}"), ("요일", "^요일|쉼$"), ("때", "^[sc]$"), ("햇빛", "햇빛|일사"), ("습도", "이슬"), ("기온", "기온|난방|냉방"), ("태양광", "태양광|신재생"),
           ("원자력", "원자력"), ("합", "^합"), ("석탄과 가스", "")]
 CHOSEN, KEPT = ("2024-07", "2025-12"), ("2026-01", "2026-12")  # 고른 기간과 한 번만 본 기간
 # 발전원을 더한 값이 합계와 어긋나는 때(README)
@@ -120,6 +122,15 @@ def with_sun(x: pd.DataFrame, guess: pd.Series) -> pd.DataFrame:
     return x.assign(**{"햇빛 셈": v, "햇빛 셈 하루": v.groupby(x.index.normalize()).transform("mean"), "햇빛 차이": v - x["태양광 이레"]})
 
 
+def with_wind(x: pd.DataFrame, ahead: int, store: Path | None = None) -> pd.DataFrame:
+    """예보가 시작한 날에서 ahead일 뒤의 바람 지도(미국 예보와 그 31개 평균의 가운데)를 붙인다. 하나도 없으면 그대로."""
+    days = x.index.normalize().unique()
+    v = spots_map.damp_of(np.full(len(days), ahead), days, store)[:, :, 3].mean(axis=1)
+    if np.isnan(v).all():
+        return x
+    return x.join(pd.DataFrame(v, days, [f"{WIND} {i}" for i in range(v.shape[1])]).reindex(x.index.normalize()).set_axis(x.index))
+
+
 def by_day(x: pd.DataFrame, middle: pd.Series) -> tuple:
     """하루 한 줄의 힌트와 칸마다의 묶음. 빈 값은 middle로 채운다."""
     import re
@@ -147,6 +158,7 @@ def _alike(x, miss, z) -> np.ndarray:
     mean = y.mean(axis=0)
     scaled = alike._scaled(both, known)
     w = pd.read_csv(WEIGHTS, index_col="이름")[LATE if z.index[0] >= pd.Timestamp(KEPT[0]) else EARLY]
+    w = pd.concat([w, pd.Series({WIND: WIND_WEIGHT})])
     got = alike.answer(scaled[known], (y - mean).reshape(len(y), -1), scaled[now], groups, w).reshape(-1, len(KINDS), 24)
     got = (got + mean) * size[:, None]
     return got[both.index[now].get_indexer(z.index.normalize()), :, z.index.hour]
@@ -185,6 +197,7 @@ def _part(job) -> np.ndarray:
         warnings.simplefilter("ignore")
         if kind == NEAR:
             return start + _alike(x, miss, z)
+        x, z = (t.drop(columns=t.filter(like=WIND)) for t in (x, z))
         if kind == "나무":
             return start + np.column_stack([HistGradientBoostingRegressor(max_iter=300, learning_rate=.05, max_leaf_nodes=31, min_samples_leaf=40, l2_regularization=5, max_features=.5, random_state=0).fit(x, m).predict(z) for m in miss.T])
         middle = x.median()
@@ -222,7 +235,7 @@ def load_near(new: Path | None = None) -> pd.DataFrame:
     return near["2023":]
 
 
-def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame | None = None, leads=AHEAD) -> pd.DataFrame:
+def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame | None = None, leads=AHEAD, store: Path | None = None) -> pd.DataFrame:
     """day의 자정에 본 leads의 날들. weather는 며칠 뒤마다의 예보 한 줄, sun은 섞은 햇빛 예보(solar.load_weather의 꼴)."""
     g = g[g.index < day - pd.Timedelta(days=1)]
     jobs, rows = [], []
@@ -236,7 +249,11 @@ def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestam
                 z = with_sun(z, guess)
                 past = with_sun(x, guess)
                 x, y = past[past["햇빛 셈"].notna()], y[past["햇빛 셈"].notna()]
-        print(f"{a - 1}일 뒤: 햇빛 힌트 {'있음' if '햇빛 셈' in z else '없음'}")
+        if a in AHEAD:  # 모레부터는 넣어도 나아지지 않았다(README)
+            z = with_wind(z, a, store)
+        if f"{WIND} 0" in z:
+            x = with_wind(x, 1, store)
+        print(f"{a - 1}일 뒤: 햇빛 힌트 {'있음' if '햇빛 셈' in z else '없음'}, 바람 지도 {'있음' if f'{WIND} 0' in z else '없음'}")
         if z[[f"{k} 이레" for k in [*KINDS, REST]]].isna().any(axis=None) or z["기온"].isna().any():
             raise SystemExit(f"예측 못 함 — 최근 발전량이나 예보가 빠져 있음({z.index[0]:%Y-%m-%d})")
         rows.append(z)
@@ -316,7 +333,8 @@ def check(path, folder) -> pd.DataFrame:
     for a in AHEAD:
         x = with_sun(make_table(g, near, near, a), sun_guess(g["태양광"], solar.load_weather(), a))
         new = x if a == 1 else with_sun(make_table(g, later[(later.index >= "2024-07") & later.index.isin(days)], near, a), sun_guess(g["태양광"], far, a))[x.columns]
-        new = new[new["햇빛 셈"].notna()]
+        new = with_wind(new[new["햇빛 셈"].notna()], a)
+        x = with_wind(x, 1)
         for name, (first, end) in (("고른 기간", CHOSEN), ("2026년", KEPT)):
             for m in pd.period_range(first, end, freq="M"):
                 z = new[(new.index.to_period("M") == m)]
@@ -366,7 +384,7 @@ def run_far(store: Path, day: pd.Timestamp):
         _, gfs = live.known(collected.load_demand(store), store / "forecast" / "gfs.csv")
         later = pd.read_csv(store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv", index_col="날짜", parse_dates=True)
         ahead = {a: later[later.index == day + pd.Timedelta(days=a - 1)] for a in FAR}
-        p = predict(g, gfs["2023":], ahead, day, load_sun(store), [a for a in FAR if len(ahead[a])])
+        p = predict(g, gfs["2023":], ahead, day, load_sun(store), [a for a in FAR if len(ahead[a])], store)
         p.to_csv(path, index_label="시각", encoding="utf-8")
         both = pd.concat([pd.read_csv(first, index_col="시각", parse_dates=True), p])
         (store / "ask" / "gen_mix.json").write_text(json.dumps(sheet(both, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -405,7 +423,7 @@ def main():
         tomorrow = pd.read_csv(args.store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv", index_col="날짜", parse_dates=True)
         if day not in near.index:
             raise SystemExit("오늘 예보가 아직 없음")
-        p = predict(g, near, {1: near.loc[[day]], 2: tomorrow.iloc[:1]}, day, load_sun(args.store))
+        p = predict(g, near, {1: near.loc[[day]], 2: tomorrow.iloc[:1]}, day, load_sun(args.store), store=args.store)
         p.to_csv(path, index_label="시각", encoding="utf-8")
         (args.store / "ask").mkdir(exist_ok=True)
         (args.store / "ask" / "gen_mix.json").write_text(json.dumps(sheet(p, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

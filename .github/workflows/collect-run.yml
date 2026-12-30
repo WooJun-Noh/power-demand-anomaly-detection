@@ -136,28 +136,6 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/week_ahead.py --store store --date "$DAY" --again "$AT"
 
-      # 전기를 무엇으로 만들지(석탄 · 가스 · 원자력)를 오늘과 내일의 시간마다 예측한다. 위 두 단계가 받아 둔 예보를 쓴다(2분 안)
-      - name: 발전원 예측
-        if: always() && steps.collect.outcome != 'skipped'
-        continue-on-error: true
-        timeout-minutes: 8
-        run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
-          if [ -f "store/gen_forecast/$DAY.csv" ] || [ ! -f "store/forecast/weather/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
-          pip install -q scikit-learn eccodes
-          python part4_forecast/gen_mix.py --store store --date "$DAY"
-
-      # 모레부터 엿새 뒤까지의 발전원. 앞 단계가 낸 날에만, 하루 한 번(6분쯤)
-      - name: 며칠 뒤 발전원 예측
-        if: always() && steps.collect.outcome != 'skipped'
-        continue-on-error: true
-        timeout-minutes: 15
-        run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
-          if [ -f "store/gen_forecast/far/$DAY.csv" ] || [ ! -f "store/gen_forecast/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
-          pip install -q scikit-learn eccodes
-          python part4_forecast/gen_mix.py --store store --date "$DAY" --far
-
       # 같은 예보로 지점 97곳의 기온도 엿새 뒤까지 낸다(「내일 서울 추워?」의 답, 1분 안)
       - name: 지역별 기온 예상
         if: always() && steps.collect.outcome != 'skipped'
@@ -210,6 +188,28 @@ jobs:
           if [ ! -f "store/forecast/sky/$DAY.csv" ]; then echo "최저 · 최고기온 예상이 아직 없음"; exit 0; fi
           pip install -q eccodes
           python part4_forecast/wind_damp.py --store store --date "$DAY"
+
+      # 전기를 무엇으로 만들지(석탄 · 가스 · 원자력)를 오늘과 내일의 시간마다 예측한다. 수요 예측이 받아 둔 예보와 바로 위 단계가 남긴 바람 지도를 쓴다(2분 안)
+      - name: 발전원 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          if [ -f "store/gen_forecast/$DAY.csv" ] || [ ! -f "store/forecast/weather/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/gen_mix.py --store store --date "$DAY"
+
+      # 모레부터 엿새 뒤까지의 발전원. 앞 단계가 낸 날에만, 하루 한 번(6분쯤)
+      - name: 며칠 뒤 발전원 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          if [ -f "store/gen_forecast/far/$DAY.csv" ] || [ ! -f "store/gen_forecast/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/gen_mix.py --store store --date "$DAY" --far
 
       # 세 예보의 햇빛으로 맑을 확률과 흐릴 확률을 낸다(「내일 맑아?」의 답, 1분 안). 아침에 어제 실제 값이 들어오면 채점한다
       - name: 지역별 맑고 흐림 예상

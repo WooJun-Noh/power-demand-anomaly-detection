@@ -72,7 +72,25 @@ class Predict(unittest.TestCase):
         self.assertLess(abs(got.sum(axis=1).mean() / self.g.loc[f"{self.day:%Y-%m-%d}", gen_mix.KINDS].sum(axis=1).mean() - 1), .1)
         z["햇빛 차이"] = np.nan
         self.assertTrue(np.isfinite(gen_mix._part((gen_mix.NEAR, past.assign(**{"햇빛 차이": 0.0}), y, z))).all())
-        self.assertEqual(set(pd.read_csv(gen_mix.WEIGHTS, index_col=0).index) - set(gen_mix.alike.MODEL), {g for g, _ in gen_mix.GROUPS})
+        self.assertEqual(set(pd.read_csv(gen_mix.WEIGHTS, index_col=0).index) - set(gen_mix.alike.MODEL), {g for g, _ in gen_mix.GROUPS} - {gen_mix.WIND})
+
+    def test_wind_map(self):
+        """바람 지도는 며칠 뒤인지에 맞는 것이 붙고, 닮은 날 모델만 보며, 지도가 없는 날은 그대로다."""
+        x = gen_mix.make_table(self.g, self.near, self.near, 1)["2025-01-01":"2026-06-10"]
+        wind = gen_mix.with_wind(x, 1)
+        maps = [c for c in wind if c.startswith(gen_mix.WIND)]
+        self.assertEqual(len(maps), len(gen_mix.spots_map.CELLS))
+        want = gen_mix.spots_map.damp_of([3], pd.DatetimeIndex([self.day]))[0, :, 3].mean(axis=0)
+        z = x[x.index.normalize() == self.day]
+        self.assertTrue(np.allclose(gen_mix.with_wind(z, 3)[maps].iloc[0], want))
+        late = z.set_axis(z.index + pd.Timedelta(days=3650))
+        self.assertIs(gen_mix.with_wind(late, 1), late)
+        past, y = gen_mix.ready(wind, self.g, self.day - pd.Timedelta(days=1))
+        now, storm = wind.loc[z.index], wind.loc[z.index].assign(**{c: 150.0 for c in maps})
+        near, far = (gen_mix._part((gen_mix.NEAR, past, y, t))[:, 3].mean() for t in (now, storm))
+        self.assertGreater(far, near + 300)  # 온 나라에 바람이 세면 신재생이 는다
+        few = past["2026-05":]
+        self.assertTrue(np.array_equal(*(gen_mix._part(("나무", few, y.loc[few.index], t)) for t in (now, storm))))
 
     def test_broken_days_are_left_out(self):
         self.assertTrue(self.g["2025-12-20":"2025-12-29"].isna().all(axis=None))
