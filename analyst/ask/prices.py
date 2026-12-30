@@ -1,11 +1,12 @@
 """「라면값 많이 올랐나?」 「작년보다 전기 요금 오른 거야?」 「요즘 제일 많이 오른 게 뭐야?」에 답한다. 품목 하나하나의 물가다(전체 물가는 figures.py, 휘발유와 경유는 oil.py).
 
 숫자는 facts/stats.py가 KOSIS 통계표(소비자물가조사 품목별 지수)에서 받아 낸 ask/prices.json에서만 가져온다. 물을 때 받는다(live.Missing). 맞는 질문이 아니면 None을 돌려준다.
-지수라서 몇 원인지는 모르고 얼마나 올랐는지만 안다. 달마다의 값은 열 해치, 그보다 먼 때는 해마다의 평균으로 본다. 왜 올랐는지와 앞날은 말하지 않는다.
+지수라서 몇 원인지는 모르고 얼마나 올랐는지만 안다. 달마다의 값은 열 해치, 그보다 먼 때는 해마다의 평균으로 본다. 왜 올랐는지와 앞날은 말하지 않는다. 시도마다의 값은 prices_towns.py가 답한다.
 """
 
 import re
 
+from . import prices_towns
 from .births import i
 from .figures import REBASED
 from .money import _bar, _no, _table
@@ -49,7 +50,7 @@ NICE = {"외식": "외식비", "휴대전화료": "휴대전화 요금", "전기
         "국제항공료": "국제선 항공료", "국내항공료": "국내선 항공료", "외래진료비": "외래 진료비", "입원진료비": "입원 진료비", "배송및배달이용료": "배달과 택배 요금", "햄및베이컨": "햄과 베이컨값", "신문및정기간행물": "신문과 잡지값", "자장면": "짜장면값", "휴대전화기": "휴대전화 기기값", "사립대학원납입금": "사립 대학원 등록금", "국공립대학원납입금": "국공립 대학원 등록금"}
 CHANGE = r"올[랐라르]|오르|오른|올릴|인상|내[렸려린리]|인하|떨어|싸졌|싸진|비싸|비싼|비쌌|뛰었|뛴|변했|변한|변화|바뀌|추이|추세|상승|하락|부담|그대로|저렴|(?:작년|지난해|전년|전)\s*(?:보다|대비|이랑|하고)|\d+\s*년\s*전|비교"
 PRICE = r"값|가격|요금|물가|비용|(?<=[가-힣])[비료](?=[가는은도를이\s?.!]|$)|얼마"
-NOT = (r"도매|SMP|smp|주가|주식|배당|매출|영업\s*이익|창업|차리|차려|개업|폐업|가게|경쟁|몇\s*(?:곳|개|명|대|군데|집)|(?:음식점|식당|카페|치킨집|미용실|병원|약국|학원|헬스장|편의점|노래방|호텔)\S*\s*(?:제일\s*|가장\s*)?(?:많|적|몇)|수출|수입액|생산량|소비량|칼로리|맛집|추천|레시피|"
+NOT = (r"(?:지하철|전철)\s*역|역세권|도매|SMP|smp|주가|주식|배당|매출|영업\s*이익|창업|차리|차려|개업|폐업|가게|경쟁|몇\s*(?:곳|개|명|대|군데|집)|(?:음식점|식당|카페|치킨집|미용실|병원|약국|학원|헬스장|편의점|노래방|호텔)\S*\s*(?:제일\s*|가장\s*)?(?:많|적|몇)|수출|수입액|생산량|소비량|칼로리|맛집|추천|레시피|"
        r"누진|절약|아끼|아낄|줄이는|계산|kWh|kwh|킬로와트|에어컨\s*(?:틀|켜|몇|하루|전기)|태양광|시간대|몇\s*시|월급|연봉|최저\s*임금|시급|집값|아파트\s*(?:값|가격|시세|매매)|전세|월세|땅값|금값|(?<![가-힣])금\s*(?:값|시세)|은값|비트코인|코인|환율|휘발유|경유|기름\s*값|기름값|유가|주유소|지원금|보조금|바우처|감면|할인")
 ONE = {"무", "파", "배", "밤", "감", "게", "굴", "김", "떡", "차", "죽", "껌", "꿀", "컵", "솥", "쌀", "콩", "빵", "귤", "잼", "약주", "조기", "가지", "의자", "모자", "식기", "바다", "양주", "생강", "호박", "안경", "조개", "전구", "우산", "가방", "지갑", "비누", "전세", "월세", "집세", "소금", "공업제품", "스프", "파이", "카레", "식초"}  # 다른 낱말에 묻히기 쉬워 바로 뒤에 「값」 「가격」이 와야 품목으로 본다
 SKIP = {"전세", "월세", "집세", "휘발유", "경유", "총지수", "공업제품", "공공서비스", "개인서비스", "외식제외개인서비스", "기타 공업제품", "(농산물)기타농산물", "내구재", "석유류", "전기 · 수도 · 가스"}
@@ -146,31 +147,34 @@ def span(s, k, n):
     return (y[end], y[str(int(end) - n)], f"{end}년", True) if y and str(int(end) - n) in y else None
 
 
-def ranking(q, s, n, front):
-    """품목을 줄 세운다."""
+def ranking(q, s, n, front, side="", towns=None):
+    """품목을 줄 세운다. side는 시도(towns는 그 표)."""
     low = bool(re.search(r"내[렸려린리]|떨어|싸[졌진]|하락", q)) and not re.search(r"비싸[졌진]", q)
     prefix, label = next((p, w) for pat, p, w in SETS if re.search(pat, q))
-    v, last = [], max(s.months)
+    v, last, near = [], max(s.months), f"{side}에서 " if side else ""
     for k, (code, *_) in s.at.items():
         if len(code) > 3 and k not in SKIP - {"휘발유", "경유"} and code.startswith(prefix):
             a = s.m(k)
-            if last in a and (t := back(last, 12 * n)) in a:
+            if side:
+                x = towns["값"].get(k, [[None] * 17] * 3)[(1, 5, 10).index(n)][towns["시도"].index(side)]
+                v += [(k, x)] if x is not None else []
+            elif last in a and (t := back(last, 12 * n)) in a:
                 v.append((k, round((a[last] / a[t] - 1) * 100, 1)))
     if len(v) < 3:
         return _no(f"품목마다의 값은 {month(min(s.months))}부터 있어 그만큼 먼 때와는 비교하지 못합니다.") | {"예시": ASKS}
     v.sort(key=lambda r: r[1], reverse=not low)
     if low and v[0][1] >= 0:
-        return out(front + f"{month(last)}에 {n}년 전보다 내린 {label or '품목'}은 없습니다. 가장 적게 오른 것은 {nice(v[0][0])}({v[0][1]:+.1f}%)입니다. ", f"{label or '품목'} 물가 순위")
+        return out(front + f"{month(last)}에 {near}{n}년 전보다 내린 {label or '품목'}은 없습니다. 가장 적게 오른 것은 {nice(v[0][0])}({v[0][1]:+.1f}%)입니다. ", f"{label or '품목'} 물가 순위")
     word = "내린" if low else "오른"
-    text = f"{month(last)} 물가에서 {n}년 전보다 가장 많이 {word} {label or '품목'}{eun('목' if not label else label)[-1]} {nice(v[0][0])}으로, {pct(v[0][1])} {'내렸' if low else '올랐'}습니다. ".replace("요금으로", "요금으로").replace("비으로", "비로").replace("료으로", "료로")
+    text = f"{month(last)} {near or '물가에서 '}{n}년 전보다 가장 많이 {word} {label or '품목'}{eun('목' if not label else label)[-1]} {nice(v[0][0])}으로, {pct(v[0][1])} {'내렸' if low else '올랐'}습니다. ".replace("요금으로", "요금으로").replace("비으로", "비로").replace("료으로", "료로")
     text += f"그다음은 {', '.join(f'{nice(k)}({x:+.1f}%)' for k, x in v[1:5])}입니다. "
     up, down = sum(x > 0 for _, x in v), sum(x < 0 for _, x in v)
     text += f"{'모두 ' if not label else ''}{len(v)}개 품목 가운데 {up}개가 올랐고, {down}개가 내렸습니다. " if up and down else f"{len(v)}개 품목이 모두 {'올랐' if up == len(v) else '오르지 않았'}습니다. " if up in (0, len(v)) else f"{len(v)}개 품목 가운데 {up}개가 올랐습니다. "
     a = s.m("총지수")
-    text += f"같은 기간 전체 물가는 {moved(a[last], a[back(last, 12 * n)]) or '거의 그대로입니다'}. "
+    text += f"같은 기간 {side}의 전체 물가는 {prices_towns.change(towns['값']['총지수'][(1, 5, 10).index(n)][towns['시도'].index(side)])}. " if side else f"같은 기간 전체 물가는 {moved(a[last], a[back(last, 12 * n)]) or '거의 그대로입니다'}. "
     if prefix[0].startswith("A") or not label:
         text += "과일과 채소는 그해 농사에 따라 크게 오르내립니다. "
-    return out(front + text, f"{n}년 사이 가장 많이 {word} {label or '품목'}", _table(["품목", f"{n}년 전보다"], [(nice(k), f"{x:+.1f}%") for k, x in v[:30]]), [_bar(f"{n}년 사이 가장 많이 {word} {label or '품목'}", "%", [(nice(k), x) for k, x in v[:10]])],
+    return out(front + text, f"{near}{n}년 사이 가장 많이 {word} {label or '품목'}", _table(["품목", f"{n}년 전보다"], [(nice(k), f"{x:+.1f}%") for k, x in v[:30]]), [_bar(f"{n}년 사이 가장 많이 {word} {label or '품목'}", "%", [(nice(k), x) for k, x in v[:10]])],
                ["라면값 많이 올랐나?", "요즘 제일 많이 오른 외식 메뉴는?", "제일 많이 내린 과일은?"])
 
 
@@ -267,7 +271,36 @@ def one(q, s, k, called, n, year, mon, front):
     return out(front + text, f"{i(w)} 얼마나 올랐는지", lines, [draw(f"{w}과 전체 물가(2025년 평균=100)".replace("료과", "료와").replace("비과", "비와"), [(w, ser[0]), ("전체 물가", ser[1])], far)])
 
 
+def overall(q, data, today):
+    """「부산 물가 올랐어?」 「물가 제일 많이 오른 지역」. 지역을 말하지 않았으면 None(전국은 figures.py가 답한다)."""
+    names, small, top = prices_towns.place(q, data)
+    if not (names or top) or re.search(r"생활\s*물가|장바구니|체감|밥상|(?<!\d)(?:19|20)\d\d(?!\d)|언제|주가|환율|금리|나라|세계", q) or re.search(NOT, re.sub(r"전세\S*", "", q)):
+        return None
+    m = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
+    d, whole = data.live.get(prices_towns.SHEET), data.live.get(SHEET)
+    n = span_of(q)
+    if not d or not whole or m and int(m[1]) != int(d["달"][-1][4:]) or n not in (1, 5, 10):
+        return None
+    return prices_towns.reply(q, d, Sheet(whole), [], n, names, small, top, ahead(q))
+
+
+def span_of(q):
+    n = re.search(r"(?<!\d)(\d{1,2}|십|오|이십|삼십)\s*년\s*(?:간|동안|사이|새|전|치|만에)", q)
+    return {"십": 10, "오": 5, "이십": 20, "삼십": 30}.get(n[1]) or max(int(n[1]), 1) if n else 1
+
+
+def ahead(q):
+    front = ""
+    if re.search(r"내년|앞으로|예상|예측|전망|(?:오를|내릴|떨어질|비싸질|싸질|인상될|인상할|오르|내리)\S*까|(?:오르|내리)려나", q):
+        front += "앞날의 물가는 예상하지 않아 지금까지의 값으로 답합니다. "
+    if re.search(r"왜|이유|원인|까닭|때문", q):
+        front += "왜 그런지는 이 자료로 알 수 없어 얼마나 변했는지로 답합니다. "
+    return front
+
+
 def reply(q, data, today):
+    if data.live is not None and re.search(prices_towns.ALL, q) and not re.search(rf"외식|식품|{WORDS}|요금|농산|축산|수산|과일|채소|공공|서비스|품목|먹거리|제품|물건", q) and (r := overall(q, data, today)):
+        return r
     if data.live is None or re.search(NOT, q) or not re.search(rf"{CHANGE}|{PRICE}", q):
         return None
     top = re.search(r"제일|가장|젤|순위|1위|상위|많이", q) and re.search(r"올[랐라]|오르|오른|내[렸려린리]|떨어|비싸[졌진]|싸[졌진]|상승|하락|뛴", q)
@@ -290,25 +323,27 @@ def reply(q, data, today):
     if not d:
         return _no(WAIT) | {"예시": ASKS}
     s = Sheet(d)
-    n = re.search(r"(?<!\d)(\d{1,2}|십|오|이십|삼십)\s*년\s*(?:간|동안|사이|새|전|치|만에)", q)
-    n = {"십": 10, "오": 5, "이십": 20, "삼십": 30}.get(n[1]) or max(int(n[1]), 1) if n else 1
-    front = ""
-    if re.search(r"내년|앞으로|예상|예측|전망|(?:오를|내릴|떨어질|비싸질|싸질|인상될|인상할|오르|내리)\S*까|(?:오르|내리)려나", q):
-        front += "앞날의 물가는 예상하지 않아 지금까지의 값으로 답합니다. "
-    if re.search(r"왜|이유|원인|까닭|때문", q):
-        front += "왜 그런지는 이 자료로 알 수 없어 얼마나 변했는지로 답합니다. "
-    town = re.search(r"(?<![가-힣])(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충[북남]|전[북남]|경[북남]|제주)(?:도|시)?(?=[은는의에\s])", q)
-    if town:
-        front += "지역마다 나눈 값은 받아 두지 않아 전국 값으로 답합니다. "
+    n, front = span_of(q), ahead(q)
+    names, small, where = prices_towns.place(q, data)
+    towns = None
+    if names or where:
+        towns = data.live.get(prices_towns.SHEET)
+        if not towns or n not in (1, 5, 10) or re.search(r"(?<!\d)(?:19|20)\d\d(?!\d)|언제|역대|재작년|(?<!\d)(?:1[0-2]|[1-9])\s*월|지난\s*달|한\s*달", q) or re.search(r"작년|지난해", q) and not re.search(r"(?:작년|지난해)\s*(?:보다|대비|이랑|하고|에\s*비해|과|와)", q):
+            front += "시도마다의 값은 1년, 5년, 10년 전과 비교한 것만 있어 전국 값으로 답합니다. " if names else ""
+            towns = None
     ks = named(q, d["값"])
     if dear:
         front += "몇 원인지는 자료에 없어 얼마나 올랐는지로 답합니다. "
     if lead and len(ks) < 2 and not (ks and ks[0][0] not in ("외식", "(농산물)과실", "(농산물)채소", "축산물", "수산물", "가공식품", "농축수산물", "섬유제품", "의약품", "컴퓨터")):
-        return ranking(q, s, n, front)
+        if towns and names and small and small != names[0]:
+            front += f"구와 시, 군마다의 물가는 없어 {names[0]} 전체로 답합니다. "
+        return ranking(q, s, n, front, names[0] if towns and names else "", towns)
     if not ks:
         return None
     if re.search(r"얼마(?!나)|몇\s*원|(?:값|가격|요금)(?:은|이|는)?\s*[?]*$", q) and not re.search(CHANGE, q):
         front += "몇 원인지는 자료에 없어 얼마나 올랐는지로 답합니다. "
+    if towns and (r := prices_towns.reply(q, towns, s, ks[:6], n, names, small, where, front)):
+        return r
     if len(ks) > 1:
         return versus(s, ks[:6], n, front)
     yr = re.search(r"(?<!\d)((?:19|20)\d\d)(?!\d)", q)
