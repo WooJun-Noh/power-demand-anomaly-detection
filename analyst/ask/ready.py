@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from ..sources.base import now_kst
-from . import data as data_mod, live, warn
+from . import data as data_mod, home, live, warn
 from .easy import LIVE_ASKS, finish
 from .web import reply
 
@@ -65,6 +65,7 @@ QUESTIONS = {
         "몇 달 뒤": ["인천 집값 앞으로 오를까?", "내년에 아기가 더 많이 태어날까?"],
         "맞힌 기록": ["어제 예측 맞았어?", "전기 예측은 얼마나 맞아?", "도매가격 예측은 얼마나 맞아?"]},
 }
+HERE = re.compile("홍대|서울|강남|한강|송도|수원|여의도|인천|성남")  # 「지금」의 질문이 말한 곳
 ASKED = list(dict.fromkeys(q for subs in QUESTIONS.values() for qs in subs.values() for q in qs if q not in LIVE_ASKS and not re.search("지금 문 연|특보|태풍|꽃가루", q)))  # 여기서 미리 셈할 것. 지금 값의 질문은 build_now가 셈한다
 
 
@@ -90,6 +91,8 @@ def build(data, now, folder=None):
     for q in ASKED:
         try:
             out[q] = take(lambda: reply(q, data, now.date()))  # noqa: B023 — 그 자리에서 부른다
+            if home.mine(q) and not (data.town and data.town.find(q)[0]):
+                out[q]["지역마다"] = True  # 설정에서 동네를 고른 사람에게는 화면이 이 답 대신 그 동네의 답을 셈한다(home.py)
         except Exception as err:  # noqa: BLE001 — 하나가 깨져도 나머지는 낸다. 빠진 질문은 화면이 직접 셈한다
             print(f"::warning::미리 셈하지 못함: {q} ({type(err).__name__}: {err})")
     return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "날": f"{now:%Y-%m-%d}", "기간": data.coverage_text().split("\n"), "분야": QUESTIONS, "답": out}
@@ -102,7 +105,7 @@ def build_now(folder, now, *more):
     for q in [*LIVE_ASKS, "태풍 와?", "꽃가루 심해?"]:
         r = finish(take(lambda: warn.reply(q, SimpleNamespace(town=None, live=files), now) or live.reply(q, files, now)), q)  # noqa: B023 — 그 자리에서 부른다
         if r["됨"]:
-            out[q] = r
+            out[q] = r | ({"지역마다": True} if home.mine(q) and not HERE.search(q) else {})
     return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "답": out, "지금": take(lambda: live.board(files, now))}
 
 

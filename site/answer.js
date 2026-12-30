@@ -5,7 +5,7 @@ const Ask = (() => {
 const READY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/ask/ready.json";
 const LIVE = READY.replace("data/ask/ready.json", "now/ready.json");  // 「지금」 질문의 답. 수집 실행이 12분쯤마다 새로 낸다
 const SEND = READY.replace("ready.json", "send.json");  // 답하지 못한 질문을 받는 곳의 주소(.github/workflows/asked.yml이 연 뒤에 적는다)
-const WORKER = new URL("worker.js", document.currentScript.src);
+const WORKER = new URL("worker.js", document.currentScript.src), settings = new URL("settings.html", document.currentScript.src).pathname;
 // 눌러 볼 질문. 큰 갈래 → 작은 갈래 → 질문. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_ask_page.py가 확인)
 const ASKS = {
   "전기": {
@@ -91,7 +91,7 @@ function warm() {
     if (m.dead) fail();
     if (m.id) { jobs.get(m.id).done(m.r); jobs.delete(m.id); }
   };
-  jobs.forEach((j, id) => w.postMessage({ id, q: j.q }));
+  jobs.forEach((j, id) => w.postMessage({ id, q: j.q, home: j.home }));
 }
 /* 기다리는 화면. 처음 한 번은 계산 도구와 자료를 받느라 오래 걸리므로 어디까지 왔는지 보인다 */
 const STEPS = ["도구 받기", "자료 읽기", "계산하기"];
@@ -126,22 +126,24 @@ function fail() {
 
 /* 질문 → [답, 자료를 모은 시각] */
 async function reply(q) {
-  const d = await ready, hit = d && d["날"] === today() && d.at.get(same(q));
-  if (hit) return [hit, d["만든 시각"]];
+  const d = await ready, hit = d && d["날"] === today() && d.at.get(same(q)), home = Prefs.get("town"), mine = r => home && r["지역마다"];  // 동네를 정해 두었으면, 지역마다 답이 다른 질문은 새로 셈한다
+  if (hit && !mine(hit)) return [hit, d["만든 시각"]];
+  let spare = hit && [hit, d["만든 시각"]];  // 계산 도구를 못 받으면 전국의 답이라도 보인다
   if (ALL.has(same(q))) {  // 지금 값의 질문은 12분마다 새로 내는 다른 파일에 있다
     const n = await now(), r = n && n.at.get(same(q));
-    if (r) return [r, n["만든 시각"]];
+    if (r && !mine(r)) return [r, n["만든 시각"]];
+    if (r) spare = [r, n["만든 시각"]];
   }
   const id = ++seq;
   const r = await new Promise(done => {
-    jobs.set(id, { q, done });
-    if (worker) worker.postMessage({ id, q }); else warm();
+    jobs.set(id, { q, home, done });
+    if (worker) worker.postMessage({ id, q, home }); else warm();
   });
-  return [r, made];
+  return r === DEAD && spare ? spare : [r, made];
 }
 
 // 지역을 말하지 않아 인천으로 읽었거나 같은 이름 가운데 하나를 골랐다는 알림. 물은 것에는 답했으므로 질문을 보내 달라고 하지 않는다
-const PICKED = /[^.]*(?:이름이 없어|같은 이름이|이름을 넣어|84㎡|앞으로 오를지|지난 기록으로만|이번 주는 오늘 시작해서|까지만 나와 있어 그날만|학교에 다니는 학생을 센|여러 도시에 있어|모두 있어 나란히|전체를 묶은 값은|2026년 7월에|날씨가 좋은지는|살기 좋은지는|걸쳐 있어|나뉘어 있어|들어오지 않아|나오지 않아|가장 최근인|때를 말하지 않아|무엇을 입을지|하루 최저기온으로|싼 스무 곳|관측 지점이 없어|그 도시의 값으로|출근 시간과 퇴근 시간을)[^.]*\.\s*/g;
+const PICKED = /[^.]*(?:자료가 따로 없어|만의 자료가 없어|의 자료는 없습니다|따로 나눈 값이 없어|마다의 물가는 없어|이름이 없어|같은 이름이|이름을 넣어|84㎡|앞으로 오를지|지난 기록으로만|이번 주는 오늘 시작해서|까지만 나와 있어 그날만|학교에 다니는 학생을 센|여러 도시에 있어|모두 있어 나란히|전체를 묶은 값은|2026년 7월에|날씨가 좋은지는|살기 좋은지는|걸쳐 있어|나뉘어 있어|들어오지 않아|나오지 않아|가장 최근인|때를 말하지 않아|무엇을 입을지|하루 최저기온으로|싼 스무 곳|관측 지점이 없어|그 도시의 값으로|출근 시간과 퇴근 시간을)[^.]*\.\s*/g;
 /* 답하지 못했을 때, 그 질문을 보낼 수 있게 한다. 누르기 전에는 아무것도 보내지 않는다. 받는 곳이 열려 있지 않으면 나오지 않는다 */
 const sent = new Set();
 let place = null;
@@ -195,7 +197,8 @@ async function show(box, q, again, beside = []) {
   if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /국토교통부|금융위원회/.test(r["출처"]);
-    box.innerHTML = (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"], q))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
+    const place = r["동네"] ? `<p class="town"><b>${esc(r["동네"])}</b><a href="${settings}#place">바꾸기</a></p>` : "";
+    box.innerHTML = place + (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"], q))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
       + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">${/직접 만든 모델/.test(r["출처"]) ? "예상은 틀릴 수 있고, 매매를 권유하는 것이 아닙니다." : "지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다."}</p>` : "")

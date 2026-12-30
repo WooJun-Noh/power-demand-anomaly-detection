@@ -22,21 +22,75 @@ const TREE = {
   "예상": ["내일과 이번 주", "몇 달 뒤", "맞힌 기록"]
 };
 const rows = [...document.querySelectorAll("[data-pick]")];
-for (const row of rows) {
-  const k = row.dataset.pick, all = PICKS[k], box = document.createElement("div");
+for (const row of rows) rail(row, row.dataset.pick, PICKS[row.dataset.pick], v => save(row.dataset.pick, v));
+function rail(row, k, all, f) {
+  const box = document.createElement("div");
   box.className = "rail";
   box.setAttribute("role", "radiogroup");
   box.setAttribute("aria-label", row.querySelector("h3").textContent);
   box.style.setProperty("--n", all.length);
   box.innerHTML = all.map(([, t], i) => `<label><input type="radio" name="${k}" value="${i}">${t}</label>`).join("") + "<i></i>";
-  box.addEventListener("change", e => save(k, all[+e.target.value][0]));
+  box.addEventListener("change", e => f(all[+e.target.value][0]));
   row.append(box);
 }
 $("open").innerHTML = '<option value="">전기, 사용량(처음 설정)</option>' + Object.entries(TREE).map(([a, subs]) => `<optgroup label="${a}">${subs.map(b => `${a}/${b}`).filter(p => p !== "전기/사용량").map(p => `<option value="${p}">${p.replace("/", ", ")}</option>`).join("")}</optgroup>`).join("");
 $("open").addEventListener("change", () => save("open", $("open").value));
-$("clear").addEventListener("click", () => { Prefs.clear(); say("설정을 지웠습니다. 모두 처음 설정입니다."); });
+$("clear").addEventListener("click", () => { asking++; how = ""; found(""); Prefs.clear(); say("설정을 지웠습니다. 모두 처음 설정입니다."); });
 const say = t => { $("said").textContent = t; };
 function save(k, v) { say(Prefs.set(k, v) ? "" : "이 브라우저는 저장을 막아 두어, 다른 화면으로 가면 처음 설정으로 돌아갑니다."); }
+
+/* 내 동네. 고르기 목록의 이름은 where.json의 것이고, 화면에는 「전남광주」를 광주와 전남으로 나누어 적는다 */
+const HOWS = [["", "전국"], ["pick", "직접 고르기"], ["here", "현재 위치"]], WHY = {
+  no: "브라우저가 위치를 막아 두었습니다. 아래에서 동네를 골라 주세요. 위치를 쓰시려면 브라우저의 사이트 설정에서 허용하신 뒤 「현재 위치」를 다시 누르세요.",
+  lost: "지금은 위치를 찾지 못했습니다. 동네를 직접 골라 주세요.",
+  out: "우리나라 밖이나 바다로 잡혔습니다. 동네를 직접 골라 주세요."
+};
+let how = Prefs.get("how"), kept = how, all = null, asking = 0;  // how: 지금 고른 법. 직접 고르기만 누르고 아직 동네를 고르지 않은 때가 있어 저장한 것과 따로 둔다
+rail($("how"), "how", HOWS, choose);
+const found = t => { $("found").textContent = t; };
+async function choose(v) {
+  const me = ++asking;
+  how = v;
+  found("");
+  if (v === "") { save("town", ""); return save("how", ""); }
+  if (v === "pick") { if (Prefs.get("town")) save("how", "pick"); return fill(); }
+  found("위치를 확인하고 있습니다.");
+  fill();
+  const r = await Where.find();
+  if (me !== asking) return;  // 기다리는 사이에 다른 것을 골랐다
+  if (r.why) { how = "pick"; if (Prefs.get("town")) save("how", "pick"); found(WHY[r.why]); return fill(); }
+  save("how", "here");
+  save("town", r.town);
+  found(`${Prefs.home.name}입니다.${r.rough ? " 위치가 정확하지 않게 잡혔습니다." : ""} 맞지 않으면 직접 골라 주세요.`);
+}
+const list = () => Where.load().then(t => { all = t.시군구.map(n => [n, Prefs.place(n)]); fill(); }, () => found("동네 목록을 받지 못했습니다. 잠시 뒤에 다시 열어 보세요."));
+const options = (first, names) => `<option value="">${first}</option>` + names.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+function gus(side) {
+  const L = side ? all.filter(([, p]) => p.side === side) : [];
+  $("gu").innerHTML = options("시, 군, 구", L.map(([n, p]) => [n, p.gu || p.side]));
+  $("gu").disabled = !L.length;
+  return L;
+}
+$("sido").addEventListener("change", () => { asking++; found(""); const L = gus($("sido").value); if (L.length === 1) { $("gu").value = L[0][0]; pick(); } });
+$("gu").addEventListener("change", pick);
+function pick() {
+  if (!$("gu").value) return;
+  save("town", $("gu").value);  // 이름을 먼저 바꿔야 고르는 칸이 앞의 동네로 돌아가지 않는다
+  how = "pick";
+  save("how", "pick");
+  found(`${Prefs.home.name} 것으로 보여 드립니다.`);
+}
+function place() {
+  const box = $("how").lastElementChild, at = HOWS.findIndex(h => h[0] === how), home = Prefs.home;
+  box.querySelectorAll("input")[at].checked = true;
+  box.style.setProperty("--x", `${at * box.clientWidth / HOWS.length}px`);
+  $("pick").hidden = !how;
+  if (!how) { $("sido").value = ""; $("gu").innerHTML = ""; return; }
+  if (!all) return void list();
+  if (!$("sido").options.length) $("sido").innerHTML = options("시도", [...new Set(all.map(([, p]) => p.side))].map(s => [s, s]));
+  if (home && $("gu").value !== Prefs.get("town")) { $("sido").value = home.side; gus(home.side); $("gu").value = Prefs.get("town"); }
+  else if (!$("sido").value) gus("");
+}
 /* 고른 것을 화면에 맞춘다. 다른 탭에서 바꾼 것도 따라온다 */
 function fill() {
   for (const row of rows) {
@@ -44,6 +98,8 @@ function fill() {
     box.querySelectorAll("input")[at].checked = true;
     box.style.setProperty("--x", `${at * box.clientWidth / PICKS[k].length}px`);
   }
+  if (Prefs.get("how") !== kept) how = kept = Prefs.get("how");
+  place();
   $("open").value = Prefs.get("open");
   $("clear").disabled = !Prefs.changed();
 }
