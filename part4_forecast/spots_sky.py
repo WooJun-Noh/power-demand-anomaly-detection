@@ -31,6 +31,7 @@ DAYS = range(1, 8)
 PARTS = ["새벽", "오전", "오후", "밤"]  # 0시부터 여섯 시간씩
 COLUMNS = ["최저", "최고", "최저폭", "최고폭", "비", *PARTS, "적게", "많게"]
 WET = .1  # mm
+CLOCK, MORNING = [f"{h}시" for h in range(0, 24, 3)], "아침"  # 하루 안의 기온(day_temps.py). 아침은 3~9시의 최저
 
 
 # ---------- 예보 받기 ----------
@@ -64,11 +65,16 @@ def download(jobs, workers=16):
         return np.array(list(ex.map(lambda j: cells(*j), each))).reshape(len(jobs), len(HOURS), 4, len(GRID))
 
 
+def by_hour(t):
+    """세 시간마다의 기온(일, 8, 격자) → 시각마다와 아침 최저."""
+    return {k: t[:, i] for i, k in enumerate(CLOCK)} | {MORNING: t[:, 1:4].min(axis=1)}
+
+
 def look(x):
-    """download()의 결과 → 격자별 하루 평균 · 최고 · 최저기온(일, 격자)과 여섯 시간마다의 강수(일, 넷, 격자)."""
+    """download()의 결과 → 격자별 하루 평균 · 최고 · 최저기온, 시각마다의 기온(일, 격자)과 여섯 시간마다의 강수(일, 넷, 격자)."""
     t, at = x[:, :8, 0], [HOURS.index(h) for h in ENDS]
     return {"평균": t.mean(axis=1), "최고": np.maximum(t.max(axis=1), x[:, at, 1].max(axis=1)), "최저": np.minimum(t.min(axis=1), x[:, at, 2].min(axis=1)),
-            "비": np.maximum(np.diff(x[:, ::2, 3], axis=1), 0)}
+            "비": np.maximum(np.diff(x[:, ::2, 3], axis=1), 0)} | by_hour(t)
 
 
 # ---------- 지점에 맞추기 ----------
@@ -320,17 +326,24 @@ def main():
         return
     day = pd.Timestamp(args.date) if args.date else pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize()
     path = args.store / "forecast" / "sky" / f"{day:%Y-%m-%d}.csv"
-    if path.exists():
+    old = pd.read_csv(path, index_col=["날짜", "지점"], parse_dates=["날짜"]) if path.exists() else None
+    if old is not None and MORNING in old:
         return print(f"이미 있음: {path.name}")
     run = day - pd.Timedelta(days=1)
     first, days = look(download([(run, a) for a in DAYS])), pd.DatetimeIndex([run + pd.Timedelta(days=a) for a in DAYS])
     t = predict(first, list(DAYS), days, load_fit())
     try:  # 다른 예보 둘을 섞는다. 못 받은 날은 이 예보만으로 낸 값을 쓴다
         import sky_mix
-        t = sky_mix.mix(t, first, sky_mix.download(run), days, sky_mix.load_fit())
+        import day_temps
+        more = sky_mix.download(run)
+        t = day_temps.add(sky_mix.mix(t, first, more, days, sky_mix.load_fit()), first, more, days)
         print("유럽 예보와 미국 평균 예보를 섞음")
     except (OSError, StopIteration, KeyError) as e:
         print(f"다른 예보를 섞지 못함: {e!r}")
+    if old is not None:  # 앞서 낸 값은 고치지 않고, 하루 안의 기온이 빠졌던 날이면 그 칸만 더한다
+        if MORNING not in t:
+            return print(f"이미 있음(하루 안의 기온은 아직 없음): {path.name}")
+        t = old.join(t[[*CLOCK, MORNING]].clip(old["최저"], old["최고"], axis=0))
     path.parent.mkdir(parents=True, exist_ok=True)
     t.round({k: 0 if k in ("비", "큰비", *PARTS) else 1 for k in t}).to_csv(path, encoding="utf-8")
     print(f"비와 최저 · 최고기온 예상: {path.name}")

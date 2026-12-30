@@ -67,14 +67,14 @@ def names_of_spots():
 
 
 def weather(root, at, today):
-    """오늘부터의 장면. 하루를 둘로 나눠 아침에는 최저기온과 새벽 · 오전의 비 확률, 낮에는 최고기온과 오후 · 밤의 비 확률을 보인다."""
+    """오늘부터의 장면. 하루를 둘로 나눠 아침에는 아침 최저기온(3~9시, 없으면 하루 최저기온)과 새벽 · 오전의 비 확률, 낮에는 최고기온과 오후 · 밤의 비 확률을 보인다."""
     sky = spots_sky.latest(root)
     got, use = [], [s for s in sky.index.unique(level=1) if s in at]
     for day, r in sky.groupby(level=0):
         if day.date() < today:
             continue
         r = r.droplevel(0).reindex(use)
-        for when, temp, parts in (("아침", "최저", ["새벽", "오전"]), ("낮", "최고", ["오후", "밤"])):
+        for when, temp, parts in (("아침", "아침" if "아침" in r and r["아침"].notna().all() else "최저", ["새벽", "오전"]), ("낮", "최고", ["오후", "밤"])):
             got.append([f"{day:%Y-%m-%d}", when, [round(float(v), 1) for v in r[temp]], [int(round(v)) for v in r[parts].max(axis=1)]])
     return {"지점": [[s, *at[s]] for s in use], "장면": got} if got else None
 

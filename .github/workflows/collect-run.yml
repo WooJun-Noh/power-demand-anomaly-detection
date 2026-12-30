@@ -169,14 +169,14 @@ jobs:
           pip install -q eccodes
           python part4_forecast/spots_ahead.py --store store --date "$DAY"
 
-      # 같은 예보로 지점마다의 비 확률과 최저 · 최고기온도 낸다(「내일 비 와?」의 답, 1분 안)
+      # 같은 예보로 지점마다의 비 확률과 최저 · 최고기온, 세 시간마다의 기온도 낸다(「내일 비 와?」 「내일 아침 몇 도야?」의 답, 1분 안)
       - name: 지역별 비와 최저 · 최고기온 예상
         if: always() && steps.collect.outcome != 'skipped'
         continue-on-error: true
         timeout-minutes: 6
         run: |
           DAY=$(TZ=Asia/Seoul date +%F)
-          if [ -f "store/forecast/sky/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
+          if head -n 1 "store/forecast/sky/$DAY.csv" 2>/dev/null | grep -q 아침; then echo "이미 있음: $DAY"; exit 0; fi  # 하루 안의 기온을 못 붙인 날은 다음 실행이 그 칸만 더한다
           pip install -q eccodes
           python part4_forecast/spots_sky.py --store store --date "$DAY"
 

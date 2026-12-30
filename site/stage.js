@@ -7,7 +7,7 @@ const RAW = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-d
 const el = document.getElementById("stage"), $$ = s => el.querySelector(s);
 const cv = $$("canvas"), ctx = cv.getContext("2d"), plot = $$(".s-plot"), tip = $$(".tip"), play = $$(".s-play"), prev = $$(".s-prev"), next = $$(".s-next"), speed = $$(".s-speed"), bar = $$("input"), swap = $$(".s-swap");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const n0 = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const n0 = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(0(\.0+)?)$/, "$1");  // 「-0」은 0으로 적는다
 const pm = (v, d = 1) => `${v > 0 ? "+" : ""}${n0(v, d)}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => 1 - (1 - t) ** 3;
 const dayOf = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일(${"일월화수목금토"[new Date(d.slice(0, 10) + "T00:00Z").getUTCDay()]})`;
@@ -177,7 +177,7 @@ function weather() {
     },
     hit(x, y, f) {
       const c = nearest(v, x, y);
-      return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[`${n0(S[f].t[c.i], 1)}°C`, S[f][1] === "아침" ? "최저기온" : "최고기온"], [S[f].p[c.i] < 5 ? "5% 아래" : `${5 * Math.round(S[f].p[c.i] / 5)}%`, "비나 눈이 올 확률"]] };
+      return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[`${n0(S[f].t[c.i], 1)}°C`, S[f][1] === "아침" ? "아침 최저기온" : "최고기온"], [S[f].p[c.i] < 5 ? "5% 아래" : `${5 * Math.round(S[f].p[c.i] / 5)}%`, "비나 눈이 올 확률"]] };
     },
   };
 }
