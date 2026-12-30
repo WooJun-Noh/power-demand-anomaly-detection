@@ -1992,6 +1992,8 @@ class HourAndHabitTest(unittest.TestCase):
             x[str(d[0])[:10]] = 48000.0
         d = SimpleNamespace(smp={"SMP": x}, demand=x)
         self.assertTrue(habit.red_days("작년 공휴일에 전기 덜 써?", d, TODAY)["답"].startswith("2025년 공휴일에는 같은 요일의 평일보다 전기를 평균 20.0%(12,000MW) 덜 썼습니다."))
+        names = habit.red_days("공휴일에 전기 덜 써?", SimpleNamespace(demand=pd.Series(60000.0, index=pd.date_range("2021-01-01", "2026-12-28 23:00", freq="h"))), TODAY)["그래프"][0]["x"]
+        self.assertEqual(len({n.replace(" ", "") for n in names}), len(names), names)
         self.assertIsNone(habit.red_days("공휴일 언제야", d, TODAY))
 
 
