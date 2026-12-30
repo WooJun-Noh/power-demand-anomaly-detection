@@ -77,8 +77,8 @@ class Native(unittest.TestCase):
     def test_only_known_addresses_leave_the_app(self):
         """앱이 안의 것으로 바꿔 주는 주소는 둘이다. 화면이 다른 곳에서 파일을 받기 시작하면 앱에서는 연결 없이 열리지 않는다"""
         for p in [*PAGES, *(str(f.relative_to(ROOT)) for f in SITE.glob("*.js"))]:
-            for url in re.findall(r"""(?:src="|fetch\(["'`]|importScripts\(["'`]|= ["'`])(https://[^"'`$]+)""", read(p)):
-                self.assertTrue(url.startswith(("https://raw.githubusercontent.com/", "https://cdn.jsdelivr.net/pyodide/", "https://github.com/")), f"{p}: {url}")
+            for url in re.findall(r"""(?:src="|fetch\(["'`]|importScripts\(["'`])(https://[^"'`$]+)""", read(p)):
+                self.assertTrue(url.startswith(("https://raw.githubusercontent.com/", "https://cdn.jsdelivr.net/pyodide/")), f"{p}: {url}")
 
     def test_no_keys_here(self):
         """공개 저장소에 서명 열쇠를 두지 않는다"""
