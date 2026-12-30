@@ -1,6 +1,6 @@
 /* 답하지 못한 질문을 받는 곳(Cloudflare Workers). 화면에서 「이 질문 보내기」를 누른 때만 불린다(site/answer.js).
    질문 글과 날짜(한국 시간)만 남긴다. 주소(IP) · 기기 · 시각은 저장하지 않는다. 90일이 지나면 지운다. */
-const SITES = ["https://siriusnaut.com", "https://woojun-noh.github.io"];  // 뒤의 것은 옛 주소. 새 주소로 넘어가는 동안 함께 받는다
+const SITES = ["https://www.siriusnaut.com", "https://siriusnaut.com", "https://woojun-noh.github.io"];  // 앞의 것이 대표 주소. 나머지는 이리로 넘어오지만, 넘어가는 동안 함께 받는다
 const KEEP = 90, LONGEST = 200, A_DAY = 300;  // 하루에 300개까지만 받는다(장난으로 채워도 무료 범위를 넘지 않게)
 
 /* 실수로 적은 전화번호 · 주민등록번호 · 카드번호 · 메일 주소는 지우고 남긴다 */

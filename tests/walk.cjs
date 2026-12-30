@@ -4,7 +4,7 @@ const { chromium, devices } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs");
 const { cuts } = require("./cut.cjs");  // 여러 폭과 큰 글자로 보려면 cut.cjs를 따로 돌린다
-const [out, qfile, base = "https://siriusnaut.com/"] = process.argv.slice(2);
+const [out, qfile, base = "https://www.siriusnaut.com/"] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
 const log = (...a) => console.log(...a);
 (async () => {

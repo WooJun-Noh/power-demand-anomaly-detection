@@ -14,14 +14,14 @@ RUN = """
 import w, * as all from %s;
 const ran = [];
 const env = { DB: { prepare: sql => ({ bind: (...v) => ({ run: async () => { ran.push([sql, v]); return { meta: { changes: 1 } }; } }) }) } };
-const site = "https://siriusnaut.com", old = "https://woojun-noh.github.io";
+const site = "https://www.siriusnaut.com", bare = "https://siriusnaut.com", old = "https://woojun-noh.github.io";
 const post = (body, origin = site, length = String(new TextEncoder().encode(body).length)) => w.fetch(new Request("https://x.dev/", { method: "POST", body, headers: { ...(origin && { origin }), ...(length && { "content-length": length }), "cf-connecting-ip": "203.0.113.7", "user-agent": "phone" } }), env).then(r => r.status);
 const out = { ok: await post("  부산에  지진 났어?\\n") };
 out.saved = ran.length;
 out.bad = [await post("가", "https://evil.example"), await post("가", null), await post("가", site, null), await post("가", site, "2001"), await post("  "), await post("가".repeat(201))];
 out.after = ran.length;
 out.seen = [];
-for (const o of [site, old, "https://evil.example"]) out.seen.push((await w.fetch(new Request("https://x.dev/", { headers: { origin: o } }), env)).headers.get("access-control-allow-origin"));
+for (const o of [site, bare, old, "https://evil.example"]) out.seen.push((await w.fetch(new Request("https://x.dev/", { headers: { origin: o } }), env)).headers.get("access-control-allow-origin"));
 out.old = await post("옛 주소에서", old);
 ran.pop();
 await w.scheduled({}, env);
@@ -52,9 +52,9 @@ class Box(unittest.TestCase):
         self.assertEqual(self.got["bad"], [403, 403, 413, 413, 400, 400])
         self.assertEqual(self.got["after"], 1)  # 막은 것은 하나도 저장하지 않음
 
-    def test_both_addresses(self):
-        new, old = "https://siriusnaut.com", "https://woojun-noh.github.io"
-        self.assertEqual((self.got["seen"], self.got["old"]), ([new, old, new], 200))
+    def test_every_address(self):
+        new, bare, old = "https://www.siriusnaut.com", "https://siriusnaut.com", "https://woojun-noh.github.io"
+        self.assertEqual((self.got["seen"], self.got["old"]), ([new, bare, old, new], 200))
 
     def test_question_and_day_only(self):
         sql, values = self.got["ran"][0]
