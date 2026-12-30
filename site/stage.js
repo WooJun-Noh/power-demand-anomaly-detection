@@ -152,7 +152,7 @@ function weather() {
     when: f => `${dayOf(S[f][0])} ${S[f][1]}`,
     say: f => {
       const [, when, t, p] = S[f], i = t.indexOf(when === "아침" ? Math.min(...t) : Math.max(...t)), wet = p.filter(x => x >= 50).length;
-      return `${when === "아침" ? "가장 추운 곳은" : "가장 따뜻한 곳은"} ${name(i)}(${n0(t[i], 1)}°C)입니다. ` + (wet ? `${wet === p.length ? "모든 지점" : `${p.length}곳 가운데 ${wet}곳`}에서 비나 눈이 올 확률이 절반을 넘습니다.` : "비나 눈이 올 확률이 절반을 넘는 곳은 없습니다.");
+      return `${when === "아침" ? "가장 추운 곳은" : "가장 따뜻한 곳은"} ${name(i)}(${n0(t[i], 1)}°C)입니다. ${when === "아침" ? "자정부터 낮 12시 사이에 " : "낮 12시부터 자정 사이에 "}` + (wet ? `${wet === p.length ? "모든 지점" : `${p.length}곳 가운데 ${wet}곳`}에서 비나 눈이 올 확률이 절반을 넘습니다.` : "비나 눈이 올 확률이 절반을 넘는 곳은 없습니다.");
     },
     legend: bandLegend(HEAT, ["-15°C", "35°C"], `<span><svg width="16" height="14" aria-hidden="true"><path d="M5 1v5M11 6v5" stroke="#cfe0ff" stroke-width="1.6" stroke-linecap="round"/></svg>비나 눈이 올 확률. 많이 내릴수록 높습니다</span>`),
     note: "기상청 지점마다의 예상을 가까운 곳끼리 이어 칠했습니다. 먼 날일수록 잘 맞지 않습니다. 출처: 유럽중기예보센터(ECMWF, CC BY 4.0)와 미국 해양대기청 예보를 섞고 기상청 관측에 맞춰 고친 값",

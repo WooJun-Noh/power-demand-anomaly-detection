@@ -20,6 +20,7 @@ SEAT = r"자리|좌석|빈|비[었어]\w*|남[은아았]\w*|여유\w*|붐\w*|혼
 WAIT = r"기다\w*|대기\w*|줄|붐\w*|혼잡\w*|한산\w*|한가\w*|사람\s*많\w*|북적\w*|밀[렸려리]\w*|오래\s*걸\w*"
 NEAR = r"근처|주변|가까운|여기|우리\s*(?:동네|집)|내\s*위치"
 TALK = r"지금|현재|실시간|방금|오늘|데|곳|개|자리|좌석|공영|공간|추천\w*|찾아\w*|어디\w*|동네|근처|주변|가까운|시내|지역|사람|명|수|정도|상황|현황|정보|조금|몇|할|수|이용|가능\w*|시립|구립|공공|무료|구|시|동|공부\w*|갈|가면|가도|댈|대도|세울|창구|번호|업무|시간|동안|대|면|석|층|빈|제일|가장|많\w*|적\w*"
+COMPANY = r"(?:(?:우리|저희)|(?:아이|아기|애들?|딸|아들|친구|가족|남편|아내|엄마|아빠|손주|조카|동생)(?:들)?(?:이?랑|하고|와|과)?|(?:겨울|여름|봄)?방학(?:에|때)?|시험\S*|주말에?|갈|가서|갈만한|함께|같이|아무)"  # 누구와 언제 가는지. 남은 자리를 바꾸지 않는다
 PARK_BY = "한국교통안전공단 주차정보"
 READ_BY = "행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보"
 HALL_BY = "행정안전부, 한국지역정보개발원 민원실 이용 현황 실시간 정보"
@@ -236,6 +237,7 @@ def library(q, files, now):
                        [_bar("열람실마다 남은 자리", "자리", [(r[0], r[2]) for r in rooms[:8]])] if len(rooms) > 1 else [], LIVE_ASKS)
     if a.lost:
         return lost_no(a)
+    left = [w for w in left if not re.fullmatch(COMPANY, w)]
     if left:
         return _no(f"「{left[0]}」{eun(left[0])[len(left[0]):]} 남은 자리를 실시간으로 알려 주는 도서관에 없습니다. 시나 구 이름으로 물어보면 값이 있는 곳을 알려 드립니다. 예: 「성남 도서관에 자리 있어?」")
     if not a.any:
@@ -243,7 +245,9 @@ def library(q, files, now):
         for x in v:
             have[x[0]] = have.get(x[0], 0) + 1
         top = ", ".join(a.full(z) for z in sorted(have, key=lambda z: -have[z])[:5])
-        return _no(f"어느 동네 도서관인지 알 수 없습니다. 시나 구, 도서관 이름을 넣어 물어보세요. 남은 자리를 알려 주는 도서관은 {len(v)}곳이고, {top}에 많습니다. 예: 「성남 도서관에 자리 있어?」")
+        return _ok("지역 이름이 없어 전국으로 답합니다. " + front + night(now) + f"지금 자리가 가장 많이 남은 도서관은 {a.full(v[0][0])}의 「{v[0][1]}」이고, {v[0][3]:,}자리가 비어 있습니다{stamp}. 그다음은 "
+                   + ", ".join(f"{a.full(x[0])} 「{x[1]}」({x[3]:,}자리)" for x in v[1:4]) + f"입니다. 남은 자리를 실시간으로 알려 주는 도서관은 전국에 {len(v)}곳이고, {top}에 많습니다. 「성남 도서관에 자리 있어?」처럼 물어보시면 그곳만 답합니다." + HOURS,
+                   "전국 도서관의 남은 자리", READ_BY, _table(["도서관", "남은 자리", "전체"], [(f"{x[1]}({a.full(x[0])})", f"{x[3]:,}", f"{x[2]:,}") for x in v[:20]]), [_bar("지금 남은 자리", "자리", [(x[1], x[3]) for x in v[:8]])], LIVE_ASKS)
     here = [x for x in v if inside(x)]
     where = a.full(a.at[0][0]) if a.at else SIDO[a.side]
     if not here:
@@ -386,7 +390,8 @@ def departure(q, files, now):
     m = re.search(r"([1-9])\s*번?\s*출국장|출국장\s*([1-9])\s*번", rest)
     want = int(m[1] or m[2]) if m else None
     left = unread(re.sub(rf"{ICN}|{GATE}", " ", rest), rf"{WAIT}|{SEAT}|{TALK}|공항|인천|국제선|번|얼마\w*|걸\w*|분|심사|통과\w*|들어\w*|가는데|빨\w*|빠른|짧\w*|길\w*|긴")
-    front, stamp = lead(left) + ("" if icn else "공항 이름이 없어 인천공항으로 답합니다. ") + late(t, now, 45), f"({clock(t, now)} 기준)"
+    later = "이따가 얼마나 기다릴지는 자료에 없어 지금 값으로 답합니다. " if re.search(r"이따|저녁|밤|오후|\d{1,2}\s*시(?!간)", q) and re.search(r"까|려나|겠", q) and not re.search("지금|현재", q) else ""
+    front, stamp = lead(left) + later + ("" if icn else "공항 이름이 없어 인천공항으로 답합니다. ") + late(t, now, 45), f"({clock(t, now)} 기준)"
     rows = [r for r in d["곳"] if (not term or r[0] == term) and (not want or r[1] == want)]
     if not rows:
         have = sorted({(r[0], r[1]) for r in d["곳"]})

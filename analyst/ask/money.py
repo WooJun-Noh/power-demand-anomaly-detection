@@ -322,6 +322,8 @@ def _pair(ps, q, r):
         text = f"아파트값은 1㎡로 치면 {top[0]}가 {top[2]:,}만 원으로 {'더' if len(rows) == 2 else '가장'} {'쌉' if cheap else '비쌉'}니다. " + ", ".join(f"{x[0]}는 {x[2]:,}만 원" for x in rest) + "입니다. "
         if same:
             text = f"아파트값은 1㎡로 치면 두 곳 모두 {top[2]:,}만 원입니다. "
+        elif len(rows) == 2 and re.search(r"차이|격차", q):
+            text += f"차이는 1㎡에 {abs(top[2] - rest[0][2]):,}만 원입니다. "
         text += "지난 1년 변화는 " + ", ".join(f"{x[0]} {pct(x[1])}" for x in (top, *rest)) + "입니다."
     else:
         what = "전세" if lease else "아파트값"
@@ -573,6 +575,8 @@ DOWN, UP = r"떨어|내린|내렸|하락|덜\s*오른|덜\s*올랐", r"오른|�
 
 def asked_span(q, have):
     """질문이 말한 「3년」 「석 달」. (자료 칸 이름, 말한 그대로). 그 칸이 없으면 (None, 말한 그대로), 말하지 않았으면 (None, "")."""
+    if m := re.search(MIXED, q):
+        return None, m[0]
     m = re.search(SPAN, q)
     if not m:
         return None, ""
@@ -1332,7 +1336,7 @@ def _stock(q, m, today=None):
         return peak(name, x, not re.search(HIGH, q), (today or now_kst().date()).year if re.search(r"올해|금년", q) else None)
     if re.search(r"언제|날|며칠|때|달|역대", q) and re.search(BIG, q) and not ahead and not ("코스피" in q and "코스닥" in q):
         return big_move(name, x, bool(re.search(FELL, q)))
-    if re.search(r"규칙|사고\s*팔|단타|들고|보유|타이밍|벌\s*수|벌어|수익|투자|재테크|벌", q):
+    if re.search(r"규칙|사고\s*팔|단타|들고|보유|타이밍|벌\s*수|벌어|수익|투자|재테크|벌", q) and not (re.search(r"수익률", q) and asked_span(q, x)[1]):  # 「코스피 2년 수익률」은 그 사이의 변화다
         ru = {k: v for k, v in x["규칙"].items() if isinstance(v, dict)}
         hold = ru.pop("사서 들고 있기")
         text = (f"{name}{'을' if name == '코스닥' else '를'} {ym(x['규칙']['처음'])}에 사서 {ym(x['규칙']['끝'])}까지 들고 있었다면 한 해 평균 {pct(hold['한 해(%)'])}였습니다. 널리 알려진 매매 규칙대로 했다면 "
@@ -1355,8 +1359,7 @@ def _stock(q, m, today=None):
         text = (f"가장 최근 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     elif said and not key:
-        from .left import lead
-        text = lead([" ".join(said.split())], "한 달, 석 달, 올해, 1년, 3년 변화만 볼 수 있습니다.") + text
+        text = since(name, x, said) or text
     if "코스피" in q and "코스닥" in q:
         y = m["지수"]["코스닥"]
         text += f" 코스닥 종가는 {y['종가']:,.2f}이고, 하루 {y['하루(%)']:+.2f}%, 한 달 {pct(y['1달(%)'])}, 1년 {pct(y['1년(%)'])}입니다."
@@ -1367,6 +1370,8 @@ def _stock(q, m, today=None):
             text = pair("1년(%)", "1년 사이") + pair("1달(%)", "한 달 사이") + f"{x['날']} 종가는 코스피 {x['종가']:,.2f}, 코스닥 {y['종가']:,.2f}입니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다."
             if key and key not in ("1년(%)", "1달(%)") and x[key] is not None and y[key] is not None:
                 text = pair(key, when) + text
+            elif said and not key:
+                text = "두 지수를 함께 물으면 정해 둔 기간의 변화로 답합니다. " + text
     rows = [(k, f"{v['종가']:,.2f}", *(pct(v[c]) for c in ("1달(%)", "3달(%)", "올해(%)", "1년(%)", "3년(%)"))) for k, v in m["지수"].items()]
     return _out(ahead + text, f"{name} 흐름", _table(["지수", "종가", "1달", "3달", "올해", "1년", "3년"], rows),
                 [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
@@ -1377,6 +1382,35 @@ OTHER = r"기온|온도|날씨|미세\s*먼지|공기|인구|사람|가게|일�
 
 PYEONG = r"(?<!\d)3[0-5]\s*평(?:대|형|짜리)?(?:의|은|는)?|국민\s*평(?:수|형)|국평(?:은|는)?"  # 분양 면적 30평대는 전용면적 84㎡ 안팎이다
 SIZE = r"(?<!\d)8[45]\s*(?:㎡|m²|m2|제곱(?:\s*미터)?|미터)(?:대|형|짜리)?(?:의|은|는|이|가)?(?![가-힣])"
+
+
+COUNT = {"한": 1, "두": 2, "석": 3, "세": 3, "넉": 4, "네": 4}
+MIXED = r"(\d+|한|두)\s*년\s*(?:(\d+)\s*(?:개월|달)|반)(?![가-힣]*\s*(?:뒤|후))"  # 1년 6개월, 1년 반
+
+
+def since(name, x, said):
+    """「코스피 2년 동안」 「6개월 전보다」. 정해 둔 기간(1 · 3달, 1 · 3년)이 아니면 달 끝 값과 견준다. 그때의 값이 없으면 1년 사이로 답하고 밝힌다."""
+    if not x["달마다"]:
+        return ""
+    number = lambda w: int(w) if w.isdigit() else COUNT[w]  # noqa: E731
+    if m := re.search(MIXED, said):
+        months = number(m[1]) * 12 + int(m[2] or 6)
+    else:
+        m = re.search(SPAN, said)
+        months = number(m[1]) * (12 if m[2] in ("년", "해") else 1)
+    first, end = min(x["달마다"]), max(x["달마다"])
+    at = int(end[:4]) * 12 + int(end[5:]) - 1 - months
+    was, it = x["달마다"].get(f"{at // 12}-{at % 12 + 1:02d}"), f"{name}{'은' if name == '코스닥' else '는'}"
+    now = f"{x['날']} 종가는 {x['종가']:,.2f}입니다."
+    more = f"지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다."
+    if was:
+        year, month = divmod(months, 12)
+        when = " ".join(filter(None, [f"{year}년" if year else "", {2: "두 달", 4: "넉 달"}.get(month, f"{month}개월") if month and not year else f"{month}개월" if month else ""]))
+        return f"{it} {when} 사이 {moved((x['종가'] / was - 1) * 100)}. {at // 12}년 {at % 12 + 1}월의 마지막 종가는 {was:,.2f}이고, {now} {more}"
+    if x["1년(%)"] is None:
+        return ""
+    return (f"{' '.join(said.split())} 전의 값은 자료에 없어 1년 사이로 답합니다. {it} 1년 사이 {moved(x['1년(%)'])}. {now} "
+            f"자료는 {int(first[:4])}년 {int(first[5:])}월부터 있고, 그때보다는 {moved((x['종가'] / x['달마다'][first] - 1) * 100)}. {more}")
 
 
 def reply(question, money, today=None, town=None):

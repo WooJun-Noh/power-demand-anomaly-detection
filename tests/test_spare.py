@@ -75,7 +75,8 @@ class Library(unittest.TestCase):
         self.assertIn("이름이 같은 도서관이 여럿", say("중앙도서관 자리 있어?"))
         self.assertIn("지금 남은 자리가 없습니다", say("성남 중앙도서관 자리 있어?"))
         self.assertIn("「국립중앙」", say("국립중앙도서관 자리 있어?"))
-        self.assertIn("어느 동네 도서관인지", say("도서관에 자리 있어?"))
+        for q in ("도서관에 자리 있어?", "아이랑 갈만한 도서관 지금 자리 있어?"):  # 동네를 안 적으면 전국에서 많이 남은 곳으로 답한다
+            self.assertTrue(say(q).startswith("지역 이름이 없어 전국으로 답합니다. 지금 자리가 가장 많이 남은 도서관은 인천 연수구의 「연수청학도서관」이고, 125자리가 비어 있습니다"), say(q))
 
     def test_night(self):
         files = FILES | {"library.json": FILES["library.json"] | {"때": "2026-12-28T23:00:00+09:00"}}

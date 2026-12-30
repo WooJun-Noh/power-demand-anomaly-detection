@@ -234,7 +234,8 @@ def births(d, s):
     v = pd.Series(d["출생아"]["전국"]).sort_index()
     year = v.rolling(12).sum().dropna()
     a = s["곳"]["전국"]
-    return {"시작": year.index[0], "값": [round(x / 100) for x in year], "예상": [round(a["앞으로 열두 달"] / 100), s["폭"]["전국"], a["예상(%)"]], "기준": s["기준"], "끝": s["끝"], "지난": s["지난 예측"]}
+    return {"시작": year.index[0], "값": [round(x / 100) for x in year], "예상": [round(a["앞으로 열두 달"] / 100), s["폭"]["전국"], a["예상(%)"]], "기준": s["기준"], "끝": s["끝"],
+            "지난": [[f"{int(t[:4]) + 1}{t[4:]}", a, b] for t, a, b in s["지난 예측"]]}
 
 
 def nation(d):

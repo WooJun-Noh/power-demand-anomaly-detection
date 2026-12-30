@@ -1633,6 +1633,40 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertTrue(oil.on_highway("정읍주유소 천안방향", "북면 하북1길 227-23"))
         self.assertFalse(oil.on_highway("만남의주유소", "가산면 경북대로 1883"))
 
+    def test_said_at_the_end_of_the_year(self):
+        """12/30 낮에 새로 지은 질문 40개 가운데 거절하거나 지난 평균으로 답하던 것."""
+        from analyst.ask import air, topic, words
+        for q, want in (("이번 주에 이불 빨래 언제 하면 좋아", "이번 주에 이불 빨래하기 좋은 날"), ("광주 세차 언제 하면 좋을까", "광주 세차하기 좋은 날"), ("전기 언제 쓰면 좋아", "전기 언제 쓰면 좋아"),
+                        ("원자력 지금 몇 기가와트 나오고 있어", "원자력 지금 얼마나 나오고 있어"), ("밤 9시에 전기 얼마나 쓸까", "오늘 밤 9시에 전기 얼마나 쓸까"),
+                        ("내일 밤 9시에 전기 얼마나 쓸까", "내일 밤 9시에 전기 얼마나 쓸까"), ("밤 9시에 전기 얼마나 써", "밤 9시에 전기 얼마나 써"),
+                        ("내일 모레 눈 온다는데 진짜야? 대전", "내일 모레 눈 와? 대전")):
+            self.assertEqual(words.typo(q), want)
+        got = []
+        yes = lambda q: got.append(q) or {"됨": True, "답": "", "알림": ""}  # noqa: E731
+        zero = next(x for x in topic.SWAP if x[2].startswith("0원까지"))
+        self.assertEqual(re.sub(zero[0], zero[1], "어제 낮에 전기 도매가격 0원까지 떨어졌어?"), "어제 낮에 전기 도매가격 제일 싼 시간")
+        self.assertIsNone(re.search(zero[0], "내일 도매가격 0원까지 떨어질까?"))
+        for q, want in (("제주 내일 비행기 뜰까 바람", "제주 내일 바람 세?"), ("울릉도 배 뜰까 모레", "울릉도 바람 세? 모레")):
+            aside.turned(q, yes)
+            self.assertEqual(got[-1], want)
+        self.assertIn("가까운 강릉", aside.coast("신정에 정동진 많이 추울까", yes)["답"])
+        self.assertEqual(got[-1], "신정에 강릉 많이 추울까")
+        for q in ("정동진 해돋이 날씨 추워?", "정동진 1월 1일 해 몇 시에 떠", "간절곶 카페"):  # 해가 뜨는 때는 그 자리로 답한다
+            self.assertIsNone(aside.coast(q, yes))
+        self.assertRegex("미세먼지 때문에 애 밖에 내보내도 되나", air.OUT)
+
+    def test_left_out_words_are_told_once(self):
+        from analyst.ask import web
+        r = web._said_once({"답": "「연말이라」는 답에 넣지 못했습니다. 나머지만 답합니다. 「피하고」, 「싶은데」는 답에 넣지 못했습니다. 나머지만 답합니다. 명동은 한산합니다.", "알림": "", "예시": []})
+        self.assertEqual(r["답"], "「연말이라」, 「피하고」, 「싶은데」는 답에 넣지 못했습니다. 나머지만 답합니다. 명동은 한산합니다.")
+
+    def test_stock_changes_read_as_speech(self):
+        """「1달 사이 -0.2%, 3달 사이 -33.8%」처럼 부호로 늘어놓던 것."""
+        from analyst.ask import facts
+        d = {"날": "2026-12-28", "출처": "금융위원회", "종목": {"삼성전자": ["005930", 178700, 10447000, -.2, -33.8, 52.7, 127.6]}}
+        self.assertIn("한 달 사이에는 0.2%, 석 달 사이에는 33.8% 내렸고, 3년 사이에는 127.6% 올랐습니다. ", facts.stock("삼성전자 주가 얼마야?", d)["답"])
+        self.assertIn("삼성전자는 석 달 사이 33.8% 떨어졌습니다. ", facts.stock("삼성전자 주가 석 달 동안 어땠어", d)["답"])
+
 
 if __name__ == "__main__":
     unittest.main()
