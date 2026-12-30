@@ -181,7 +181,8 @@ def price_towns(key, old, get=fetch):
         if r["C1"] in TOWNS:
             total[TOWNS[r["C1"]]][r["PRD_DE"]] = num(r["DT"])
     months = [shift(last, n) for n in range(1 - MONTHS, 1)]
-    out = {k: v for k in names if any(x is not None for y in (v := [[rise(k, w, n) for w in sides] for n in (1, 2, 3)]) for x in y)}
+    out = {k: [[rise(k, w, n) for w in sides] for n in (1, 2, 3)] for k in names}
+    out = {k: v for k, v in out.items() if any(x is not None for y in v for x in y)}
     if len(out) < 400 or any(k not in out for k in ("총지수", "라면", "쌀")) or any(t not in s for s in total.values() for t in months):
         raise ValueError(f"시도 물가 품목이 {len(out)}개뿐이거나 빠진 달이 있음")
     return {"판": seen, "시도": sides, "달": months, "총지수": {w: [s[t] for t in months] for w, s in total.items()}, "값": out}
