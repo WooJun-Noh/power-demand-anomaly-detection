@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/project-thread-u9nhf2"]
-    paths: [".github/workflows/app-iphone.yml"]
+    paths: ["app/src/**", ".github/workflows/app-iphone.yml"]
 
 permissions:
   contents: read
