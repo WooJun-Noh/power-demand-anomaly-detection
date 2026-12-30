@@ -42,6 +42,8 @@ def guesses() -> pd.DataFrame:
                 names.append((name, kind))
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         got = list(pool.map(part, jobs))
+        days = pd.date_range(months[0], months[-1] - pd.Timedelta(days=1))
+        got_near = list(pool.map(sun_hints._near_part, [(table, days[i::8]) for i in range(8)]))
     g = {n: pd.concat([p for p, m in zip(got, names) if m == n]) for n in dict.fromkeys(names)}
     both = lambda n: (g[n, "나무"] + g[n, "신경망"]) / 2  # noqa: E731
     base = both("모두")
@@ -54,7 +56,8 @@ def guesses() -> pd.DataFrame:
         fix = pd.Series({d: learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index})
         return p * (1 + fix.reindex(day).to_numpy())
     sun, wide = (sum(g["모두", k] for k in nets) / 2 for nets in (learn_ways.SUN_NETS, learn_ways.WIDE_NETS))
-    return pd.DataFrame({"실제": real, learn_ways.WIDE: wide, learn_ways.WIDE_LAST: fixed(wide), learn_ways.SUN: sun, learn_ways.SUN_LAST: fixed(sun), "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
+    near = pd.concat(got_near).reindex(base.index)
+    return pd.DataFrame({"실제": real, learn_ways.ALIKE: (wide + near) / 2, learn_ways.WIDE: wide, learn_ways.WIDE_LAST: fixed(wide), learn_ways.SUN: sun, learn_ways.SUN_LAST: fixed(sun), "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
                          learn_ways.LAST: fixed(base), OLD: both("반년"),
                          learn_ways.NET_LAST: fixed(g["모두", "신경망"]),
                          learn_ways.NET_MIX: fixed((g["모두", "신경망"] + g["모두", "신경망(추위 · 더위)"]) / 2, g["모두", "신경망"])})

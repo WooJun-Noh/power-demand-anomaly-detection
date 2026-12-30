@@ -204,7 +204,7 @@ def check(path) -> None:
     # 요즘 빗나간 만큼: 같은 신경망으로 하루 뒤를 예측해 그날까지 빗나간 몫
     one = pd.concat([sun_hints.walk(edges) for edges in spans.values()])
     day = one.index.normalize()
-    missed = (one["실제"].groupby(day).sum(min_count=24) / one["고치기 전"].groupby(day).sum() - 1).dropna().to_frame("하루")
+    missed = (one["실제"].groupby(day).sum(min_count=24) / one["신경망"].groupby(day).sum() - 1).dropna().to_frame("하루")
     jobs, ways, tags = [], [], []
     for a in DAYS:
         known = make_table(x, near, near, a).dropna()

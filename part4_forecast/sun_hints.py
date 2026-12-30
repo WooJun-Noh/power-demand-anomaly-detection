@@ -189,8 +189,14 @@ def _part(job):
     return learn_ways._demand_part(job)
 
 
+def _near_part(job):
+    import alike
+    return alike.predict_days(*job)
+
+
 def walk(edges=None) -> pd.DataFrame:
-    """edges의 구간마다 그 앞 자료로 배워 예측하고 최근 오차만큼 고친 것(매일 쓰는 방법과 같음). 열: 예측 · 고치기 전 · 실제.
+    """edges의 구간마다 그 앞 자료로 배워 예측한 것. 열: 예측(매일 쓰는 방법, 신경망과 alike.py를 반씩) · 신경망 · 실제.
+    닮은 날을 찾는 모델은 배우는 데 1초도 안 걸려 매일처럼 날마다 다시 배운다.
     범위(error_range.py)와 낮 고침(update_today.py)을 이것으로 정한다."""
     import os
     from concurrent.futures import ProcessPoolExecutor
@@ -202,11 +208,9 @@ def walk(edges=None) -> pd.DataFrame:
     jobs = [(kind, t[t.index < a], t[(t.index >= a) & (t.index < b)]) for a, b in zip(edges, edges[1:]) for kind in learn_ways.WIDE_NETS]
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         guess = pd.concat(pool.map(_part, jobs)).groupby(level=0).mean()
-    real = t["수요"].reindex(guess.index)
-    day = guess.index.normalize()
-    missed = (real.groupby(day).sum() / guess.groupby(day).sum() - 1).to_frame("하루")
-    more = {d: 1 + learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index}
-    return pd.DataFrame({"예측": guess * day.map(more), "고치기 전": guess, "실제": real})
+        days = guess.index.normalize().unique()
+        near = pd.concat(pool.map(_near_part, [(t, days[i::8]) for i in range(8)])).reindex(guess.index)
+    return pd.DataFrame({"예측": (guess + near.fillna(guess)) / 2, "신경망": guess, "실제": t["수요"].reindex(guess.index)})
 
 
 if __name__ == "__main__":

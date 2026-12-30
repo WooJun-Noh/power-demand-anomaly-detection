@@ -159,7 +159,34 @@ class Learn(unittest.TestCase):
         import sun_hints
         sunny = t.join(pd.DataFrame(1.0, t.index, sun_hints.HINTS))
         self.assertEqual(learn_ways.possible(sunny, learn_ways.WIDE_LAST), learn_ways.SUN_LAST)  # 전국의 햇빛만 못 받은 날
-        self.assertEqual(learn_ways.possible(sunny.join(pd.DataFrame(1.0, t.index, sun_hints.WIDE)), learn_ways.WIDE_LAST), learn_ways.WIDE_LAST)
+        self.assertEqual(learn_ways.possible(sunny, learn_ways.ALIKE), learn_ways.SUN_LAST)
+        full = sunny.join(pd.DataFrame(1.0, t.index, sun_hints.WIDE))
+        self.assertEqual(learn_ways.possible(full, learn_ways.WIDE_LAST), learn_ways.WIDE_LAST)
+        self.assertEqual(learn_ways.possible(full, learn_ways.ALIKE), learn_ways.ALIKE)
+
+    def test_alike(self):
+        """닮은 날 모델은 요일과 날씨에 따라 달라지는 수요를 배우고, 그날과 그 뒤의 수요는 보지 않는다."""
+        import alike
+        import neural
+        index = pd.date_range("2025-01-01", "2025-07-19 23:00", freq="h")
+        day = (index.normalize() - index[0]).days.to_numpy()
+        warm = 15 + 10 * np.sin(day / 9)
+        t = pd.DataFrame(1.0, index, [*neural.AS_RATIO, neural.UNIT, "휴일 종류", "공휴일"])
+        t[["휴일 종류", "공휴일"]] = 0.0
+        t["요일"], t["시각"] = index.dayofweek, index.hour
+        t["예보 기온"] = warm + index.hour / 10
+        t["예보 하루 평균 기온"] = t["어제 예보 기온"] = warm
+        t[neural.UNIT] = 60000.0
+        t["수요"] = 60000 * (1 - .2 * (index.dayofweek >= 5) + .01 * (warm - 15) + .05 * np.sin(index.hour / 24 * 2 * np.pi))
+        days = pd.date_range("2025-07-13", "2025-07-19")
+        got = alike.predict_days(t, days)
+        self.assertEqual(len(got), 168)
+        self.assertLess((got / t["수요"].reindex(got.index) - 1).abs().max(), .02)
+        other = t.copy()
+        other.loc["2025-07-15":, "수요"] *= 2
+        pd.testing.assert_series_equal(alike.predict_days(other, days)[:"2025-07-15"], got[:"2025-07-15"])
+        pd.testing.assert_series_equal(alike.fit_predict(t[:"2025-07-12"], t["2025-07-13":"2025-07-13"]), got["2025-07-13"], check_names=False, check_freq=False)
+        self.assertEqual(set(pd.read_csv(alike.FILE, index_col=0).index), {*(g for g, _ in alike.GROUPS), *alike.MODEL})
 
     def test_each_net_sees_only_its_own_hints(self):
         import neural
@@ -183,8 +210,8 @@ class Learn(unittest.TestCase):
             learn_ways.begin_demand(folder)
             got = pd.read_csv(folder / f"{day:%Y-%m-%d}.csv", index_col=0)
             self.assertTrue((got[learn_ways.NET] == 1).all())
-            self.assertTrue((got[learn_ways.WIDE_LAST] > 30000).all())
-            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.WIDE_LAST)
+            self.assertTrue((got[learn_ways.ALIKE] > 30000).all())
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.ALIKE)
 
     def test_sun_hints(self):
         """여섯 시간 평균을 세 시간씩으로 풀고, 그날 뒤의 예보는 보지 않는다."""

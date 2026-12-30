@@ -44,6 +44,13 @@ def job(args) -> pd.Series:
     return learn_ways._demand_part((kind, past, today))
 
 
+def near_days(x, gfs, days) -> pd.Series:
+    """닮은 날을 찾는 모델(alike.py). 배우는 데 1초도 안 걸려 매일처럼 날마다 다시 배운다."""
+    import alike
+    table = pd.concat(live.rows(x, gfs, days[-1]))
+    return alike.predict_days(table, days)
+
+
 def price_job(args) -> pd.DataFrame:
     t, days = args
     from threadpoolctl import threadpool_limits
@@ -116,6 +123,7 @@ def main():
     n = len(weeks)
     tree, net, tree18, net18, warm, sun, sun_warm, wide, wide_warm = (pd.concat(got[i * n:(i + 1) * n]) for i in range(9))
     out = pd.DataFrame({"두 모델 평균": (tree + net) / 2, "신경망만": net, "최근 1년 반만 배우기": (tree18 + net18) / 2, learn_ways.SUN: (sun + sun_warm) / 2, learn_ways.WIDE: (wide + wide_warm) / 2})
+    out[learn_ways.ALIKE] = (out[learn_ways.WIDE] + near_days(x, gfs, days)) / 2
     real = x.reindex(out.index)
     for way, base in learn_ways.FIXED.items():
         both = pd.DataFrame({"실제": real, "예측": out[base]}).dropna()
