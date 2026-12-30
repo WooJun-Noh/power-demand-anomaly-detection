@@ -65,7 +65,7 @@ const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" })
 // 미리 셈한 답. 날이 바뀌었으면 「오늘」 「어제」가 틀리므로 쓰지 않는다
 const load = url => fetch(url, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
   .then(d => ({ ...d, at: new Map(Object.entries(d["답"]).map(([q, r]) => [same(q), r])) })).catch(() => null);
-const ready = load(READY);
+let ready = load(READY);
 // 지금 값은 40분이 지났으면 쓰지 않고 새로 받아 셈한다. 화면을 오래 열어 뒀을 때도 다시 받는다
 const fresh = d => d && Date.now() - Date.parse(d["만든 시각"].replace(" ", "T") + ":00+09:00") < 24e5;
 let live = null, liveAt = 0;
@@ -77,11 +77,12 @@ const now = () => {
 const FIRST = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
 let worker = null, tries = 0, seq = 0, made = "", stage = 0, step = FIRST;
 const jobs = new Map(), watchers = [];  // jobs: 번호 → { q: 질문, done: 답을 받을 함수 }
+const OFF = { "됨": false, "답": "인터넷에 연결되어 있지 않아 답하지 못합니다. 연결한 뒤에 다시 물어봐 주세요.", "예시": [] };
 const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인터넷 연결을 확인하고 다시 물어봐 주세요.", "예시": [] };
 
 /* 계산 도구를 받기 시작한다. 질문 칸을 누르면 미리 불러, 적는 동안 기다림을 줄인다. 기다리던 질문이 있으면 함께 넘긴다 */
 function warm() {
-  if (worker) return;
+  if (worker || !navigator.onLine) return;
   const w = worker = new Worker(WORKER);
   w.onerror = () => w === worker && fail();
   w.onmessage = ({ data: m }) => {
@@ -134,6 +135,7 @@ async function reply(q) {
     if (r && !mine(r)) return [r, n["만든 시각"]];
     if (r) spare = [r, n["만든 시각"]];
   }
+  if (!navigator.onLine && stage < 2) return spare || [OFF, ""];  // 계산 도구를 이미 받아 둔 창이면 받아 둔 자료로 답한다
   const id = ++seq;
   const r = await new Promise(done => {
     jobs.set(id, { q, home, done });
@@ -211,7 +213,7 @@ async function show(box, q, again, beside = []) {
     }
   }
   if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
-  if (r !== DEAD && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, q);
+  if (r !== DEAD && r !== OFF && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, q);
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
   return field(r);
 }
@@ -331,5 +333,5 @@ const prune = items => ready.then(d => { if (d && d["날"] === today()) items.fo
   if (r && !r["됨"]) el.remove();
 }); });
 
-return { ASKS, ready, now, prune, show, field, warm, onReady: f => watchers.push(f) };
+return { ASKS, get ready() { return ready; }, renew() { ready = load(READY); }, now, prune, show, field, warm, onReady: f => watchers.push(f) };
 })();

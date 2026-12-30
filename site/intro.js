@@ -1,6 +1,7 @@
 "use strict";
 /* 사이트를 열 때마다 보이는 첫 장면. 늘 3.6초쯤이다. 영상 파일 없이 logo.svg의 조각을 움직인다.
    낫표가 열리고 그 사이에 질문이 적히면, 글이 별 하나로 모이고 낫표가 닫혀 표지가 된다. 이름이 이어진 뒤 머리의 로고 자리로 옮겨 가고, 어둠은 별 속으로 줄어든다.
+   설치한 앱에서는 기기가 먼저 흰 바탕에 표지를 띄운다. 로고가 두 번 나오지 않게, 그 표지에서 어둠이 번지고 낫표가 열리는 것으로 시작한다(html.app). 그 뒤와 전체 길이는 같다.
    덮을지는 index.html의 머리에서 정한다(html.intro). 누르거나 굴리면 바로 넘어가고, 느린 기기에서는 그만둔다 */
 (async () => {
   const root = document.documentElement;
@@ -41,6 +42,8 @@
   const words = make("div", "intro-words", dark), chars = [...TEXT].map(c => { const s = document.createElement("span"); s.textContent = c === " " ? "\u00a0" : c; words.append(s); return s; });
   const skip = make("p", "intro-skip", dark);
   skip.textContent = "누르면 넘어갑니다";
+  const app = root.classList.contains("app"), seal = logos[0].cloneNode(true);
+  if (app) { lit.style.background = "#fff"; lit.style.color = "#141414"; seal.lastElementChild.remove(); logos[0].replaceWith(seal); }  // 어둠이 번지기 전에 보이는, 이름 없는 표지
   const S = logos[1], [open, close] = S.querySelectorAll("g:first-of-type > path"), star = S.querySelector("circle"), name = [...S.querySelectorAll("g:last-of-type > path")];
   /* 질문이 화면 폭에 들어가는 크기. 글자는 표지의 27칸 높이다 */
   words.style.fontSize = "100px";
@@ -49,10 +52,13 @@
   const box = words.offsetWidth, place = chars.map(c => c.offsetLeft + c.offsetWidth / 2 - box / 2), edge = chars.map(c => c.offsetLeft + c.offsetWidth);
   const top = H / 2 - words.offsetHeight / 2;
   const part = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a))), io = p => p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2, eo = p => 1 - (1 - p) ** 3, hop = p => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2;
-  const START = 300, EACH = Math.min(92, 736 / chars.length), len = open.getTotalLength();
+  const SEAL = 96 / (54.5 * unit), DARK = 420, START = app ? 460 : 300, EACH = Math.min(92, (1036 - START) / chars.length), len = open.getTotalLength();
   const paint = t => {
     // 1. 낫표가 그어지고, 글자가 적히는 만큼 벌어진다
-    for (const q of [open, close]) { q.style.strokeDasharray = `${len * eo(part(t, 60, 420))} 999`; q.style.visibility = t > 60 ? "" : "hidden"; }
+    const born = app ? 1 : 0, wake = app ? part(t, 280, 520) : part(t, 60, 420);
+    if (app && t >= DARK && seal.isConnected) { seal.replaceWith(logos[0]); lit.style.background = lit.style.color = ""; if (bar) bar.content = "#000000"; }
+    if (bar && t >= OUT + 300 && bar.content !== paper) bar.content = paper;
+    for (const q of born ? [] : [open, close]) { q.style.strokeDasharray = `${len * eo(part(t, 60, 420))} 999`; q.style.visibility = t > 60 ? "" : "hidden"; }
     const gone = io(part(t, READ, 1620));
     let wide = 0;
     chars.forEach((c, i) => {
@@ -63,23 +69,24 @@
       c.style.transform = `translate(${-place[i] * gone}px, ${(1 - e) * 14}px) scale(${1 - .82 * gone})`;
     });
     words.style.transform = `translate(${W / 2 - wide / 2}px, ${top}px)`;  // 적힌 만큼을 늘 가운데에 둔다
-    const gap = Math.max(0, wide / 2 / size - 1) * (1 - io(part(t, 1230, 1700))), lift = 5 * (1 - io(part(t, 1230, 1700))) * eo(part(t, 60, 420));
+    const gap = Math.max(0, wide / 2 / size - 1) * (1 - io(part(t, 1230, 1700))), lift = 5 * (1 - io(part(t, 1230, 1700))) * eo(wake);
     open.style.transform = `translate(${-gap}px, ${-lift}px)`; close.style.transform = `translate(${gap}px, ${lift}px)`;
-    star.setAttribute("r", Math.max(0, 7.2 * hop(part(t, 1430, 1760))));
+    star.setAttribute("r", Math.max(born * 7.2 * (1 - io(part(t, 280, 480))), 7.2 * hop(part(t, 1430, 1760)), 0));
     // 3. 표지가 물러나고 이름이 이어진다
     const m = io(part(t, 1640, 2080));
     name.forEach((z, i) => { const e = eo(part(t, 1760 + i * 28, 2040 + i * 28)); z.style.opacity = e; z.style.transform = `translateX(${(1 - e) * -160}px)`; });
     // 4. 머리의 로고 자리로 옮겨 간다
-    const g = io(part(t, OUT, OUT + 620)), z1 = zoom + (1 - zoom) * m, X = (W / 2 - sx * z1) * (1 - m) + (W - w) / 2 * m, Y = (H / 2 - sy * z1) * (1 - m) + (H - h) / 2 * m;
+    const g = io(part(t, OUT, OUT + 620)), z0 = app ? SEAL + (zoom - SEAL) * io(part(t, 240, 560)) : zoom, z1 = z0 + (1 - z0) * m, X = (W / 2 - sx * z1) * (1 - m) + (W - w) / 2 * m, Y = (H / 2 - sy * z1) * (1 - m) + (H - h) / 2 * m;
     const z = z1 + (at.width / w - z1) * g, x = X + (at.left - X) * g, y = Y + (at.top - Y) * g;
-    for (const s of logos) s.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
-    dark.style.clipPath = t < OUT ? "" : `circle(${Math.hypot(W, H) * (1 - io(part(t, OUT + 40, OUT + 780)))}px at ${x + sx * z}px ${y + sy * z}px)`;
-    lit.style.visibility = t < OUT ? "hidden" : "";
+    for (const s of [...logos, seal]) s.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+    dark.style.clipPath = t < OUT ? app && t < DARK ? `circle(${Math.hypot(W, H) * .55 * eo(part(t, 120, DARK)) ** 2}px at ${W / 2}px ${H / 2}px)` : "" : `circle(${Math.hypot(W, H) * (1 - io(part(t, OUT + 40, OUT + 780)))}px at ${x + sx * z}px ${y + sy * z}px)`;
+    lit.style.visibility = t < OUT && !(app && t < DARK) ? "hidden" : "";
     skip.style.opacity = t > 700 && t < OUT ? 1 : 0;
   };
+  const bar = app && document.querySelector("meta[name=theme-color]"), paper = bar && bar.content;  // 앱의 위쪽 띠도 어둠을 따라간다
   let t = 0, hold = 450, before = 0, n = 0, slow = 0;
   const jump = () => { t = Math.max(t, OUT); }, events = ["pointerdown", "wheel", "keydown", "touchmove"];
-  const end = () => { for (const e of events) removeEventListener(e, jump); dark.remove(); lit.remove(); home.style.visibility = ""; removeEventListener("resize", end); t = Infinity; };
+  const end = () => { for (const e of events) removeEventListener(e, jump); dark.remove(); lit.remove(); if (bar) bar.content = paper; home.style.visibility = ""; removeEventListener("resize", end); t = Infinity; };
   for (const e of events) addEventListener(e, jump, { passive: true });
   addEventListener("resize", end);  // 도는 사이에 화면을 돌리면 자리가 달라져 그만둔다
   home.style.visibility = "hidden";

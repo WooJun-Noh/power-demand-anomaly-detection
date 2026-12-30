@@ -6,8 +6,11 @@
 <title>질문 모음, Siriusnaut</title>
 <meta name="description" content="전기, 집값, 동네, 주가, 날씨와 지금 붐비는 곳, 빈 충전기, 주차장이 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답과 그래프로 보여 줍니다.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="app/apple-180.png">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <script src="prefs.js"></script>
+<script src="app.js"></script>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="answer.css">
@@ -97,6 +100,7 @@ const mark = () => { marking = 0; const end = scrollY + innerHeight > document.d
 addEventListener("scroll", () => { marking ||= requestAnimationFrame(mark); }, { passive: true });
 mark();
 Ask.prune([...document.querySelectorAll(".chips button")]);
+App.again(Ask.renew);
 Ask.ready.then(cover);
 Ask.onReady(cover);
 submit(new URLSearchParams(location.search).get("q") || "");

@@ -6,8 +6,11 @@
 <title>Siriusnaut, 생활 자료에 묻기</title>
 <meta name="description" content="전기, 집값, 동네, 생활, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답합니다. 오늘 전력 사용량과 예측, 도매가격, 인천 아파트값, 주가지수도 한눈에 볼 수 있습니다.">
 <link rel="icon" href="site/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="site/app/apple-180.png">
 <link rel="preload" href="site/fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <script src="site/prefs.js"></script>
+<script src="site/app.js"></script>
 <link rel="stylesheet" href="site/fonts/fonts.css">
 <link rel="stylesheet" href="site/base.css">
 <link rel="stylesheet" href="site/answer.css">
@@ -16,10 +19,13 @@
 <script>
 /* 사이트를 열 때마다(새로 고침도) 첫 장면(intro.js)을 보인다. 사이트 안의 다른 화면에서 오거나 뒤로 가기로 돌아온 때는 아니다. 화면이 먼저 비치지 않게 여기서 덮고, 못 받으면 바로 걷는다 */
 try {
+  const quiet = sessionStorage.siriusnautQuiet;  // 앱이 새 화면으로 스스로 바꾼 때(app.js)
+  delete sessionStorage.siriusnautQuiet;
   const net = navigator.connection || {}, how = (performance.getEntriesByType("navigation")[0] || {}).type;
   const opened = how === "reload" || how !== "back_forward" && !document.referrer.startsWith(location.origin + "/");
-  if (opened && Prefs.get("intro") && !Prefs.calm && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
+  if (opened && !quiet && Prefs.get("intro") && !Prefs.calm && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
     document.documentElement.classList.add("intro");
+    document.documentElement.classList.toggle("app", App.inside);  // 앱은 기기가 흰 바탕의 표지를 먼저 띄우므로, 거기서 이어지게 시작한다
     history.scrollRestoration = "manual";  // 새로 고친 때 보던 자리로 내려가면 로고가 옮겨 갈 머리가 화면에 없다
     setTimeout(() => window.introOn || document.documentElement.classList.remove("intro"), 2500);
   } else history.scrollRestoration = "auto";
@@ -76,7 +82,7 @@ const num = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, 
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 // 보는 사람이 어디에 있든 한국 날짜로 말한다
 const kst = t => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(t);
-const TODAY = kst(new Date());
+let TODAY = kst(new Date());
 const dayGap = d => Math.round((Date.parse(d) - Date.parse(TODAY)) / 864e5);
 function dayName(d) {
   const near = { "-1": "어제", 0: "오늘", 1: "내일" }[dayGap(d)];
@@ -87,6 +93,7 @@ let got = null, bulk, land;  // 받은 today.json · stage.json(그래프와 지
 // 2026년 7월에 합쳐진 전남광주를 시군구는 「광주 북구」 「전남 여수시」, 시도는 「전남과 광주」로 적는다. 질문의 답(web._old_names)과 같게
 const called = x => typeof x === "string" ? x.replace(/전남광주 (?=[가-힣]+구(?![가-힣]))/g, "광주 ").replace(/전남광주 (?=[가-힣]+[시군](?![가-힣]))/g, "전남 ").replace(/^전남광주$/, "전남과 광주")
   : Array.isArray(x) ? x.map(called) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, called(v)])) : x;
+let stale = false;  // 연결이 없어 마지막으로 받아 둔 자료를 쓰는 중인지(App.kept)
 let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
 const TREE = Ask.ASKS, BIGS = Object.keys(TREE), kept = {};  // kept: 큰 갈래마다 마지막에 본 작은 갈래
 let big = "", small = "", side = 0;  // side: 오른쪽 갈래로 넘기면 새것도 오른쪽에서 들어온다
@@ -965,7 +972,8 @@ function cards() {
   deck.textContent = $("bad").textContent = deck.dataset.own = "";
   $("now").textContent = now ? now[0] : small;
   $("status").textContent = now ? now[1] : instant ? LATER : "이 분야의 자료를 아직 받지 못했습니다.";
-  if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
+  if (stale) warn(navigator.onLine ? "새 자료를 받지 못했습니다." : "인터넷에 연결되어 있지 않습니다.", instant ? `${live ? "마지막으로 받은 값이라 지금과 다를 수 있습니다. " : ""}연결되면 새로 받습니다.` : `${fresh(d)}를 보여 드립니다. 연결되면 새로 받습니다.`);
+  else if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
   if (["전기", "날씨", "예상"].includes(big)) for (const p of d.문제) warn(p.제목, p.설명);
   if (now) now[2]();
   show();
@@ -1119,9 +1127,24 @@ requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
 Where.follow();
 setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금/붐비는 곳", "집값/매매", "날씨/예보", "동네/인구"]); }, 1600);
-get(URL_TODAY.replace("today", "stage"), { cache: "no-cache" }).then(d => { bulk = called(d); }, () => { bulk = null; }).then(() => { if (got) { show(); if (View.wide.matches) menu({ ...got, 지금: live }); } });
-get(URL_TODAY, { cache: "no-cache" }).then(d => { got = called(d); cards(); })
-  .catch(e => { $("head").innerHTML = '<p class="big mid">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
+/* 자료를 받는다. 처음 열 때와, 열어 둔 채로 십 분이 지났거나 끊겼던 연결이 돌아왔을 때(App.again) 부른다 */
+const take = url => fetch(url, { cache: "no-cache" }).then(async r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return [called(await r.json()), App.kept(r)]; });
+let due = true;  // 새 자료를 아직 화면에 옮기지 않았는지
+function load() {
+  const day = kst(new Date()), turned = day !== TODAY;  // 열어 둔 사이에 날이 바뀌면 「오늘」과 「내일」이 달라진다
+  TODAY = day;
+  take(URL_TODAY.replace("today", "stage")).then(([d]) => { bulk = d; }, () => { bulk ||= null; }).then(() => { if (got) { show(); if (View.wide.matches) menu({ ...got, 지금: live }); } });
+  return take(URL_TODAY).then(([d, was]) => {
+    if (!got || got.갱신 !== d.갱신 || stale !== was || turned) due = true;
+    [got, stale] = [d, was];
+    if (due && !$("view").querySelector("#cards details[open], #lead details[open]")) { due = false; cards(); }  // 펼쳐 읽는 중이면 다음에 바꾼다
+  }).catch(e => { if (got) return; $("head").innerHTML = '<p class="big mid">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
+}
+load();
+const renewAll = () => { load(); Ask.renew(); if (LIVE(where())) renew(); };
+App.again(renewAll);
+addEventListener("online", renewAll);
+setInterval(() => { if (stale && navigator.onLine && !document.hidden) renewAll(); }, 6e4);
 </script>
 <script src="site/intro.js"></script>
 </body>

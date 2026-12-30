@@ -122,6 +122,12 @@ function fill() {
 Prefs.on(fill);
 fill();
 
+/* 앱 설치. 설치할 수 있는 브라우저에서만 보인다. 아이폰은 단추로 설치할 수 없어 방법을 적는다. 이미 앱이면 없다 */
+const app = () => { $("app").hidden = !App.can && !App.how; $("app").classList.toggle("text", !!App.how); $("install").hidden = !App.can; $("steps").hidden = !App.how; $("steps").textContent = App.how; };
+$("install").addEventListener("click", App.prompt);
+App.install(app);
+app();
+
 /* 컴퓨터 화면의 왼쪽 목록. 지금 보는 묶음에 큰 점을 둔다 */
 const parts = [...document.querySelectorAll(".part")];
 $("toc").innerHTML = parts.map(p => `<a href="#${p.id}">${p.querySelector("h2").textContent}</a>`).join("");
