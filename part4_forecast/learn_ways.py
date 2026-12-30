@@ -171,12 +171,17 @@ def begin_demand(folder: Path) -> None:
 # ---------- 가격 ----------
 
 FLOW = "가격 흐름까지 천천히 배우기"
-PRICE = ["기본 모델", "기본 모델과 기준값 평균", "최근 1년만 배우기", LAST, STALE, FLOW]
-PRICE_FIRST = FLOW  # 2026-12-30 가격부터. 그 전은 기본 모델
+PRICE_NEAR = "가격이 닮은 날도 찾아 배우기"  # FLOW에 닮은 날을 찾는 모델(price_alike.py)을 NEAR만큼 섞는다
+NEAR = .3
+PRICE = ["기본 모델", "기본 모델과 기준값 평균", LAST, STALE, FLOW, PRICE_NEAR]
+PRICE_OUT = ["최근 1년만 배우기"]  # 뒤처져 겨루기에서 뺌(2026-12-31). 방법이 늘수록 우연에 속아 바꾸기 쉽다
+PRICE_FIRST = FLOW  # 2026-12-30 가격부터. 그 전은 기본 모델. PRICE_NEAR는 최근 넉 달에 나아지지 않아 겨루기만 한다(README)
 
 
 def begin_price(folder: Path) -> None:
+    import learn
     begin(folder, PRICE_FIRST, Path(__file__).with_name("learn_price.csv"))
+    learn.save_state(folder, learn.load_state(folder, PRICE_FIRST) | {"그만둠": PRICE_OUT})
 
 
 def price(table: pd.DataFrame, day: pd.Timestamp, ways: list, errors: pd.DataFrame) -> pd.DataFrame:
@@ -190,11 +195,18 @@ def price_rows(table: pd.DataFrame, days: pd.DatetimeIndex, ways: list, errors: 
     when, day = table.index.get_level_values("날짜"), days[0]
     hints, rows = p.hints_of(table), table[when.isin(days)]
     fit = lambda a, b: p.fit_predict(table[(when >= a) & (when < b)], rows, hints)  # noqa: E731
-    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE, FLOW} else None
+    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE, FLOW, PRICE_NEAR} else None
+    flow = None
+    if set(ways) & {FLOW, PRICE_NEAR}:
+        flow = p.fit_predict(table[(when >= p.START) & (when < day)], rows, p.hints_of(table, flow=True), rounds=700, rate=0.025)
+
+    def near():
+        import price_alike
+        return (NEAR * price_alike.fit_predict(table, days).reindex(rows.index) + (1 - NEAR) * flow).fillna(flow)
     make = {"기본 모델": lambda: base, "기본 모델과 기준값 평균": lambda: (base + rows[p.BASE]) / 2,
             "최근 1년만 배우기": lambda: fit(day - pd.DateOffset(years=1), day), STALE: lambda: fit(pd.Timestamp(p.START), min(day, FROZEN)),
             LAST: lambda: base * (1 + level(errors)),
-            FLOW: lambda: p.fit_predict(table[(when >= p.START) & (when < day)], rows, p.hints_of(table, flow=True), rounds=700, rate=0.025)}
+            FLOW: lambda: flow, PRICE_NEAR: near}
     return pd.DataFrame({w: make[w]() for w in ways}).set_axis(pd.DatetimeIndex([d + pd.Timedelta(hours=int(h)) for d, h in rows.index], name="시각"))
 
 

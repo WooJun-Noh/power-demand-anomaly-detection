@@ -54,6 +54,22 @@ class Price(unittest.TestCase):
         self.assertEqual(r["어제 같은 시각"].tolist(), self.p.loc[before(1)].tolist())
         self.assertTrue(np.allclose(r[price.BASE], r[price.SIMPLE[:4]].mean(axis=1)))
 
+    def test_alike_does_not_see_the_day_or_later(self):
+        import alike
+        import price_alike
+        p = price.load_prices()["2024-12":"2026-03-20"]
+        gfs = price.load_weather()["2024-12":"2026-03-20"]
+        changed = p.copy()
+        changed.loc[DAY:] = 9999.0
+        days = pd.DatetimeIndex([DAY])
+        a, b = (price_alike.fit_predict(price.make_table(q, gfs, None), days) for q in (p, changed))
+        pd.testing.assert_series_equal(a, b)
+        self.assertEqual(len(a), 24)
+        self.assertLess((a - p.loc[DAY].to_numpy()).abs().mean(), 40)
+        gfs.loc[DAY] = np.nan
+        self.assertTrue(price_alike.fit_predict(price.make_table(p, gfs, None), days).isna().all())  # 예보가 없으면 나무만 쓴다
+        self.assertEqual(set(pd.read_csv(price_alike.FILE, index_col=0).index), {*(g for g, _ in price_alike.GROUPS), *alike.MODEL})
+
     def test_flow_hints(self):
         """요즘 가격의 흐름은 어제까지의 값이고, 달라고 할 때만 모델에 준다."""
         r, y = self.rows(self.p, self.gfs), self.p.loc[before(1)]
