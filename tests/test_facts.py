@@ -243,6 +243,18 @@ class StockBuildTest(unittest.TestCase):
         d = pd.DataFrame({"값": [100.0, 110.0, 99.0, 50.0], "수": [10.0] * 4}, index=pd.to_datetime(["2026-09-30", "2026-10-30", "2026-11-30", "2026-12-10"]))
         self.assertEqual(stocks.monthly(d), {"2026-10": 10.0, "2026-11": -10.0})
 
+    def test_year_range_and_weeks(self):
+        days = pd.bdate_range("2025-12-29", "2026-12-29")
+        d = pd.DataFrame({"값": [100.0] * len(days), "수": [10.0] * len(days)}, index=days)
+        d.loc["2026-03-03", "값"], d.loc["2026-05-06", "값"] = 80.0, 150.0
+        self.assertEqual(stocks.year_range(d), [150, "2026-05-06", 80, "2026-03-03"])
+        d.loc["2026-12-01":, "수"] = 50.0  # 주식을 쪼갠 종목은 비운다
+        self.assertIsNone(stocks.year_range(d))
+        self.assertEqual([str(x.date()) for x in stocks.week_ends(days[days != "2026-12-25"])], ["2026-12-24", "2026-12-18"])
+        x = lambda won: {"itmsNm": "가", "clpr": str(won), "lstgStCnt": "10"}  # noqa: E731
+        self.assertEqual(stocks.weekly({"1": x(110)}, {"1": x(100)}, {"1": x(80)}), {"가": [10.0, 25.0]})
+        self.assertEqual(stocks.weekly({"1": x(110)}, {}, {}), {"가": [None, None]})
+
 
 if __name__ == "__main__":
     unittest.main()

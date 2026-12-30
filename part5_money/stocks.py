@@ -51,6 +51,28 @@ def change(now, old):
     return round((float(now["clpr"]) / float(old["clpr"]) - 1) * 100, 1)
 
 
+TOP = 200  # 1년의 최고 · 최저를 낼 회사 수(시가총액이 큰 순서). 회사마다 요청을 한 번 더 쓴다
+
+
+def year_range(d):
+    """한 해의 날마다 값 → [최고 종가, 그날, 최저 종가, 그날]. 그사이 주식 수가 크게 바뀌었으면 None."""
+    if len(d) < 200 or not ((d["수"] / d["수"].iloc[-1]).between(*SAME)).all():
+        return None
+    hi, lo = d["값"].idxmax(), d["값"].idxmin()
+    return [int(d["값"][hi]), str(hi.date()), int(d["값"][lo]), str(lo.date())]
+
+
+def week_ends(days):
+    """(지난주의 마지막 거래일, 그 앞 주의 마지막 거래일). 마지막 거래일이 든 주를 이번 주로 본다."""
+    monday = days[-1] - pd.Timedelta(days=days[-1].weekday())
+    return days[days < monday][-1], days[days < monday - pd.Timedelta(days=7)][-1]
+
+
+def weekly(now, one_, two):
+    """종목마다 [이번 주 변화, 지난주 변화](%)."""
+    return {x["itmsNm"]: [change(x, one_.get(c)), change(one_[c], two.get(c)) if c in one_ else None] for c, x in now.items()}
+
+
 def monthly(d):
     """달마다 바뀐 폭(%). 주식 수가 크게 바뀐 달과 덜 끝난 마지막 달은 뺀다."""
     m = d.groupby(d.index.to_period("M")).last()
@@ -69,7 +91,14 @@ def build(key, get=http_get_json):
     # 이름: [시장, 종가, 시가총액(억 원), 1달, 3달, 1년, 3년]
     out = {x["itmsNm"]: [x["mrktCtg"], int(x["clpr"]), round(float(x["mrktTotAmt"]) / 1e8)] + [change(x, old[k].get(c)) for k in AGO]
            for c, x in sorted(now.items(), key=lambda v: -float(v[1]["mrktTotAmt"]))}
-    return {"날": str(last.date()), "비교한 날": {k: str(t.date()) for k, t in at.items()}, "출처": SOURCE, "종목": out,
+    (a, b), more = week_ends(days), {}
+    try:  # 덤으로 내는 값이라, 못 받아도 나머지는 낸다
+        more["주"] = {"시작": str((last - pd.Timedelta(days=last.weekday())).date()), "지난주 끝": str(a.date()), "그 앞 주 끝": str(b.date()), "변화": weekly(now, day(a, key, get), day(b, key, get))}
+        since = last - pd.DateOffset(years=1)
+        more["1년"] = {n: r for n in list(out)[:TOP] if (r := year_range(one(n, key, get, f"{since:%Y%m%d}")))}
+    except Exception as e:  # noqa: BLE001
+        print(f"한 주 변화나 1년 최고를 다 내지 못함: {type(e).__name__} {str(e)[:100]}", file=sys.stderr)
+    return {**more, "날": str(last.date()), "비교한 날": {k: str(t.date()) for k, t in at.items()}, "출처": SOURCE, "종목": out,
             "발전": {n: monthly(one(n, key, get)) for n in POWER}}
 
 
@@ -84,7 +113,7 @@ def main(argv=None):
     out = {"만든 때": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="minutes")} | build(key)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(out["날"], out["비교한 날"], len(out["종목"]), {k: len(v) for k, v in out["발전"].items()}, list(out["종목"].items())[:3], a.out.stat().st_size)
+    print(out["날"], out["비교한 날"], len(out["종목"]), {k: len(v) for k, v in out["발전"].items()}, "1년", len(out.get("1년", {})), "주", len(out.get("주", {}).get("변화", {})), list(out["종목"].items())[:3], a.out.stat().st_size)
     return 0
 
 
