@@ -1,6 +1,6 @@
-"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수를 받아 작은 표 셋으로 낸다. .github/workflows/stats.yml이 부른다.
+"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수를 받아 작은 표 넷으로 낸다. .github/workflows/stats.yml이 부른다.
 
-    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · births_town.json
+    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json
 
 열쇠는 ECOS_KEY와 KOSIS_KEY. 하나가 없거나 못 받으면 그 표만 지난번 것을 그대로 둔다.
 KOSIS 지표 서비스(facts/figures.py)와는 다른 곳이고 열쇠도 따로다. 품목과 시군구는 그쪽에 없다.
@@ -40,13 +40,21 @@ def fetch(url, tries=4, wait=25):
 
 # ── 금리(한국은행) ──
 
-LOAN, SAVE = "121Y006", "121Y002"  # 은행. 저축은행 같은 곳은 121Y007(대출)과 121Y004(예금)에 있다
+LOAN, SAVE = "121Y006", "121Y002"  # 은행
 RATES = {  # 이름: (통계표, 항목). 모두 그달에 새로 빌려주거나 받은 것의 평균(신규취급액 기준)
     "대출": (LOAN, "BECBLA01"), "가계대출": (LOAN, "BECBLA03"), "주택담보대출": (LOAN, "BECBLA0302"), "고정형 주택담보대출": (LOAN, "BECBLA030201"), "변동형 주택담보대출": (LOAN, "BECBLA030202"),
     "전세자금대출": (LOAN, "BECBLA03041"), "신용대출": (LOAN, "BECBLA03051"), "보증대출": (LOAN, "BECBLA0304"), "집단대출": (LOAN, "BECBLA03052"), "예적금담보대출": (LOAN, "BECBLA0303"), "소액대출": (LOAN, "BECBLA0301"),
     "기업대출": (LOAN, "BECBLA02"), "대기업대출": (LOAN, "BECBLA0201"), "중소기업대출": (LOAN, "BECBLA0202"),
     "예금": (SAVE, "BEABAA2"), "정기예금": (SAVE, "BEABAA2118"), "적금": (SAVE, "BEABAA212"),
 }
+LOAN2, SAVE2, POLICY = "121Y007", "121Y004", "902Y006"  # 은행이 아닌 곳의 대출과 예금, 나라마다의 정책금리
+OTHERS = {  # 은행이 아닌 곳. 대출은 그달에 새로 빌려준 것, 예금은 1년짜리의 평균. 상호금융은 농협 · 수협 같은 조합
+    "저축은행 정기예금": (SAVE2, "BEBBBE01"), "저축은행 가계대출": (LOAN2, "BEDBMC04"), "저축은행 주택담보대출": (LOAN2, "BEDBMC41"), "저축은행 신용대출": (LOAN2, "BEDBMC44"),
+    "새마을금고 정기예탁금": (SAVE2, "BEBBA000"), "새마을금고 대출": (LOAN2, "BEDBMH00"), "신협 정기예탁금": (SAVE2, "BEBBBG01"), "신협 대출": (LOAN2, "BEDBME01"),
+    "상호금융 정기예탁금": (SAVE2, "BEBBBI01"), "상호금융 가계대출": (LOAN2, "BEDBMG20"),
+}
+NATIONS = {"KR": "한국", "US": "미국", "JP": "일본", "CN": "중국", "XM": "유로 지역", "GB": "영국", "CA": "캐나다", "AU": "호주", "NZ": "뉴질랜드", "CH": "스위스", "SE": "스웨덴", "NO": "노르웨이", "DK": "덴마크", "IS": "아이슬란드", "IN": "인도", "ID": "인도네시아",
+           "BR": "브라질", "MX": "멕시코", "CL": "칠레", "ZA": "남아프리카공화국", "TR": "튀르키예", "RU": "러시아", "PL": "폴란드", "CZ": "체코", "HU": "헝가리", "IL": "이스라엘"}
 MARKET = {"국고채 3년": "010200000", "국고채 10년": "010210000", "CD 91일": "010502000", "회사채": "010300000"}
 DAYS = 400  # 날마다의 시장 금리는 이만큼만 남기고, 그 앞은 달의 마지막 값
 
@@ -69,11 +77,11 @@ def ecos(key, table, cycle, first, last, item, get=fetch):
 
 
 def changes(s):
-    """날마다의 값에서 바뀐 날만 [[날, 값], …]."""
+    """날마다(또는 달마다)의 값에서 바뀐 때만 [[때, 값], …]."""
     out = []
     for t in sorted(s):
         if not out or out[-1][1] != s[t]:
-            out.append([f"{t[:4]}-{t[4:6]}-{t[6:]}", s[t]])
+            out.append(["-".join(x for x in (t[:4], t[4:6], t[6:]) if x), s[t]])
     return out
 
 
@@ -82,8 +90,11 @@ def rates(key, today, get=fetch):
     with ThreadPoolExecutor(3) as ex:
         loans = ex.map(lambda k: (k, ecos(key, RATES[k][0], "M", "199601", month, RATES[k][1], get)), RATES)
         daily = ex.map(lambda k: (k, ecos(key, "817Y002", "D", "19950101", now, MARKET[k], get)), MARKET)
+        others = ex.map(lambda k: (k, ecos(key, OTHERS[k][0], "M", "199601", month, OTHERS[k][1], get)), OTHERS)
+        nations = ex.map(lambda k: (NATIONS[k], ecos(key, POLICY, "M", "200001", month, k, get)), NATIONS)
         base = ecos(key, "722Y001", "D", "19990501", now, "0101000", get)
         loans, daily = dict(loans), dict(daily)
+        others, nations = ({k: s for k, s in x if s} for x in (others, nations))  # 없어진 것이 있어도 나머지는 낸다
     if missing := [k for k, s in (loans | daily).items() if not s]:
         raise ValueError(f"값이 없는 금리 {missing}")
     market = {}
@@ -93,7 +104,7 @@ def rates(key, today, get=fetch):
     last = max(loans["주택담보대출"])
     if not 0 < base[max(base)] < 10 or not 1 < loans["주택담보대출"][last] < 15 or last != max(loans["정기예금"]):
         raise ValueError("금리가 이상함")
-    return {"달": {k: dict(sorted(s.items())) for k, s in loans.items()}, "기준금리": changes(base), "기준금리 본 날": max(base), "시장": market}
+    return {"달": {k: dict(sorted(s.items())) for k, s in (loans | others).items()}, "나라": {k: {"끝": max(s), "바뀐 때": changes(s)} for k, s in nations.items()}, "기준금리": changes(base), "기준금리 본 날": max(base), "시장": market}
 
 
 # ── KOSIS 통계표 ──
@@ -147,6 +158,35 @@ def prices(key, old, get=fetch):
     return {"판": seen, "달": months, "해": years, "값": out}
 
 
+TOWNS = {"T11": "서울", "T12": "부산", "T13": "대구", "T14": "인천", "T15": "광주", "T16": "대전", "T17": "울산", "T18": "세종", "T21": "경기", "T31": "강원", "T41": "충북", "T51": "충남", "T61": "전북", "T71": "전남", "T81": "경북", "T90": "경남", "T96": "제주"}
+AGO = (12, 60, 120)
+
+
+def price_towns(key, old, get=fetch):
+    """시도마다 {"달": […], "총지수": {시도: [달마다]}, "값": {품목: [[시도마다 1년 전보다 %], [5년], [10년]]}}. 순서는 「시도」와 같다."""
+    newest = table(key, PRICES, get, objL1="T11", objL2="0", itmId="T", prdSe="M", newEstPrdCnt=1)[0]
+    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", "")]
+    if old.get("판") == seen and old.get("값"):
+        return old
+    last = newest["PRD_DE"]
+    ask = lambda item, a, b: table(key, PRICES, get, objL1="ALL", objL2=item, itmId="T", prdSe="M", startPrdDe=a, endPrdDe=b)  # noqa: E731
+    with ThreadPoolExecutor(2) as ex:
+        parts = list(ex.map(lambda n: ask("ALL", shift(last, -n), shift(last, -n)), (0, *AGO)))
+        whole = ask("0", shift(last, 1 - MONTHS), last)
+    at = [{(r["C2_NM"].strip(), TOWNS[r["C1"]]): num(r["DT"]) for r in p if r["C1"] in TOWNS} for p in parts]
+    names, sides = list(dict.fromkeys(k for k, _ in at[0])), list(TOWNS.values())
+    rise = lambda k, w, n: round((a / b - 1) * 100, 1) if (a := at[0].get((k, w))) and (b := at[n].get((k, w))) else None  # noqa: E731
+    total = {TOWNS[c]: {} for c in TOWNS}
+    for r in whole:
+        if r["C1"] in TOWNS:
+            total[TOWNS[r["C1"]]][r["PRD_DE"]] = num(r["DT"])
+    months = [shift(last, n) for n in range(1 - MONTHS, 1)]
+    out = {k: v for k in names if any(x is not None for y in (v := [[rise(k, w, n) for w in sides] for n in (1, 2, 3)]) for x in y)}
+    if len(out) < 400 or any(k not in out for k in ("총지수", "라면", "쌀")) or any(t not in s for s in total.values() for t in months):
+        raise ValueError(f"시도 물가 품목이 {len(out)}개뿐이거나 빠진 달이 있음")
+    return {"판": seen, "시도": sides, "달": months, "총지수": {w: [s[t] for t in months] for w, s in total.items()}, "값": out}
+
+
 SHAPE = "딸린 구까지"  # 담는 모양을 바꾸면 이 말도 바꿀 것. 새 값이 없어도 다시 받는다
 BIRTHS = "DT_1B81A23"  # 시군구/출생아수, 합계출산율(해마다 8월에 지난해 확정 값이 나온다)
 SIDES = {"11": "서울", "21": "부산", "22": "대구", "23": "인천", "24": "광주", "25": "대전", "26": "울산", "29": "세종", "31": "경기", "32": "강원", "33": "충북", "34": "충남", "35": "전북", "36": "전남", "37": "경북", "38": "경남", "39": "제주"}
@@ -195,7 +235,7 @@ def main(argv=None):
     a.out.mkdir(parents=True, exist_ok=True)
     today, bad = now_kst().date(), []
     load = lambda n: json.loads(f.read_text(encoding="utf-8")) if (f := a.old / f"{n}.json").exists() else {}  # noqa: E731
-    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old))}
+    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old))}
     for name, (key, make) in jobs.items():
         old = load(name)
         if not key or old.get("본 날") == today.isoformat():
