@@ -252,9 +252,11 @@ def price_rows(table: pd.DataFrame, days: pd.DatetimeIndex, ways: list, errors: 
 
 MIXED = "세 예보 섞기"
 MIXED_LAST = "세 예보를 섞고 최근 오차만큼 고치기"
-TEMP = [LAST, "그대로", MIXED_LAST, MIXED]
-TEMP_BASE = {LAST: "그대로", MIXED_LAST: MIXED}  # 고치는 방법 → 무엇의 지난 오차로 고치나
-TEMP_FIRST = MIXED_LAST  # 2026-12-30부터. 그 전은 최근 오차만큼 고치기
+MAPS = "예보 지도에서 닮은 날도 찾기"  # 위의 것에 전국의 예보 지도를 통째로 본 값을 반 섞은 것(spots_map.py)
+MAPS_LAST = "예보 지도에서 닮은 날도 찾고 최근 오차만큼 고치기"
+TEMP = [LAST, "그대로", MIXED_LAST, MIXED, MAPS_LAST, MAPS]
+TEMP_BASE = {LAST: "그대로", MIXED_LAST: MIXED, MAPS_LAST: MAPS}  # 고치는 방법 → 무엇의 지난 오차로 고치나
+TEMP_FIRST = MAPS_LAST  # 2027-01-01부터. 그 전은 세 예보를 섞고 최근 오차만큼 고치기
 FAR = 4  # 며칠 뒤까지 온전히 고치나. 2026년으로 재면 이레 뒤에는 고쳐도 나아지지 않아 그 뒤는 절반만 고친다
 
 

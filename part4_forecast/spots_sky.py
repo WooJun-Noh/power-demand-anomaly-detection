@@ -310,6 +310,21 @@ def tune(folder, real_folder):
     return d
 
 
+def with_maps(t, store, day, first, more):
+    """기온과 비 확률에 예보 지도 전체로 본 값(spots_map.py)을 반 섞는다. 배울 자료가 없으면 그대로 둔다."""
+    import sky_mix
+    import spots_map
+    try:
+        spots_map.keep(store, day, first, more)
+        t = sky_mix.tidy(spots_map.blend(t, spots_map.forecast(store, day, ["기온", "비"])))
+    except (OSError, ValueError, KeyError) as e:
+        print(f"예보 지도로 보지 못함: {e!r}")
+        return t
+    hours = [*CLOCK, MORNING]
+    print("예보 지도에서 닮은 날도 찾아 섞음")
+    return t.assign(**t[hours].clip(t["최저"], t["최고"], axis=0))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
@@ -338,6 +353,7 @@ def main():
         more = sky_mix.download(run)
         t = day_temps.add(sky_mix.mix(t, first, more, days, sky_mix.load_fit()), first, more, days)
         print("유럽 예보와 미국 평균 예보를 섞음")
+        t = with_maps(t, args.store, day, first, more)
     except (OSError, StopIteration, KeyError) as e:
         print(f"다른 예보를 섞지 못함: {e!r}")
     if old is not None:  # 앞서 낸 값은 고치지 않고, 하루 안의 기온이 빠졌던 날이면 그 칸만 더한다

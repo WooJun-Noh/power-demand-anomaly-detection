@@ -65,11 +65,13 @@ def tune(folder, real_folder):
                 each.setdefault(key, {}).setdefault(name, {})[s] = g
                 rows |= r
             print(name, flush=True)
-    score = {}
+    import spots_map  # 예보 지도 전체로 본 값도 반 섞는다
+    maps, score = spots_map.past(Path(real_folder).parent, ["기온"]), {}
     for key in KEYS:
         got = [pd.DataFrame(x) for x in each[key].values()]
         on = got[0].index.intersection(got[1].index).intersection(got[2].index)
         guess = sum(g.loc[on] for g in got) / len(got)
+        guess = (guess + maps[key].reindex(on)[guess.columns].fillna(guess)) / 2
         miss = (guess - real[key].reindex(on.get_level_values(1)).set_axis(on)).abs()
         for a, e in miss.groupby(level=0):
             score[a, key] = {"평균 차이": e.stack().mean(), "폭": e.stack().quantile(.9), "GFS만 평균 차이": (got[0].loc[e.index] - real[key].reindex(e.index.get_level_values(1)).set_axis(e.index)).abs().stack().mean(), "수": e.count().sum()}

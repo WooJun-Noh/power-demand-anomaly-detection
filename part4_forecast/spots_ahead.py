@@ -59,7 +59,7 @@ def fixed(grid, fix):
 def is_mixed(root, day):
     """day에 낸 예상이 다른 예보를 섞은 것인가. main()이 ways.csv에 남긴 방법으로 안다."""
     path = Path(root) / "forecast" / "spots" / "ways.csv"
-    return path.exists() and pd.read_csv(path, index_col="날짜")["방법"].get(day, "").startswith("세 예보")
+    return path.exists() and pd.read_csv(path, index_col="날짜")["방법"].get(day, "").startswith(("세 예보", "예보 지도"))
 
 
 def latest(root):
@@ -126,6 +126,14 @@ def actual(store):
     return pd.concat([t, old[~old.index.isin(t.index)]]).sort_index()
 
 
+def with_maps(t, store, day, first, more):
+    """예보 지도 전체로 본 하루 평균기온(spots_map.py)을 반 섞은 것(날짜 × 지점)."""
+    import spots_map
+    spots_map.keep(store, day, first, more)
+    got = spots_map.forecast(store, day, ["기온"])[spots_map.MEAN].unstack()[list(t)]
+    return (t + got.reindex(t.index).fillna(t)) / 2
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
@@ -150,10 +158,15 @@ def main():
         import spots_sky
         run = day - pd.Timedelta(days=1)
         first = spots_sky.look(spots_sky.download([(run, a) for a in DAYS]))
-        made[learn_ways.MIXED] = sky_mix.mean_temp(first, sky_mix.download(run), grid.index, sky_mix.load_fit()[0])[list(made["그대로"])]
-    except (OSError, StopIteration, KeyError) as e:
+        more = sky_mix.download(run)
+        made[learn_ways.MIXED] = sky_mix.mean_temp(first, more, grid.index, sky_mix.load_fit()[0])[list(made["그대로"])]
+        made[learn_ways.MAPS] = with_maps(made[learn_ways.MIXED], args.store, day, first, more)
+    except (OSError, StopIteration, KeyError, ValueError) as e:
         print(f"다른 예보를 섞지 못함: {e!r}")
-        way = {learn_ways.MIXED: "그대로", learn_ways.MIXED_LAST: learn_ways.LAST}.get(way, way)
+    if learn_ways.TEMP_BASE.get(way, way) not in made:  # 못 만든 방법 대신 한 단계 앞의 것
+        for new, old in ((learn_ways.MAPS, learn_ways.MIXED), (learn_ways.MIXED, "그대로")):
+            if learn_ways.TEMP_BASE.get(way, way) == new and new not in made:
+                way = old if way == new else next(w for w, b in learn_ways.TEMP_BASE.items() if b == old)
     for w, base in learn_ways.TEMP_BASE.items():
         if base in made:
             made[w] = learn_ways.temp(made[base], w, learn_ways.temp_shift(ways, day, real, base))

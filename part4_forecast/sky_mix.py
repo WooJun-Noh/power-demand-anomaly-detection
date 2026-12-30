@@ -4,6 +4,7 @@
 - 미국 평균: 미국 해양대기청이 시작값을 조금씩 바꿔 낸 31개 예보의 평균(GEFS). 전날 15시(KST)에 시작한 것
 기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률과 양을 다시 맞춘다.
 하루 30mm가 넘는 큰비의 확률은 여기서만 낸다(「큰비」 칸).
+여기서 낸 기온과 비 확률에는 예보 지도 전체로 본 값(spots_map.py)을 반 섞는다. 큰비와 비의 양은 섞지 않는다(나빠졌다).
 둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다.
 
     python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --out 폴더            # 지난 예보 받기(모두 50분쯤)
@@ -337,11 +338,15 @@ def tune(folder, real_folder):
             h = np.concatenate([amount_hints(views, near, days) for near in cells.values()])
             for _, key, p, w in pool.map(fit_amount, [(a, key, h, t["실제 비"].to_numpy(), np.tile(days.year, len(cells))) for key in (*AMOUNT, HEAVY)]):
                 t[key], mm[a, key] = p, w
-            out.append(pd.concat({a: tidy(t)}, names=["며칠 뒤"]))
+            out.append(pd.concat({a: t}, names=["며칠 뒤"]))
         real_day = real_mean(real_folder)
         got, more_rows = past_mean(folder, real_day, pool)
         rows |= more_rows
-    d = pd.concat(out)
+    import spots_map  # 예보 지도 전체로 본 값도 반 섞는다
+    maps = spots_map.past(Path(real_folder).parent, ["기온", "비"])
+    d = spots_map.blend(pd.concat(out), pd.DataFrame({k: maps[k].stack() for k in ("최저", "최고", *spots_map.RAIN)}).reorder_levels([0, 2, 1]))
+    d = pd.concat([tidy(t) for _, t in d.groupby(level=0)])
+    got = (got + maps[MEAN].reindex(got.index)[got.columns].fillna(got)) / 2
     score = sky.table(d)
     before = sky.table(d.assign(최저=d["GFS 최저"], 최고=d["GFS 최고"], 비=d["GFS 비"]))
     for k in ("최저 평균 차이", "최고 평균 차이", "맞힌 비율", "확률 점수"):

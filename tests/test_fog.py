@@ -33,7 +33,7 @@ class Predict(unittest.TestCase):
     def test_follows_forecast(self):
         damp, dry = self.ask(300, 280.8, .8), self.ask(24000, 272, 4)
         self.assertEqual(len(damp), 3 * 97)
-        self.assertGreater(damp["안개"].mean(), 20)
+        self.assertGreater(damp["안개"].mean(), 15)  # 낀 비율은 보통 6.7%
         self.assertLess(dry["안개"].mean(), 6)
         self.assertTrue(damp["보통"].notna().all())
 

@@ -183,7 +183,7 @@ def run(store, day, only_score=False):
         first = day - pd.Timedelta(days=1)
         temps = temps.assign(**{"며칠 뒤": (temps["날짜"] - first).dt.days}).set_index(["며칠 뒤", "지점", "날짜"])
         t = hints(download([first]), pd.DatetimeIndex([first]), temps)
-        p = apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX)
+        p = with_maps(apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX), store, day)
         folder.mkdir(parents=True, exist_ok=True)
         p.round(1).to_csv(path, encoding="utf-8")
         print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄")
@@ -200,6 +200,16 @@ def run(store, day, only_score=False):
     p = pd.read_csv(files[-1], index_col=INDEX, parse_dates=["날짜"])
     (store / "ask").mkdir(exist_ok=True)
     (store / "ask" / "wind.json").write_text(json.dumps(sheet(p, pd.Timestamp(files[-1].stem), real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def with_maps(p, store, day):
+    """체감온도에 예보 지도 전체로 본 값(spots_map.py)을 반 섞는다. 바람과 습도는 나아지지 않아 섞지 않는다."""
+    import spots_map
+    try:
+        got = spots_map.forecast(store, day, [COLD, HOT])
+    except (OSError, ValueError, KeyError) as e:
+        got = print(f"예보 지도로 보지 못함: {e!r}")
+    return p if got is None else spots_map.blend(p, got)
 
 
 def load_fit():
@@ -238,6 +248,9 @@ def tune(folder, real_folder):
         p.append(apply(t[out], learn(t, y, ~out)))
         mean = y[~out].groupby([place[~out], days.month[~out]]).mean()
         usual.append(mean.reindex(pd.MultiIndex.from_arrays([place[out], days.month[out]])).set_axis(t.index[out]))
+    import spots_map
+    maps = pd.DataFrame({k: v.stack() for k, v in spots_map.past(Path(real_folder).parent, [COLD, HOT]).items()}).reorder_levels([0, 2, 1])
+    p = [spots_map.blend(q, maps) for q in p]
     miss, same = ((pd.concat(q).reindex(t.index) - y).abs() for q in (p, usual))
     s = pd.concat({k: pd.DataFrame({"평균 차이": miss[k].groupby(ahead).mean(), "폭": miss[k].groupby(ahead).quantile(.9), "그달 평균과 같다면": same[k].groupby(ahead).mean(), "수": miss[k].groupby(ahead).count()}) for k in KEYS}, names=["값", "며칠 뒤"])
     print(s.round(2).to_string())
