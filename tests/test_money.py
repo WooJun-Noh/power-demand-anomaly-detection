@@ -128,6 +128,20 @@ class RealtyTest(unittest.TestCase):
         big = d.assign(m2=120.0, won=90000)
         self.assertEqual({"2020": 35000}, realty.yearly(pd.concat([d, big])))  # 거래가 모자란 해와 다른 면적은 뺀다
 
+    def test_small_flats_and_years_of_a_dong(self):
+        d = pd.DataFrame({"month": pd.PeriodIndex(["2020-03"] * 8 + ["2021-05"] * 7, freq="M"), "m2": 84.0, "won": 30000})
+        self.assertEqual([None] * 4 + [30000, None], realty.by_year(d, 2021))  # 거래가 모자란 해는 비운다
+        self.assertIsNone(realty.by_year(d[8:], 2021))
+        both = pd.concat([d, d.assign(m2=59.0, won=20000)])
+        since = pd.Period("2021-01", "M")
+        self.assertEqual({"59㎡(만원)": 20000, "전세 59㎡(만원)": None}, realty.small_flat(both, d, since))
+
+    def test_change_since_before_covid(self):
+        d = fake(0.01, months=140)  # 2015-01 ~ 2026-08
+        got = realty.older(d, d["month"].max())
+        self.assertAlmostEqual(got["코로나 전(%)"], (np.exp(0.8) - 1) * 100, delta=3)  # 80달
+        self.assertAlmostEqual(got["2년(%)"], (np.exp(0.24) - 1) * 100, delta=2)
+
     def test_buy_tax_steps(self):
         np.testing.assert_allclose(realty.buy_tax([50000, 75000, 120000]) * 100, [1.1, 2.2, 3.3])
 
