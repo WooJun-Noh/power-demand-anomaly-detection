@@ -26,7 +26,7 @@ import price  # noqa: E402
 import price_live  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
-FIRST, END = pd.Timestamp("2026-08-31"), pd.Timestamp("2026-12-28")  # 120일(learn.WINDOW)
+FIRST, END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일(learn.WINDOW)
 WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오차
 PATH = Path(__file__).with_name("learn_demand.csv")
 PRICE_FIRST, PRICE_END = pd.Timestamp("2026-08-30"), pd.Timestamp("2026-12-27")  # 120일
@@ -110,12 +110,12 @@ def main():
     x, gfs = live.known(collected.load_demand(args.store), args.store / "forecast" / "gfs.csv")
     days = pd.date_range(FIRST - pd.Timedelta(days=WARM), END)
     weeks = [days[i:i + 7] for i in range(0, len(days), 7)]
-    kinds = [(k, m) for m in (0, 18) for k in ("나무", "신경망")] + [(k, 0) for k in ("신경망(추위 · 더위)", *learn_ways.SUN_NETS)]
+    kinds = [(k, m) for m in (0, 18) for k in ("나무", "신경망")] + [(k, 0) for k in ("신경망(추위 · 더위)", *learn_ways.SUN_NETS, *learn_ways.WIDE_NETS)]
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         got = list(pool.map(job, [(k, m, x, gfs, w) for k, m in kinds for w in weeks]))
     n = len(weeks)
-    tree, net, tree18, net18, warm, sun, sun_warm = (pd.concat(got[i * n:(i + 1) * n]) for i in range(7))
-    out = pd.DataFrame({"두 모델 평균": (tree + net) / 2, "신경망만": net, "최근 1년 반만 배우기": (tree18 + net18) / 2, learn_ways.SUN: (sun + sun_warm) / 2})
+    tree, net, tree18, net18, warm, sun, sun_warm, wide, wide_warm = (pd.concat(got[i * n:(i + 1) * n]) for i in range(9))
+    out = pd.DataFrame({"두 모델 평균": (tree + net) / 2, "신경망만": net, "최근 1년 반만 배우기": (tree18 + net18) / 2, learn_ways.SUN: (sun + sun_warm) / 2, learn_ways.WIDE: (wide + wide_warm) / 2})
     real = x.reindex(out.index)
     for way, base in learn_ways.FIXED.items():
         both = pd.DataFrame({"실제": real, "예측": out[base]}).dropna()
@@ -123,6 +123,7 @@ def main():
         miss = (daily["실제", "sum"] / daily["예측", "sum"] - 1)[daily["실제", "count"] >= live.MIN_SCORED].to_frame("하루")
         more = {d: 1 + learn_ways.level(miss[miss.index < d]) for d in days}
         out[way] = ((net + warm) / 2 if way == learn_ways.NET_MIX else out[base]) * out.index.normalize().map(more)
+    out = out.drop(columns=learn_ways.DEMAND_OUT)
     out[FIRST:].round(0).astype(int).to_csv(PATH, index_label="시각", encoding="utf-8")
     print(out[FIRST:].sub(real, axis=0).abs().mean().round(0).to_string())
 

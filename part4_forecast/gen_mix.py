@@ -210,7 +210,7 @@ def load_sun(store: Path) -> pd.DataFrame:
     near, file = solar.load_weather(store / "solar_forecast" / "weather.csv"), store / "solar_forecast" / "far_weather.csv"
     far = pd.read_csv(file, index_col="날짜", parse_dates=True) if file.exists() else near.iloc[:0]
     fresh = near.index[-1] + pd.Timedelta(days=1) in far.index
-    return pd.concat([near, far[far.index > near.index[-1]]] if fresh else [near]).asfreq("D")
+    return pd.concat([near, far[far.index > near.index[-1]].head(len(solar.FAR))] if fresh else [near]).asfreq("D")
 
 
 def check_far(path):
