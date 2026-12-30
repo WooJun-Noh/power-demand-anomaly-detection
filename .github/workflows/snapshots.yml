@@ -19,6 +19,8 @@ on:
   schedule:
     - cron: "27,57 * * * *"  # collect가 멈춰도 돌게
   workflow_dispatch:
+    inputs:
+      again: { description: "포털이 막은 서버에 걸려 새 서버로 다시 한 횟수(스스로 적음)", default: "0" }
 
 permissions:
   contents: write
@@ -70,6 +72,7 @@ jobs:
           fi
 
       - name: 받기
+        id: collect
         if: steps.ready.outputs.go == 'true'
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
@@ -128,6 +131,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m snapshots.run alert --root live
+
+      # GitHub 서버 다섯 가운데 하나쯤은 포털이 막는다(2026-12-30 하루 57회 중 10회쯤). 그 회차의 10분치 충전기 변화는 다시 받을 수 없어,
+      # 다음 12분을 기다리지 않고 새 서버에서 바로 다시 한다(두 번까지). 받을 때가 안 된 자료는 건너뛰므로 막힌 것만 다시 받는다
+      - name: 포털이 막은 서버면 새 서버에서 다시
+        if: always() && steps.collect.outputs.blocked == 'true' && github.ref == 'refs/heads/main' && inputs.again != '2'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN: ${{ inputs.again || '0' }}
+        run: gh workflow run snapshots.yml --ref main -f again=$((AGAIN + 1))
 
       - name: 예약이 빠진 수집 깨우기
         if: always() && steps.ready.outputs.go == 'true'

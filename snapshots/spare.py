@@ -72,6 +72,20 @@ def alive(m, now):
     return bool(m) and m[2] >= MOVES and m[3] * 5 < m[2] and now - datetime.fromisoformat(m[1]) <= QUIET
 
 
+def joined(rounds, memo, now):
+    """새 회차부터 거슬러 올라가며 주차장마다 가장 새 값. 서버가 느린 날은 한 회차에 일부만 온다(sources.parking).
+    아는 주차장이 거의 다 모여야 낸다. 모자란 채로 내면 못 받은 동네에 「주차장이 없습니다」라고 답하게 된다. 때는 쓴 회차 가운데 가장 오래된 것."""
+    got = {}
+    for at, rows in reversed(rounds):
+        if now - at > timedelta(hours=2):
+            break
+        for r in rows:
+            got.setdefault(str(r.get("prk_center_id")), []).append((at, r))
+        if len(got) >= .95 * len(memo):
+            return at, [r for v in got.values() for t, r in v if t == v[0][0]]
+    return None, []
+
+
 def parking(rows, memo, names, now, dong, near, spot):
     """[[시군구 코드, 구, 동, 이름, 주소, 전체, 빈자리], …]"""
     as_ev = lambda r: {"addr": r.get("prk_plce_adres"), "lat": r.get("prk_plce_entrc_la"), "lng": r.get("prk_plce_entrc_lo")}  # noqa: E731
@@ -262,7 +276,11 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
             (out / file).unlink(missing_ok=True)
             done[name] = 0
             continue
-        at, rows = rounds[-1]
+        at, rows = joined(rounds, m["값"], now) if name == "parking" else rounds[-1]
+        if not at:
+            (out / file).unlink(missing_ok=True)
+            done[name] = 0
+            continue
         got = {"parking": lambda: parking(rows, m["값"], names, now, dong, near, spot), "library_seat": lambda: library(rows, m["값"], names, now), "office_queue": lambda: office(rows, names, now),
                "departure_queue": lambda: gates(rounds, now), "bike": lambda: bikes(rows, m["값"], names, at, near, spot)}[name]()
         write(out / file, {"때": at.isoformat(timespec="seconds"), **(got if isinstance(got, dict) else {"곳": got})})

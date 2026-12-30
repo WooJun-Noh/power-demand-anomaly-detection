@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import store
-from .sources import SOURCES, NotApproved
+from .sources import SOURCES, NotApproved, reached
 
 KST = timezone(timedelta(hours=9))
 
@@ -30,7 +30,7 @@ def collect(root, env, now=None, sources=SOURCES):
         st = status.setdefault(src.name, {})
         st["title"] = src.title
         last = st.get("last_ok")
-        if last and t - datetime.fromisoformat(last) < timedelta(minutes=src.gap):
+        if last and t - datetime.fromisoformat(last) < timedelta(minutes=src.gap) and not (src.eager and st.get("problem")):
             continue
         # 매주 받는 큰 목록이 실패했을 때 12분마다 다시 받다 하루 요청 한도를 다 쓰지 않게 6시간 쉰다
         if src.gap > 1440 and st.get("problem_at") and t - datetime.fromisoformat(st["problem_at"]) < timedelta(hours=6):
@@ -40,7 +40,7 @@ def collect(root, env, now=None, sources=SOURCES):
             st["problem"] = "인증키 없음"
             continue
         try:
-            rows, errors = src.fetch(key)
+            rows, errors = src.fetch(key, st.setdefault("memo", {})) if src.eager else src.fetch(key)
             if not rows and (errors or not src.may_be_empty):
                 raise RuntimeError(errors[0] if errors else "0줄")
         except NotApproved as err:
@@ -135,6 +135,9 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.mode == "collect":
         collect(a.root, os.environ)
+        if os.environ.get("GITHUB_OUTPUT") and not reached():  # 워크플로가 새 서버에서 다시 시작한다
+            with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                f.write("blocked=true\n")
     elif a.mode == "archive":
         archive(a.root)
     else:

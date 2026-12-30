@@ -171,6 +171,19 @@ class Spare(unittest.TestCase):
         self.put("parking", T + timedelta(hours=30), self.lot("산 곳", 45))
         self.assertEqual(self.build(T + timedelta(hours=30, minutes=5))["parking"]["곳"], [])
 
+    def test_parking_joins_half_rounds(self):
+        """서버가 느린 날은 한 회차에 일부만 온다. 앞 회차로 채워 다 모이면 내고, 모자라면 내지 않는다"""
+        for i in range(6):
+            self.put("parking", T - timedelta(minutes=30 * (6 - i)), self.lot("가", 50 - i), self.lot("나", 50 - i))
+        self.assertEqual(len(self.build()["parking"]["곳"]), 2)
+        self.put("parking", T + timedelta(hours=3), self.lot("가", 40))
+        self.assertIsNone(self.build(T + timedelta(hours=3, minutes=5))["parking"])  # 「나」가 두 시간 안에 없다
+        self.put("parking", T + timedelta(hours=3, minutes=12), self.lot("나", 30))
+        self.put("parking", T + timedelta(hours=3, minutes=24), self.lot("나", 20))
+        got = self.build(T + timedelta(hours=3, minutes=30))["parking"]
+        self.assertEqual({r[3]: r[6] for r in got["곳"]}, {"가": 40, "나": 20})
+        self.assertEqual(got["때"], (T + timedelta(hours=3)).isoformat(timespec="seconds"))
+
     def test_nothing_received_leaves_nothing(self):
         n.write(self.out / "parking.json", {"때": "옛것"})
         self.assertEqual(self.build(), dict.fromkeys(spare.FILES))
