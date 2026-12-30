@@ -115,6 +115,13 @@ class AskedTest(unittest.TestCase):
         self.assertTrue(r["됨"])
         self.assertTrue(r["답"].startswith("내일 가격 예측은 아직 없습니다"))
 
+    def test_tomorrow_price_with_range(self):
+        at = pd.date_range(TODAY + timedelta(days=1), periods=24, freq="h")
+        p = pd.Series([100.0 + h for h in range(24)], at)
+        d = replace(self.data, price_model=p, price_range=pd.DataFrame({"범위 아래": p - 20, "범위 위": p + 30}))
+        self.assertIn("대개 23시는 103~153원, 0시는 80~130원 사이에 듭니다.", web.reply("내일 도매가격 예측은?", d, TODAY)["답"])
+        self.assertNotIn("대개", web.reply("내일 도매가격 예측은?", replace(d, price_range=pd.DataFrame()), TODAY)["답"])
+
     def test_places_in_order(self):
         say = lambda q: money.reply(q, {"nation": NATION})["답"]  # noqa: E731
         self.assertIn("1㎡ 값이 가장 비싼 동은 연수구 송도동(889만 원)", say("인천에서 제일 비싼 동네 어디야?"))

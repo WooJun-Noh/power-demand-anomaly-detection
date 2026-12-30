@@ -317,8 +317,13 @@ def price_forecast(data, a, b, **_):
     d = p[day:]
     f = {"예측한 날": f"{day:%Y-%m-%d}", "평균": round(float(d.mean()), 1), "가장 비쌀 시각": int(d.idxmax().hour), "그때 예측": round(float(d.max()), 1),
          "가장 쌀 시각": int(d.idxmin().hour), "그때 최소 예측": round(float(d.min()), 1)}
+    wide = data.price_range.reindex(d.index).dropna() if len(data.price_range) else data.price_range
+    if len(wide) == len(d):
+        f["범위"] = {k: [round(float(v), 1) for v in wide.loc[at]] for k, at in (("비쌀 때", d.idxmax()), ("쌀 때", d.idxmin()))}
     lines = [f"**{f['예측한 날']}({WD[day.dayofweek]}) SMP 예측**", "",
              f"- 평균 {f['평균']:,}원/kWh · 가장 비쌀 때 {f['가장 비쌀 시각']}시 {f['그때 예측']:,}원/kWh · 가장 쌀 때 {f['가장 쌀 시각']}시 {f['그때 최소 예측']:,}원/kWh"]
+    if "범위" in f:
+        lines.append("- 열에 아홉이 드는 범위: " + " · ".join(f"{k} {a:,}~{b:,}원/kWh" for k, (a, b) in f["범위"].items()))
     j = pd.concat([p.rename("예측"), data.smp["SMP"].rename("실제")], axis=1, join="inner").dropna()
     if len(j):
         f["채점"] = {"시간": int(len(j)), "평균 절대 오차": round(float((j["실제"] - j["예측"]).abs().mean()), 1)}
