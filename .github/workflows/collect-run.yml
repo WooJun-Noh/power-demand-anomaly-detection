@@ -309,8 +309,8 @@ jobs:
         continue-on-error: true
         run: python -m analyst.today --collected store --out store/dashboard
 
-      # 컴퓨터 화면의 오른쪽 그림(site/stage.js)이 읽는 자료. 휴대폰은 받지 않는다
-      - name: 컴퓨터 화면 그림
+      # 첫 화면의 그래프와 지도(site/view.js)가 읽는 값
+      - name: 첫 화면 그림
         if: always() && steps.collect.outcome != 'skipped'
         continue-on-error: true
         run: python -m analyst.stage --collected store --out store/dashboard

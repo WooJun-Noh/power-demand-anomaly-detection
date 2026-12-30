@@ -1,8 +1,8 @@
-"""컴퓨터 화면의 오른쪽 그림(site/stage.js)이 쓰는 자료를 dashboard/stage.json(값)과 land.json(땅)에 모은다. 넓은 화면에서만 받으므로 휴대폰은 이 파일들을 내려받지 않는다.
+"""첫 화면의 그래프와 지도(site/view.js)가 쓰는 값을 dashboard/stage.json에 모은다. 휴대폰도 받으므로(압축하면 40KB쯤) 크기를 늘릴 때 살핀다.
 
     python -m analyst.stage --collected store --out store/dashboard
 
-지도는 경계선 자료 없이 동마다의 자리(가게들이 모인 한가운데, 소상공인시장진흥공단)로 그린다. 화면은 땅을 작은 점으로 나누고, 점마다 가장 가까운 동의 값을 칠한다.
+지도의 경계는 site/map.json(site/map.py가 만듦)에 있고, 시군구의 차례가 여기의 「시군구」와 같아야 한다. land.json(동마다의 자리)은 2026-12-30까지의 화면이 쓰던 것이다.
 값은 모두 이미 공개한 자료에서 온다. 새 그림을 더할 때도 공개하지 않기로 한 것은 넣지 않는다.
 """
 

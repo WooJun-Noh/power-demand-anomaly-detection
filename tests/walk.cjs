@@ -38,7 +38,7 @@ const log = (...a) => console.log(...a);
     for (const k of await p.$$eval("#subs button", a => a.map(x => x.textContent))) {
       await p.click(`#subs button:text-is("${k}")`);
       await p.waitForTimeout(700);
-      for (const s of await p.$$("#asks details:not([hidden]) > summary, #cards details.day > summary")) { await s.click(); await p.waitForTimeout(250); }
+      for (const s of await p.$$("#asks details:not([hidden]) > summary, #lead details > summary, #cards .fact:not([hidden]) details.day > summary")) { await s.click(); await p.waitForTimeout(250); }
       await p.waitForTimeout(500);
       await wide(`${t} ${k}`);
       await p.screenshot({ path: `${out}/탭_${t}_${k}.png`, fullPage: true, scale: "css" });

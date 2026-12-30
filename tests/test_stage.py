@@ -1,4 +1,4 @@
-"""컴퓨터 화면의 그림 자료(analyst/stage.py): 자료가 없어도 멈추지 않고, 지난 날은 빼고, 화면이 부르는 이름과 어긋나지 않는지 본다."""
+"""첫 화면의 그림 자료(analyst/stage.py): 자료가 없어도 멈추지 않고, 지난 날은 빼고, 화면이 부르는 이름과 어긋나지 않는지 본다."""
 
 import contextlib
 import io
@@ -48,28 +48,43 @@ class StageTest(unittest.TestCase):
             got = stage.homes(tmp, ["경기 화성시", "경기 수원시 영통구"])
         self.assertEqual([got["해"], got["값"], got["같은 집 5년(%)"]], [["2025", "2026"], {"1": [60000, 70000]}, {"경기": -11.6}])
 
-    def test_every_tab_has_a_picture(self):
-        js = (ROOT / "site" / "stage.js").read_text(encoding="utf-8")
-        tabs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site" / "answer.js").read_text(encoding="utf-8"), re.S)[1])
-        scenes = re.findall(r'"([^"]+/[^"]+)": ', re.search(r"const SCENES = \{(.*?)\n\};", js, re.S)[1])
-        self.assertEqual(scenes, [f"{big}/{small}" for big, subs in tabs.items() for small in subs])
+    def tabs(self):
+        subs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site" / "answer.js").read_text(encoding="utf-8"), re.S)[1])
+        return [f"{big}/{small}" for big, x in subs.items() for small in x]
 
-    def test_every_tab_has_its_own_header_line(self):
-        """작은 갈래를 눌러도 머리의 선이 그대로이던 것(2026-12-30). 큰 갈래의 선은 첫 작은 갈래 하나만 쓴다."""
-        page = (ROOT / "index.html").read_text(encoding="utf-8")
-        own = set(re.findall(r'^  "([^"]+)": ', re.search(r"^const SKY = \{(.*?)^\};", page, re.S | re.M)[1], re.M))
-        tabs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site" / "answer.js").read_text(encoding="utf-8"), re.S)[1])
-        for big, subs in tabs.items():
-            left = [small for small in subs if f"{big}/{small}" not in own]
-            self.assertTrue(big in own and len(left) <= 1, f"{big}: {left}")
+    def modes(self):
+        """갈래마다 그림을 고르는 코드(view.js의 MODES)."""
+        js = re.search(r"^const MODES = \{(.*?)^\};", (ROOT / "site" / "view.js").read_text(encoding="utf-8"), re.S | re.M)[1]
+        parts = re.split(r'^  "([^"]+/[^"]+)": ', js, flags=re.M)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    def test_every_tab_has_a_picture(self):
+        self.assertEqual(list(self.modes()), self.tabs())
+
+    def test_every_tab_has_its_own_picture(self):
+        """작은 갈래를 눌러도 화면의 선이 그대로이던 것(2026-12-30). 갈래마다 제 그래프나 지도가 있어야 한다."""
+        made = {k: re.findall(r"\b(?:map|line|bars|ahead|babies|sent|of)\(|k: \"map\"", v) for k, v in self.modes().items()}
+        self.assertEqual([k for k, v in made.items() if not v], [])
+        self.assertEqual(len(set(self.modes().values())), len(made))
+
+    def test_maps_wait_for_the_land(self):
+        """지도를 그리는 갈래만 땅(map.json)을 받는다. 빠뜨리면 그 갈래의 지도가 조용히 사라진다."""
+        js = (ROOT / "site" / "view.js").read_text(encoding="utf-8")
+        lands = set(json.loads(f'[{re.search(r"const LANDS = new Set\(\[(.*?)\]", js)[1]}]'))
+        self.assertEqual(lands, {k for k, v in self.modes().items() if re.search(r"\bmap\(\"|\bmap\(`|=> map\(|k: \"map\"", v)})
+
+    def test_map_has_every_town(self):
+        land = json.loads((ROOT / "site" / "map.json").read_text(encoding="utf-8"))
+        self.assertEqual({len(land[k]) for k in ("시군구", "길", "자리")}, {256})
+        self.assertEqual(len(set(land["시군구"])), 256)
 
     def test_pictures_leave_time_to_read(self):
-        """장면이 너무 빨리 넘어간다는 말을 들었다(2026-12-29). 보통 속도에서는 한 장면을 3초 이상 보인다."""
-        js = (ROOT / "site" / "stage.js").read_text(encoding="utf-8")
-        paces = [json.loads(p) for p in re.findall(r"pace: (\[[\d., ]+\])", js)]
-        self.assertEqual(len(paces), 4)
-        for slow, usual, fast in paces:
-            self.assertTrue(slow > usual > fast and usual >= 3)
+        """장면이 너무 빨리 넘어간다는 말을 들었다(2026-12-29). 보통 속도에서는 한 장면을 3초 이상 보이고, 빠르기를 고를 수 있어야 한다."""
+        js = (ROOT / "site" / "view.js").read_text(encoding="utf-8")
+        slow, usual, fast = json.loads(re.search(r"const PACE = (\[[\d., ]+\])", js)[1])
+        self.assertTrue(slow > usual > fast and usual >= 3)
+        for word in ("느리게", "보통", "빠르게"):
+            self.assertIn(word, js)
 
     def test_only_full_days_make_the_grid(self):
         s = pd.Series(range(72), index=pd.date_range("2027-01-01", periods=72, freq="h"), dtype=float)
