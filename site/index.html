@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>전기요금 진단, Siriusnaut</title>
-<meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 브라우저 안에서만 돕니다.">
+<meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 기기 안에서만 돕니다.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="app/apple-180.png">
@@ -56,7 +56,7 @@
 </header>
 <main class="doc">
   <h1>내 전기요금 진단</h1>
-  <p>가게나 공장의 시간별 전기 사용량 파일(CSV)을 넣어 보세요. 평소와 다르게 쓴 때와 그 이유, 더 싼 요금제를 찾아 드립니다. 파일은 이 브라우저 밖으로 나가지 않습니다.</p>
+  <p>가게나 공장의 시간별 전기 사용량 파일(CSV)을 넣어 보세요. 평소와 다르게 쓴 때와 그 이유, 더 싼 요금제를 찾아 드립니다. 파일은 이 기기 밖으로 나가지 않습니다.</p>
   <section class="panel" aria-labelledby="h-in">
     <h2 id="h-in">1. 파일 넣기</h2>
     <p class="note">파일이 없다면 「가상 데이터로 먼저 보기」를 눌러 보세요.</p>
@@ -463,6 +463,16 @@ function drawChart(r) {
   Motion.play($("chart"));
 }
 
+/* 휴대폰 앱에서는 파일로 내려받을 수 없어, 같은 단추로 표를 복사하게 한다 */
+if (App.own && /android|ios/.test(App.own.os)) for (const [id, what, rows] of [["dl-seg", "구간별 표", "segs_csv"], ["dl-hour", "시간별 표", "hours_csv"]]) {
+  const b = $(id), name = b.textContent = `${what} 복사하기`;
+  b.addEventListener("click", async e => {
+    e.stopImmediatePropagation();
+    if (!last) return;
+    b.textContent = await navigator.clipboard.writeText(last[rows]).then(() => "복사했습니다", () => "복사하지 못했습니다");
+    setTimeout(() => { b.textContent = name; }, 2500);
+  });
+}
 function download(name, text) {
   const blob = new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" });
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });

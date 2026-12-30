@@ -1,10 +1,12 @@
 "use strict";
 /* 휴대폰과 컴퓨터에 설치하는 앱. 모든 화면의 <head>에서 prefs.js 다음에 받는다. 연결이 없을 때 쓸 것을 담는 일은 저장소 맨 위의 sw.js가 한다.
+   own: 설치 파일로 깐 앱(저장소의 app/)이면 { os, version }. 화면과 계산 도구가 앱 안에 있어 연결이 없어도 셈할 수 있다
    inside: 주소창 없이 앱으로 열렸는지, kept(응답): 연결이 없어 담아 둔 옛 값인지, again(f): 자료를 새로 받을 때가 되면 f를 부른다, install(f): 설치할 수 있는지가 바뀌면 f를 부른다 */
 window.App = (() => {
   const top = new URL("../", document.currentScript.src).pathname, ua = navigator.userAgent;
-  const inside = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register(`${top}sw.js`).catch(() => { }));
+  const native = navigator.siriusnaut || null;
+  const inside = !!native || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if ("serviceWorker" in navigator && !native) addEventListener("load", () => navigator.serviceWorker.register(`${top}sw.js`).catch(() => { }));
 
   /* 설치. 브라우저가 스스로 띄우는 권유는 막아 두고, 설정 화면의 단추를 누른 때만 묻는다 */
   let offer = null;
@@ -40,5 +42,5 @@ window.App = (() => {
   addEventListener("pageshow", e => { if (e.persisted) check(true); });
   setInterval(check, 6e4, false);
 
-  return { inside, how, prompt, get can() { return !!offer && !inside; }, install: f => asks.push(f), again: f => todo.push(f), kept: r => r.headers.get("x-kept") === "1" };
+  return { own: native, inside, how, prompt, get can() { return !!offer && !inside; }, install: f => asks.push(f), again: f => todo.push(f), kept: r => r.headers.get("x-kept") === "1" };
 })();

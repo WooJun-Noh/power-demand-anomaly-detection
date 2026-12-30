@@ -82,7 +82,7 @@ const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인
 
 /* 계산 도구를 받기 시작한다. 질문 칸을 누르면 미리 불러, 적는 동안 기다림을 줄인다. 기다리던 질문이 있으면 함께 넘긴다 */
 function warm() {
-  if (worker || !navigator.onLine) return;
+  if (worker || !navigator.onLine && !App.own) return;
   const w = worker = new Worker(WORKER);
   w.onerror = () => w === worker && fail();
   w.onmessage = ({ data: m }) => {
@@ -135,7 +135,7 @@ async function reply(q) {
     if (r && !mine(r)) return [r, n["만든 시각"]];
     if (r) spare = [r, n["만든 시각"]];
   }
-  if (!navigator.onLine && stage < 2) return spare || [OFF, ""];  // 계산 도구를 이미 받아 둔 창이면 받아 둔 자료로 답한다
+  if (!navigator.onLine && stage < 2 && !App.own) return spare || [OFF, ""];  // 계산 도구를 이미 받아 둔 창이면 받아 둔 자료로 답한다
   const id = ++seq;
   const r = await new Promise(done => {
     jobs.set(id, { q, home, done });
@@ -164,7 +164,7 @@ async function offer(box, q) {
   const b = e.querySelector("button");
   if (b) b.addEventListener("click", async () => {
     b.disabled = true;
-    const ok = await fetch(to, { method: "POST", body: q, credentials: "omit", referrerPolicy: "no-referrer" }).then(r => r.ok).catch(() => false);
+    const ok = await (App.own ? fetch(`/_send?q=${encodeURIComponent(q)}`) : fetch(to, { method: "POST", body: q, credentials: "omit", referrerPolicy: "no-referrer" })).then(r => r.ok).catch(() => false);
     if (ok) { sent.add(same(q)); e.innerHTML = `<p role="status">${done}</p>`; return; }
     b.disabled = false;
     e.querySelector("[role=status]").textContent = "지금은 보내지 못했습니다. 잠시 뒤에 다시 눌러 주세요.";

@@ -22,7 +22,9 @@ try {
   const quiet = sessionStorage.siriusnautQuiet;  // 앱이 새 화면으로 스스로 바꾼 때(app.js)
   delete sessionStorage.siriusnautQuiet;
   const net = navigator.connection || {}, how = (performance.getEntriesByType("navigation")[0] || {}).type;
-  const opened = how === "reload" || how !== "back_forward" && !document.referrer.startsWith(location.origin + "/");
+  const from = App.own ? sessionStorage.siriusnautOpen : document.referrer.startsWith(location.origin + "/");  // 설치한 앱에서는 앞 화면의 주소가 오지 않기도 해서, 이번에 이미 열었는지로 안다
+  if (App.own) sessionStorage.siriusnautOpen = 1;
+  const opened = how === "reload" || how !== "back_forward" && !from;
   if (opened && !quiet && Prefs.get("intro") && !Prefs.calm && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
     document.documentElement.classList.add("intro");
     document.documentElement.classList.toggle("app", App.inside);  // 앱은 기기가 흰 바탕의 표지를 먼저 띄우므로, 거기서 이어지게 시작한다

@@ -1,0 +1,158 @@
+# 설치 파일로 까는 앱(app/)을 만든다: Windows 설치 파일과 안드로이드 APK. 만든 것을 실제 Windows와 가상 휴대폰에 깔아 열어 본다.
+# kind가 real인 것이 나누어 줄 것이고, try는 앱 안에서 스스로 해 보는 것(app/try.js)이 든 시험용이다.
+# 만든 파일은 아무에게도 보이지 않는 초안(draft) 릴리스 「app-build」에 올린다. APK에는 서명이 없다. 서명 열쇠는 저장소에 두지 않으므로 내려받은 뒤에 한다(app/README.md).
+
+name: app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/project-thread-u9nhf2"]
+    paths: ["app/**", "!app/README.md", ".github/workflows/app.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [real, try]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: app-win-${{ matrix.kind }}-${{ hashFiles('app/Cargo.lock') }}
+      - working-directory: app
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          node make.mjs
+          npm run -s tauri -- icon icon/icon.json > /dev/null
+          npm run -s tauri -- build --bundles nsis --ci ${{ matrix.kind == 'try' && '--features try' || '' }}
+          mkdir -p ../out && cp target/release/bundle/nsis/*-setup.exe "../out/Siriusnaut-windows-${{ matrix.kind }}.exe"
+          ls -l ../out
+      - name: 깔고 열어 보기
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          Start-Process -Wait (Get-Item out/*.exe).FullName -ArgumentList "/S"
+          $exe = Join-Path $env:LOCALAPPDATA "Siriusnaut\siriusnaut.exe"
+          Get-ChildItem (Split-Path $exe) | Format-Table Name, Length
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | ForEach-Object Name
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($n) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $b.Size)
+            $i.Save("$pwd\out\windows-${{ matrix.kind }}-$n.png")
+          }
+          $p = Start-Process $exe -PassThru -RedirectStandardOutput log.txt -RedirectStandardError err.txt
+          foreach ($n in 1..4) { Start-Sleep -Seconds 1.3; Shot $n }
+          Start-Sleep -Seconds 8; Shot 5
+          if ("${{ matrix.kind }}" -eq "try") {
+            foreach ($n in 1..220) { if (Select-String -Quiet -Path log.txt -Pattern "끝$" -Encoding utf8) { break }; Start-Sleep 1 }
+            Get-Content log.txt -Encoding utf8
+            Copy-Item log.txt out/windows-try.log
+          }
+          Shot 6
+          Get-Content err.txt
+          if ($p.HasExited) { throw "앱이 꺼졌다: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "windows-${{ matrix.kind }}", path: out/, retention-days: 7 }
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: real, cpu: aarch64, rust: aarch64-linux-android }
+          - { kind: try, cpu: x86_64, rust: x86_64-linux-android }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            app/target
+          key: app-android-${{ matrix.kind }}-${{ hashFiles('app/Cargo.lock') }}
+      - working-directory: app
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          rustup target add ${{ matrix.rust }}
+          npm ci --no-audit --no-fund
+          node make.mjs
+          npm run -s tauri -- android init --ci --skip-targets-install
+          npm run -s tauri -- icon icon/icon.json > /dev/null
+          node android.mjs
+          npm run -s tauri -- android build --apk --target ${{ matrix.cpu }} --ci ${{ matrix.kind == 'try' && '--features try' || '' }}
+          mkdir -p ../out && cp gen/android/app/build/outputs/apk/universal/release/*.apk "../out/Siriusnaut-android-${{ matrix.kind }}-unsigned.apk"
+          ls -l ../out
+      - name: 가상 휴대폰에 깔고 열어 보기  # 나누어 줄 것(aarch64)도 가상 휴대폰이 번역해서 돌린다
+        timeout-minutes: 15
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"; BUILD=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          IMAGE="system-images;android-36;google_apis;x86_64"
+          (yes || true) | "$TOOLS/sdkmanager" --install "$IMAGE" emulator platform-tools > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$TOOLS/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 -accel on > out/emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" start-server
+          timeout 240 "$adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -40 out/emulator.log; df -h /; ls -l /dev/kvm; exit 1; }
+          keytool -genkeypair -keystore t.jks -storepass android -alias t -dname CN=t -keyalg RSA -validity 2 2> /dev/null
+          "$BUILD/zipalign" -p 4 out/*-unsigned.apk t.apk
+          "$BUILD/apksigner" sign --ks t.jks --ks-pass pass:android t.apk
+          "$adb" install t.apk
+          "$adb" logcat -c
+          "$adb" shell am start -W -n io.github.woojunnoh.siriusnaut/.MainActivity
+          for n in 1 2 3 4 5 6 7 8; do "$adb" exec-out screencap -p > out/android-${{ matrix.kind }}-$n.png; sleep 1; done
+          "$adb" shell pidof io.github.woojunnoh.siriusnaut || { "$adb" logcat -d | grep -E "AndroidRuntime|FATAL|DEBUG|linker" | tail -40; exit 1; }
+          if [ "${{ matrix.kind }}" = real ]; then exit 0; fi
+          for n in $(seq 240); do "$adb" logcat -d -s RustStdoutStderr:* > log.txt; grep -q "끝$" log.txt && break; sleep 1; done
+          "$adb" exec-out screencap -p > out/android-end.png
+          grep TRY log.txt | sed 's/.*TRY/TRY/' | tee out/android-try.log
+          "$adb" logcat -d | grep -E "AndroidRuntime|FATAL|chromium|Tauri" | tail -30
+          grep -q "끝$" out/android-try.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "android-${{ matrix.kind }}", path: out/, retention-days: 7 }
+
+  put:
+    needs: [windows, android]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: |
+          gh release view app-build > /dev/null 2>&1 || gh release create app-build --draft --title "앱 만들기(초안)" --notes "app.yml이 만든 것. 나누어 주는 것이 아니다."
+          gh release upload app-build out/* --clobber
