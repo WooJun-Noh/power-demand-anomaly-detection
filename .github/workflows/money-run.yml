@@ -69,6 +69,11 @@ jobs:
         if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
         run: python part5_money/stocks.py --out out/stocks.json
 
+      # 집값을 다 받는 데 네 시간쯤 걸려서, 먼저 받은 지수와 주가는 여기서 올린다.
+      - name: 지수와 주가 먼저 올리기
+        if: always() && steps.reach.outputs.blocked == 'false' && env.MODE == 'all' && hashFiles('out/*.json') != ''
+        run: bash part5_money/push.sh
+
       # 일부를 못 받아도 받은 것은 저장한다. 실행은 실패로 끝나고 다음 실행이 빠진 달을 채운다.
       - name: 실거래가
         if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'realty')
@@ -82,21 +87,4 @@ jobs:
 
       - name: data 브랜치에 올리기
         if: always() && hashFiles('out/*.json') != ''
-        run: |
-          git fetch -q origin data
-          git worktree add -q store FETCH_HEAD
-          cd store
-          git checkout -q -B data
-          mkdir -p dashboard
-          cp ../out/*.json dashboard/
-          git add dashboard
-          if git diff --cached --quiet; then exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "money: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
-          for i in 1 2 3 4 5; do
-            if git push -q origin data; then exit 0; fi
-            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
-            sleep $((i * 5))
-          done
-          exit 1
+        run: bash part5_money/push.sh

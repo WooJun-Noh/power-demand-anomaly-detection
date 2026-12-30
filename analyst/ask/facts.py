@@ -922,6 +922,44 @@ def josa(name, a, b):
     return name + (a if "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28 or c.upper() in "LMN" or c == "R" and len(name) < 4 else b)
 
 
+WEEK = r"(?P<last>지난|저번)\s*주(?!\s*식)|(?:이번|금)\s*주(?!\s*식)|일주일|한\s*주(?!\s*식)"
+TOP_LOW = r"최고가|최저가|신고가|신저가|최고점|최저점|고점|저점|바닥|천장|최고치|최저치|(?:제일|가장|젤)\s*(?:높|낮|비쌌|쌌)|최고|최저"
+
+
+def month_day(text):
+    y, m, d = map(int, text.split("-"))
+    return f"{m}월 {d}일"
+
+
+def week_of(k, x, d, q):
+    """「네이버 이번 주에 올랐어?」의 첫 문장. 이번 주와 지난주의 변화를 거래일 끝 값으로 말한다. 자료가 없으면 빈 글."""
+    m, w = re.search(WEEK, q), d.get("주") or {}
+    now, last = (w.get("변화") or {}).get(k) or (None, None)
+    if not m or now is None and last is None:
+        return ""
+    say = lambda v: "그대로입니다" if not v else f"{abs(v):.1f}% {'올랐' if v > 0 else '떨어졌'}습니다"  # noqa: E731
+    this = f"이번 주에는 {month_day(d['날'])}까지 {say(now)}. " if now is not None else ""
+    if m["last"]:
+        return (f"{josa(k, '은', '는')} 지난주({month_day(w['지난주 끝'])}까지)에 {say(last)}. " + this) if last is not None else ""
+    if now is None:
+        return ""
+    start = f"{josa(k, '은', '는')} 이번 주 들어 {month_day(d['날'])}까지 {say(now)}. " if w["시작"] > w["지난주 끝"] else ""
+    return start + (f"지난주에는 {say(last)}. " if last is not None else "")
+
+
+def year_ends(k, x, d, q):
+    """「삼성전자 1년 최고가」의 첫 문장. 자료가 없으면 빈 글."""
+    v = (d.get("1년") or {}).get(k)
+    if not v or not re.search(TOP_LOW, q):
+        return ""
+    hi, on, lo, at = v
+    high = f"{hi:,}원({month_day(on)})"
+    low = f"{lo:,}원({month_day(at)})"
+    if re.search(r"최저|신저|저점|바닥|낮|쌌", q) and not re.search(r"최고|신고|고점|천장|높|비쌌", q):
+        return f"{k}의 지난 1년 최저가는 {low}입니다. " + ("지금이 그 값입니다. " if x[1] <= lo else f"지금은 그보다 {(x[1] / lo - 1) * 100:.1f}% 높습니다. ") + f"최고가는 {high}이었습니다. 날마다의 마지막 값(종가)으로 찾았습니다. "
+    return f"{k}의 지난 1년 최고가는 {high}입니다. " + ("지금이 그 값입니다. " if x[1] >= hi else f"지금은 그보다 {(1 - x[1] / hi) * 100:.1f}% 낮습니다. ") + f"최저가는 {low}이었습니다. 날마다의 마지막 값(종가)으로 찾았습니다. "
+
+
 def stock(q, d, power=None):
     if re.fullmatch(r"(?:한전|한국\s*전력(?:\s*공사)?)\s*(?:이라는\s*게|이란|란|이|은)?\s*(?:뭐|무엇|무슨\s*(?:회사|뜻))(?!\s*때문)[가-힣\s]*[?.!]*", q.strip()):
         return None  # 주가가 아니라 무엇을 하는 곳인지를 물었다. talk.py의 낱말 뜻이 답한다
@@ -960,6 +998,10 @@ def stock(q, d, power=None):
         return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
     k = names[0]
     x = all_[k]
+    if first := year_ends(k, x, d, q) or week_of(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
+        front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
+        if "최고가" in first and re.search(r"역대|통틀어|사상|상장|(?:[2-9]|두|세|삼|오|십)\s*년|20\d\d", q):
+            front += "날마다의 값은 지난 1년 치만 있어 그 안에서 찾아 답합니다. "
     span = [(w, v) for w, v in zip(SPANS, x[3:7]) if v is not None]
     others = lambda rows: ", ".join(  # 「한 달 사이에는 0.2%, 석 달 사이에는 33.8% 내렸고, 3년 사이에는 127.6% 올랐습니다. 」 같은 쪽으로 움직인 것끼리 묶는다  # noqa: E731
         ", ".join(f"{w} 사이에는 {abs(v):.1f}%" for w, v in g) + (" 올랐" if up else " 내렸") + "고" for up, g in ((k, list(g)) for k, g in itertools.groupby(rows, key=lambda r: r[1] >= 0)))[:-1] + "습니다. " if rows else ""
@@ -972,7 +1014,7 @@ def stock(q, d, power=None):
         text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + text.replace(f" {date}는 {x[1]:,}원입니다.", "")
     else:
         text += f"시가총액은 {cap}. "
-    return out(front + text + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
+    return out(front + (first + re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
 
 
 def beside_index(q, d, market):

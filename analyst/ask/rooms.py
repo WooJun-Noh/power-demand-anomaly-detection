@@ -152,6 +152,21 @@ def by_side(side, whole, n, got, pay):
     return f"{pay}를 {base}와 비교하면 ".replace("보증금를", "보증금을") + ", ".join([*say[:-1], f"{last[0]} {end[last[1]]}"]) + ". "
 
 
+def country(sheet, kinds, one, size, what, pay, n, note):
+    """「원룸 월세 얼마야?」 「원룸 월세 평균」. 동네를 말하지 않았으면 가장 싼 곳이 아니라 시도마다의 중간값부터 말한다."""
+    v = sorted(((s, x["모두"][f"{one} {size}"]) for s, x in sheet["시도"].items() if (x["모두"].get(f"{one} {size}") or [None] * 5)[n]), key=lambda r: -r[1][n])
+    gus = sorted(x[f"{one} {size}"][n] for s in sheet["시도"].values() for x in s["구"].values() if (x.get(f"{one} {size}") or [None] * 5)[n])
+    if len(v) < 2 or not gus:
+        return None
+    show = lambda r: f"{r[0]} {won(r[1][n])}"  # noqa: E731
+    big = [r for k in ("서울", "인천", "부산") for r in v if r[0] == k and r not in (v[0], v[-1])]
+    ga = lambda w: w + ("이" if (ord(w[-1]) - 0xAC00) % 28 else "가")  # noqa: E731
+    text = (f"시군구 {len(gus)}곳을 {what} {pay}의 중간값으로 줄 세우면 한가운데가 {won(gus[len(gus) // 2])}입니다. 시도로 보면 {ga(v[0][0])} {won(v[0][1][n])}으로 가장 비싸고, {ga(v[-1][0])} {won(v[-1][1][n])}으로 가장 쌉니다. "
+            + (f"{', '.join(map(show, big))}입니다. " if big else "") + "동네나 구의 이름을 넣어 물어보시면 그곳의 값을 답합니다. ")
+    lines = _table(["시도", pay, "계약"], [(s, won(x[n]), f"{x[3 if n == 4 else 0]:,}건") for s, x in v])
+    return {"됨": True, "답": (text + note).strip(), "읽은 뜻": f"시도마다의 {what} {pay}", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(s, x[n]) for s, x in v])], "예시": ASKS}
+
+
 def reply(q, data, today, wide=False):
     if data.live is None or not re.search(rf"{KIND}|월세", q) or not re.search(r"월세|전세|자취|원룸|투룸|얼마|시세|가격|값|비싸|싸|싼", q):
         return None
@@ -206,6 +221,8 @@ def reply(q, data, today, wide=False):
     if lease and (m := re.search(r"(?:(\d+)\s*억)?\s*(?:(\d)\s*천\s*만?|(\d{3,4})\s*만)?(?:\s*원)?\s*(?:이하|아래|미만|안쪽|밑|까지|으로|짜리|정도|대(?=\s)|안\s*넘)", q)) and any(m.groups()):  # 「빌라 전세 1억 이하 동네」
         top = int(m[1] or 0) * 10_000 + int(m[2] or 0) * 1000 + int(m[3] or 0)
     which = "오피스텔" in q and re.search(r"빌라|다세대|연립", q) and side and not re.search(r"동네|곳|지역|데|제일|가장|젤", q)  # 「오피스텔이랑 빌라 어디가 싸」는 곳이 아니라 종류를 고르는 말이다
+    if not side and not top and not re.search(RANK, q) and (a := country(sheet, kinds, one, size, what, pay, n, note)):
+        return a | {"답": front + a["답"]}
     if (re.search(RANK, q) or top or not side) and not which:
         dear = bool(re.search(r"비싼|비싸|높", q))
         by_gu = not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한는인])\s*(구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q) or not side
