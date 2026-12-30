@@ -7,6 +7,7 @@
 import re
 from datetime import datetime, timedelta
 
+from . import air
 from .facts import SIDO, asked
 from .money import _no, _table
 
@@ -16,7 +17,7 @@ WAIT = "기상청 특보 자료를 받지 못했습니다. 급한 날씨 소식�
 ASKS = ["지금 기상특보 있어?", "내일 비 와?", "오늘 자외선 지수 어때?"]
 WARN = r"특보|(?:한파|폭염|호우|대설|강풍|건조|풍랑|황사|태풍|해일|기상)\s*(?:주의|경[보고])|주의보|(?<![가-힣])경보"
 KIND = r"한파|폭염|호우|대설|강풍|건조|풍랑|황사|태풍|해일"
-NOT = r"미세|초미세|먼지|오존|전력|전기|수급|예비|기준|뜻|무슨\s*뜻|차이|몇\s*번|작년|지난해|지난|역대|통계|주가|집값|아파트"
+NOT = r"미세|초미세|먼지|오존|전력|전기|수급|예비[율력전]|기준|뜻|무슨\s*뜻|차이|몇\s*번|작년|지난해|지난|역대|통계|주가|집값|아파트"
 CODE = {"11": "서울", "26": "부산", "27": "대구", "28": "인천", "29": "광주", "30": "대전", "31": "울산", "36": "세종", "41": "경기", "42": "강원", "43": "충북", "44": "충남", "45": "전북", "46": "전남", "47": "경북", "48": "경남", "50": "제주", "51": "강원", "52": "전북", "12": "전남"}
 STEP = ((11, "위험"), (8, "매우 높음"), (6, "높음"), (3, "보통"), (0, "낮음"))
 CARE = {"위험": "가능하면 한낮에는 밖에 나가지 않는 것이 좋습니다.", "매우 높음": "오전 10시부터 오후 3시까지는 바깥 활동을 피하고, 나갈 때는 긴소매 옷과 모자, 자외선 차단제를 쓰는 것이 좋습니다.", "높음": "한낮에는 그늘에 있고, 나갈 때는 긴소매 옷과 모자, 자외선 차단제를 쓰는 것이 좋습니다.", "보통": "햇볕이 강한 때에는 모자나 선글라스를 쓰는 정도면 됩니다.", "낮음": "햇볕 때문에 따로 준비할 것은 없는 단계입니다."}
@@ -60,6 +61,7 @@ def covers(area, sides, towns):
 
 def spots(q, data):
     """(부르는 이름, {시도}, {시군구 줄기}, 「시군구」…). 곳을 말하지 않으면 빈 것."""
+    q = re.sub(r"(자외선|꽃가루|위험)\s*지수", r"\1", q)  # 「지수」를 진주시 지수면으로 읽지 않게
     got = asked(data.town, q) if data.town is not None else []
     if not got:
         return "", set(), set(), ""
@@ -92,6 +94,8 @@ def warnings(q, data, now, d):
             text += f"다른 특보로는 {', '.join(r[0] for r in w['지금'])}가 있습니다. "
     if soon:
         text += " ".join(f"{r[1]}에는 {places(a)}에 {r[0]}가 내려질 수 있다고 미리 알렸습니다." if "예비" not in r[0] else f"{r[0]}는 {places(a)}에 {r[1]}로 예고되어 있습니다." for r, a in soon[:3]) + " "
+    elif re.search(r"내일|모레|글피|앞으로|예정|예비|내려[질지]|내릴", q):
+        text += f"앞으로 내리겠다고 미리 알린 {what}도 없습니다. "
     if towns and on and any(not x[1] for _, a in on for x in a):
         text += "시도 전체에 내려진 특보도 넣었습니다. "
     rows = [("지금", r[0], places(a, 30)) for r, a in on] + [(r[1], f"{r[0]}{'' if '예비' in r[0] else '(예비)'}", places(a, 30)) for r, a in soon]
@@ -135,10 +139,33 @@ def step(v):
     return next(w for n, w in STEP if v >= n)
 
 
+def ro(n):
+    """「6으로」 「7로」."""
+    return f"{n}{'으로' if str(n)[-1] in '036' else '로'}"
+
+
+def highest(q, now, d):
+    """「내일 자외선 제일 높은 곳은?」. 첫 화면 표(board)와 같은 값이다."""
+    if (2 if "모레" in q else 1 if "내일" in q else 0) != (now.hour >= 17) and re.search("내일|모레", q):
+        now = datetime(now.year, now.month, now.day, 9, tzinfo=now.tzinfo) + timedelta(days=2 if "모레" in q else 1)
+    b = board({SHEET: {"자외선": d["자외선"]}}, now).get("자외선")
+    if not b:
+        return None
+    rows, day = b["시도"], datetime.fromisoformat(b["날"])
+    if re.search(r"낮은|약한|적은", q):
+        rows = rows[::-1]
+    v, same = rows[0][1], [r[0] for r in rows if r[1] == rows[0][1]]
+    date = f"{day.month}월 {day.day}일"
+    text = f"{date} 자외선지수는 모든 시도에서 가장 높을 때 {ro(v)} 같습니다. 「{step(v)}」 단계입니다." if len(same) == len(rows) else f"{date} 자외선지수가 가장 {'낮은' if rows[0][1] < rows[-1][1] else '높은'} 시도는 {', '.join(same)}입니다. 가장 높을 때 {ro(v)} 「{step(v)}」 단계입니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"{date} 시도마다의 자외선지수", "메모": [f"출처: {CREDIT} 생활기상지수. 시도마다 시군구의 가운데 값입니다."], "줄": _table(["시도", "자외선지수", "단계"], rows), "그래프": [], "예시": ["내일 부산 자외선 지수 어때?", *ASKS[:2]]}
+
+
 def uv(q, data, now, d):
     s = d.get("자외선")
     if not s:
         return _no("자외선지수를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.") | {"예시": ASKS[:2]}
+    if re.search(r"(?:제일|가장|어디)", q) and not spots(q, data)[1] and (out := highest(q, now, d)):
+        return out
     name, sides, towns, _ = spots(q, data)
     front = ""
     if not sides:
@@ -158,9 +185,9 @@ def uv(q, data, now, d):
     word = DAYS[(day - now.date()).days]
     left = "지금은 해가 져서 내일 값으로 답합니다. " if late else ""
     now_v = "" if n or late else next((f"지금은 {v}({step(v)})입니다. " for t, v in reversed(rows) if t <= now.replace(tzinfo=None)), "")
-    text = f"{front}{left}{word} {name}의 자외선지수는 가장 높을 때({top[0].hour}시쯤) {top[1]}로 「{step(top[1])}」 단계입니다. {now_v}{CARE[step(top[1])]}" + ("" if exact or not towns else " 시군구의 값을 찾지 못해 시도의 가운데 값으로 답했습니다.")
+    text = f"{front}{left}{word} {name}의 자외선지수는 가장 높을 때 {ro(top[1])} 「{step(top[1])}」 단계입니다. {now_v}{CARE[step(top[1])]}" + ("" if exact or not towns else " 시군구의 값을 찾지 못해 시도의 가운데 값으로 답했습니다.")
     return {"됨": True, "답": text, "읽은 뜻": f"{word} {name}의 자외선지수", "메모": [f"출처: {CREDIT} 생활기상지수. 0~2 낮음, 3~5 보통, 6~7 높음, 8~10 매우 높음, 11부터 위험입니다."],
-            "줄": _table(["때", "자외선지수", "단계"], [(f"{DAYS[(t.date() - now.date()).days]} {t.hour}시", v, step(v)) for t, v in hours if 0 <= (t.date() - now.date()).days < 4 and 6 <= t.hour <= 18]), "그래프": [], "예시": ["내일 부산 자외선 지수 어때?", *ASKS[:2]]}
+            "줄": _table(["날", "가장 높을 때", "단계"], [(DAYS[k], max(x), step(max(x))) for k in range(n or late, 4) if (x := [v for t, v in hours if (t.date() - now.date()).days == k])]), "그래프": [], "예시": ["내일 부산 자외선 지수 어때?", *ASKS[:2]]}
 
 
 def pollen(q, data, now, d):
@@ -192,7 +219,14 @@ def pollen(q, data, now, d):
 
 
 def reply(q, data, now):
-    if data.live is None or re.search(NOT, q):
+    if data.live is None:
+        return None
+    if re.search(r"먼지.*(?:주의보|경보|특보)", q) and not re.search(r"기준|뜻|몇\s*번|며칠|작년|지난|역대", q):  # 경보는 받지 않는 자료라 지금 잰 값으로
+        if (out := air.reply("지금 " + re.sub(r"(?:주의보|경보|특보).*", "어때?", re.sub(r"지금|현재|오늘", "", q)), data.live, now)) and out["됨"]:
+            return out | {"답": "미세먼지 주의보가 내려졌는지는 자료에 없어, 지금 잰 값으로 답합니다. " + out["답"]}
+    if re.search(rf"(?:{KIND}|먼지|오존)\s*(?:주의보|경보|특보).*(?:기준|뜻|차이|언제\s*내)", q):
+        return _no("특보를 내리는 기준은 자료에 없습니다. 기상청 날씨누리(weather.go.kr)에서 볼 수 있습니다. 지금 어떤 특보가 내려져 있는지는 답할 수 있습니다.") | {"예시": ASKS}
+    if re.search(NOT, q):
         return None
     sun = re.search(r"자외선|선크림|썬크림|햇볕\s*(?:강|세|뜨)", q)
     tree = re.search(r"꽃가루|송홧?가루|송화\s*가루", q)
