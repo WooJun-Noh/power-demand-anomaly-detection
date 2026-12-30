@@ -76,7 +76,7 @@ class LifeTest(unittest.TestCase):
 
     def test_warnings(self):
         self.says(warn.reply, NOW, (("지금 기상특보 있어?", ["오늘 오후 4시에 나온", "건조주의보, 풍랑주의보", "강원도(강릉평지, 속초평지), 경상북도", "한파 예비특보"]), ("한파주의보 내려졌어?", ["내려진 한파 특보는 없습니다", "12월 31일 새벽"]), ("인천 특보 있어?", ["인천에 내려진 기상특보는 없습니다", "인천광역시(강화 제외)"]),
-                                    ("태풍 와?", ["태풍은 없습니다"]), ("꽃가루 심해?", ["내지 않는 때"]), ("자외선 어때?", ["서울로 답합니다", "내일 서울의 자외선지수는", "3로"][:2]), ("내일 부평구 자외선 지수", ["12시쯤) 6", "「높음」"])))
+                                    ("태풍 와?", ["태풍은 없습니다"]), ("꽃가루 심해?", ["내지 않는 때"]), ("자외선 어때?", ["서울로 답합니다", "내일 서울의 자외선지수는", "3로"][:2]), ("내일 부평구 자외선 지수", ["가장 높을 때 6으로", "「높음」"])))
         for q in ("미세먼지 주의보 떴어?", "전력수급 경보 단계", "내일 비 와?", "작년 태풍 몇 개 왔어"):
             self.assertIsNone(warn.reply(q, self.data(), NOW), q)
 
@@ -101,6 +101,17 @@ class LifeTest(unittest.TestCase):
         self.assertEqual(need.exception.args, ("ask/doors/서울 강남구.json",))
         for q in ("부평구 약국 많은 동네", "부평구 병원 창업", "부평구 응급실 어디야", "부평구 약국 몇 개야?"):
             self.assertIsNone(got(q), q)
+
+    def test_what_real_values_showed(self):
+        """첫 실제 값(2026-12-30)으로 물어보고 고친 것"""
+        say = lambda q: warn.reply(q, self.data(), NOW)  # noqa: E731
+        self.assertNotIn("지수면", say("자외선 지수 어때?")["답"])
+        self.assertIn("가장 높은 시도는 인천", say("내일 자외선지수 제일 높은 곳은?")["답"])
+        self.assertIn("가장 낮은 시도는 서울", say("내일 자외선지수 제일 낮은 곳은?")["답"])
+        self.assertFalse(say("한파주의보 기준이 뭐야?")["됨"])
+        self.assertIn("미리 알린 폭염 특보도 없습니다", say("내일 폭염 특보 내려?")["답"])
+        self.assertIsNotNone(say("태풍 예비특보 있어?"))
+        self.assertIsNone(say("지금 전력 예비율 얼마야?"))
 
     def test_cards_say_the_same_as_the_answers(self):
         g = cards.groceries(BASKET)
