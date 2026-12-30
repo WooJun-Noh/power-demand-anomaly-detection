@@ -18,7 +18,7 @@ import pandas as pd
 from part4_forecast import spots_sky, week_top
 
 from . import store
-from .ask import births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, sun
+from .ask import births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, rates, sun
 from .cards import FUELS
 from .sources.base import now_kst
 
@@ -248,6 +248,13 @@ def nation(d):
     return {"물가": lines({"소비자물가": "소비자물가", "생활물가": "생활물가"}, rise), "실업률": lines({"모두": "실업률", "청년": "청년 실업률"}), "월급": lines({"정규직": "정규직 월급", "비정규직": "비정규직 월급"}, figures.same_month)}
 
 
+def loans(d):
+    """주택담보대출과 정기예금, 기준금리가 달마다 어떻게 움직였는지(%). 정기예금(1년)은 2012년부터라 그 앞은 비운다."""
+    s = {n: rates.monthly(d, k) for n, k in (("주택담보대출", "주택담보대출"), ("정기예금(1년)", "정기예금"), ("기준금리", "기준금리"))}
+    months = sorted(set(s["주택담보대출"]) & set(s["기준금리"]))
+    return {"때": months, "값": [[n, [v.get(t) for t in months]] for n, v in s.items()]}
+
+
 def purse(names, d):
     """시군구마다 재정자립도(%), 예산에서 복지의 몫(%), 주민 한 사람의 예산(만 원). 구가 있는 시는 시의 값을 쓰고, 도시 이름 밑에는 시청의 값을 적는다.
     2026년 7월에 새로 생긴 인천의 구는 옛 구의 값이고, 제물포구는 옛 중구와 동구의 평균이다."""
@@ -311,7 +318,7 @@ def build(root, now):
     out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root)), "수요": safe("수요", lambda: grid(used(root), 10)), "가격": safe("가격", lambda: grid(store.load_smp(root)["SMP"], 1)),
            "예측": safe("예측", lambda: guess(root)), "기온": safe("기온", lambda: heat(root)), "출생": safe("출생", lambda: births(read("facts/births_long.json"), read(ask_births.AHEAD))),
            "환율": safe("환율", lambda: money(read("ask/open.json")["환율"])), "종목": safe("종목", lambda: big(read(facts.STOCKS))), "해": sunny(now.date()),
-           "회사": safe("회사", lambda: firms(read(company.SHEET), read(facts.STOCKS))), "통계": safe("통계", lambda: nation(read(figures.SHEET)["지표"])), "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
+           "회사": safe("회사", lambda: firms(read(company.SHEET), read(facts.STOCKS))), "통계": safe("통계", lambda: nation(read(figures.SHEET)["지표"])), "금리": safe("금리", lambda: loans(read(rates.SHEET))), "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}
     sheet = safe("땅", lambda: read("ask/facts.json"))
     got = sheet and safe("땅", lambda: ground(root, sheet))
     if not got:

@@ -7,7 +7,7 @@ const RAW = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-d
 const el = document.getElementById("stage"), $$ = s => el.querySelector(s);
 const cv = $$("canvas"), ctx = cv.getContext("2d"), plot = $$(".s-plot"), tip = $$(".tip"), play = $$(".s-play"), prev = $$(".s-prev"), next = $$(".s-next"), speed = $$(".s-speed"), bar = $$("input"), swap = $$(".s-swap");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const n0 = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const n0 = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(0(\.0+)?)$/, "$1");  // 「-0」은 0으로 적는다
 const pm = (v, d = 1) => `${v > 0 ? "+" : ""}${n0(v, d)}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => 1 - (1 - t) ** 3;
 const dayOf = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일(${"일월화수목금토"[new Date(d.slice(0, 10) + "T00:00Z").getUTCDay()]})`;
@@ -626,6 +626,19 @@ function won4() {
     rows: i => ({ head: `${month(p.달[i])} 말`, rows: C.map(([k, c]) => [`${n0(p[k][i], 1)}원`, unit(k), c]) }),
   });
 }
+/* 빌릴 때와 맡길 때의 금리, 그리고 둘이 따라 움직이는 기준금리 */
+function loans() {
+  const p = D.금리;
+  if (!p) return null;
+  const COLOR = ["#e2643a", "#14a88c", "#ffd23f"], n = p.때.length, month = t => `${t.slice(0, 4)}년 ${+t.slice(4)}월`, pct = v => v == null ? "–" : `${n0(v, 2)}%`, [home, , base] = p.값.map(r => r[1]), top = home.indexOf(Math.max(...home)), low = home.indexOf(Math.min(...home));
+  return trail({
+    n, lo: 0, hi: Math.ceil(Math.max(...home)), step: 2, axis: v => `${n0(v)}%`, ticks: p.때.map((t, i) => [i, t]).filter(([, t]) => +t.slice(0, 4) % 5 === 0 && t.endsWith("01")).map(([i, t]) => [i, `${t.slice(0, 4)}년`]),
+    lines: p.값.map(([name, v], i) => ({ n: name, c: COLOR[i], v })), title: "빌릴 때와 맡길 때의 금리",
+    say: () => `${month(p.때[n - 1])} 은행 주택담보대출 금리는 평균 ${pct(home[n - 1])}, 한국은행 기준금리는 ${pct(base[n - 1])}입니다. 주택담보대출은 ${month(p.때[top])}에 ${pct(home[top])}로 가장 높았고, ${month(p.때[low])}에 ${pct(home[low])}로 가장 낮았습니다.`,
+    legend: p.값.map(([name], i) => key(COLOR[i], name)).join(""), note: "대출과 예금은 은행이 그달에 새로 빌려주거나 받은 돈의 평균이고, 기준금리는 그달 마지막 날의 값입니다. 출처: 한국은행 경제통계시스템(ECOS)",
+    rows: i => ({ head: month(p.때[i]), rows: p.값.map(([name, v], j) => [pct(v[i]), name, COLOR[j]]) }),
+  });
+}
 /* 물가, 실업률, 월급의 긴 흐름. 값의 띄엄띄엄한 정도가 달라(물가와 실업률은 달마다, 월급은 한 해에 한 번) 저마다 눈금을 고른다 */
 function living(where) {
   const p = D.통계;
@@ -748,7 +761,7 @@ function stocks() {
 const SCENES = {
   "전기/사용량": demand, "전기/도매가격": smp, "전기/발전원": power, "전기/전기차": cars,
   "집값/매매": homes, "집값/전월세": rents, "집값/앞으로": ahead,
-  "경제/주가지수": stocks, "경제/회사 주가": firms, "경제/환율": won4, "경제/기름값": fuel, "경제/일과 물가": living,
+  "경제/주가지수": stocks, "경제/회사 주가": firms, "경제/환율": won4, "경제/금리": loans, "경제/기름값": fuel, "경제/일과 물가": living,
   "날씨/예보": weather, "날씨/지난 날씨": heat, "날씨/미세먼지": dust, "날씨/해 뜨는 때": sunup,
   "동네/인구": towns, "동네/출생": babies, "동네/가게와 일자리": shops, "동네/병원과 안전": clinics, "동네/예산": purse,
   "지금/붐비는 곳": seoul, "지금/차와 자전거": spare, "지금/공항": gates, "지금/도서관과 민원실": seats,

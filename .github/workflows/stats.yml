@@ -1,0 +1,84 @@
+# 한국은행(대출 · 예금 금리, 기준금리, 시장 금리)과 KOSIS 통계표(품목마다의 물가, 시군구마다의 출생아 수)를 작은 표로 줄여 data 브랜치 ask/rates.json · prices.json · births_town.json에 낸다(facts/stats.py, 질문 화면이 읽음).
+# 은행 금리는 달마다 하순에 지난달 것이, 물가는 달마다 초에 지난달 것이 나온다. 못 받은 표는 지난번 것이 그대로 남는다.
+
+name: stats
+
+on:
+  workflow_run:  # GitHub 예약은 자주 늦거나 빠져서, 12분마다 도는 collect가 끝날 때 아래 if의 시간대이고 그날 아직 안 했으면 시작한다
+    workflows: [collect]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      again: { type: boolean, default: false, description: "오늘 이미 받았어도 다시 받기(담는 모양을 바꿨을 때)" }
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-  # 12시~14시 59분 KST
+      github.event_name != 'workflow_run' || contains(github.event.workflow_run.created_at, 'T03:')
+      || contains(github.event.workflow_run.created_at, 'T04:') || contains(github.event.workflow_run.created_at, 'T05:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:  # GitHub 기계 가운데 일부는 두 서버에 닿지 않는다. 앞 차례가 오늘 다 했으면 뒤 차례는 금방 끝난다
+      fail-fast: false
+      max-parallel: 1
+      matrix: { try: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 오늘 이미 했는지 확인
+        id: go
+        env:
+          AGAIN: ${{ inputs.again }}
+        run: |
+          git fetch -q --depth 1 origin data
+          mkdir -p old
+          left=0
+          for f in rates prices births_town; do
+            git show FETCH_HEAD:ask/$f.json > old/$f.json 2>/dev/null || rm -f old/$f.json
+            if [ "$AGAIN" = true ] && [ -f old/$f.json ]; then sed -i 's/"본 날":"[^"]*"/"본 날":""/' old/$f.json; fi
+            grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old/$f.json 2>/dev/null || left=1
+          done
+          echo "left=$left" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.go.outputs.left == '1'
+        with: { python-version: "3.12" }
+
+      - if: steps.go.outputs.left == '1'
+        run: pip install -q pandas
+
+      - name: 받아서 줄이기
+        id: make
+        if: steps.go.outputs.left == '1'
+        env:
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+          KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
+          TRY: ${{ matrix.try }}
+        run: |
+          if python -m facts.stats --old old --out out; then exit 0; fi
+          if [ "$TRY" = 3 ]; then echo "::error::기계를 세 번 바꿔도 못 받은 표가 있음"; exit 1; fi
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('out/*.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../out/*.json ask/ && git add ask
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "stats: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

@@ -15,7 +15,7 @@ from .spare import FAIL, NEAR, Asked, fresh, lost_no, one_place
 
 DUST = r"초?미세\s*먼지(?:들)?|초미세|먼지|대기\s*(?:질|오염|상태)|공기\s*(?:질|상태)?|황사|마스크|환기|창문\s*(?:을|좀)?\s*(?:열|닫)\w*"
 NOW = r"지금|현재|방금|실시간|오늘|요즘\s*공기"
-AHEAD = r"내일|모레|글피|나흘\s*뒤|주말|이번\s*주|다음\s*주|일주일|며칠|예보|예상|앞으로|[월화수목금토일]요일"
+AHEAD = r"내일|모레|글피|나흘\s*뒤|주말|이번\s*주(?!\s*말)|다음\s*주(?!\s*말)|일주일|며칠|예보|예상|앞으로|[월화수목금토일]요일"
 ASK = r"어때|어떄|어떤가|어떠\w*|괜찮\w*|좋아(?!진|졌)|좋은가|좋니|나빠(?!진|졌)|나쁜가|나쁘(?:니|냐|나)|깨끗\w*|맑\w*|심해(?!진|졌|지)|심한가|심하니|써야|쓸까|해도|할까|될까|열어\w*|열까|닫아\w*|돼\w*|되나\w*|되는\w*"
 PAST = r"어제|그제|그저께|지난|저번|아까|작년|올해|재작년|이번\s*(?:달|봄|여름|가을|겨울)|\d+\s*년|\d+\s*월|(?:봄|여름|가을|겨울)(?:에|철)|계절|해마다|년마다|평균|예전|옛날|늘었|줄었|늘고|줄고|심한\s*(?:달|해|날)|며칠이|몇\s*일"
 WORST = r"(?:제일|가장|어디|어느|심한|나쁜|나쁨인|높은|좋은|깨끗한|맑은|낮은)"
@@ -187,11 +187,43 @@ def ours(files, days, places, today):
     return days, text, ["", "AI가 예측한 하루 평균 초미세먼지(㎍/㎥)"] + _table(["날", "곳", "예측", "범위", "「나쁨」일 가능성"], rows), [memo]
 
 
+def without(q, files, names, today, lost="지금 값"):
+    """에어코리아의 값을 받지 못했을 때. 「오늘 마스크 써야 돼?」를 우리 모델이 예측한 하루 평균으로 답한다."""
+    if re.search(r"지금|현재|실시간|방금", q) and lost != "예보":
+        return None
+    want = days(q, today)[0] if re.search(AHEAD, q) else [today]
+    clean = re.sub(rf"{DUST}|{AHEAD}|{OUT}|{LATER}|{SKY}", " ", q)
+    if names:
+        a = Asked(re.sub(PAIR, " ", clean), names)
+        if a.lost or not a.any and (re.search(NEAR, q) or unread(a.rest, rf"{TALK}|{ASK}|{NOW}|{WORST}")):
+            return None
+        places = zones(a.at[0][0] if a.at else "", a.side, SIDO.values(), names) if a.any else []
+        places = list(dict.fromkeys({"경기남부": "경기", "경기북부": "경기", "영서": "강원", "영동": "강원"}.get(k, k) for k in places))
+        small = bool(a.at)
+    else:
+        places, small = [k for k in dict.fromkeys(SIDO.values()) if re.search(rf"(?<![가-힣]){k}", clean)], False
+        if not places and re.search(r"[가-힣]+(?:구|시|군|동|읍|면)(?![가-힣])", clean):
+            return None
+    told, number, sheet, memo = ours(files, want, places, today)
+    if not told:
+        return None
+    v = [files.get(OURS)["날"][f"{x:%Y-%m-%d}"][k][0] for x in told for k in (places or files.get(OURS)["날"][f"{x:%Y-%m-%d}"])]
+    level = "「나쁨」" if max(v) >= 35.5 else "「좋음」" if max(v) < 15.5 else "「보통」"
+    if re.search(OUT, q):
+        level = f"{level}에 드는 값이라, " + ("에어코리아가 오래 하거나 무리한 바깥 활동을 줄이라고 권하는 단계입니다." if max(v) >= 35.5 else "에어코리아가 바깥 활동을 줄이라고 권하는 「나쁨」 단계까지는 가지 않을 것으로 봅니다.")
+    else:
+        level += "에 드는 값입니다."
+    front = f"미세먼지 {lost}{'을' if lost == '지금 값' else '를'} 받지 못해 AI의 예측으로 답합니다. " + (f"예측은 구나 시마다 하지 않아 {' · '.join(places)} 전체의 값입니다. " if small and places else "")
+    r = _ok(f"{front}{number} {level}", f"{' · '.join(places) or '전국'}의 초미세먼지 예측", OURS_CREDIT, sheet[2:], [], LIVE_ASKS)
+    r["메모"] += memo
+    return r
+
+
 def ahead(q, a, d, names, now, front, files=None):
     """날마다의 예보."""
     have = d.get("예보") or {}
     if not have:
-        return _no("미세먼지 예보를 받지 못했습니다. 지금 값은 「지금 인천 미세먼지 어때?」처럼 물어보시면 답할 수 있습니다.")
+        return without(q, files, names, now.date(), "예보") or _no("미세먼지 예보를 받지 못했습니다. 지금 값은 「지금 인천 미세먼지 어때?」처럼 물어보시면 답할 수 있습니다.")
     today = now.date()
     want, far = days(q, today)
     got = [x for x in want if f"{x:%Y-%m-%d}" in have]
@@ -274,7 +306,7 @@ def merged(a, q, names):
     return ""
 
 
-def area(a, rows):
+def area(a, rows, what="지금 값을 보내는 측정소가"):
     """질문이 말한 곳의 측정소. (줄, 부를 이름, 앞에 붙일 말). 없으면 줄이 비어 있다."""
     if not a.any:
         return main_kind(rows), "전국", ""
@@ -291,11 +323,11 @@ def area(a, rows):
         city = [r for r in rows if r[0] == a.at[0][0]]
         if city:
             near = a.full(a.at[0][0])
-            return main_kind(city), near, f"{where}에는 지금 값을 보내는 측정소가 없어 {near} 값으로 답합니다. "
+            return main_kind(city), near, f"{where}에는 {what} 없어 {near} 값으로 답합니다. "
     if not v and a.at:
         z = a.at[0][0][:2]
         side = [r for r in rows if r[0][:2] == z]
-        return main_kind(side), SIDO[z], f"{where}에는 지금 값을 보내는 측정소가 없어 {SIDO[z]} 전체로 답합니다. "
+        return main_kind(side), SIDO[z], f"{where}에는 {what} 없어 {SIDO[z]} 전체로 답합니다. "
     return main_kind(v), where, ""
 
 
@@ -389,7 +421,7 @@ def reply(q, files, now):
     names = files.get("ev/places.json")
     d, t = fresh(files, "air.json", now)
     if not d or not names:
-        return _no(FAIL) if how == "때" else None
+        return without(q, files, names, now.date()) or _no(FAIL) if how == "때" else None
     clean = re.sub(rf"{DUST}|{AHEAD}|{OUT}|{LATER}|{SKY}", " ", q)
     parts = []
     for p in re.split(PAIR, clean):

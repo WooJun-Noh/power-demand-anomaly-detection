@@ -12,7 +12,7 @@ from . import sky, spots, words
 
 CLOCK, MORNING = [f"{h}시" for h in range(0, 24, 3)], "아침"
 # 며칠 뒤(하루 뒤부터)마다, 지난 예보로 시험했을 때 열에 아홉이 들어온 폭(°C). part4_forecast/day_temps_score.csv의 「폭」
-MISS = {MORNING: [2.3, 2.4, 2.6, 2.8, 3.0, 3.4, 3.7], "시각": [2.4, 2.6, 2.8, 3.1, 3.5, 4.0, 4.3]}
+MISS = {MORNING: [2.3, 2.4, 2.6, 2.8, 3.0, 3.4, 3.7], "시각": [2.5, 2.6, 2.8, 3.1, 3.5, 4.0, 4.3]}
 LATE = 1.5  # 하루 최저가 아침 최저보다 이만큼(°C) 넘게 낮으면 밤에 나온다고 밝힌다
 
 GO, BACK = r"(?:출근|등교|등굣|출근길|아침\s*운동)", r"(?:퇴근|하교|하굣)"
@@ -155,12 +155,17 @@ def reply(q, data, today):
         text += sure("시각") if said else ""
     else:
         hs = AT[part] if part else (h,)
-        name = {"출근": "출근 시간 ", "퇴근": "퇴근 시간 ", "점심": "점심시간 "}.get(part, f"{part} " if part else "")
+        name = {"출근": "등교 시간 " if re.search("등[교굣]", q) else "출근 시간 ", "퇴근": "하교 시간 " if re.search("하[교굣]", q) else "퇴근 시간 ", "점심": "점심시간 "}.get(part, f"{part} " if part else "")
         if part:
             text = f"{when} {place} {name}기온은 " + ", ".join(f"{x}시 {at(by, now, x):.1f}°C" for x in hs) + "쯤으로 예상합니다." + than(f"{hs[0]}시", f"{hs[0]}시")
         else:
             text = f"{when} {h}시 {place} 기온은 {at(by, now, h):.1f}°C쯤으로 예상합니다. 이날 최저기온은 {r['최저']:.1f}°C, 최고기온은 {r['최고']:.1f}°C쯤입니다."
         text += sure("시각") if said else ""
+    if "영하" in q and not which:
+        low = min(r[MORNING], r["9시"]) if part == "아침" else min(float(r["21시"]), float(n["0시"]), float(n[MORNING])) if part == "밤" else min(at(by, now, x) for x in hs)
+        then = {"출근": "등교 시간" if re.search("등[교굣]", q) else "출근 시간", "퇴근": "하교 시간" if re.search("하[교굣]", q) else "퇴근 시간", "점심": "점심시간"}.get(part, part or f"{h}시")
+        who = place if said else "전국 평균"
+        text = f"{when} {then}에 {who}{'은' if (ord(who[-1]) - 0xAC00) % 28 else '는'} " + ("영하일 것으로 예상합니다. " if low <= -.5 else "영하로 내려가지 않을 것으로 예상합니다. " if low >= .5 else "0°C 안팎이라 영하일 수도 있습니다. ") + text.removeprefix(f"{when} ")
     if "날씨" in q and part != "밤" and not which:
         slot = {"새벽": "새벽", "출근": "오전", "아침": "오전", "오전": "오전", "점심": "오후", "오후": "오후", "저녁": "밤", "퇴근": "밤"}[part] if part else sky.PARTS[h // 6]
         text += f" 비나 눈이 올 확률은 {sky.odds(r[slot])}입니다." if said else f" 비나 눈이 올 확률은 전국 평균 {sky.odds(r[slot])}입니다."
@@ -168,5 +173,5 @@ def reply(q, data, today):
     after = now + pd.Timedelta(days=1)
     ys = [float(r[k]) for k in CLOCK] + ([float(by.at[after, "0시"])] if after in by.index else [])
     chart = {"꼴": "선", "제목": f"{place} {day.month}월 {day.day}일 기온 예상", "단위": "°C", "x": [f"{3 * i}시" for i in range(len(ys))], "값": [{"이름": "예상", "점선": True, "y": [round(v, 1) for v in ys]}]}
-    front = "오늘 잰 기온은 내일 들어와 예상한 값으로 답합니다. " if day == today and re.search(r"[웠었였했]", q) else ""
+    front = "오늘 잰 기온은 내일 들어와 예상한 값으로 답합니다. " if day == today and (part in ("새벽", "출근", "아침", "오전") or re.search(r"[웠었였했졌왔갔됐]", q)) else ""
     return _ok(front + text, f"{part or (f'{h}시' if hour else '가장 추운 때')} 기온 예상 {when}", ["내일 비 와?", "내일 저녁 부산 몇 도야?"], 그래프=[chart], **more)
