@@ -19,7 +19,7 @@
   select, main input { width: 100%; min-height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 12px; }
   input[type=file] { padding: 8px; font-size: var(--note); }
   input[type=file]::file-selector-button { font: inherit; color: inherit; background: var(--soft); border: 0; border-radius: 4px; padding: 5px 12px; margin-right: 10px; }
-  main button { font-weight: 600; border-radius: 6px; padding: 9px 20px; min-height: 48px; border: 1.5px solid var(--ink); background: var(--ink); color: var(--bg); }
+  main button:where(:not(.cols)) { font-weight: 600; border-radius: 6px; padding: 9px 20px; min-height: 48px; border: 1.5px solid var(--ink); background: var(--ink); color: var(--bg); }
   button.ghost { background: transparent; color: var(--ink); }
   button:disabled { opacity: .5; cursor: default; }
   .how { margin-top: 6px; }
@@ -332,15 +332,15 @@ const dayHour = (t) => t ? `${+t.slice(8, 10)}일(${wd(t.slice(0, 10))}) ${parse
 
 function render(r) {
   $("result").hidden = false;
-  $("period").textContent = `${r.name} · ${r.start} ~ ${r.end} · ${num(r.n)}시간${r.per_hour > 1 ? ` · ${60 / r.per_hour}분 값을 한 시간씩 더함` : ""} · 방법 ${r.method}` +
-    (r.method === "W" ? " · 아래 표의 값, 기준선, 차이는 그 주 평균에 대한 비율이고, 그래프는 사용량 그대로입니다" : "");
+  $("period").textContent = `${r.name}, ${r.start} ~ ${r.end}, ${num(r.n)}시간${r.per_hour > 1 ? `(${60 / r.per_hour}분 값을 한 시간씩 더함)` : ""}, 방법 ${r.method}` +
+    (r.method === "W" ? ". 아래 표의 값, 기준선, 차이는 그 주 평균에 대한 비율이고, 그래프는 사용량 그대로입니다." : "");
   const c = r.counts;
   $("cards").innerHTML = [
     ["이상", c["이상"], `${r.nseg["이상"]}구간`],
     ["공휴일(정상)", c["공휴일(정상)"], `${r.nseg["공휴일(정상)"]}구간`],
     ["판정 불가", c["판정 불가"], "값이 없거나 비교할 자료가 모자람"],
     ["정상", c["정상"], ""],
-  ].map(([k, n, s]) => `<div class="card"><div class="n">${num(n)}<span class="k"> 시간</span></div><div class="k">${k}${s ? " · " + s : ""}</div></div>`).join("");
+  ].map(([k, n, s]) => `<div class="card"><div class="n">${num(n)}<span class="k"> 시간</span></div><div class="k">${k}${s ? ", " + s : ""}</div></div>`).join("");
   $("limit").textContent = r.limit;
   drawChart(r);
 
@@ -371,7 +371,7 @@ function renderBill(rows) {
   const src = top && rows.find((b) => b["월"] === top[0]);
   const own = rows.length > 1 && rows.every((b) => b["정한 달"] === b["월"]);
   $("bill-sum").textContent = own ? "달마다 그달의 최대가 그대로 요금적용전력 후보가 됐습니다." : top && src
-    ? `${rows.length}개월 중 ${top[1]}개월은 ${top[0]}의 최대(${num(src["요금 대상 최대"])} · ${src["그 시각"]})가 요금적용전력 후보가 됐습니다.`
+    ? `${rows.length}개월 중 ${top[1]}개월은 ${top[0]}의 최대(${num(src["요금 대상 최대"])}, ${src["그 시각"]})가 요금적용전력 후보가 됐습니다.`
     : "요금을 정하는 시간의 자료가 없어 후보를 구하지 못했습니다.";
   const v = (x) => (x === null || x === undefined ? "—" : num(x));
   $("peak-bill").innerHTML = `<thead><tr><th>월</th><th class="num opt">요금 대상 최대</th><th class="opt">그 시각</th><th class="num${has("기본요금(원)") ? " opt" : ""}">요금적용전력 후보</th><th>정한 달</th><th class="num opt">직전 12개월 중 값 있는 달</th>` +
@@ -383,7 +383,7 @@ function renderBill(rows) {
 function renderPeak(r) {
   $("peak").hidden = false;
   const se = r.peak_season;
-  const card = (k, v) => v ? `<div class="card"><div class="n">${num(v["최대"])}</div><div class="k">${k} · ${esc(v["시각"])}</div></div>` : "";  // 자료에 없는 철은 뺀다
+  const card = (k, v) => v ? `<div class="card"><div class="n">${num(v["최대"])}</div><div class="k">${k}, ${esc(v["시각"])}</div></div>` : "";  // 자료에 없는 철은 뺀다
   $("peak-cards").innerHTML = card("기간 전체 최대", se["전체"]) + card("하계(7~9월) 최대", se["하계(7~9월)"]) + card("동계(12~2월) 최대", se["동계(12~2월)"]);
   $("peak-month").innerHTML = `<thead><tr><th>월</th><th class="num">최대</th><th>가장 많이 쓴 때</th><th class="num opt">평균</th><th class="num opt">부하율(평균/최대)</th></tr></thead><tbody>` +
     r.peak_month.map((m) => `<tr><td>${esc(m["월"])}</td><td class="num">${num(m["최대"])}</td><td>${esc(dayHour(m["최대 시각"]))}</td><td class="num opt">${num(m["평균"])}</td><td class="num opt">${Number(m["부하율"]).toFixed(3)}</td></tr>`).join("") + `</tbody>`;
@@ -394,7 +394,7 @@ function renderPeak(r) {
     sh.map((s) => `<tr><td>최대의 ${s["상한(요금 대상 최대의 %)"]}%</td><td class="num opt">${num(s["상한값"])}</td><td class="num">${num(s["넘친 시간"])}시간</td><td class="num opt">${num(s["넘친 날"])}</td><td class="num opt">${num(s["넘친 양(값×시간)"])}</td><td class="num opt">${(s["전체 사용량 중 몫"] * 100).toFixed(2)}%</td>` +
       `<td class="num opt">${num(s["요금적용전력 합(전)"])} → ${num(s["요금적용전력 합(후)"])}</td><td class="num${won ? " opt" : ""}">${num(s["줄어든 합(값×달)"])}</td>` + (won ? `<td class="num">${num(s["기본요금 절감(원)"])}</td>` : "") + `</tr>`).join("") + `</tbody>`;
   $("peak-hours").textContent = `사용량이 가장 많았던 상위 1%(${r.peak_n}시간)가 몰린 시각: ` +
-    r.peak_hours.map(([h, c]) => `${h}시 ${c}시간`).join(" · ");
+    r.peak_hours.map(([h, c]) => `${h}시 ${c}시간`).join(", ");
   $("peak-note").textContent = r.peak_note;
   renderBill(r.peak_bill);
 }
@@ -472,7 +472,7 @@ $("run").addEventListener("click", async () => {
 });
 $("sample").addEventListener("click", () => {
   $("country").value = "KR";
-  analyze(new TextEncoder().encode(sampleCsv()), "가상 데이터(9주 · 지어낸 값)");
+  analyze(new TextEncoder().encode(sampleCsv()), "가상 데이터(9주, 지어낸 값)");
 });
 $("dl-seg").addEventListener("click", () => last && download(`구간별_${last.method}.csv`, last.segs_csv));
 $("dl-hour").addEventListener("click", () => last && download(`시간별_${last.method}.csv`, last.hours_csv));
