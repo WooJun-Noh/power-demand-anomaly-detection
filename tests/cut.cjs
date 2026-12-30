@@ -47,7 +47,7 @@ const cuts = () => {
 module.exports = { cuts };
 if (require.main === module) (async () => {
   const { chromium } = require("playwright"), fs = require("fs");
-  const [base = "https://woojun-noh.github.io/power-demand-anomaly-detection/", out] = process.argv.slice(2);
+  const [base = "https://siriusnaut.com/", out] = process.argv.slice(2);
   if (out) fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch(), LONG = "경남 창원시 마산합포구", kept = new Map(), found = new Map();
   // [폭, 높이, 화면 배율, 글자 배수, 동네]. 1536과 1280은 1920짜리 Windows 화면의 배율 125%와 150%

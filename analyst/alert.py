@@ -62,7 +62,7 @@ def sync(problems, repo, owner, gh=gh):
     new = [t for t in problems if t not in opened]
     if new:
         gh("label", "create", LABEL, "-R", repo, "--force", "--color", "D93F0B")
-    page = f"https://{owner.lower()}.github.io/{repo.split('/')[1]}/site/dashboard.html"
+    page = "https://siriusnaut.com/site/dashboard.html"
     for title in new:
         body = f"{problems[title]}\n\n[대시보드]({page}) · 나아지면 이 이슈는 저절로 닫힙니다."
         gh("issue", "create", "-R", repo, "--title", title, "--body", body, "--label", LABEL, "--assignee", owner)
