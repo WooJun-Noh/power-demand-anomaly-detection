@@ -513,7 +513,8 @@ def emergency(q, town, sheet, opened):
     where = asked(town, q)
     if where is None:
         return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ER_ASKS}
-    ranked = re.search(r"먼|멀|어려운|어렵|부족|없는|취약|이동|거리|얼마나\s*걸", q)
+    near = re.search(r"가까운\s*(?:동네|동|마을|지역|아파트)(?=[은는이가\s?.!]|$)", q)
+    ranked = near or re.search(r"먼|멀|어려운|어렵|부족|없는|취약|이동|거리|얼마나\s*걸", q)
     few = re.search(r"(많은|많이\s*있는|적은)\s*(시군구|도시|시|구|군|곳|지역|동네|데)|(없는)\s*(시군구|도시|시|구|군)(?!\S*[동읍면])", q)
     if not where and not ranked and not few:
         return _no("어느 동네의 응급실인지 알 수 없습니다. 시나 구, 동 이름을 넣어 물어보세요. 급할 때는 119에 전화하시면 갈 수 있는 응급실을 알려 줍니다.") | {"예시": ER_ASKS}
@@ -527,6 +528,8 @@ def emergency(q, town, sheet, opened):
         return out(text + f"사람이 많은 곳일수록 많게 나오는 수입니다. {day.year}년 {day.month}월 {day.day}일에 응급의료기관으로 올라 있는 곳만 셌습니다.", f"{', '.join(w for w, _ in many)}의 응급실 수", "국립중앙의료원 전국 응급의료기관 정보", _table(["곳", "응급실"], [(w, f"{n}곳") for w, n in many]), [], ER_ASKS[:1])
     if few and level in ("나라", "시도"):
         return most_rooms(main, name, set(keys(town)[sorted(rs)]), few[1] in ("적은", None), few[2] or few[4], e["날"])
+    if near and len(where) > 1:  # 「강남구랑 송파구 응급실 가까운 동네」
+        name, rs = ", ".join(w[0] for w in where), frozenset().union(*(w[2] for w in where))
     d = nearest(town, rs, c["곳"], main)
     if d.empty:
         return _no("그 동네의 위치를 찾지 못했습니다. 구 이름으로 물어보세요.") | {"예시": ER_ASKS}
@@ -562,6 +565,14 @@ def emergency(q, town, sheet, opened):
     skip = len(v) and len(v) < len(d)
     v = v if len(v) else d
     label = lambda r: f"{show(r['시도'] + ' ' + (r['시군구'] or '세종시')) if level == '나라' else r['시군구']} {r['동']}".strip()  # noqa: E731
+    if near:
+        v = v[v["인구"] > 0].sort_values("거리")
+        close = v[v["거리"] <= 1]
+        far = lambda k: f"{k:.1f}km" if k >= .1 else "100m 안"  # noqa: E731
+        text = (f"{name}에서 응급실이 가장 가까운 동네는 {label(v.iloc[0])}입니다. {v.iloc[0]['병원']}까지 곧은 거리로 {far(v.iloc[0]['거리'])}입니다. "
+                + (f"그다음은 {', '.join(f'{label(r)}({far(r.거리)})' for _, r in v.iloc[1:4].iterrows())}입니다. " if len(v) > 1 else "")
+                + (f"응급실이 1km 안에 있는 동네는 {len(close):,}곳입니다. " if len(close) > 1 else ""))
+        return out(text + how + note, f"{name}에서 응급실이 가까운 동네", credit, _table(["동네", "가장 가까운 응급실", "거리", "주민"], [(label(r), r["병원"], far(r["거리"]), f"{int(r['인구']):,}명") for _, r in v.head(30).iterrows()]), [], ER_ASKS)
     away = v[v["거리"] >= FAR]
     first = v.iloc[0]
     text = (f"{name}에서 {'섬으로 된 군을 빼면 ' if skip else ''}응급실이 가장 먼 동네는 {label(first)}입니다. 가장 가까운 {first['병원']}까지 곧은 거리로 {first['거리']:.1f}km입니다. "
@@ -842,6 +853,12 @@ def won(q, sheet, market, today, fresh=None):
     v = s[s.index.year == y] if y else s
     if fresh and re.search(r"내일|내년|앞으로|전망|예측|[을를]까|오르겠|내리겠", q):
         return _no("앞으로의 환율은 답하지 못합니다. 지금까지 어떻게 변했는지는 답할 수 있습니다.") | {"예시": ["오늘 환율 얼마야?", f"{today.year}년 환율은 어땠어?"]}
+    if m and fresh and y is None and re.search(r"지금|오늘|현재|요즘|요새", q) and not re.search(r"적|언제|내일|[을를]까", q):  # 「요즘 환율 1500원 넘었어?」는 지금 넘어 있는지를 물은 것이다
+        n, low = float(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어", m[2]))
+        a = won_now(q, fresh["날"], s, coin, unit, today)
+        x = [v[coin] for _, v in sorted(fresh["날"].items()) if coin in v][-1]
+        hit = x < n if low else x > n
+        return a | {"답": f"{'네' if hit else '아니요'}, 지금은 {n:,.0f}원{'보다 낮습니다' if x < n else '을 넘습니다' if x > n else '과 같습니다'}. {a['답']}"}
     if m and len(v) and not re.search(r"내일|앞으로|넘을|[을를]까|전망|예측", q):  # 「환율 1500원 넘은 적 있어?」
         n, low = int(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어", m[2]))
         hit, top = v[v < n] if low else v[v > n], v.idxmin() if low else v.idxmax()

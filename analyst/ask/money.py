@@ -1165,7 +1165,7 @@ def _all(r, lease=False, priced=False):
                 [_line("집값 흐름(마지막 달 = 100)", "", {r["지역"]: r["지수"]}), _bar("구별 1년 변화", "%", [(g["구"], g["1년(%)"]) for g in gs])], "집")
 
 
-LEVEL = r"(\d[\d,]*)\s*(만|천)?\s*(?:포인트|선|대)?(?:을|를|은|이|까지|보다|에|으로|로)?\s*(넘|돌파|찍|도달|위|이상|아래|밑|이하|깨|무너|떨어)"
+LEVEL = r"(\d[\d,]*)\s*(만|천)?\s*(?:포인트|선|대)?(?:을|를|은|이|까지|보다|에|으로|로)?\s*(?:(?:언제|처음(?:으로)?|맨\s*처음)\s*)*(넘|돌파|찍|도달|위|이상|아래|밑|이하|깨|무너|떨어)"
 
 
 def crossed(name, x, q):
@@ -1188,7 +1188,7 @@ def crossed(name, x, q):
         text = f"{un} {what} 적이 있습니다. {end} "
         ks = list(s)
         hit = next((b for a, b in zip(ks, ks[1:]) if over(s[b]) and not over(s[a])), None)
-        if hit and "언제" in q:
+        if hit and re.search(r"언제|처음|며칠", q):
             text = f"{un} {n:,}{' 아래로 처음 내려간' if low else '을 처음 넘은'} 때는 달마다 마지막 날의 종가로 보면 {ym(hit)}({s[hit]:,.2f})입니다. {end} "
         elif hit:
             text += f"달마다 마지막 날의 종가로 보면 {ym(hit)}({s[hit]:,.2f})에 처음 {'그 아래로 내려갔' if low else '넘었'}습니다. "
@@ -1249,7 +1249,7 @@ def stock(q, m, today=None):
     from .left import THEN, lead, money_left
     a = _stock(q, m, today)
     left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])
-            and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
+            and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"처음|\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
             and not (a["됨"] and w in ("올해", "금년") and re.search(r"^코스[피닥][이가] 올해", a["답"]))
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"그[해달] 마지막 날", a["답"]))

@@ -78,11 +78,11 @@ def shops(s, town, p, kind):
     return sorted(out, key=lambda x: (x[0], x[1]))
 
 
-HIGHWAY = re.compile(r"\((?!주\)|유\)|합\))[가-힣]+\)\s*주유소|방향\)")
+HIGHWAY = re.compile(r"\((?!주\)|유\)|합\))[가-힣]+\)\s*주유소|방향\)|방향$|만남의광장")
 
 
 def on_highway(name, address):
-    """고속도로를 달리는 사람만 들를 수 있는 주유소인지. 주소에 안 적힌 곳도 있어, 「이천(하남)주유소」처럼 가는 쪽을 적은 이름으로도 가린다."""
+    """고속도로를 달리는 사람만 들를 수 있는 주유소인지. 주소에 안 적힌 곳도 있어, 「이천(하남)주유소」처럼 가는 쪽을 적은 이름으로도 가린다. 서울 원지동의 만남의광장은 경부고속도로 부산 쪽 휴게소인데 주소에는 시내 길 이름만 있다."""
     return "고속도로" in (address or "") or bool(HIGHWAY.search(name))
 
 

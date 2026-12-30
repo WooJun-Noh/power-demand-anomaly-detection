@@ -1591,6 +1591,48 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("남은 시간에도 이보다 덜 쓰지 않을 것으로", narrator.rest_of_day("오늘 전기 언제 제일 적게 써?", sections))
         self.assertEqual(narrator.rest_of_day("오늘 전기 가장 많이 쓴 시간은?", sections), "")
 
+    def test_said_in_other_words(self):
+        """12/30 10시 회차에서 새로 물은 말. 거절하거나 다른 것을 답하던 것들."""
+        from analyst.ask import aside, words
+        for q, want in (("새벽 3시에 전기 쓰는 양 얼마나 돼", "새벽 3시에 전기 얼마나 써"), ("전세 2억 밑으로 구할 수 있는 동네", "전세 2억 아래로 구할 수 있는 동네"),
+                        ("우리 동네 부산 연제구 아파트 요새 얼마씩 해?", "부산 연제구 아파트 요새 얼마 해?"), ("우리 동네 인구 몇 명이야", "우리 동네 인구 몇 명이야"),
+                        ("태양광은 겨울에 얼마나 줄어", "태양광 겨울이랑 여름 비교"), ("태양광 작년 겨울에 줄었어?", "태양광 작년 겨울에 줄었어?"),
+                        ("올겨울 최대전력 신기록 났어?", "올겨울 최대전력 기록 깼어?"), ("고령화 제일 심한 시군구", "60세 이상 비율이 가장 높은 시군구"),
+                        ("인구 만 명도 안 되는 군 있어?", "인구 1만 명도 안 되는 군 있어?"), ("부평구에 사람 몇만 명 살아", "부평구에 사람 몇만 명 살아"), ("인구 5만 명 넘는 시", "인구 5만 명 넘는 시")):
+            self.assertEqual(words.typo(q), want)
+        got = []
+        aside.clothes("내일 출근할 때 장갑 껴야 할 정도로 추워?", date(2026, 12, 30), lambda q: got.append(q) or {"됨": True, "답": "", "알림": ""})
+        self.assertEqual(got, ["내일 출근할 때 추워?"])
+
+    def test_was_the_record_broken(self):
+        """「올겨울 최대전력 신기록 났어?」. 그 기간의 최고만 말하고 기록을 넘었는지는 말하지 않던 것."""
+        from types import SimpleNamespace
+        from analyst.ask import ever
+        x = pd.Series(60000.0, pd.date_range("2024-01-01", "2026-12-30 09:00", freq="h"))
+        x["2024-08-20 16:00"], x["2025-01-09 10:00"], x["2026-12-28 09:00"] = 97000, 90000, 87000
+        data = SimpleNamespace(demand=x, smp=pd.DataFrame({"SMP": x * 0 + 100}))
+        ask = lambda q: ever.broke(q, data, date(2026, 12, 30))  # noqa: E731
+        got = ask("올겨울 최대전력 기록 깼어?")["답"]
+        self.assertTrue(got.startswith("아니요"), got)
+        self.assertIn("겨울끼리만 보아도 2025-01-09 10시(90,000MW)가 더 많았습니다", got)
+        x["2026-12-28 09:00"] = 98000
+        self.assertIn("그 앞의 가장 높은 때였던 2024-08-20 16시(97,000MW)보다 1,000MW 많습니다", ask("이번 달 전기 기록 깼어?")["답"])
+        for q in ("역대 최대수요 기록 언제 깼어?", "이번 겨울 최대수요 기록 깰까?", "올여름 최고기온 기록 깼어?"):
+            self.assertIsNone(ask(q))
+
+    def test_first_time_over_a_level(self):
+        """「코스피 3000 언제 처음 넘었어」에 한 달 사이의 변화를 답하던 것."""
+        from analyst.ask import money
+        for q in ("코스피 3000 언제 처음 넘었어", "코스피 3000 처음 넘은 날", "코스피 3000을 언제 넘었어"):
+            m = re.search(money.LEVEL, q)
+            self.assertEqual((m[1], m[3]), ("3000", "넘"))
+
+    def test_service_area_without_its_road(self):
+        from analyst.ask import oil
+        self.assertTrue(oil.on_highway("㈜에이치앤디이 만남의광장주유소", "양재대로12길 73-71"))
+        self.assertTrue(oil.on_highway("정읍주유소 천안방향", "북면 하북1길 227-23"))
+        self.assertFalse(oil.on_highway("만남의주유소", "가산면 경북대로 1883"))
+
 
 if __name__ == "__main__":
     unittest.main()

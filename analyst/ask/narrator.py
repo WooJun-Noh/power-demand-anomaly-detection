@@ -378,6 +378,8 @@ def template(question, sections):
             return f | {"적은 때를 물음": True}
         return f
     s = rest_of_day(question, sections) or " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
+    if (part := re.search(r" [가-힣\s]+\([\d~시, ]+\)만 본 값입니다\.", s)) and s.count(part[0]) > 1:  # 두 분석이 같은 말을 붙였으면 맨 뒤에 한 번만
+        s = s.replace(part[0], "", s.count(part[0]) - 1)
     kinds = {st["종류"] for st, _, _ in sections}
     if "내일" in question and "예측" in kinds and "며칠예측" not in kinds:
         s += " 내일 예측은 자정이 지나 오늘 자료가 다 모이면 나옵니다."
