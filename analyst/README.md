@@ -77,7 +77,7 @@ python -m analyst.check_report 수요.csv     # 어제 판정과 1년 전체 판
 
 ## 3단계 — 대시보드
 
-주소: https://woojun-noh.github.io/power-demand-anomaly-detection/site/dashboard.html
+주소: https://siriusnaut.com/site/dashboard.html
 
 - 수집 실행마다 `python -m analyst.dashboard`가 `data` 브랜치 `dashboard/summary.json`(최근 30일 시간별 수요 · 기준선 · z · 분류, 날마다 요약, 구간, 보고서 목록)을 새로 냅니다.
 - `site/dashboard.html`은 그 파일만 raw.githubusercontent.com에서 읽어 그립니다. main에는 자료 커밋이 들어가지 않습니다.
