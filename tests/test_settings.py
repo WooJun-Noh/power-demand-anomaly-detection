@@ -37,6 +37,15 @@ class Settings(unittest.TestCase):
         for key in re.findall(r'data-pick="(\w+)"', page):
             self.assertIn(f"{key}:", base)
 
+    def test_only_save_keeps(self):
+        """고르는 동안은 입어 보기만 하고, 「저장」을 눌러야 저장한다. 「뒤로」는 저장하지 않는다(우준 12/30)"""
+        page, code = ((ROOT / "site" / n).read_text(encoding="utf-8") for n in ("settings.html", "settings.js"))
+        self.assertRegex(page, r'id="back"[^>]*>.*뒤로</button>')
+        self.assertRegex(page, r'id="save"[^>]*>저장</button>')
+        self.assertLess(code.index("Prefs.draft()"), code.index("Prefs.set("))
+        self.assertEqual(code.count("Prefs.save()"), 1)
+        self.assertNotIn("localStorage", code)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -150,7 +150,7 @@ const CITY = { 서울: "서울 중구", 인천: "인천 미추홀구", 대전: "
 const NEARBY = ["인천 부평구", "경기 수원시 영통구", "경기 고양시 일산동구", "경기 남양주시", "경기 용인시 처인구", "경기 파주시", "경기 김포시"];
 const FULL = [158, 0, 830, 1350], NEAR = [312, 82, 338, 356], NEAR_TALL = [306, -10, 350, 569.3];  // 보는 자리(왼쪽, 위, 너비, 높이)
 const PACE = [5, 3, 1.5];  // 한 장면을 보이는 초: 느리게 · 보통 · 빠르게
-let picked = null, playing = 0, pace = PACE[Prefs.get("pace")] ? Prefs.get("pace") : 1;
+let picked = null, playing = 0, pace = 1;
 const stop = () => { clearInterval(playing); playing = 0; };
 const ranked = v => v.map((z, i) => [z, i]).filter(z => z[0] != null).sort((a, b) => b[0] - a[0]);
 function cuts(m) {
@@ -162,6 +162,7 @@ function cuts(m) {
 const PLAY = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1l12 7-12 7z" fill="currentColor"/></svg>', STOP = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1h4v14H1zM9 1h4v14H9z" fill="currentColor"/></svg>';
 function mapView(el, m, color, g) {
   stop();
+  pace = PACE[Prefs.get("pace")] ? Prefs.get("pace") : 1;
   const home = Prefs.home, mine = home ? g.시군구.indexOf(home.name) : -1;  // 설정한 동네. 수도권이면 수도권부터 보인다
   if (picked == null && mine >= 0) picked = mine;
   let at = m.at ?? m.f.length - 1, near = !!m.zoom || !m.sky && mine >= 0 && ["서울", "인천", "경기"].includes(home.side), low = false, box = near ? NEAR : FULL;
@@ -262,10 +263,11 @@ function mapView(el, m, color, g) {
 
 /* ── 막대. r: [[이름, 값, 견줄 값, 값 대신 적을 글]], full: 끝이 정해진 값이면 그 끝(없으면 가장 큰 값이 끝까지 찬다) ── */
 function barView(el, m) {
-  const v = m.r.flatMap(r => [r[1], r[2] ?? 0]), lo = Math.min(0, ...v), hi = Math.max(0, m.full || 0, ...v), neg = lo < 0, s = (hi - lo || 1) * (neg ? 1.36 : innerWidth < 360 ? 1.6 : wide.matches ? 1.2 : 1.44), z = neg ? -lo / s : 0;
+  const v = m.r.flatMap(r => [r[1], r[2] ?? 0]), lo = Math.min(0, ...v), hi = Math.max(0, m.full || 0, ...v), s = hi - lo || 1, z = -lo / s, text = r => r[3] && !m.sign ? r[3] : say(r[1], m), room = Math.max(...m.r.map(r => wideOf(text(r)))) / 12.5 + 1;
+  const at = f => `calc((100% - ${room.toFixed(1)}rem) * ${+f.toFixed(4)})`, soft = n => n.replace(/(?<=[가-힣]{2})(도서관|문화센터|솔루션|로직스|타워)/g, "\u200b$1");  // 긴 이름이 꺾여야 하면 뜻이 나뉘는 데서
   const row = ([n, a, c, note]) => {
     const past = c != null && c >= a && (c - a) / s < .16;  // 견줄 줄이 값의 글과 겹치면 글을 그 뒤로 민다
-    return `<div${Prefs.home && n === Prefs.home.side ? ' class="me"' : ""}><span>${esc(n)}${note && m.sign ? `<small>${esc(note)}</small>` : ""}</span><i class="${a < 0 ? "neg" : ""}" style="--x:${(a < 0 ? z + a / s : z) * 100}%;--w:${Math.max(.3, Math.abs(a) / s * 100)}%;${c != null ? `--m:${(z + c / s) * 100}%;` : ""}">${c != null ? "<u></u>" : ""}<b${past ? ` style="left:calc(${(z + c / s) * 100}% + 10px)"` : ""}>${note && !m.sign ? esc(note) : say(a, m)}</b></i></div>`;
+    return `<div${Prefs.home && n === Prefs.home.side ? ' class="me"' : ""}><span>${esc(soft(n))}${note && m.sign ? `<small>${esc(note)}</small>` : ""}</span><i class="${a < 0 ? "neg" : ""}" style="--x:${at(a < 0 ? z + a / s : z)};--w:${at(Math.max(.004, Math.abs(a) / s))};${c != null ? `--m:${at(z + c / s)};` : ""}">${c != null ? "<u></u>" : ""}<b${past ? ` style="left:calc(${at(z + c / s)} + 10px)"` : ""}>${esc(text([n, a, c, note]))}</b></i></div>`;
   };
   el.innerHTML = `${m.cmp ? `<div class="keys"><span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M0 0h20v8H0z" fill="var(--c)"/></svg>${esc(m.unit || m.n)}</span><span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M10 0v8" stroke="var(--ink)" stroke-width="2"/></svg>${esc(m.cmp)}</span></div>` : `<p class="unit">${esc(m.unit || m.n)}</p>`}<div class="bars">${m.r.map(row).join("")}</div>`;
 }

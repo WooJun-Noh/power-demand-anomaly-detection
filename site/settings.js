@@ -1,8 +1,9 @@
 "use strict";
-/* 설정 화면(settings.html). 고른 것은 prefs.js가 저장하고 입힌다. 고르면 실제로 바뀌는 것만 둔다 */
+/* 설정 화면(settings.html). 고르는 동안은 이 화면에서만 입어 보고(Prefs.draft), 「저장」을 누르면 저장하고 보던 화면으로 돌아간다. 「뒤로」나 브라우저의 뒤로 가기, Esc로 나가면 저장하지 않는다. 고르면 실제로 바뀌는 것만 둔다 */
 (() => {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+Prefs.draft();
 /* 여럿 가운데 하나를 고르는 자리: 열쇠 → [[값, 적을 말]] */
 const PICKS = {
   theme: [["auto", "기기대로"], ["light", "밝게"], ["dark", "어둡게"]],
@@ -22,10 +23,10 @@ const TREE = {
   "예상": ["내일과 이번 주", "몇 달 뒤", "맞힌 기록"]
 };
 const rows = [...document.querySelectorAll("[data-pick]")];
-for (const row of rows) rail(row, row.dataset.pick, PICKS[row.dataset.pick], v => save(row.dataset.pick, v));
-function rail(row, k, all, f) {
+for (const row of rows) choices(row, row.dataset.pick, PICKS[row.dataset.pick], v => save(row.dataset.pick, v));
+function choices(row, k, all, f) {
   const box = document.createElement("div");
-  box.className = "rail";
+  box.className = "choose";
   box.setAttribute("role", "radiogroup");
   box.setAttribute("aria-label", row.querySelector("h3").textContent);
   box.style.setProperty("--n", all.length);
@@ -33,20 +34,34 @@ function rail(row, k, all, f) {
   box.addEventListener("change", e => f(all[+e.target.value][0]));
   row.append(box);
 }
-$("open").innerHTML = '<option value="">전기, 사용량(처음 설정)</option>' + Object.entries(TREE).map(([a, subs]) => `<optgroup label="${a}">${subs.map(b => `${a}/${b}`).filter(p => p !== "전기/사용량").map(p => `<option value="${p}">${p.replace("/", ", ")}</option>`).join("")}</optgroup>`).join("");
+$("open").innerHTML = '<option value="">전기, 사용량</option>' + Object.entries(TREE).map(([a, subs]) => `<optgroup label="${a}">${subs.map(b => `${a}/${b}`).filter(p => p !== "전기/사용량").map(p => `<option value="${p}">${p.replace("/", ", ")}</option>`).join("")}</optgroup>`).join("");
 $("open").addEventListener("change", () => save("open", $("open").value));
-$("clear").addEventListener("click", () => { asking++; how = ""; found(""); Prefs.clear(); say("설정을 지웠습니다. 모두 처음 설정입니다."); });
-const say = t => { $("said").textContent = t; };
-function save(k, v) { say(Prefs.set(k, v) ? "" : "이 브라우저는 저장을 막아 두어, 다른 화면으로 가면 처음 설정으로 돌아갑니다."); }
+$("clear").addEventListener("click", () => { asking++; how = ""; found(""); Prefs.reset(); fill(); });
+const save = (k, v) => Prefs.set(k, v);
+/* 보던 화면으로 돌아간다. 사이트 안에서 왔으면 그 화면의 보던 자리로, 주소로 바로 들어왔으면 첫 화면으로 */
+let leaving = false;
+function leave() {
+  if (leaving) return;
+  leaving = true;
+  const from = document.referrer.startsWith(location.origin + "/") && document.referrer.split("#")[0] !== location.href.split("#")[0] ? document.referrer : "../";
+  if (from === "../" || history.length < 2) return location.assign(from);
+  history.back();
+  setTimeout(() => { if (!document.hidden) location.assign(from); }, 700);
+}
+addEventListener("pageshow", () => { leaving = false; });
+$("back").addEventListener("click", leave);
+document.querySelector(".gear").addEventListener("click", e => e.preventDefault());  // 이미 설정 화면이다
+$("save").addEventListener("click", () => { if (Prefs.save()) leave(); else $("said").textContent = "이 브라우저가 저장을 막아 두어 저장하지 못했습니다."; });
+addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e.target.tagName !== "SELECT" && !(e.target.id === "q" && e.target.value)) leave(); });
 
 /* 내 동네. 고르기 목록의 이름은 where.json의 것이고, 화면에는 「전남광주」를 광주와 전남으로 나누어 적는다 */
 const HOWS = [["", "전국"], ["pick", "직접 고르기"], ["here", "현재 위치"]], WHY = {
-  no: "브라우저가 위치를 막아 두었습니다. 아래에서 동네를 골라 주세요. 위치를 쓰시려면 브라우저의 사이트 설정에서 허용하신 뒤 「현재 위치」를 다시 누르세요.",
-  lost: "지금은 위치를 찾지 못했습니다. 동네를 직접 골라 주세요.",
-  out: "우리나라 밖이나 바다로 잡혔습니다. 동네를 직접 골라 주세요."
+  no: "브라우저가 위치를 막아 두었습니다. 브라우저의 사이트 설정에서 허용하시거나, 동네를 직접 골라 주세요.",
+  lost: "위치를 찾지 못했습니다. 동네를 직접 골라 주세요.",
+  out: "우리나라 밖으로 잡혔습니다. 동네를 직접 골라 주세요."
 };
 let how = Prefs.get("how"), kept = how, all = null, asking = 0;  // how: 지금 고른 법. 직접 고르기만 누르고 아직 동네를 고르지 않은 때가 있어 저장한 것과 따로 둔다
-rail($("how"), "how", HOWS, choose);
+choices($("how"), "how", HOWS, choose);
 const found = t => { $("found").textContent = t; };
 async function choose(v) {
   const me = ++asking;
@@ -61,7 +76,7 @@ async function choose(v) {
   if (r.why) { how = "pick"; if (Prefs.get("town")) save("how", "pick"); found(WHY[r.why]); return fill(); }
   save("how", "here");
   save("town", r.town);
-  found(`${Prefs.home.name}입니다.${r.rough ? " 위치가 정확하지 않게 잡혔습니다." : ""} 맞지 않으면 직접 골라 주세요.`);
+  found(r.rough ? "위치가 정확하지 않을 수 있습니다. 다르면 직접 골라 주세요." : "");
 }
 const list = () => Where.load().then(t => { all = t.시군구.map(n => [n, Prefs.place(n)]); fill(); }, () => found("동네 목록을 받지 못했습니다. 잠시 뒤에 다시 열어 보세요."));
 const options = (first, names) => `<option value="">${first}</option>` + names.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
@@ -78,12 +93,12 @@ function pick() {
   save("town", $("gu").value);  // 이름을 먼저 바꿔야 고르는 칸이 앞의 동네로 돌아가지 않는다
   how = "pick";
   save("how", "pick");
-  found(`${Prefs.home.name} 것으로 보여 드립니다.`);
+  found("");
 }
 function place() {
   const box = $("how").lastElementChild, at = HOWS.findIndex(h => h[0] === how), home = Prefs.home;
   box.querySelectorAll("input")[at].checked = true;
-  box.style.setProperty("--x", `${at * box.clientWidth / HOWS.length}px`);
+  box.style.setProperty("--at", at);
   $("pick").hidden = !how;
   if (!how) { $("sido").value = ""; $("gu").innerHTML = ""; return; }
   if (!all) return void list();
@@ -96,21 +111,22 @@ function fill() {
   for (const row of rows) {
     const k = row.dataset.pick, at = Math.max(0, PICKS[k].findIndex(p => p[0] === Prefs.get(k))), box = row.lastElementChild;
     box.querySelectorAll("input")[at].checked = true;
-    box.style.setProperty("--x", `${at * box.clientWidth / PICKS[k].length}px`);
+    box.style.setProperty("--at", at);
   }
   if (Prefs.get("how") !== kept) how = kept = Prefs.get("how");
   place();
   $("open").value = Prefs.get("open");
-  $("clear").disabled = !Prefs.changed();
+  $("clear").disabled = Prefs.plain();
+  $("save").disabled = !Prefs.edited;
 }
 Prefs.on(fill);
-addEventListener("resize", fill);
 fill();
 
 /* 컴퓨터 화면의 왼쪽 목록. 지금 보는 묶음에 큰 점을 둔다 */
 const parts = [...document.querySelectorAll(".part")];
 $("toc").innerHTML = parts.map(p => `<a href="#${p.id}">${p.querySelector("h2").textContent}</a>`).join("");
 const links = [...$("toc").children];
+$("toc").addEventListener("click", e => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); parts[links.indexOf(a)].scrollIntoView({ block: "start", behavior: Motion.scroll() }); });  // 주소를 바꾸면 「뒤로」가 이 화면 안에서 맴돈다
 const mark = () => { const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4 && scrollY > 0, at = end ? parts.length - 1 : Math.max(0, parts.findLastIndex(p => p.getBoundingClientRect().top < 160)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
 addEventListener("scroll", mark, { passive: true });
 mark();
@@ -135,7 +151,7 @@ const WHEN = [
   ["예산", d => `${d.예산.해}년`, "지방재정365"]
 ];
 fetch("https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))).then(d => {
-  $("fresh").textContent = `${day(d.갱신)} ${d.갱신.slice(11, 16)}에 마지막으로 모았습니다. 전기는 12분쯤마다, 나머지는 새 값이 나오는 대로 받습니다.`;
-  $("when").innerHTML = WHEN.map(([n, f, by]) => { let t; try { t = f(d); } catch { return ""; } return `<tr><td>${n}</td><td>${esc(t)}</td><td>${by}</td></tr>`; }).join("");
-}).catch(e => { $("fresh").textContent = `지금은 자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로 고쳐 보세요.`; });
+  $("fresh").textContent = `${day(d.갱신)} ${d.갱신.slice(11, 16)}`;
+  $("when").innerHTML = WHEN.map(([n, f, by]) => { let t; try { t = f(d); } catch { return ""; } return `<li><span>${n}<small>${by}</small></span><b>${esc(t)}</b></li>`; }).join("");
+}).catch(e => { $("fresh").textContent = `자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로 고쳐 보세요.`; });
 })();

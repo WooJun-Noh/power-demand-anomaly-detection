@@ -6,9 +6,9 @@
 window.Prefs = (() => {
   const KEY = "siriusnaut", BASE = { theme: "auto", size: 1, motion: "auto", intro: true, open: "", pace: 1, town: "", how: "" };
   const root = document.documentElement, night = matchMedia("(prefers-color-scheme: dark)"), still = matchMedia("(prefers-reduced-motion: reduce)"), heard = [];
-  let own = {};
+  let own = {}, trial = null;  // trial: 설정 화면에서 고르는 중인 것. 「저장」을 누르기 전에는 그 화면에서만 입어 보고, 저장소에는 두지 않는다
   const read = () => { try { own = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { own = {}; } };
-  const get = k => own[k] ?? BASE[k];
+  const saved = k => own[k] ?? BASE[k], get = k => trial && k in trial ? trial[k] : saved(k);
   const dark = () => get("theme") === "dark" || get("theme") !== "light" && night.matches, calm = () => get("motion") === "less" || still.matches;
   function wear() {
     root.dataset.theme = dark() ? "dark" : "light";
@@ -26,7 +26,18 @@ window.Prefs = (() => {
     tell();
     return ok;
   }
-  const set = (k, v) => { if (v === BASE[k]) delete own[k]; else own[k] = v; return keep(); };
+  const put = (k, v) => { if (v === BASE[k]) delete own[k]; else own[k] = v; };
+  const set = (k, v) => { if (!trial) { put(k, v); return keep(); } if (v === saved(k)) delete trial[k]; else trial[k] = v; tell(); return true; };
+  /* 입어 본 것을 저장한다. 그사이 다른 탭에서 바꾼 것은 건드리지 않는다 */
+  function save() {
+    const had = trial, old = own;
+    read();
+    for (const k in had) put(k, had[k]);
+    trial = {};
+    if (keep()) return true;
+    own = old; trial = had; tell();
+    return false;
+  }
   /* 「전남광주 여수시」 → { name: "전남 여수시", side: "전남", gu: "여수시" }. 화면에는 합치기 전의 이름으로 적는다 */
   const GWANGJU = ["동구", "서구", "남구", "북구", "광산구"];
   function place(town) {
@@ -38,7 +49,7 @@ window.Prefs = (() => {
   night.addEventListener("change", tell);
   still.addEventListener("change", tell);
   addEventListener("storage", e => { if (e.key === KEY || e.key === null) again(); });  // 다른 탭에서 바꿨을 때
-  addEventListener("pageshow", e => { if (e.persisted) again(); });  // 설정을 바꾸고 뒤로 가기로 돌아왔을 때
+  addEventListener("pageshow", e => { if (e.persisted) { if (trial) trial = {}; again(); } });  // 설정을 바꾸고 뒤로 가기로 돌아왔을 때
   addEventListener("pagereveal", e => { if (e.viewTransition && calm()) e.viewTransition.skipTransition(); });
-  return { get, set, place, get home() { return place(get("town")); }, clear: () => { own = {}; try { localStorage.removeItem("siriusnautWord"); } catch { } return keep(); }, changed: () => Object.keys(own).length > 0, on: f => heard.push(f), get dark() { return dark(); }, get calm() { return calm(); }, get scale() { return get("size"); } };
+  return { get, set, place, save, draft() { trial = {}; }, get edited() { return !!trial && Object.keys(trial).length > 0; }, reset() { for (const k in BASE) set(k, BASE[k]); }, plain: () => Object.keys(BASE).every(k => get(k) === BASE[k]), get home() { return place(get("town")); }, on: f => heard.push(f), get dark() { return dark(); }, get calm() { return calm(); }, get scale() { return get("size"); } };
 })();

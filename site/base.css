@@ -8,7 +8,7 @@
   --c: var(--전기); --panel: var(--bg); --accent: var(--ink); --accent-ink: var(--bg);
   --series-1: var(--c); --series-2: var(--ink); --series-3: #6b6b6b; --base: #8a8a8a;
   --hot: #c2410c; --cold: #2467c4; --hol: #6b6b6b;
-  --note: .9375rem; --small: .875rem; --wide: 860px; --side: 20px; --out: cubic-bezier(.3, .7, .2, 1);
+  --note: .9375rem; --small: .875rem; --wide: 860px; --side: 20px; --menu: min(19rem, 30vw); --out: cubic-bezier(.3, .7, .2, 1);
 }
 /* 어두운 화면. 기기를 따를지 고른 것을 쓸지는 prefs.js가 정해 <html data-theme>에 적는다 */
 :root[data-theme="dark"] {
@@ -57,7 +57,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 @media (max-width: 379px) { .home i { height: 26px; } .links { gap: 13px; } }
 @media (min-width: 1000px) {
   :root { --side: 32px; }
-  .top { grid-template-columns: calc(19rem - 32px) minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }
+  .top { grid-template-columns: calc(var(--menu) - 32px) minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }
   .home { padding: 6px 0; } .home i { height: 36px; }
   .ask { grid-column: auto; order: 0; margin: 0; } .ask input { height: 48px; } .ask button { top: 2px; }
   .links { justify-content: flex-end; gap: 26px; padding-left: 28px; }
@@ -68,7 +68,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .doc > * { max-width: var(--wide); }
 .doc h1 { font-size: clamp(2rem, 8.6vw, 3.1rem); line-height: 1.15; letter-spacing: -.035em; margin: 0 0 8px; }
 .doc h1 + p { max-width: 38em; margin-bottom: 0; }
-@media (min-width: 1000px) { .doc { padding: 34px 40px 80px 19rem; } }
+@media (min-width: 1000px) { .doc { padding: 34px 40px 80px var(--menu); } }
 .panel { border-top: 1px solid var(--line); padding: 22px 0 6px; margin-top: 26px; }
 
 /* 표 · 범례 · 펼치는 줄 */
