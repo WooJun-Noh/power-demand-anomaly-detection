@@ -66,6 +66,31 @@ class TestSpotsMap(unittest.TestCase):
         self.assertEqual((days[-7], days[-1], ahead[-1]), (day, day + pd.Timedelta(days=6), 7))
         self.assertTrue(np.allclose(x[-1, :, 1], 4) and np.allclose(x[-1, :, 3], np.log1p(1), atol=.01))
 
+    def test_wind_and_damp_maps(self):
+        maps, actual = world()
+        days, r = DAYS, np.random.default_rng(1)
+        damp = r.normal(size=(len(days), 2, len(model.DAMP_FIELDS), len(model.CELLS))) + 5
+        damp[:, :, 0] = r.normal(size=(len(days), 1, 1)) * 10 + 60
+        damp[3], damp[230] = np.nan, np.nan  # 바람 · 습도 지도가 없는 날
+        real = damp[:, 0, 0, :1] + np.zeros(len(model.SPOTS))
+        actual = {k: pd.DataFrame(real, days, model.SPOTS) for k in model.WINDS}
+        target = np.arange(len(days)) >= 200
+        got = model.guess(maps, actual, ["바람"], target, ~target, damp)["습도"]
+        self.assertTrue(np.isnan(got[30]).all() and not np.isnan(np.delete(got, 30, 0)).any())
+        self.assertLess(np.nanmean(np.abs(got - real[target])), .5 * np.nanmean(np.abs(real[target] - 60)))
+
+    def test_todays_damp_map_joins_the_bundle(self):
+        day, shape = pd.Timestamp("2027-03-01"), (1, 7, 8, 3, 168)
+        x = np.zeros(shape)
+        x[:, :, :, 0], x[:, :, :, 1], x[:, :, :, 2] = 3, 4, 50  # 바람 5m/s, 습도 50%
+        x[:, :, 0, 2] = 10
+        with tempfile.TemporaryDirectory() as tmp:
+            model.keep_damp(tmp, day, {"미국": x, "평균": x})
+            self.assertFalse(list((Path(tmp) / "forecast" / "maps").glob("20*.npz")))  # 기온 · 비 지도와 섞이지 않는다
+            got = model.damp_of(np.array([1, 1]), pd.DatetimeIndex([day, "2028-01-01"]), tmp)
+        self.assertEqual(got[0, 0, :, 0].tolist(), [45, 10, 50, 50, 30, 40])
+        self.assertTrue(np.isnan(got[1]).all())
+
     def test_blend_keeps_what_has_no_answer(self):
         at = pd.MultiIndex.from_product([DAYS[:1], ["서울", "부산"]], names=["날짜", "지점"])
         got = model.blend(pd.DataFrame({"최저": [0.0, 4.0], "큰비": 7.0}, at), pd.DataFrame({"최저": [2.0, np.nan], "아침": 1.0}, at))

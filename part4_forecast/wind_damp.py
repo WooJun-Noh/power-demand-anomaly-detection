@@ -119,9 +119,15 @@ def apply(t, fit):
         x = add_own(t, key)
         out[key] = np.where(month_ok(key, days), w["더할 값"].to_numpy() + (x.to_numpy() * w[x.columns].to_numpy()).sum(axis=1), np.nan)
     p = pd.DataFrame(out, index=t.index)
-    p[WIND], p[DAMP], p[DRY] = p[WIND].clip(lower=.3), p[DAMP].clip(5, 100), p[DRY].clip(3, 100)
-    p[DRY], p[COLD] = p[[DRY, DAMP]].min(axis=1), p[COLD].where(p[COLD] < t["최저"], t["최저"].where(p[COLD].notna()))  # 추운 때의 체감온도는 기온보다 높지 않다
+    p = tidy(p)
+    p[COLD] = p[COLD].where(p[COLD] < t["최저"], t["최저"].where(p[COLD].notna()))  # 추운 때의 체감온도는 기온보다 높지 않다
     return p
+
+
+def tidy(p):
+    """나올 수 없는 값을 막는다. 최저 습도는 평균보다 높지 않다."""
+    p = p.assign(**{WIND: p[WIND].clip(lower=.3), DAMP: p[DAMP].clip(5, 100), DRY: p[DRY].clip(3, 100)})
+    return p.assign(**{DRY: p[[DRY, DAMP]].min(axis=1)})
 
 
 # ---------- 실제 값 ----------
@@ -182,8 +188,9 @@ def run(store, day, only_score=False):
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, parse_dates=["날짜"])
         first = day - pd.Timedelta(days=1)
         temps = temps.assign(**{"며칠 뒤": (temps["날짜"] - first).dt.days}).set_index(["며칠 뒤", "지점", "날짜"])
-        t = hints(download([first]), pd.DatetimeIndex([first]), temps)
-        p = with_maps(apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX), store, day)
+        x = download([first])
+        t = hints(x, pd.DatetimeIndex([first]), temps)
+        p = with_maps(apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX), store, day, x)
         folder.mkdir(parents=True, exist_ok=True)
         p.round(1).to_csv(path, encoding="utf-8")
         print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄")
@@ -202,14 +209,15 @@ def run(store, day, only_score=False):
     (store / "ask" / "wind.json").write_text(json.dumps(sheet(p, pd.Timestamp(files[-1].stem), real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def with_maps(p, store, day):
-    """체감온도에 예보 지도 전체로 본 값(spots_map.py)을 반 섞는다. 바람과 습도는 나아지지 않아 섞지 않는다."""
+def with_maps(p, store, day, x):
+    """예보 지도 전체로 본 값(spots_map.py)을 반 섞는다."""
     import spots_map
     try:
-        got = spots_map.forecast(store, day, [COLD, HOT])
+        spots_map.keep_damp(store, day, x)
+        got = spots_map.forecast(store, day, [COLD, HOT, "바람"])
     except (OSError, ValueError, KeyError) as e:
         got = print(f"예보 지도로 보지 못함: {e!r}")
-    return p if got is None else spots_map.blend(p, got)
+    return p if got is None else tidy(spots_map.blend(p, got))
 
 
 def load_fit():
@@ -249,8 +257,8 @@ def tune(folder, real_folder):
         mean = y[~out].groupby([place[~out], days.month[~out]]).mean()
         usual.append(mean.reindex(pd.MultiIndex.from_arrays([place[out], days.month[out]])).set_axis(t.index[out]))
     import spots_map
-    maps = pd.DataFrame({k: v.stack() for k, v in spots_map.past(Path(real_folder).parent, [COLD, HOT]).items()}).reorder_levels([0, 2, 1])
-    p = [spots_map.blend(q, maps) for q in p]
+    maps = pd.DataFrame({k: v.stack() for k, v in spots_map.past(Path(real_folder).parent, [COLD, HOT, "바람"]).items()}).reorder_levels([0, 2, 1])
+    p = [tidy(spots_map.blend(q, maps)) for q in p]
     miss, same = ((pd.concat(q).reindex(t.index) - y).abs() for q in (p, usual))
     s = pd.concat({k: pd.DataFrame({"평균 차이": miss[k].groupby(ahead).mean(), "폭": miss[k].groupby(ahead).quantile(.9), "그달 평균과 같다면": same[k].groupby(ahead).mean(), "수": miss[k].groupby(ahead).count()}) for k in KEYS}, names=["값", "며칠 뒤"])
     print(s.round(2).to_string())
