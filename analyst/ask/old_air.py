@@ -8,13 +8,13 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import live, spots, words
+from . import ahead, live, spots, words
 from .spots import short
 
 SNOW = r"(?<![가-힣])(?:첫\s*)?(?:함박)?눈(?:이|은|도)?(?=\s|$|[?.!])|눈\s*(?=쌓)|쌓\S*|적설\S*|첫눈\S*|폭설\S*|대설\S*"
 CAME = r"[왔온]\S*|내[렸린리]\S*|많[았이은]\S*|며칠\S*|몇\s*(?:번|일|cm|센티\S*)\S*|\d*\s*(?:cm|센티\S*|센치\S*)|깊\S*|양(?=\s|$|[은이?])"
 EVER = r"역대|지금까지|여태\S*|그동안|통틀어|전체\s*기간"
-MONTH = r"(?:몇\s*월|(?:어느|무슨|어떤)\s*달|(?<=[가-힣])\s*달(?=[은이?]|\s*(?:언제|$)))\S*"
+MONTH = r"(?:몇\s*월|(?:어느|무슨|어떤)\s*달|(?<=[가-힣])(?<!지난)(?<!저번)(?<!이번)(?<!다음)\s*달(?=[은이?]|\s*(?:언제|$)))\S*"
 CREDIT = "출처: 기상청 종관기상관측(ASOS)"
 ASKS = ["작년에 바람이 가장 셌던 날은?", "2025년 7월 서울 습도는?", "작년에 눈이 가장 많이 쌓인 곳은?"]
 HOW = {"바람": "바람은 매시 정각에 잰 10분 평균 가운데 그날 가장 센 것입니다. 순간적으로는 이보다 훨씬 세게 불었을 수 있습니다.",
@@ -144,6 +144,8 @@ def snow(q, data, today):
         return None
     if re.search(r"내일|모레|글피|주말|다음|앞으로|오늘|지금|올까|올지|쌓일|예보|확률|\S보다", s) and not re.search(r"첫\s*눈\S*\s*(?:이\s*)?언제\s*(?:왔|내렸|쌓였)", s):
         return None
+    if not re.search(r"[왔렸였했었]|온(?=\s|$)|쌓인|까지\s*눈\s*온", s) and ahead.find(s + " 예상", today):  # 「1월 1일부터 6일까지 눈 와?」도 앞날이다
+        return None
     if re.search(r"(?:이번|금)\s*주", s) and not re.search(r"[왔렸였했었]|온(?=\s|$)|쌓인|첫\s*눈|까지", s):  # 「이번 주에 눈 와?」는 지나간 월요일이 아니라 앞으로 올지를 묻는 말이다(sky.py)
         return None
     return reply(s, "눈", data, today)
@@ -156,6 +158,8 @@ def reply(q, kind, data, today):
         return None
     if re.search(r"평년|예년|평소|보통", q):
         return _no(f"평년값(지난 서른 해의 평균)은 자료에 없습니다. {min(data.spot_years)}년부터의 값은 답할 수 있습니다.")
+    if re.search(r"(?:작년|지난해)\s*(?:보다|대비|에\s*비)", q) and not re.search(r"올해|금년|지난\s*[달주]|이번|올\s*[여겨가봄]|\d", q):  # 「습도 작년보다 높아?」의 이쪽은 올해다. 두면 작년 하나만 답한다
+        q = "올해 " + q
     first, last = date(min(data.spot_years), 1, 1), data.spots.index.get_level_values(0).max().date()
     names = spots.names(data)
     said, rest = spots.find(q, names)

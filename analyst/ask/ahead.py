@@ -14,6 +14,7 @@ SOON = r"예측|전망|예상|쓸(?!모)|될|남은"  # 앞일을 묻는 말. �
 
 def find(q, today):
     """(첫날, 마지막 날, 그 말을 뺀 질문). 앞날을 묻지 않으면 None."""
+    q = re.sub(r"(?<!\d)(\d{1,2})월\s*(\d{1,2})일\s*(부터|에서|~)\s*(?=(\d{1,2})일)", lambda m: f"{m[1]}월 {m[2]}일{m[3]} {m[1]}월 " if int(m[4]) > int(m[2]) else m[0], q)  # 「1월 1일부터 6일까지」의 6일도 1월이다
     monday, days, soon = today - timedelta(days=today.weekday()), [], re.search(SOON, q)
 
     def put(pattern, to, use=True):

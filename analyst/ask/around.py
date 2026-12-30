@@ -405,7 +405,7 @@ def reply(question, data):
         return None
     if not attach(data):  # 여기서 자료를 청해 두면 조건을 묶는 답(match.py)도 쓴다
         return None
-    if not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|{MANY}|{FEW}|멀|먼|없", q):
+    if not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|{MANY}|{FEW}|멀|먼|없|알려|어때|목록|뭐|무슨|이름", q):
         return None
     items = things(q)
     said = re.sub(WORD, " ", q)

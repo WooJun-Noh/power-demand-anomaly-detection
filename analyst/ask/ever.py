@@ -187,13 +187,13 @@ def waves(q, data, today):
     from . import spots
     m = re.search(r"폭염|열대야", q)
     order = m and re.search(r"제일|가장|많은|많았|심한|심했", q) and re.search(r"도시|지역|어디|곳|(?<=[은던한])\s*데", q)
-    if not m or not order and not re.search(rf"{DAYS}|일수|얼마나|많았|있었|적\s*있", q) or re.search(rf"{AHEAD}|전기|전력|수요|가격|발전|동네|내년|내후년|[일을]까" + ("" if order else r"|제일|가장|지역|어디"), q.replace("얼마나", "")) or not len(data.spots):
+    if not m or not order and not re.search(rf"{DAYS}|일수|얼마|많[았아]|있었|적\s*있|날수|(?:작년|지난해|재작년)\s*보다|늘[었어]|줄[었어]|어땠|알려", q) or re.search(rf"{AHEAD}|전기|전력|수요|가격|발전|동네|내년|내후년|[일을]까" + ("" if order else r"|제일|가장|지역|어디"), q.replace("얼마나", "")) or not len(data.spots):
         return None
     said, _ = spots.find(q, list(data.spots.index.get_level_values(1).unique()))
     if len(said) > 1 or re.search(r"\d\s*월", q):
         return None
     last = today.year if today.month > 8 else today.year - 1
-    y = re.search(r"(20\d\d)\s*년|(재작년)|(작년|지난해)|(올해|금년|올\s*여름)", q)
+    y = re.search(r"(20\d\d)\s*년|(재작년)|(작년|지난해)|(올해|금년|올\s*여름)", re.sub(r"(?:작년|지난해)\s*(?:보다|대비|에\s*비)", " ", q))  # 「작년보다 늘었어?」의 이쪽은 올해다
     year = last if not y else int(y[1]) if y[1] else today.year - (2 if y[2] else 1 if y[3] else 0)
     col, n, state = WAVE[m[0]]
 
@@ -303,13 +303,41 @@ def on_busiest(q, data, today):
             "예시": ["작년에 제일 더울 때 전기 얼마나 썼어?", "추운 날 전기를 더 써?"]}
 
 
+THEN_WARM = r"(?:이랑|랑|하고|과|와|이고|,)?\s*(?:언제\S*\s*)?그\s*(?:때|날|시간|시각)(?:에는|에|의|엔|은|는)?\s*(?:전국\s*)?(?:평균\s*)?(?:기온|온도|날씨|몇\s*도|추웠|더웠)\S*(?:\s*(?:몇\s*도|얼마|어땠|어때)\S*)?\s*[?.!]*$"
+
+
+def peak_and_warm(q, data, today):
+    """「어제 전기 제일 많이 쓴 시간이랑 그때 몇 도였어?」. 앞의 답은 그대로 하고 그날의 전국 평균기온을 잇는다. 시각마다의 기온은 화면이 받는 자료에 없다."""
+    from .analyses import run
+    from .planner import RulePlanner, check
+    m = re.search(THEN_WARM, q)
+    if not m or not re.search(rf"{words.MOST}", q[:m.start()]) or not re.search(r"전기|전력|수요", q[:m.start()]):
+        return None
+    head = q[:m.start()].strip() + "은?"
+    plan = RulePlanner().plan(head, data, today)
+    steps = check(plan, data)[0] if plan["답할_수_있음"] else []
+    if len(steps) != 1 or steps[0]["종류"] != "요약" or steps[0]["비교_시작"]:
+        return None
+    from .narrator import template
+    sections = run(head, steps, data)
+    f = sections[0][1]
+    if not f:
+        return None
+    few = re.search(r"적게|덜|최저|최소", q[:m.start()])
+    day = pd.Timestamp(f["최소 시각" if few else "최대 시각"][:10])
+    warm = data.weather["기온"].dropna()
+    text = template(head, sections) + (f" 그날 전국 평균기온은 {warm[day]:.1f}°C였습니다. 시각마다의 기온은 자료에 없습니다." if day in warm.index else " 그날의 기온은 아직 들어오지 않았습니다. 하루치 기온은 이튿날 아침에 들어옵니다." if len(warm) and day > warm.index[-1] else " 그날의 기온은 자료에 없습니다.")
+    return {"됨": True, "답": text, "읽은 뜻": f"전기를 가장 {'적게' if few else '많이'} 쓴 때와 그날의 기온", "메모": [CREDIT + ", 기상청"], "줄": sections[0][2], "그래프": [],
+            "예시": ["작년에 제일 더울 때 전기 얼마나 썼어?", "추운 날 전기를 더 써?"]}
+
+
 def reply(question, data, today):
     from .narrator import FUEL
     from .planner import cannot
     q = words.spell(question)
     if got := broke(question, data, today):
         return got
-    if got := on_busiest(q, data, today) or habit.reply(q, data, today):
+    if got := peak_and_warm(q, data, today) or on_busiest(q, data, today) or habit.reply(q, data, today):
         return got
     if got := waves(q, data, today) or record(q, data, today):
         return got

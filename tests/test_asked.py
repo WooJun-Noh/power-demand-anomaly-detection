@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, bill, births, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, past, planner, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, bill, births, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, sky, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2025,6 +2025,53 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual((f["같은 시간"]["시간"], f["같은 시간"]["모두"], f["같은 시간"]["평균 절대 오차"]), (48, True, 700))
         said = narrator.direct("전기 예측은 얼마나 맞아?", {"종류": "예측", "시작": a, "끝": b}, f)
         self.assertIn("우리 모델의 예측은 평균 1,400MW(2.0%) 빗나갔습니다. 같은 시간에 전력거래소가 하루 전에 낸 예측은 평균 700MW(1.0%) 빗나갔습니다.", said)
+
+    def test_lease_is_not_the_electric_bill(self):
+        """「깃」을 없어도 되는 글자로 두어 「전세」가 「전깃세」로 읽히던 것. 아파트 전세를 물으면 전기요금으로 답했다."""
+        for q in ("의정부 아파트 전세 얼마나 해", "서울 아파트 전세 얼마야", "아파트 전세금 얼마", "우리 집 전세 얼마 나올까"):
+            self.assertIsNone(bill.reply(q, TODAY), q)
+        self.assertIn("몇 kWh를 썼는지", bill.reply("전깃세 얼마야", TODAY)["답"])
+        self.assertIn("아파트 전세", money.reply("부평 아파트 전세 얼마야", {"nation": {"인천": NATION["인천"] | {"구": [g | {"전세 84㎡(만원)": 31000} for g in NATION["인천"]["구"]]}}})["답"])
+
+    def test_same_month_last_year(self):
+        q = words.plain("지난달 도매가격 평균이 작년 같은 달보다 비싸?", TODAY, *[pd.Series(1.0, pd.date_range("2025-01-01", "2026-12-28 23:00", freq="h"))] * 2)
+        self.assertIn("2026-11-01 ~ 2026-11-30 비교 2025-11-01 ~ 2025-11-30", q)
+        self.assertEqual(words.year_round("일년 중에 전기 제일 많이 쓴 날"), "최근 1년 동안 전기 제일 많이 쓴 날")
+        self.assertEqual(words.year_round("작년 한 해 중 전기 제일 많이 쓴 날"), "작년 한 해 중 전기 제일 많이 쓴 날")
+
+    def test_first_week_of_the_year(self):
+        """「새해 첫 주에 추워진대?」에 하루만 답하던 것. 예상이 있는 날까지만 본다."""
+        self.assertEqual(words.new_week("새해 첫 주에 추워진대?", date(2026, 12, 31)), "1월 1일부터 1월 6일까지  추워진대?")
+        self.assertEqual(words.new_week("1월 첫째 주 날씨", date(2027, 1, 3)), "1월 3일부터 1월 7일까지  날씨")
+        for q, day in (("새해 첫 주 날씨", date(2026, 12, 20)), ("올해 첫 주에 추웠어?", date(2027, 1, 3)), ("새해 첫 주식 거래일", date(2026, 12, 31)), ("11월 첫째 주 미세먼지", date(2026, 12, 31))):
+            self.assertEqual(words.new_week(q, day), q)
+
+    def test_dates_from_and_to(self):
+        t = date(2026, 12, 31)
+        for q in ("1월 1일부터 6일까지 서울 비 와?", "1월 1일부터 1월 6일까지 서울 비 와?"):
+            self.assertEqual(sky.days(q, t)[:2], (date(2027, 1, 1), date(2027, 1, 6)), q)
+
+    def test_peak_and_the_temperature_then(self):
+        """「그때 몇 도였어」를 말없이 빼던 것."""
+        d = replace(self.data, weather=pd.DataFrame({"기온": 5.0}, index=pd.date_range("2026-12-15", "2026-12-25")))
+        r = ever.peak_and_warm("12월 20일 전기 제일 많이 쓴 시간이랑 그때 몇 도였어", d, TODAY)
+        self.assertIn("그날 전국 평균기온은 5.0°C였습니다", r["답"])
+        d = replace(d, weather=d.weather[:"2026-12-18"])
+        self.assertIn("아직 들어오지 않았습니다", ever.peak_and_warm("12월 20일 전기 제일 많이 쓴 시간이랑 그때 기온", d, TODAY)["답"])
+        self.assertIsNone(ever.peak_and_warm("어제 전기 제일 많이 쓴 시간", self.data, TODAY))
+
+    def test_index_high_and_ahead(self):
+        self.assertEqual(left.money_left("코스피 앞으로 어떻게 돼", [], stock=True), [])
+        self.assertTrue(re.search(old_air.MONTH, "눈 많이 온 달은"))
+        for w in ("습도 지난달", "지난달 습도", "이번달은"):
+            self.assertIsNone(re.search(old_air.MONTH, w), w)
+
+    def test_oil_high_on_the_first_day(self):
+        """받아 둔 첫날이 가장 비쌌으면, 그 앞이 더 비쌌을 수 있다고 밝힌다."""
+        s = {"나라": {f"2026-06-{d:02d}": [2010.0 - d, 1900.0, 1, 1, 1] for d in range(3, 30)}, "빈 주": []}
+        with mock.patch.object(oil, "line", return_value=None):
+            self.assertIn("6월 3일이 그 첫날이라, 앞서 더 비쌌던 날이 있었을 수 있습니다", oil.peak("휘발유 제일 비쌌던 날", s, oil.KINDS[0], TODAY)["답"])
+            self.assertNotIn("첫날이라", oil.peak("휘발유 제일 쌌던 날", s, oil.KINDS[0], TODAY)["답"])
 
 
 if __name__ == "__main__":

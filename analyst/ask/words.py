@@ -202,6 +202,22 @@ def typo(q):
     return re.sub(r"(?<=[가-힣])[왓랏럿렷웟됏엇앗졋쳣햇갓낫겟](?=[어나니지던을는다습])|(?<![가-힣])[썻왓햇갓잇](?=[어나니지던을는다습])|(?<=[가-힣])썻", lambda m: m[0].translate(fixed), re.sub(r"전기\s*자동차", "전기차", re.sub(r"(?<!신)재생\s*에너지", "신재생", q.replace("됬", "됐"))))
 
 
+def new_week(q, today):
+    """「새해 첫 주에 추워진대?」를 날짜로. 두면 「새해」만 읽고 하루로 답한다."""
+    y = today.year + (today.month == 12)
+    a, b = max(date(y, 1, 1), today), min(date(y, 1, 7), today + timedelta(days=6))  # 예상은 엿새 뒤까지 있다
+    if a > b or re.search(r"[왔였했었았겼렸웠]|작년", q):
+        return q
+    return re.sub(r"(?:(?:새해|내년|신년|올해)\s*첫\s*|(?<!\d)1월\s*첫\s*(?:째\s*)?)주(?!\s*(?:말|식))(?:에는|에|은|는)?", f"1월 {a.day}일부터 1월 {b.day}일까지 " if a < b else f"1월 {a.day}일 ", q)
+
+
+def year_round(q):
+    """「일년 중에 전기 제일 많이 쓴 날」은 자료 전체가 아니라 가장 최근 한 해다. 두면 2024년의 하루로 답한다."""
+    if re.search(r"작년|지난해|재작년|올해|금년|20\d\d|역대|지금까지", q):
+        return q
+    return re.sub(r"(?<![\d가-힣])(?:1|일|한)\s*(?:년|해)\s*(?:중|가운데)(?:에서|에|의)?(?=\s)", "최근 1년 동안", q)
+
+
 def this_new_year(q):
     """「금요일이 새해인데 전기 덜 써?」의 요일과 새해를 「새해 첫날」 하나로. 두면 한 해의 금요일 평균이나 이번 주의 지난 며칠로 답한다."""
     return re.sub(rf"(?:(?:이번|다음)\s*주\s*)?[{WD}]요일(?:이|은|에)?\s*(?:새해(?:\s*첫\s*날)?|신정)\s*(?:인데|이라서?|라서|니까|이니까|이야|이고|이지)?(?:요)?[,.]?(?=\s|$)", "새해 첫날", q)
@@ -366,13 +382,15 @@ def plain(q, today, demand, smp):
         n = 1 if m[1] != f"{today.year - 2}년" else 2
         if m[2] in ("오늘", "어제"):
             return str(_back(today - timedelta(days=m[2] == "어제"), n))
+        if m[2].endswith("달"):  # 「지난달 도매가격이 작년 같은 달보다 비싸?」
+            return m[1] if re.match(r"\s*(?:보다|대비|에?\s*비해|(?:과|와|이?랑|하고)?\s*비교)", q[m.end():]) else f"{today.year - n}년 {today.month}월"
         said = re.search(r"올해|금년|최근|요즘|요새|(?:지난|이번)\s*(?:주|달)|(?<!\d)\d+\s*월|올\s*(?:봄|여름|가을|겨울)", q)
         if n == 1 and said and re.match(r"\s*(?:에|의)?\s*(?:보다|대비|에?\s*비해|(?:과|와|이?랑|하고)?\s*비교)", q[m.end():]):  # 「이번 달 작년 이맘때보다」는 「이번 달 작년보다」와 같은 말이다. 아래의 _than_last_year가 같은 날수끼리 비교한다
             return m[1]
         a, b = last - timedelta(days=6), last
         then = _span(_back(a, n), _back(b, n))
         return f"{_span(a, b)} 비교 {then} " if re.search(r"보다|비교|대비|비해|차이", q) and not re.search(r"올해|최근|지난\s*주|이번", q) else then + " "
-    q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간))", last_year, q)
+    q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간)|같은\s*달)", last_year, q)
 
     q = re.sub(r"(?<![\d가-힣])(?:1|일|한)\s*(?:년|해)\s*전\s*(?=(?:보다|대비|에?\s*비해))", "작년", q)  # 「1년 전보다 비싸?」
     q = _than_last_year(q, last, today)
