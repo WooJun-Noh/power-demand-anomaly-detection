@@ -82,6 +82,34 @@ class TableTest(unittest.TestCase):
         self.assertEqual(used, ["새 방법", "전 방법"])
 
 
+    def test_again_knows_only_until_then(self):
+        """다시 낼 때는 그 시각까지의 수요만 쓰고, 오늘 남은 시간은 고친 예측으로 채운다."""
+        from unittest import mock
+
+        import week_ahead
+        day = pd.Timestamp("2026-12-29")
+        real = pd.Series(60000.0, index=pd.date_range("2026-12-01", day + pd.Timedelta(hours=11), freq="h"))
+        got = {}
+
+        def predict(x, gfs, weather, tomorrow, more):
+            got.update(x=x, gfs=gfs, weather=weather, tomorrow=tomorrow)
+            return pd.DataFrame({"모델": 1}, index=pd.date_range(tomorrow, periods=24, freq="h", name="시각")), "새 방법"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(week_ahead, "predict", predict), \
+                mock.patch.object(week_ahead.live, "known", lambda recent, path: (recent, pd.DataFrame({"기온_00": 1.0}, pd.date_range("2026-12-01", "2026-12-30")))):
+            root = Path(tmp)
+            (root / "forecast" / "weather").mkdir(parents=True)
+            self.assertEqual(week_ahead.again(root, day, 12, real), "자정 예측이 없음")
+            pd.DataFrame({"모델": 58000}, index=pd.date_range(day, periods=24, freq="h", name="시각")).to_csv(root / "forecast" / "2026-12-29.csv")
+            pd.DataFrame({"기온_00": [2.0, 3.0]}, index=pd.DatetimeIndex(["2026-12-30", "2026-12-31"], name="날짜")).to_csv(root / "forecast" / "weather" / "2026-12-29.csv")
+            self.assertEqual(week_ahead.again(root, day, 12, real[:-1]), "11시 수요가 아직 없음")
+            self.assertTrue(week_ahead.again(root, day, 12, real).startswith("다시 예측함"))
+            self.assertTrue(week_ahead.again(root, day, 12, real).startswith("이미 있음"))
+        self.assertEqual((got["tomorrow"], got["weather"], got["gfs"].index[-1]), (pd.Timestamp("2026-12-30"), {1: {"기온_00": 2.0}}, day))
+        self.assertEqual(got["x"].index[-1], day + pd.Timedelta(hours=23))
+        self.assertTrue((got["x"][:day + pd.Timedelta(hours=11)] == 60000).all())
+        self.assertTrue(got["x"][day + pd.Timedelta(hours=12):].between(58500, 60500).all())
+
+
 class ReadTest(unittest.TestCase):
     def test_days(self):
         d = lambda m, n: date(2027 if m == 1 else 2026, m, n)  # noqa: E731
@@ -131,6 +159,15 @@ class FileTest(unittest.TestCase):
             table = pd.read_csv(week_top.FILE, index_col="며칠 뒤")
             self.assertEqual(w["최대 폭(%)"].iloc[0], table.at[2, "최대 폭(%)"])   # 자정에 본 내일은 이틀 뒤
             self.assertEqual(w["최대 폭(%)"].iloc[-1], table.at[7, "최대 폭(%)"])
+            again = folder / "again"
+            again.mkdir()
+            new = pd.read_csv(week_top.AGAIN, index_col=["낸 때", "며칠 뒤"])["최대 폭(%)"]
+            for hour, days, value in ((12, 1, 1.0), (21, 6, 2.0)):
+                week_frame(days=days)[["예측"]].rename(columns={"예측": "모델"}).assign(모델=value).to_csv(again / f"2026-12-26_{hour}.csv", index_label="시각")
+                w = week_top.latest(tmp)
+                self.assertEqual((len(w), w["예측"].iloc[0], w["최대 폭(%)"].iloc[0]), (144, value, new[hour, 1]))
+                self.assertEqual(w["예측"].iloc[-1] == 2.0, hour == 21)
+            self.assertEqual(w["최대 폭(%)"].iloc[-1], new[21, 6])
             rows = home.week(tmp, pd.Timestamp("2026-12-28 09:00"))
             self.assertEqual([r[0] for r in rows], ["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"])  # 지난 날과 오늘은 뺀다
 

@@ -11,12 +11,17 @@
 
 끝으로 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
 
+낮 12시와 밤 9시가 지나면 그때까지의 오늘 수요를 넣어 다시 낸다(--again). 낮에는 자정에 받은 날씨로 내일만, 밤에는 오늘 15시에
+시작한 새 예보로 엿새를 모두 낸다. 오늘 남은 시간은 고친 예측(update_today.py)으로 채운다. 낮에 모레부터는 다시 내도 나아진다고 볼 수 없었다.
+
 data 브랜치 forecast/week/ 에 남긴다.
 - <만든 날>.csv: 내일부터 엿새의 시간별 예측. 한 번 만들면 고치지 않는다
 - ../weather/<만든 날>.csv: 그때 본 내일부터 엿새의 날씨 예보(fetch_gfs와 sun_hints의 칸). 기온 예상(outlook.py)이 읽는다
-- scores.csv: 하루가 다 지난 예측의 채점
+- again/<만든 날>_12.csv · _21.csv: 낮과 밤에 다시 낸 것. 화면은 가장 새것을 쓴다(week_top.py)
+- scores.csv · again/scores.csv: 하루가 다 지난 예측의 채점
 
     python part4_forecast/week_ahead.py --store store [--date 2026-12-26]
+    python part4_forecast/week_ahead.py --store store --again 12    # 또는 21
     python part4_forecast/week_ahead.py --check later.csv    # 점수와 폭을 다시 구함, 약 50분
 """
 
@@ -37,11 +42,13 @@ import live  # noqa: E402
 import neural  # noqa: E402
 import sun_hints  # noqa: E402
 import train  # noqa: E402
+import update_today  # noqa: E402
 import week_top  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
 DAYS = range(2, 8)
-TREE = {2: .3, 3: .4}  # 새 방법에서 나무 모델의 몫. 가까운 날일수록 신경망이 낫다. 적지 않은 날은 절반
+TREE = {1: 0, 2: .3, 3: .4}  # 새 방법에서 나무 모델의 몫. 가까운 날일수록 신경망이 낫다. 적지 않은 날은 절반
+AGAIN = {12: range(1, 2), 21: range(1, 7)}  # 다시 내는 때 → 내일부터 며칠 치를 내나
 WAYS = {"새 방법": learn_ways.SUN_NETS, "전 방법": ["신경망"]}  # 나무와 섞는 신경망
 
 
@@ -74,7 +81,7 @@ def shares(way: str, ahead: int) -> dict:
 
 def mix(jobs: list, ways: list, days: list) -> list:
     """jobs의 (배울 표, 예측할 표)마다 그 방법과 며칠 뒤인지에 맞게 모델들을 섞은 예측."""
-    parts = [(k, kind, share) for k, (way, a) in enumerate(zip(ways, days)) for kind, share in shares(way, a).items()]
+    parts = [(k, kind, share) for k, (way, a) in enumerate(zip(ways, days)) for kind, share in shares(way, a).items() if share]
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         got = list(pool.map(learn_ways._demand_part, [(kind, *jobs[k]) for k, kind, _ in parts]))
     return [sum(g * share for (n, _, share), g in zip(parts, got) if n == k) for k in range(len(jobs))]
@@ -84,7 +91,7 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, m
     """(day의 자정에 본 다음 날부터 엿새의 예측, 쓴 방법). weather는 며칠 뒤마다의 예보, more는 방법마다의 요즘 빗나간 비율(learn_ways.level)."""
     x = live.fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
     jobs = []
-    for a in DAYS:
+    for a in weather:
         target = day + pd.Timedelta(days=a - 1)
         longer = x.reindex(pd.date_range(x.index[0], target + pd.Timedelta(hours=23), freq="h"))
         own = pd.concat([gfs[:day], pd.DataFrame(weather[a], index=[target])]).asfreq("D")
@@ -97,8 +104,48 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, m
         jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(subset=base), rows))
     full = all(set(sun_hints.HINTS) <= set(rows) and rows[sun_hints.HINTS].notna().all(axis=None) for _, rows in jobs)
     way = "새 방법" if full else "전 방법"  # 습도와 햇빛 예보를 하루라도 못 받았으면 그것 없이 낸다
-    out = pd.concat(mix(jobs, [way] * len(jobs), list(DAYS)))
+    out = pd.concat(mix(jobs, [way] * len(jobs), list(weather)))
     return pd.DataFrame({"모델": (out * (1 + (more or {}).get(way, 0))).round(0).astype(int)}), way
+
+
+def fill_today(guess: pd.Series, real: pd.Series, yesterday: pd.Series | None = None) -> pd.Series:
+    """오늘 24시간: 지난 시각은 실제, 남은 시각은 자정 예측을 지금까지 빗나간 만큼 고친 것. 못 고치면 빈 것."""
+    rest = update_today.update(guess, real, update_today.load(), yesterday)
+    return real.reindex(guess.index).combine_first(rest["예측"]) if len(rest) else pd.Series(dtype=float)
+
+
+def again(store: Path, day: pd.Timestamp, hour: int, recent: pd.Series) -> str:
+    """day의 hour시까지 본 수요로 내일부터를 다시 예측해 남긴다. 아직 낼 수 없으면 까닭을 돌려준다."""
+    folder = store / "forecast"
+    path = folder / "week" / "again" / f"{day:%Y-%m-%d}_{hour}.csv"
+    if path.exists():
+        return f"이미 있음: {path.name}"
+    if recent.dropna().index[-1] < day + pd.Timedelta(hours=hour - 1):
+        return f"{hour - 1}시 수요가 아직 없음"
+    read = lambda d: pd.read_csv(folder / f"{d:%Y-%m-%d}.csv", index_col="시각", parse_dates=True)["모델"].astype(float) if (folder / f"{d:%Y-%m-%d}.csv").exists() else None  # noqa: E731
+    guess, saved = read(day), folder / "weather" / f"{day:%Y-%m-%d}.csv"
+    if guess is None or not saved.exists():
+        return "자정 예측이 없음"
+    today = fill_today(guess, recent, read(day - pd.Timedelta(days=1)))
+    if today.isna().any() or len(today) < 24:
+        return "오늘 수요를 채우지 못함"
+    if hour >= 21:
+        import fetch_gfs
+        weather = fetch_gfs.later(day, AGAIN[hour])
+        for a, row in sun_hints.later(day, AGAIN[hour]).items():
+            weather[a].update(row)
+    else:
+        rows = pd.read_csv(saved, index_col="날짜", parse_dates=True)
+        weather = {a: rows.loc[day + pd.Timedelta(days=a)].dropna().to_dict() for a in AGAIN[hour]}
+    x, gfs = live.known(recent, folder / "gfs.csv")
+    x = pd.concat([x[:day - pd.Timedelta(hours=1)], today])
+    tomorrow = day + pd.Timedelta(days=1)
+    errors = learn_ways.demand_errors(store / "learn" / "수요", tomorrow, x)
+    more = {"새 방법": learn_ways.level(errors[learn_ways.SUN_LAST]), "전 방법": learn_ways.level(errors[learn_ways.NET_LAST])}
+    week, way = predict(x, gfs[:day], weather, tomorrow, more)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    week.to_csv(path, index_label="시각", encoding="utf-8-sig")
+    return f"다시 예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more[way]:+.2%}"
 
 
 def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
@@ -111,7 +158,7 @@ def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
             real = actual.reindex(guess.index)
             if real.isna().any():
                 continue
-            rows.append({"날짜": f"{d:%Y-%m-%d}", "만든 날": path.stem, "오차율(%)": round(((guess - real).abs() / real).mean() * 100, 2),
+            rows.append({"날짜": f"{d:%Y-%m-%d}", "만든 날": path.stem.replace("_", " ") + ("시" if "_" in path.stem else ""), "오차율(%)": round(((guess - real).abs() / real).mean() * 100, 2),
                          "최대 오차율(%)": round(abs(top["최대"] / real.max() - 1) * 100, 2), "최대가 범위 안": int(top["아래"] <= real.max() <= top["위"])})
     return pd.DataFrame(rows)
 
@@ -164,6 +211,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
     ap.add_argument("--date", help="예측을 만드는 날(기본: 오늘, KST)")
+    ap.add_argument("--again", type=int, choices=list(AGAIN), help="오늘 이 시각까지의 수요로 내일부터를 다시 예측한다")
     ap.add_argument("--check", help="지난 며칠 뒤 예보를 모은 CSV로 점수를 다시 잰다")
     args = ap.parse_args()
     if args.check:
@@ -172,6 +220,8 @@ def main():
     folder = args.store / "forecast" / "week"
     folder.mkdir(parents=True, exist_ok=True)
     recent = collected.load_demand(args.store)
+    if args.again:
+        return print(again(args.store, day, args.again, recent))
     path, seen = folder / f"{day:%Y-%m-%d}.csv", args.store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv"
     if not path.exists() or not seen.exists():
         import fetch_gfs  # 예보를 받을 때만 eccodes가 필요하다
@@ -190,6 +240,8 @@ def main():
     s = score(folder, recent)
     if len(s):
         s.to_csv(folder / "scores.csv", index=False, encoding="utf-8-sig")
+    if (folder / "again").exists() and len(new := score(folder / "again", recent)):
+        new.to_csv(folder / "again" / "scores.csv", index=False, encoding="utf-8-sig")
     print(s.tail(12).to_string(index=False) if len(s) else "채점할 날이 아직 없음")
 
 

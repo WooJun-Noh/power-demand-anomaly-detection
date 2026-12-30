@@ -123,6 +123,19 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/week_ahead.py --store store --date "$DAY"
 
+      # 낮 12시와 밤 9시가 지난 첫 회차에 그때까지의 오늘 수요를 넣어 내일부터를 다시 예측한다(약 1~5분). 그 시각의 수요가 아직 없으면 다음 회차가 한다
+      - name: 내일 수요 다시 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          HOUR=$(TZ=Asia/Seoul date +%-H)
+          if [ "$HOUR" -ge 21 ]; then AT=21; elif [ "$HOUR" -ge 12 ]; then AT=12; else echo "아직 아님"; exit 0; fi
+          if [ -f "store/forecast/week/again/${DAY}_$AT.csv" ]; then echo "이미 있음: $DAY $AT시"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/week_ahead.py --store store --date "$DAY" --again "$AT"
+
       # 전기를 무엇으로 만들지(석탄 · 가스 · 원자력)를 오늘과 내일의 시간마다 예측한다. 위 두 단계가 받아 둔 예보를 쓴다(2분 안)
       - name: 발전원 예측
         if: always() && steps.collect.outcome != 'skipped'
