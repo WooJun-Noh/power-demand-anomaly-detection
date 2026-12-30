@@ -23,7 +23,7 @@
       const t = await until(() => $("#lead").innerText.trim(), 20000);
       await rest(5500);
       log("첫 화면", t, text("#head"), "|", text("#status"), "| 경고:", text("#bad"), "| 그림", document.querySelectorAll("#stage path").length, "| 넘침", document.documentElement.scrollWidth - innerWidth);
-      log("앱", App.own, "안", App.inside, "안전", isSecureContext, "고친 때", document.lastModified, "크기", innerWidth, innerHeight, "띠", ($("meta[name=theme-color]") || {}).content || "");
+      log("앱", App.own, "움직임 줄임", matchMedia("(prefers-reduced-motion: reduce)").matches, "안", App.inside, "안전", isSecureContext, "고친 때", document.lastModified, "크기", innerWidth, innerHeight, "띠", ($("meta[name=theme-color]") || {}).content || "");
       return "site/ask.html?q=" + encodeURIComponent("부평구 인구 몇 명이야?");
     },
     async () => { await ask("부평구 인구 몇 명이야?"); await ask("지금 홍대 붐벼?"); await ask("2024년 8월 원자력 비중은?"); return "./"; },

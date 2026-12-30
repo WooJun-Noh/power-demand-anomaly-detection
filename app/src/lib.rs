@@ -287,6 +287,19 @@ impl Store {
     }
 }
 
+/// 작업 표시줄과 Alt+Tab의 아이콘. Tauri는 제목 줄의 작은 것만 넣어 주어, 실행 파일에 든 큰 것을 직접 넣는다
+#[cfg(windows)]
+fn big_icon(window: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::{System::LibraryLoader::GetModuleHandleW, UI::WindowsAndMessaging::*};
+    // 32512: tauri-build가 실행 파일의 아이콘에 붙이는 번호
+    unsafe {
+        let icon = LoadImageW(GetModuleHandleW(std::ptr::null()), 32512 as _, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
+        if !icon.is_null() {
+            SendMessageW(window, WM_SETICON, ICON_BIG as usize, icon as isize);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -327,8 +340,11 @@ pub fn run() {
                     own
                 });
             #[cfg(desktop)]
-            let window = window.title("Siriusnaut").inner_size(1180.0, 820.0).min_inner_size(340.0, 480.0).center();
-            window.build()?;
+            let window = window.title("Siriusnaut").inner_size(1180.0, 820.0).min_inner_size(340.0, 480.0).prevent_overflow().center();
+            #[cfg_attr(not(windows), allow(unused_variables))]
+            let window = window.build()?;
+            #[cfg(windows)]
+            big_icon(window.hwnd()?.0 as _);
             Ok(())
         })
         .run(tauri::generate_context!())
