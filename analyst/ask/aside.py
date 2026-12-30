@@ -197,6 +197,41 @@ def tonight(q, data, today, ask):
     return r | {"답": front + text + " " + more, "알림": front.strip(), "한줄": text, "본문": re.split(r"(?<=다\.) ", more)}
 
 
+CHEAP = r"(?:(?:내일|오늘|요즘|주말에?)\s*)?(?:(?:전기\s*(?:세|요금|료)|전기)\S*\s*(?:아끼|절약|줄이|덜\s*내|적게\s*내)\S*[^?]*(?:몇\s*시|언제|시간)\S*[^?]*|(?:전기\s*(?:세|요금|료))\S*\s*(?:제일\s*|가장\s*)?(?:싼|저렴한|싸|저렴)\S*\s*(?:시간대?|때)\S*(?:\s*(?:언제|몇\s*시)\S*)?\s*[?.!]*)"
+
+
+def cheap(q, ask):
+    """「전기세 아끼려면 몇 시에 세탁기 돌려」. 요금 자료는 없으므로 그 까닭을 말하고 도매가격이 싼 때를 답한다."""
+    if not re.fullmatch(CHEAP, q) or re.search(r"누진|한전|고지서|방법|심야\s*전기|전기\s*차|충전", q):
+        return None
+    day = "내일 " if "내일" in q else ""
+    r = ask(f"{day}도매가격 싼 시간은 언제")
+    front = "집에서 내는 전기요금은 자료에 없고 요금제마다 달라, 발전소가 전기를 파는 도매가격으로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+
+
+def days_with(q, data, today, ask):
+    """자료가 아직 없는 날을 가장 가까운 날로 바꿔 묻는다: 오늘의 발전원(이튿날 아침에 들어온다)과 새해 첫날의 도매가격(예측은 내일까지)."""
+    if re.search(r"어제", q) and re.search(r"오늘", q) and re.search(r"발전|원전|원자력|석탄|가스|LNG|태양광|신재생|수력", q) and not re.search(r"내일|시간|몇\s*시|언제|가격|요금|주가|SMP|smp", q) and len(data.gen):
+        last = data.gen.dropna(how="all").index[-1].date()
+        a = last - pd.Timedelta(days=1)
+        if last >= today:
+            return None
+        rest = " ".join(re.sub(r"(?:어제|오늘)(?:이랑|랑|하고|과|와|보다|의|은|는|이)?|비교\S*|차이\S*|더|많\S*|적\S*|늘\S*|줄\S*", " ", q).split())
+        r = ask(f"{a.year}년 {a.month}월 {a.day}일이랑 {last.year}년 {last.month}월 {last.day}일 {rest.rstrip('?.! ')} 비교")
+        front = "오늘 발전량은 내일 아침에 들어와, 자료가 있는 마지막 이틀을 비교해 답합니다. "
+        return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+    m = re.search(r"(?:내년\s*)?(?:신정|새해(?:\s*첫\s*날)?)(?:에는|에|은|의)?", q)
+    if m and re.search(r"도매|SMP|smp|전력\s*가격", q) and not re.search(r"작년|올해|지난|20\d\d|[썼쌌었였]|보다|비교", q) and today.month == 12:
+        first = pd.Timestamp(today.year + 1, 1, 1)
+        if len(data.price_model) and first in data.price_model.dropna().index and (first - pd.Timestamp(today)).days == 1:
+            return ask(" ".join(q.replace(m[0], "내일", 1).split()))
+        r = ask(" ".join(q.replace(m[0], f"{today.year}년 1월 1일", 1).split()))
+        front = f"{'새해 첫날의 도매가격 예측은 오늘 오전에 나옵니다. 그때까지는' if (first - pd.Timestamp(today)).days == 1 else '도매가격은 내일까지만 예측해,'} 지난 새해 첫날로 답합니다. "
+        return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
+    return None
+
+
 CSAT = {2024: (11, 14), 2025: (11, 13), 2026: (11, 19), 2027: (11, 18)}  # 수능을 본 날. 한국교육과정평가원 시행 계획(2028학년도 수능까지 발표됨)
 
 
@@ -293,6 +328,9 @@ def that_day(q, today, ask):
     asked = next(name for pat, name in DAYS.items() if re.fullmatch(pat, m[2]))
     been = lambda w: f"{w} 연휴였습니다" if w in ("추석", "설날") else f"{w}{'이었습니다' if (ord(w[-1]) - 0xAC00) % 28 else '였습니다'}"  # noqa: E731
     front = f"맞습니다. {been(names[asked])}. " if hit == asked else f"아닙니다. {been(names[hit]) if hit else '다른 날이었습니다'}. "
+    hour = re.search(r"한 시간으로 보면 (?:(20\d\d)년 )?(\d+)월 (\d+)일", r["답"])
+    if hit != asked and hour and (s := holiday(asked, y := int(hour[1] or year))) and s[0] <= today.replace(year=y, month=int(hour[2]), day=int(hour[3])) <= s[1]:  # 하루로는 아니어도 가장 적게 쓴 한 시간은 그 휴일에 있다
+        front = f"하루 평균으로 보면 아닙니다. 가장 적게 쓴 한 시간은 {names[asked]} 연휴에 있었습니다. "
     return r | {"답": front + r["답"], "한줄": front + r["한줄"]}
 
 
@@ -383,7 +421,7 @@ def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q:
         return ask(bare)
-    if r := times(q, ask) or nearby(q, data, ask) or coast(q, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or commute(q, ask) or that_day(q, today, ask):
+    if r := times(q, ask) or nearby(q, data, ask) or coast(q, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r

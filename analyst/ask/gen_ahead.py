@@ -106,6 +106,8 @@ def reply(question, data, today, now=None):
     what = next((k for k, pat in FUEL.items() if re.search(pat, q)), None)
     ahead = re.search(r"내일", q) or re.search(r"오늘", q) and (re.search(WILL, q) or what == "비중") or re.search(FAR, q)
     mix = re.search(WHAT, q) and re.search(rf"{POWER}", q)
+    if clean and what and re.search(r"발전\S*\s*(?:제일|가장)\s*\S+\s*(?:시간|때)", q) and not re.search(rf"오늘|내일|{FAR}|{WILL}|깨끗|친환경|탄소|{USE}|쓰", q):  # 「가스 발전 제일 적은 시간」은 늘 그런 때를 묻는 말이다. fuel_hours.py가 최근 4주로 답한다
+        return None
     if not (clean or ahead and (what and re.search(rf"{POWER}|비중|비율|{WILL}|돌[리려]", q) or mix)):
         return None
     d = data.live.get(SHEET)

@@ -1043,7 +1043,7 @@ class NightAskedTest(unittest.TestCase):
         self.assertTrue(a["됨"], a["답"])
         self.assertIn("어제 발전량은 아직 들어오지 않아 가장 최근 날로 답합니다", a["알림"])
         self.assertIn(f"{last.month}월 {last.day}일", a["답"])
-        self.assertFalse(self.answer("어제랑 오늘 원전 비중 비교", last + timedelta(days=2))["됨"])
+        self.assertIn("자료가 있는 마지막 이틀을 비교해 답합니다", self.answer("어제랑 오늘 원전 비중 비교", last + timedelta(days=2))["알림"])
         day = date(2026, 12, 27)
         smp = self.data.smp
         a = self.answer("오늘 도매가격 제일 비싼 시간", day, smp=smp[smp.index < pd.Timestamp(day)])
@@ -1428,7 +1428,8 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(self.answer("지난해 추석에 전기 얼마나 썼어")["한줄"], self.answer("작년 추석에 전기 얼마나 썼어")["한줄"])
 
     def test_was_that_day_a_holiday(self):
-        self.assertTrue(self.answer("올해 전기 제일 적게 쓴 날이 설날이지?")["한줄"].startswith("맞습니다. 설날 연휴였습니다. "))
+        self.assertTrue(self.answer("올해 전기 제일 적게 쓴 날이 설날이지?")["한줄"].startswith("하루 평균으로 보면 아닙니다. 가장 적게 쓴 한 시간은 설날 연휴에 있었습니다. "))  # 가장 적게 쓴 날은 4월 26일, 가장 적은 한 시간은 2월 17일
+        self.assertTrue(self.answer("2023년에 전기 제일 적게 쓴 날이 추석이야?")["한줄"].startswith("맞습니다. 추석 연휴였습니다. "))
         self.assertTrue(self.answer("작년에 전기 제일 많이 쓴 날이 크리스마스야?")["한줄"].startswith("아닙니다. 다른 날이었습니다. "))
 
     def test_reason_is_not_the_question(self):
@@ -1735,6 +1736,60 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertTrue(say("최근 2년 동안 가장 더웠던 날")["답"].startswith("2025년부터 2026년까지 전국에서 가장 더웠던 날은 2026년 8월 1일(30.2°C)입니다. 해마다 보면 2025년"))
             for q in ("올해 가장 더웠던 날", "해마다 가장 더운 도시", "해마다 전기 가장 많이 쓴 날"):
                 self.assertIsNone(say(q), q)
+
+    def test_day_is_picked_by_its_average(self):
+        """날을 물어도 가장 낮았던 한 시간으로 답하던 것."""
+        from analyst.ask import by_day
+        d, today = full(), date(2026, 12, 26)
+        x = pd.DataFrame({"SMP": 100.0}, pd.date_range("2026-11-25", "2026-12-25 23:00", freq="h"))
+        x.loc["2026-12-10", "SMP"] = 80.0
+        x.loc["2026-12-20 12:00", "SMP"] = 0.0
+        d.smp = x
+        got = by_day.reply("이번 달 도매가격 가장 싼 날", d, today)["답"]
+        self.assertIn("가장 쌌던 날은 2026-12-10(목)입니다. 하루 평균 80.00원/kWh였습니다.", got)
+        self.assertIn("한 시간으로 보면 2026-12-20 12시의 0.00원/kWh가 가장 쌌습니다.", got)
+        self.assertIn("전기를 가장 적게 쓴 날은", by_day.reply("작년에 전기 가장 적게 쓴 날은?", d, today)["답"])
+        for q in ("작년에 전기 제일 많이 쓴 날은?", "도매가격 가장 싼 시간", "도매가격 제일 싼 요일", "올해 가장 추웠던 날", "가장 싼 날", "이번 달 도매가격 가장 비싼 날이랑 가장 싼 날"):
+            self.assertIsNone(by_day.reply(q, d, today), q)
+
+    def test_sources_by_month_and_by_day(self):
+        """「달마다 원전 비중」을 최근 4주로, 「태양광 하루에 얼마나」를 평균 MW로 답하던 것."""
+        from analyst.ask import by_day
+        d, today = full(), date(2026, 12, 26)
+        got = by_day.reply("2025년 월별 원전 비중", d, today)
+        self.assertRegex(got["답"], r"^2025년 1월~12월에 원자력 비중이 가장 높았던 달은 .*달마다 보면 1월 [\d.]+%, 2월 ")
+        self.assertEqual(len(got["줄"]), 14)
+        self.assertIn("달마다 비중이 가장 컸던 발전원은", by_day.reply("월별 발전원 비중", d, today)["답"])
+        got = by_day.reply("요즘 태양광 하루에 얼마나", d, today)["답"]
+        self.assertRegex(got, r"^태양광은 \S+에 하루 평균 [\d,]+MWh를 만들었습니다\. 전체 발전량의 [\d.]+%입니다\.")
+        for q in ("어제 태양광 얼마나 나왔어", "태양광 하루에 몇 시간 나와", "내일 태양광 하루에 얼마나 나올까", "월별 전기 사용량", "달마다 집값"):
+            self.assertIsNone(by_day.reply(q, d, today), q)
+        self.assertEqual(words.typo("요즘 원전 하루에 몇 MWh 만들어"), "요즘 원전 하루에 몇 MWh 만들어")
+        self.assertIn("달마다 보면 1월 ", web.reply("2025년 월별 전력수요 정리해줘", d, today)["답"])
+
+    def test_price_before_it_is_out(self):
+        """자정이 막 지나 오늘 값이 없을 때의 도매가격과 발전원, 새해 첫날의 도매가격."""
+        from analyst.ask import by_day
+        d = full()
+        d.smp = pd.DataFrame({"SMP": 100.0}, pd.date_range("2026-12-01", "2026-12-26 23:00", freq="h"))
+        d.price_model = pd.Series(110.0, pd.date_range("2026-12-27", periods=24, freq="h"))
+        self.assertIn("어제보다 평균 10.0원/kWh 비쌀 것으로 예측합니다", by_day.reply("전기 도매가격 어제랑 오늘 비교", d, date(2026, 12, 27))["답"])
+        self.assertIsNone(by_day.reply("전기 도매가격 어제랑 오늘 비교", d, date(2026, 12, 26)))
+        got = []
+        yes = lambda q: got.append(q) or {"됨": True, "답": "", "알림": ""}  # noqa: E731
+        self.assertIn("마지막 이틀을 비교해", aside.days_with("어제랑 오늘 원전 비중 비교", d, date(2026, 12, 27), yes)["답"])
+        self.assertRegex(got[-1], r"^2026년 12월 \d+일이랑 2026년 12월 \d+일 원전 비중 비교$")
+        self.assertIn("내일까지만 예측해, 지난 새해 첫날로", aside.days_with("신정 도매가격", d, date(2026, 12, 27), yes)["답"])
+        self.assertEqual(got[-1], "2026년 1월 1일 도매가격")
+        d.price_model = pd.Series(110.0, pd.date_range("2027-01-01", periods=24, freq="h"))
+        aside.days_with("신정 도매가격", d, date(2026, 12, 31), yes)
+        self.assertEqual(got[-1], "내일 도매가격")
+        for q in ("작년 신정 도매가격", "신정 날씨"):
+            self.assertIsNone(aside.days_with(q, d, date(2026, 12, 27), yes), q)
+        for q in ("전기세 아끼려면 몇 시에 세탁기 돌려", "전기요금 싼 시간 언제야", "내일 전기세 아끼려면 언제 써야 해"):
+            self.assertIn("요금제마다 달라", aside.cheap(q, yes)["답"], q)
+        for q in ("전기세 줄이려면 어떻게 해", "전기요금 얼마야"):
+            self.assertIsNone(aside.cheap(q, yes), q)
 
 
 if __name__ == "__main__":
