@@ -1,13 +1,15 @@
-"""지점 97곳의 기온 · 체감온도 · 비 확률을, 전국의 예보 지도를 통째로 보고 맞힌다(커널 회귀).
+"""지점 97곳의 기온 · 체감온도 · 비 확률 · 바람 · 습도를, 전국의 예보 지도를 통째로 보고 맞힌다(커널 회귀).
 
 sky_mix.py와 day_temps.py는 지점마다 가장 비슷한 격자 셋의 예보만 보고 일차식으로 고친다. 이 모델은 세 예보(미국 · 유럽 · 미국 평균)를
 전국 36칸의 지도로 보고, 오늘의 지도와 닮은 지난 날들에 그 지점이 실제로 어땠는지를 닮은 만큼 무게를 두고 평균한다. 찬 공기가 어느 쪽에서
 오는지, 비가 어디에 걸쳐 있는지처럼 격자 셋으로는 안 보이는 것을 본다. 배우는 방식이 달라 다르게 틀리므로 앞의 값과 반씩 섞는다(README).
 
-지난 지도는 spots_map.npz에 있고, 날마다 받은 지도는 data 브랜치 forecast/maps/에 더해진다. 답(실제 관측)은 history/와 raw/에서 읽는다.
+바람과 습도에는 바람 · 습도의 지도(미국 · 미국 평균)도 함께 본다. 기온과 비에는 넣어도 거의 나아지지 않아 넣지 않는다.
+
+지난 지도는 spots_map.npz와 spots_damp.npz에 있고, 날마다 받은 지도는 data 브랜치 forecast/maps/(<날짜>.npz, damp_<날짜>.npz)에 더해진다. 답(실제 관측)은 history/와 raw/에서 읽는다.
 그래서 날이 갈수록 배울 날이 저절로 늘어난다.
 
-    python part4_forecast/spots_map.py --build 폴더                       # 지난 지도 묶음을 다시 만든다. 폴더는 sky_mix.py --tune과 같은 것
+    python part4_forecast/spots_map.py --build 폴더                       # 지난 지도 묶음 둘을 다시 만든다. 폴더는 sky_mix.py --tune과 같은 것에 wind.npz(wind_damp.py --grab)를 더한 것
 """
 
 import json
@@ -23,21 +25,24 @@ import sky_mix  # noqa: E402
 import spots_sky as sky  # noqa: E402
 from spots_ahead import LONS  # noqa: E402
 
-FILE = HERE / "spots_map.npz"
+FILE, DAMP = HERE / "spots_map.npz", HERE / "spots_damp.npz"
 SHARE = .5  # 이 모델의 몫. 나머지는 앞의 값
 ORDER = (sky_mix.PLAIN, *sky_mix.SOURCES)
 FIELDS = ["평균", "폭", "움직임", "비0", "비1", "비2", "비3"]
 SCALE = np.array([10, 10, 10, 100, 100, 100, 100])[:, None]  # 정수로 담을 때 곱하는 값
 CELLS = sorted({c for v in sky_mix.rain_cells().values() for c in v})[::2]
+DAMP_FIELDS = ["습도", "습도", "바람", "바람", "방향", "방향"]  # 하루 평균 · 최저 습도, 가장 센 · 평균 바람, 동서 · 남북
 SPOTS = list(sky_mix.rain_cells())
 MEAN, COLD, HOT = "평균", "최저 체감", "최고 체감"
 TEMPS = [MEAN, "최저", "최고", *sky.CLOCK, sky.MORNING]
 RAIN = ["비", *sky.PARTS]
+WINDS = ["최대 바람", "습도", "최저 습도"]
 WINTER, SUMMER = (10, 11, 12, 1, 2, 3, 4), (5, 6, 7, 8, 9)
 # 묶음마다: 지도에서 무엇이 닮아야 하는지의 무게, 곧게 늘고 주는 관계의 몫, 우연으로 볼 몫. 2024 · 2025년으로 골랐다
 WARM = {"평균": 3., "폭": 1., "움직임": .4, "비": .6, "때": 0., "계절": .2}
 SETS = {"기온": (TEMPS, WARM, 1., 3.), "비": (RAIN, {"평균": 1., "폭": 1., "움직임": .5, "비": 2., "때": 2., "계절": .3}, .1, 3.),
-        COLD: ([COLD], WARM | {"때": .6}, 1., 3.), HOT: ([HOT], WARM | {"때": .6}, 1., 3.)}
+        COLD: ([COLD], WARM | {"때": .6}, 1., 3.), HOT: ([HOT], WARM | {"때": .6}, 1., 3.),
+        "바람": (WINDS, {"평균": .6, "폭": .6, "움직임": 0., "비": .6, "때": 0., "계절": .3, "습도": 1., "바람": 1., "방향": 1.}, .1, 2.)}
 SEASON = {COLD: WINTER, HOT: SUMMER}
 WIDE = .1  # 얼마나 닮아야 닮은 것으로 치나
 
@@ -59,6 +64,36 @@ def keep(store, day, first, more):
         path.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(path, x=pack(first, more))
     return path
+
+
+def pack_damp(x):
+    """wind_damp.download()의 결과 → (시작한 날, 며칠 뒤, 예보 둘, 칸 여섯, 격자 36). 정수."""
+    out = []
+    for v in (x["미국"], x["평균"]):
+        v = v[..., CELLS]
+        wind, damp = np.hypot(v[:, :, :, 0], v[:, :, :, 1]), v[:, :, :, 2]
+        out.append(np.stack([damp.mean(axis=2), damp.min(axis=2), wind.max(axis=2) * 10, wind.mean(axis=2) * 10, v[:, :, :, 0].mean(axis=2) * 10, v[:, :, :, 1].mean(axis=2) * 10], axis=2))
+    return np.round(np.stack(out, axis=2)).astype("i2")
+
+
+def keep_damp(store, day, x):
+    path = Path(store) / "forecast" / "maps" / f"damp_{day:%Y-%m-%d}.npz"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(path, x=pack_damp(x)[0])
+    return path
+
+
+def damp_of(ahead, days, store=None):
+    """load()의 줄마다의 바람 · 습도 지도(줄, 예보 둘, 칸 여섯, 격자). 없는 날은 빈 값."""
+    z = np.load(DAMP)
+    made = dict(zip(z["runs"], z["x"]))
+    for f in sorted((Path(store) / "forecast" / "maps").glob("damp_20*.npz")) if store else []:
+        run = pd.Timestamp(f.stem[5:]) - pd.Timedelta(days=1)
+        made.setdefault(f"{run:%Y-%m-%d}", np.load(f)["x"])
+    none = np.full(z["x"].shape[1:], np.nan)
+    runs = (days - pd.to_timedelta(ahead, unit="D")).strftime("%Y-%m-%d")
+    return np.stack([made.get(r, none)[a - 1] for r, a in zip(runs, ahead)]).astype(float)
 
 
 def load(store=None, day=None):
@@ -112,14 +147,14 @@ def real(store, end=None):
     out |= {k: t[t.index.hour == int(k[:-1])].pipe(lambda v: v.set_axis(v.index.normalize())) for k in sky.CLOCK}
     out |= {k: wet.fillna(0)[wet.index.hour // 6 == i].resample("D").sum() >= sky.WET for i, k in enumerate(sky.PARTS)}
     feel = wind_damp.daily(t, wind, damp)
-    return {k: v.astype(float).where(whole) for k, v in out.items()} | {k: feel[k] for k in (COLD, HOT)}
+    return {k: v.astype(float).where(whole) for k, v in out.items()} | {k: feel[k] for k in (COLD, HOT, *WINDS)}
 
 
 # ---------- 배우고 맞히기 ----------
 
-def _view(x, days, known, weights):
+def _view(x, days, known, weights, damp=None):
     """지도를 배울 날들의 흔들림으로 맞추고 묶음마다의 무게를 곱해 한 줄로 편다."""
-    parts = []
+    parts = [] if damp is None else [(k, damp[:, i, j]) for i in range(2) for j, k in enumerate(DAMP_FIELDS)]
     for i in range(len(ORDER)):
         wet = x[:, i, 3:]
         maps = {"평균": x[:, i, 0], "폭": x[:, i, 1], "움직임": x[:, i, 2], "비": np.log1p(np.expm1(wet).sum(axis=1)), "때": wet.reshape(len(x), -1)}
@@ -136,7 +171,7 @@ def solve(z, y, now, straight, noise):
     return middle + close(now, z) @ np.linalg.solve(close(z, z) + noise * np.eye(len(z)), np.where(np.isnan(y), middle, y) - middle)
 
 
-def guess(maps, actual, sets, target, use):
+def guess(maps, actual, sets, target, use, damp=None):
     """target(며칠 뒤인지 하나의 줄들)을 use인 줄로 배워 맞힌다. 며칠 뒤가 하루 다른 예보도 함께 배운다. → {칸: (줄, 지점)}"""
     x, ahead, days = maps
     a = ahead[target][0]
@@ -146,11 +181,14 @@ def guess(maps, actual, sets, target, use):
         keys, weights, straight, noise = SETS[name]
         season = np.isin(days.month, SEASON[name]) if name in SEASON else np.ones(len(days), bool)
         now, known = target & season, near & season & days.isin(actual[keys[0]].dropna(how="all").index)
+        if name == "바람":
+            have = ~np.isnan(damp).any(axis=(1, 2, 3))
+            season, now, known = have, target & have, known & have
         got = np.full((target.sum(), len(keys), len(SPOTS)), np.nan)
         if now.any():
             on = now | known
             k = known[on]
-            z = _view(x[on], days[on], k, weights)
+            z = _view(x[on], days[on], k, weights, damp[on] if name == "바람" else None)
             base = base_of(x[on])[:, None] if name == "기온" else np.zeros((on.sum(), 1, 1))
             y = np.stack([actual[c].reindex(days[on])[SPOTS].to_numpy(float) for c in keys], axis=1) - base
             p = solve(z[k], y[k].reshape(k.sum(), -1), z[now[on]], straight, noise).reshape(-1, len(keys), len(SPOTS)) + base[now[on]]
@@ -166,10 +204,11 @@ def forecast(store, day, sets):
     maps, actual = load(store, day), real(store, day)
     x, ahead, days = maps
     made = days - pd.to_timedelta(ahead - 1, unit="D")
+    damp = damp_of(ahead, days, store) if "바람" in sets else None
     out = []
     for a in sky.DAYS:
         target = np.asarray((made == day) & (ahead == a))
-        got = guess(maps, actual, sets, target, np.asarray(days < day))
+        got = guess(maps, actual, sets, target, np.asarray(days < day), damp)
         out.append(pd.DataFrame({k: v[0] for k, v in got.items()}, index=pd.MultiIndex.from_product([days[target], SPOTS], names=["날짜", "지점"])))
     return pd.concat(out)
 
@@ -186,13 +225,13 @@ def past(store, sets):
     """한 해씩 빼고 배워 그해를 맞힌 값 → {칸: (며칠 뒤, 날짜) × 지점}. 지난 점수를 다시 잴 때만 쓴다."""
     maps, actual = load(), real(store)
     _, ahead, days = maps
-    out = {}
+    damp, out = damp_of(ahead, days) if "바람" in sets else None, {}
     for a in sky.DAYS:
         for year in sorted(set(days.year)):
             target = np.asarray((ahead == a) & (days.year == year))
             if not target.any():
                 continue
-            for k, v in guess(maps, actual, sets, target, np.asarray(days.year != year)).items():
+            for k, v in guess(maps, actual, sets, target, np.asarray(days.year != year), damp).items():
                 out.setdefault(k, []).append(pd.DataFrame(v, pd.MultiIndex.from_arrays([ahead[target], days[target]], names=["며칠 뒤", "날짜"]), SPOTS))
     return {k: pd.concat(v).sort_index() for k, v in out.items()}
 
@@ -206,6 +245,9 @@ def build(folder):
     x = pack(pick[ORDER[0]], {n: pick[n] for n in ORDER[1:]})
     np.savez_compressed(FILE, x=x.reshape(len(runs), len(sky.DAYS), *x.shape[1:]), runs=np.array([f"{r:%Y-%m-%d}" for r in runs]))
     print(f"지도 {len(runs)}일, {FILE.stat().st_size / 1e6:.1f}MB")
+    z = np.load(Path(folder) / "wind.npz")
+    np.savez_compressed(DAMP, x=pack_damp({"미국": z["gfs"], "평균": z["gefs"]}), runs=z["runs"])
+    print(f"바람 · 습도 지도 {len(z['runs'])}일, {DAMP.stat().st_size / 1e6:.1f}MB")
 
 
 if __name__ == "__main__" and "--build" in sys.argv:
