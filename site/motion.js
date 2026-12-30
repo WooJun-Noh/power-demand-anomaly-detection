@@ -1,5 +1,5 @@
 "use strict";
-/* 네 화면이 함께 쓰는 움직임. 기기나 설정에서 움직임을 줄인 사람에게는 아무것도 하지 않는다.
+/* 모든 화면이 함께 쓰는 움직임. 기기나 설정에서 움직임을 줄인 사람에게는 아무것도 하지 않는다.
    글과 값은 처음부터 맞는 채로 화면에 있고, 보이는 순간에 한 번만 움직인다. 그래서 여기서 무엇이 잘못돼도 내용은 남는다. */
 const Motion = (() => {
 window.Prefs ||= { get: () => 1, on() { }, scale: 1, dark: matchMedia("(prefers-color-scheme: dark)").matches, calm: matchMedia("(prefers-reduced-motion: reduce)").matches };  // 옛 화면이 남아 prefs.js 없이 열린 때

@@ -61,7 +61,7 @@ if (require.main === module) (async () => {
     await c.route(/raw\.githubusercontent/, async r => { const u = r.request().url(); if (!kept.has(u)) kept.set(u, r.fetch().then(async x => ({ status: x.status(), headers: x.headers(), body: await x.body() }))); try { await r.fulfill(await kept.get(u)); } catch { await r.abort().catch(() => { }); } });
     const p = await c.newPage(), look1 = async at => { for (const x of await p.evaluate(cuts)) { const k = `${at}: ${x}`; found.set(k, [...(found.get(k) || []), look]); } if (out) await p.screenshot({ path: `${out}/${w}_${size}_${town ? 1 : 0}_${at.replace(/\//g, "_")}.png`, fullPage: true, scale: "css" }); };
     p.on("pageerror", e => console.log("[화면 오류]", look, e.message));
-    if (!part) for (const [n, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["설정", "site/settings.html"]]) {
+    if (!part) for (const [n, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["설정", "site/settings.html"], ["출처", "site/sources.html"]]) {
       await p.goto(base + path, { waitUntil: "networkidle" }); await p.waitForTimeout(200);
       await p.evaluate(() => { for (const e of document.querySelectorAll("details")) e.open = true; }); await p.waitForTimeout(150);
       await look1(n);

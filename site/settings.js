@@ -38,21 +38,8 @@ $("open").innerHTML = '<option value="">전기, 사용량</option>' + Object.ent
 $("open").addEventListener("change", () => save("open", $("open").value));
 $("clear").addEventListener("click", () => { asking++; how = ""; found(""); Prefs.reset(); fill(); });
 const save = (k, v) => Prefs.set(k, v);
-/* 보던 화면으로 돌아간다. 사이트 안에서 왔으면 그 화면의 보던 자리로, 주소로 바로 들어왔으면 첫 화면으로 */
-let leaving = false;
-function leave() {
-  if (leaving) return;
-  leaving = true;
-  const from = document.referrer.startsWith(location.origin + "/") && document.referrer.split("#")[0] !== location.href.split("#")[0] ? document.referrer : "../";
-  if (from === "../" || history.length < 2) return location.assign(from);
-  history.back();
-  setTimeout(() => { if (!document.hidden) location.assign(from); }, 700);
-}
-addEventListener("pageshow", () => { leaving = false; });
-$("back").addEventListener("click", leave);
 document.querySelector(".gear").addEventListener("click", e => e.preventDefault());  // 이미 설정 화면이다
-$("save").addEventListener("click", () => { if (Prefs.save()) leave(); else $("said").textContent = "이 브라우저가 저장을 막아 두어 저장하지 못했습니다."; });
-addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e.target.tagName !== "SELECT" && !(e.target.id === "q" && e.target.value)) leave(); });
+$("save").addEventListener("click", () => { if (Prefs.save()) Aside.leave(); else $("said").textContent = "이 브라우저가 저장을 막아 두어 저장하지 못했습니다."; });
 
 /* 내 동네. 고르기 목록의 이름은 where.json의 것이고, 화면에는 「전남광주」를 광주와 전남으로 나누어 적는다 */
 const HOWS = [["", "전국"], ["pick", "직접 고르기"], ["here", "현재 위치"]], WHY = {
@@ -122,42 +109,21 @@ function fill() {
 Prefs.on(fill);
 fill();
 
+/* 고르던 중에 자료 출처를 보고 「뒤로」로 돌아오면 고르던 것을 이어 간다. 다른 길로 다시 열면 버린다 */
+const HELD = "siriusnautTrial";
+$("sources").addEventListener("click", () => { try { if (Prefs.edited) sessionStorage[HELD] = JSON.stringify(Prefs.trial); } catch { } });
+addEventListener("pageshow", e => { try {
+  const held = JSON.parse(sessionStorage[HELD] || "{}"), back = e.persisted || performance.getEntriesByType("navigation")[0].type === "back_forward";
+  sessionStorage.removeItem(HELD);
+  if (back) for (const k in held) Prefs.set(k, held[k]);
+} catch { } });
+
 /* 앱 설치. 설치할 수 있는 브라우저에서만 보인다. 아이폰은 단추로 설치할 수 없어 방법을 적는다. 이미 앱이면 없다 */
 const app = () => { $("app").hidden = !App.can && !App.how; $("app").classList.toggle("text", !!App.how); $("install").hidden = !App.can; $("steps").hidden = !App.how; $("steps").textContent = App.how; };
 $("install").addEventListener("click", App.prompt);
 App.install(app);
 app();
 
-/* 컴퓨터 화면의 왼쪽 목록. 지금 보는 묶음에 큰 점을 둔다 */
-const parts = [...document.querySelectorAll(".part")];
-$("toc").innerHTML = parts.map(p => `<a href="#${p.id}">${p.querySelector("h2").textContent}</a>`).join("");
-const links = [...$("toc").children];
-$("toc").addEventListener("click", e => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); parts[links.indexOf(a)].scrollIntoView({ block: "start", behavior: Motion.scroll() }); });  // 주소를 바꾸면 「뒤로」가 이 화면 안에서 맴돈다
-const mark = () => { const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4 && scrollY > 0, at = end ? parts.length - 1 : Math.max(0, parts.findLastIndex(p => p.getBoundingClientRect().top < 160)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
-addEventListener("scroll", mark, { passive: true });
-mark();
-
-/* 자료마다 언제 것인지. [이름, 꺼내는 법, 출처] */
-const day = d => `${+d.slice(0, 4) === new Date().getFullYear() ? "" : `${+d.slice(0, 4)}년 `}${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`, month = m => `${m.slice(0, 4)}년 ${+m.slice(5)}월`;
-const WHEN = [
-  ["전력 사용", d => `${day(d.수요.시각)} ${+d.수요.시각.slice(11, 13)}시`, "한국전력거래소"],
-  ["전기 도매가격", d => day(d.가격.실제.날짜), "한국전력거래소"],
-  ["아파트 실거래가", d => `${day(d.집값["마지막 거래"])} 거래`, "국토교통부"],
-  ["오피스텔과 빌라 월세", d => day(d.월세.날), "국토교통부"],
-  ["주가지수", d => `${day(d.주가.코스피.날)} 종가`, "금융위원회, 한국거래소"],
-  ["환율", d => day(d.생활.환율.날), "한국수출입은행"],
-  ["은행 금리", d => d.금리.때, "한국은행"],
-  ["기름값", d => day(d.생활.기름값.날), "한국석유공사 오피넷"],
-  ["물가", d => d.통계.물가.때, "국가데이터처"],
-  ["지난 날씨", d => day(d.날씨.날.at(-1)[0]), "기상청"],
-  ["인구", d => month(d.동네.달.인구), "행정안전부"],
-  ["가게", d => month(d.동네.달.가게), "소상공인시장진흥공단"],
-  ["일자리", d => month(d.동네.달.일자리), "국민연금공단"],
-  ["태어난 아기", d => `${d.생활.출생.해}년 ${d.생활.출생.달}월`, "국가데이터처"],
-  ["예산", d => `${d.예산.해}년`, "지방재정365"]
-];
-fetch("https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))).then(d => {
-  $("fresh").textContent = `${day(d.갱신)} ${d.갱신.slice(11, 16)}`;
-  $("when").innerHTML = WHEN.map(([n, f, by]) => { let t; try { t = f(d); } catch { return ""; } return `<li><span>${n}<small>${by}</small></span><b>${esc(t)}</b></li>`; }).join("");
-}).catch(e => { $("fresh").textContent = `자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로 고쳐 보세요.`; });
+/* 자료를 마지막으로 새로 받은 때 */
+Aside.today().then(d => { $("fresh").textContent = Aside.time(d); }, e => { $("fresh").textContent = `자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로 고쳐 보세요.`; });
 })();
