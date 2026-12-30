@@ -15,7 +15,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from analyst.ask import air, births_town, data as data_mod, facts, figures, live, prices, rates, ready, sky, spare, web  # noqa: E402
+from analyst.ask import air, around, bill, births_town, data as data_mod, facts, figures, live, prices, rates, ready, sky, spare, web  # noqa: E402
 from analyst.ask.money import ro  # noqa: E402
 from analyst.ask.town import Town  # noqa: E402
 from part4_forecast import spots_sky  # noqa: E402
@@ -75,7 +75,7 @@ class PageTest(unittest.TestCase):
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
         for q in ready.ASKED:  # 지금 값을 묻는 것은 test_live에서 본다
-            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날난]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|금리|이자|라면값|전기 요금 오른|많이 오른 먹거리|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고|땅값|전세가율이 가장 높은 시도|맞벌이|나라 빚|화재|의사가|바람 세|체감온도는|(?:키우기|살기|모시기) 좋은 동네", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_rates · test_prices · test_births_town · test_company · test_wind · test_people에서 본다
+            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날난]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|금리|이자|라면값|전기 요금 오른|많이 오른 먹거리|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고|땅값|전세가율이 가장 높은 시도|맞벌이|나라 빚|화재|의사가|바람 세|체감온도는|갚|지하철역|초등학교|공원|소아과|(?:키우기|살기|모시기) 좋은 동네", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_rates · test_prices · test_births_town · test_company · test_wind · test_people · test_loan · test_around에서 본다
 
     @unittest.skipUnless(shutil.which("node"), "node 없음")
     def test_answer_knows_its_tab(self):
@@ -86,7 +86,8 @@ class PageTest(unittest.TestCase):
         rows = [("한국전력거래소, 기상청", "", "전기/사용량"), ("한국전력거래소", "어제 평균 도매가격은 127원이었습니다.", "전기/도매가격"), ("한국전력거래소", "원자력은 27.1%였습니다.", "전기/발전원"), ("직접 만든 모델, 한국전력거래소", "평균 2.0% 빗나갔습니다.", "예상/맞힌 기록"),
                 ("직접 만든 모델, " + homes, "", "집값/앞으로"), (homes, "서울은 1년 사이 올랐습니다.", "집값/매매"), (homes, "인천 전세는 3억 원입니다.", "집값/전월세"), ("행정안전부 주민등록 인구, " + homes, "", "동네/인구"),
                 ("직접 만든 모델, 국가데이터처 인구동향조사(KOSIS)", "", "동네/출생"), ("국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가(상권)정보", "", "동네/병원과 안전"), ("소상공인시장진흥공단 상가(상권)정보", "", "동네/가게와 일자리"),
-                (rates.CREDIT, "", "경제/금리"), (prices.CREDIT, "", "경제/일과 물가"), (births_town.CREDIT, "", "동네/출생"),
+                (rates.CREDIT, "", "경제/금리"), (rates.CREDIT, "3억 원을 빌려 30년 동안 갚으면 한 달에 160만 원쯤입니다.", "집값/대출"), (bill.CREDIT, "", "전기/요금"),
+                *[(v, "", "동네/역과 학교") for v in around.CREDIT.values()], ("행정안전부 주민등록 인구, 소상공인시장진흥공단 상가(상권)정보, " + around.CREDIT["공원"], "", "동네/인구"), (prices.CREDIT, "", "경제/일과 물가"), (births_town.CREDIT, "", "동네/출생"),
                 (facts.CAR_CREDIT + ", 한국환경공단 전기자동차 충전소 정보", "", "전기/전기차"), (facts.AIR_CREDIT, "", "날씨/미세먼지"), (air.CREDIT, "", "날씨/미세먼지"), (air.AHEAD_CREDIT, "", "날씨/미세먼지"),
                 (spare.GATE_BY, "", "지금/공항"), (spare.PARK_BY, "수원에는 빈자리가 있습니다.", "지금/차와 자전거"), (spare.PARK_BY, "인천공항 주차장에는 빈자리가 있습니다.", "지금/공항"), (spare.HALL_BY, "", "지금/도서관과 민원실"), (live.SEOUL, "", "지금/붐비는 곳"),
                 *[(figures.CREDIT + k, "", v) for k, v in (("일과 물가", "경제/일과 물가"), ("집", "집값/매매"), ("사람", "동네/인구"), ("건강과 안전", "동네/병원과 안전"), ("전기", "전기/사용량"))],

@@ -11,14 +11,14 @@ from pathlib import Path
 import pandas as pd
 
 from analyst import cards, stage
-from analyst.ask import oil
+from analyst.ask import bill, oil
 
 
 class CardsTest(unittest.TestCase):
     def test_nothing_yet(self):
         with tempfile.TemporaryDirectory() as tmp:
             got = cards.build(Path(tmp), datetime(2027, 1, 5, 10))
-        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해", "낮", "기록", "예산", "최저임금"})  # 해 뜨는 때와 낮의 길이는 계산이고, 예산은 저장소에 있다
+        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해", "낮", "기록", "예산", "최저임금", "전기요금"})  # 해 뜨는 때와 낮의 길이, 전기요금은 계산이고, 예산은 저장소에 있다
         self.assertEqual(got["기록"], {"전력": [], "가격": []})
         self.assertEqual((got["최저임금"]["올해"], got["최저임금"]["내년"]), ([2027, 10700, 3.7], None))
         self.assertFalse(any(got["생활"].values()))
@@ -56,6 +56,23 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(got["날"][0], ["2027-01-05", "최저 체감", 1, ["흑산도", 9.0], {"서울": [-5.0, 3.0, 50]}])
         self.assertEqual((len(got["날"]), got["곳"], got["빗나감"]), (2, 2, {"최저 체감": 1.5}))
         self.assertIsNone(cards.wind(s, date(2027, 1, 6)))  # 멈춘 예상은 카드에 올리지 않는다
+
+    def test_bill_card_says_what_the_answer_says(self):
+        """카드의 요금은 물었을 때의 답과 같고, 여름에는 구간이 넓어진다."""
+        winter, summer = cards.bills(date(2026, 12, 30)), cards.bills(date(2027, 7, 5))
+        self.assertIn(f"{winter['값'][2][1]:,}원", bill.reply("이번 달 전기 300kWh 썼는데 요금 얼마야?", date(2026, 12, 30))["답"])
+        self.assertEqual((winter["구간"], summer["구간"], summer["여름 구간"]), ([200, 400], [300, 450], [300, 450]))
+        self.assertGreater(winter["값"][2][1], summer["값"][2][1])
+        self.assertEqual((winter["지남"], summer["지남"]), (False, True))
+        self.assertEqual(winter["히터"][0], 135)
+
+    def test_mortgage_card(self):
+        d = {"달": {"주택담보대출": {"202610": 4.5, "202611": 6.0}}}
+        side = lambda v: {"구": [{"구": "가구"}], "84㎡(만원)": v, "거래": 500, "전세 84㎡(만원)": 10_000}  # noqa: E731
+        got = cards.mortgage(d, {"인천": side(40_000), "서울": side(100_000), "만든 날": "2026-12-30"})
+        self.assertEqual([r[:2] for r in got["시도"]], [["서울", 1_000_000_000], ["인천", 400_000_000]])
+        self.assertAlmostEqual(got["시도"][1][2], 1_199_101, delta=2)  # 2억 원, 연 6%, 30년: 0.005/(1-1.005^-360)
+        self.assertEqual((got["금리"], got["때"]), (6.0, "2026년 11월"))
 
     def test_one_broken_file_leaves_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:

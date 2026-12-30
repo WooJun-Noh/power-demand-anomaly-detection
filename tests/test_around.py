@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
+from analyst import cards, stage
 from analyst.ask import around, living, match, people, rooms, town
 from facts import around as build
 from tests.test_people import OPEN, SPOTS, made
@@ -59,6 +60,18 @@ class AroundTest(unittest.TestCase):
         self.assertIn("소아과가 1km 안에 있고, 초등학교가 500m 안에 있고, 주민 수에 비해 공원이 많은", r["답"])
         self.assertIn("이곳은 10세 미만 20.0%, 소아과 300m, 초등학교 200m, 공원 0.90곳입니다.", r["답"])
         self.assertIn("지하철역이 거의 없는 곳이라", people.reply("강릉에서 혼자 살기 좋은 동네", self.data)["답"])
+
+    def test_home_cards(self):
+        """첫 화면의 카드와 지도도 같은 자료에서 온다. 자료가 없는 곳을 0곳으로 치지 않는다."""
+        t = town.Town(json.loads(json.dumps(made())))
+        got = cards.near(t, sheet())
+        self.assertEqual(got["지하철역"][0], 2)
+        self.assertEqual(got["지하철역"][2][0][0], "인천")
+        self.assertEqual([r[1] for r in got["지하철역"][2] if r[0] != "인천"], [0] * (len(got["지하철역"][2]) - 1))
+        self.assertNotIn("강원", [r[0] for r in got["공원"][2]])
+        share = stage.near(t, ["인천 연수구", "강원 강릉시", "없는 곳"], sheet())
+        self.assertEqual((share["지하철역"][0], share["지하철역"][1:]), (round(around.close(t, t.t.index[t.t["시군구"] == "연수구"], around.RAIL, 1.0)), [0, None]))
+        self.assertIsNone(cards.near(t, None))
 
     def test_portrait(self):
 
