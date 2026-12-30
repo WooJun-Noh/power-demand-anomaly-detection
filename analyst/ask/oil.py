@@ -237,11 +237,12 @@ def then(q, s, kinds, when, where, today):
 
 def peak(q, s, kind, today):
     """「기름값 제일 비쌌던 때」. 이어서 받아 둔 기간 안에서만 고른다."""
-    i, first = KINDS.index(kind), solid(s)
+    i, first, front = KINDS.index(kind), solid(s), ""
     v = {d: x[i] for d, x in s["나라"].items() if d >= first and x[i]}
     if m := re.search(r"올해|(20\d\d)\s*년|(작년|지난해)", q):
         y = str(m[1] or today.year - bool(m[2]))
-        if first > f"{y}-01-07" or y > str(today.year):
+        front = f"{y}년 {md(first)} 앞의 값은 아직 다 받지 못해 그 뒤의 값으로 답합니다. " if first > f"{y}-01-07" and y == str(today.year) == first[:4] else ""
+        if first > f"{y}-01-07" and not front or y > str(today.year):
             return _no(f"{y}년의 기름값은 아직 다 받지 못했습니다. 지금은 {first[:4]}년 {md(first)}부터 있습니다.") | {"예시": ASKS}
         v = {d: x for d, x in v.items() if d.startswith(y)}
     low = bool(re.search(LOW, q))
@@ -249,7 +250,8 @@ def peak(q, s, kind, today):
     e = (max if low else min)(v, key=v.get)
     full = lambda x: f"{x[:4]}년 {md(x)}"  # noqa: E731
     text = (f"{_ga(kind)} 가장 {'쌌던' if low else '비쌌던'} 날은 {full(d)}입니다. 전국 평균이 1리터에 {won(v[d])}이었습니다. 가장 {'비쌌던' if low else '쌌던'} 날은 {full(e)}({won(v[e])})입니다. "
-            f"{full(min(v))}부터 {full(max(v))}까지의 값에서 골랐습니다." + ("" if first <= "2021-01-07" else " 그 앞의 값은 날마다 조금씩 채우고 있습니다."))
+            f"{full(min(v))}부터 {full(max(v))}까지의 값에서 골랐습니다." + ("" if first <= "2021-01-07" or front else " 그 앞의 값은 날마다 조금씩 채우고 있습니다."))
+    text = front + text
     if d == min(v) and not re.search(r"-01-0[1-7]$", d):  # 자료의 첫날이 가장 비쌌다면 그 앞이 더 비쌌을 수 있다
         text += f" {md(d)}이 그 첫날이라, 앞서 더 {'쌌던' if low else '비쌌던'} 날이 있었을 수 있습니다."
     return _out(text, f"{_ga(kind)} 가장 {'쌌던' if low else '비쌌던'} 날", [], [line(s, [kind], min(v))])
@@ -387,7 +389,7 @@ def reply(q, data, today):
     when = back(today, q, date.fromisoformat(list(s["나라"])[-1]))
     mine = re.search(r"(?:우리|내|이)\s*(?:동네|지역|집)|근처|가까운|주변", q) and not places
     unit = "" if mine else "시도" if re.search(r"시도|(?:어느|무슨|어떤)\s*(?:시도|도)(?=[\s가이은는?]|$)", q) else "시군구" if re.search(r"지역|동네|시군구|도시|(?:어느|무슨|어떤|[싼])\s*[구시군](?=[\s가이은는?]|$)|구별", q) else ""
-    if re.search(r"언제|때|날|적", q) and re.search(TOP + r"|제일", q) and re.search(f"{LOW}|{HIGH}", q) and not shop:
+    if re.search(r"언제|때|날|적|(?:[싸싼쌌]|비싼|던)\s*달(?![러력])", q) and re.search(TOP + r"|제일", q) and re.search(f"{LOW}|{HIGH}", q) and not shop:
         return peak(q, s, kinds[0], today)
     if when and not (shop and re.search(LOW, q)):
         return then(q, s, kinds, when, places[0][0] if places and places[0][1] != "나라" else "", today)

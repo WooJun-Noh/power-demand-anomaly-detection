@@ -254,6 +254,43 @@ def whole_year(q, data, today):
     return _out(text, f"{y}년에 쓴 전기의 합계", chart, ["우리나라는 하루에 전기 얼마나 써?", "작년에 전기 제일 많이 쓴 날은?"])
 
 
+def so_far(q, data, today):
+    """「올해 전기 총 얼마나 썼어」 「11월 전기 총 사용량」. 한 해가 다 안 찼거나 한 달을 물었을 때의 합계. 빠진 시간은 그 기간의 평균으로 채우고, 많이 비었으면 답하지 않는다."""
+    if not re.search(r"전기|전력|수요", q) or not re.search(r"총\s*(?:전기|전력)?\s*(?:사용|소비|수요|얼마|몇)|(?:사용|소비|수요)량?\s*(?:의\s*)?(?:총|전체|합계|총합)|(?:다|모두|전부)\s*(?:합치|더하|합쳐|합하|합해)", q):
+        return None
+    m = re.search(r"(?:(20\d\d)\s*년|(올해|금년)|(작년|지난해))?\s*(?:(?<!\d)(1[0-2]|[1-9])\s*월)?", next((x[0] for x in re.finditer(r"(?:(?:20\d\d\s*년|올해|금년|작년|지난해)\s*)?(?<!\d)(?:1[0-2]|[1-9])\s*월|올해|금년", q)), ""))
+    if not m or not m[0] or re.search(rf"{PRICE}|하루|제일|가장|최[고대저소]|마다|별|요일|주말|평일|\d+\s*일|어제|오늘|여름|겨울|시간|보다|차이|비교|늘|줄|부터|까지|\d명|1인", q):
+        return None
+    x = data.demand.dropna()
+    mon = int(m[4]) if m[4] else 0
+    year = int(m[1]) if m[1] else today.year - 1 if m[3] else today.year - (mon > today.month)
+    if mon and m[2] and mon > today.month:
+        return None
+
+    def add(y):
+        a = pd.Timestamp(y, mon or 1, 1)
+        b = min(a + pd.offsets.MonthEnd(0) if mon else pd.Timestamp(y, 12, 31), pd.Timestamp(y, end.month, end.day) if part else pd.Timestamp(y, 12, 31))
+        s, n = x[str(a.date()):str(b.date())], ((b - a).days + 1) * 24
+        return (float(s.mean()) * n / 1e5, a, b, s) if len(s) >= .95 * n else None
+
+    end = x.index[-1].normalize() if x.index[-1].hour == 23 else x.index[-1].normalize() - pd.Timedelta(days=1)
+    part = year == end.year and (not mon or mon == end.month)
+    now, old = add(year), add(year - 1)
+    if not now:
+        return None
+    t, a, b, s = now
+    whole = mon and b == a + pd.offsets.MonthEnd(0) or not mon and b.month == 12 and b.day == 31
+    when = f"올해 1월 1일부터 {b.month}월 {b.day}일까지" if year == today.year and not mon and not whole else f"{year}년" + (f" {mon}월" if mon else "") + ("" if whole else f" {b.day}일까지" if mon else f" 1월 1일부터 {b.month}월 {b.day}일까지")
+    text = f"{when} 우리나라가 쓴 전기는 모두 {t:,.0f}억 kWh쯤입니다. "
+    if old:
+        text += f"지난해 같은 때({old[0]:,.0f}억 kWh)" + ("와 거의 같습니다. " if abs(t / old[0] - 1) < .0005 else f"보다 {abs(t / old[0] - 1) * 100:.1f}% {'많습니다' if t > old[0] else '적습니다'}. ") if year == today.year else f"{year - 1}년 같은 때({old[0]:,.0f}억 kWh)" + ("와 거의 같습니다. " if abs(t / old[0] - 1) < .0005 else f"보다 {abs(t / old[0] - 1) * 100:.1f}% {'많습니다' if t > old[0] else '적습니다'}. ")
+    text += (f"순간의 크기로는 평균 {s.mean():,.0f}MW이고, 가장 많이 쓴 때는 {s.idxmax():%Y-%m-%d %H}시의 {s.max():,.0f}MW입니다. "
+             "전력거래소의 시간별 수요를 더한 값입니다. 집이나 공장에서 바로 쓰는 태양광은 들어 있지 않고, 한전이 판 전기의 양과도 조금 다릅니다.")
+    by = s.groupby(s.index.month if not mon else s.index.day).sum() / 1e5
+    chart = {"꼴": "막대", "제목": f"{'달' if not mon else '날'}마다 쓴 전기", "단위": "억 kWh", "x": [f"{k}{'월' if not mon else '일'}" for k in by.index], "값": [{"이름": "합계", "y": [round(float(v), 1) for v in by]}]}
+    return _out(text, f"{when} 쓴 전기의 합계", chart, ["우리나라는 하루에 전기 얼마나 써?", "작년 전기 총 사용량"])
+
+
 COUNT = {"두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
 TOP_DAYS = r"(?:톱|탑|top|TOP|상위)\s*(?P<a>\d{1,2})(?:\s*(?:일|개))?|(?P<b>\d{1,2})\s*(?:개|일|곳|번|위까지)|(?P<c>두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:개|번|날)|(?P<d>순위|순서대로|순으로|랭킹)"
 
@@ -374,4 +411,4 @@ def reply(q, data, today):
         return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
-    return top_days(q, data, today) or two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or two_parts(q, data, today) or cheaper(q, data, today) or lunch(q, data, today) or whole_day(q, data, today) or whole_year(q, data, today)
+    return so_far(q, data, today) or top_days(q, data, today) or two_days(q, data, today) or against(q, data, today) or one_day(q, data, today) or two_parts(q, data, today) or cheaper(q, data, today) or lunch(q, data, today) or whole_day(q, data, today) or whole_year(q, data, today)

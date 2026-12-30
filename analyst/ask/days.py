@@ -22,6 +22,8 @@ ONE = re.compile(rf"{YEAR}(?P<이름>{NAME}){TAIL}(?P<말>{WHEN}){END}")
 NEXT = re.compile(rf"(?:다음|다가오는|돌아오는|가장\s*가까운|제일\s*가까운)\s*(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|까지)?\s*{WHEN}?{END}")
 LIST = re.compile(rf"{YEAR}(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|을)?\s*(?:언제|며칠(?:이나)?|몇\s*일|몇\s*번|목록|날짜|얼마나|총\s*며칠|알려\S*|뭐\S*){END}")
 TODAY = re.compile(rf"(?P<날>오늘|내일|모레|어제|그제|그저께|글피)\s*(?:은|는|이|가)?\s*(?:며칠|몇\s*일|몇\s*월\s*며칠|무슨\s*요일|날짜|공휴일|쉬는\s*날|빨간\s*날){END}")
+DATE = re.compile(rf"(?:(?P<해>20\d\d)년\s*)?(?P<달>\d{{1,2}})월\s*(?P<일>\d{{1,2}})일\s*(?:은|는|이|가|에|도)?\s*(?:무슨\s*요일|공휴일|쉬는\s*날|빨간\s*날|쉬[나는니어]\S*){END}")
+LONG = re.compile(rf"{YEAR}(?:에\s*)?(?:(?:제일|가장|젤)\s*)?(?:긴\s*(?:연휴|휴일)|(?:황금|징검다리)\s*연휴|연휴\s*(?:가|는|이|중에|중)?\s*(?:(?:제일|가장|젤)\s*)?(?:긴|길)\S*)\s*(?:거|건|것|게|때|날)?\s*(?:은|는|이|가)?\s*(?:언제|며칠|뭐|있|알려|몇)?\S*{END}")
 W = "월화수목금토일"
 CALL = {"설날": "설날", "추석": "추석", "기독탄신일": "크리스마스", "부처님오신날": "부처님 오신 날", "신정연휴": "새해 첫날"}
 
@@ -80,6 +82,34 @@ def reply(q, today):
         past = d < today
         text = f"{m['날']}{'은' if (ord(m['날'][-1]) - 0xAC00) % 28 else '는'} {said(d)}{'이었습니다' if past else '입니다'}. "
         return out(text + (f"공휴일({name})입니다. " if name else "공휴일이 아닙니다. " if re.search(r"공휴일|쉬는|빨간", q) else ""), "날짜")
+    if m := DATE.fullmatch(q):
+        try:
+            d = date(int(m["해"] or today.year), int(m["달"]), int(m["일"]))
+            d = d if m["해"] or d >= today else d.replace(year=d.year + 1)
+        except ValueError:
+            return None
+        name = next((n for a, n in calendar(d.year) if a == d), "")
+        end = f"공휴일({name})입니다. " if name else f"공휴일이 아닌 {W[d.weekday()]}요일입니다. " if d.weekday() > 4 else "" if re.search(r"무슨", q) else "공휴일이 아닌 평일입니다. "
+        return out(f"{said(d)}{'은 ' + end if end else '입니다. '}", "날짜")
+    if m := LONG.fullmatch(q):
+        year = year_of(m["해"], today) or today.year + (today.month == 12)
+        off = {d for y in (year - 1, year, year + 1) for d, _ in calendar(y)}
+        rows, d = [], date(year, 1, 1)
+        while d.year == year:
+            a = d
+            while d in off or d.weekday() > 4:
+                d += timedelta(days=1)
+            if (d - a).days > 2 and (why := [n for x, n in calendar(year) if a <= x < d and "대체" not in n and "전날" not in n and "다음날" not in n]):
+                rows.append((a, d - timedelta(days=1), (d - a).days, why[0]))
+            d += timedelta(days=1)
+        if not rows:
+            return None
+        count = {3: "사흘을", 4: "나흘을", 5: "닷새를", 6: "엿새를", 7: "이레를"}
+        top = max(r[2] for r in rows)
+        long = [r for r in rows if r[2] == top]
+        show = lambda r: f"{r[3]}{' 연휴' if r[3] in ('설날', '추석') else ''}({said(r[0], False)}부터 {said(r[1], False)}까지)"  # noqa: E731
+        text = f"{year}년에 가장 긴 연휴는 {', '.join(show(r) for r in long[:3])}{f' 등 {len(long)}번' if len(long) > 3 else ''}이고, {count.get(top, f'{top}일을')} 이어서 쉽니다. 주말까지 이어 사흘 이상 쉬는 때는 모두 {len(rows)}번입니다. "
+        return out(text, f"{year}년의 긴 연휴", _table(["언제", "며칠", "휴일"], [(f"{said(a, False)}~{said(b, False)}", f"{n}일", w) for a, b, n, w in rows]))
     if NEXT.fullmatch(q):
         rows = [(d, n) for y in (today.year, today.year + 1) for d, n in calendar(y) if d > today]
         week = [r for r in rows if r[0].weekday() < 5]

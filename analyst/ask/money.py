@@ -588,6 +588,10 @@ def home(q, nation, town=None):
         left = [w for w in left if w not in then]
         a["답"] = lead(then, "그때 얼마였는지는 아직 계산해 두지 않아 지금 값과 그동안의 변화로 답합니다.") + a["답"]
     twin = namesakes(q, nation, town) if a["됨"] else ""
+    this = [w for w in left if re.fullmatch(rf"올해|금년|{now_kst().year}\s*년", w)]
+    if this and a["됨"] and "1년 사이" in a["답"]:
+        left = [w for w in left if w not in this]
+        a["답"] = "올해 들어서의 변화는 따로 계산해 두지 않아 지난 1년의 변화로 답합니다. " + re.sub(r"「[^」]*」[은는] 답에 넣지 못했습니다\. 1년 변화로 대신 답합니다\. ", "", a["답"])
     if left and a["됨"]:
         a["답"] = lead(left, "아파트 실거래 자료로 알 수 있는 것만 답합니다.") + a["답"]
     else:  # 못 찾은 동네 이름은 거절하는 까닭에 이미 들어 있다

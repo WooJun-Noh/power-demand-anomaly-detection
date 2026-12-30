@@ -132,6 +132,8 @@ def one(q, d, all_, got, name, front, today, data):
             front += f"{side}에서는 {name} {unit_of(r['단위'])}에 평균 {v:,}원입니다. 전국 평균보다 {abs(gap):,}원 {'비쌉니다' if gap > 0 else '쌉니다'}. " if gap else f"{side}에서는 {name} {unit_of(r['단위'])}에 평균 {v:,}원으로, 전국 평균과 같습니다. "
         elif side:
             front += f"{name}의 지역마다의 값은 없어 전국 평균으로 답합니다. "
+    if (box := re.search(r"(?<![가-힣])(?:한|두|세|\d+)\s*(박스|상자|봉지|망|통|단)(?![가-힣])", q)) and box[1] not in r["단위"]:
+        front += f"{box[1]}마다의 값은 자료에 없어 {unit_of(r['단위'])} 값으로 답합니다. "
     text = f"{eun(name)} {md(r['날'], today)} 전국 소매점 평균으로 {unit_of(r['단위'])}에 {r['지금']:,}원입니다{f'({kind})' if kind else ''}. "
     if x := asked_amount(q, r):
         text += f"{x[0]}으로 치면 {x[1]:,.0f}원쯤입니다. ".replace("개으로", "개로").replace("리으로", "리로").replace("포기으로", "포기로")
@@ -226,7 +228,17 @@ def group(q, d, today):
             "줄": _table(["먹거리", "단위", "지금", f"{word} 전", "바뀜"], [(n, r["단위"], f"{r['지금']:,}원", f"{r[k]:,}원", f"{g:+.1f}%") for g, n, r in s[:30]]), "그래프": [_bar(f"{word} 전보다 바뀐 비율", "%", [(n, round(g, 1)) for g, n, _ in top])], "예시": [f"{top[0][1]} 얼마야?", *ASKS[:2]]}
 
 
+PLAIN = re.compile(rf"(?:국산\s*|국내산\s*|한우\s*)?(?:{'|'.join(p for p, *_ in ITEMS)})\s*(?P<양>(?:한|두|세|네|다섯|열|반|\d+(?:\.\d+)?)\s*(?:개|알|마리|포기|근|판|kg|키로(?:그램)?|킬로(?:그램)?|g|그램|리터|L|단|박스|상자|봉지|망|통|손))\s*[?.!]*")
+
+
+def priced(q):
+    """「계란 30개」 「배추 한 포기」처럼 품목과 양만 적은 것은 값을 물은 것이다."""
+    q = " ".join(q.split())
+    return f"{q.rstrip('?!. ')} 얼마" if PLAIN.fullmatch(q) else q
+
+
 def reply(q, data, today):
+    q = re.sub(r"(?<=\d)\s*(?:키로|킬로)(?:그램)?(?![가-힣])", "kg", priced(q))
     if data.live is None or re.search(NOT, q):
         return None
     wide = re.search(r"장바구니", q) and not re.search(LONG, q)
