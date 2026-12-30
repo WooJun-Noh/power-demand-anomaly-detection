@@ -345,6 +345,10 @@ def reply(question, data, today):
             head, _, tail = text.partition("다. ")
             beside = (f" 기상청 지점 {len(every)}곳 가운데 {'가장' if place == 1 else f'{place}번째로'} {cold}습니다." if many == 1 else "") + f" 전국 평균은 {every.mean():.1f}°C입니다."
             text = f"{head}다.{beside} {tail}"
+            if asks_most and many == 1:  # 「대구가 여름에 제일 더워?」는 그런지 아닌지부터 말한다
+                tail = re.sub(r"하루 평균기온으로 비교했습니다\. |이 기간의 평균기온은 [-\d.]+°C였습니다\. ?", "", tail)
+                front = (f"네, {k}{'이' if (ord(k[-1]) - 0xAC00) % 28 else '가'} 가장 {cold}습니다. " if place == 1 else f"{un(k)} 전국에서 {place}번째로 {cold}고, 가장 {cold}던 곳은 {short(every.index[0])}입니다. ")
+                text = f"{front}{when} 평균기온은 {k} {value(d, '기온'):.1f}°C" + ("" if place == 1 else f", {short(every.index[0])} {every.iloc[0]:.1f}°C") + f"입니다. 기상청 지점 {len(every)}곳을 비교했고, 전국 평균은 {every.mean():.1f}°C입니다. {tail}"
         by = d["기온"].groupby(level=0).mean()
         chart = {"꼴": "선", "제목": f"{k} 하루 평균기온", "단위": "°C", "x": [f"{t:%Y-%m-%d}" for t in by.index], "값": [{"이름": "기온", "y": [round(float(x), 1) for x in by]}]} if len(by) > 2 else None
     return _ok(lead + text + few, f"지역 날씨 {when}", 그래프=[chart] if chart else [], **more)

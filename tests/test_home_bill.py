@@ -1,8 +1,13 @@
 """집 전기요금: 한전이 올린 「사용량별 요금표」와 같은 값이 나오는지, 물은 말의 결론이 먼저 나오는지 본다."""
 
+import importlib.util
+import sys
 import unittest
 from datetime import date
+from pathlib import Path
 from unittest import mock
+
+import pandas as pd
 
 from analyst.ask import bill
 
@@ -40,8 +45,48 @@ class HomeBillTest(unittest.TestCase):
         self.assertFalse(bill.reply("에어컨 하루 8시간 켜면 전기요금 얼마야?", TODAY)["됨"])
         self.assertIn("2027년 1분기 값으로", bill.reply(bill.ASKS[0], date(2027, 4, 1))["답"])  # 석 달마다 바뀌는 값이 지난 것이면 밝힌다
 
+    def test_appliances_without_watts(self):
+        """소비전력을 적지 않으면 흔한 값으로 보고, 그렇게 보았다고 먼저 말한다."""
+        say = lambda q: bill.reply(q, TODAY)["답"]  # noqa: E731
+        self.assertTrue(say("전기장판 하루종일 틀면 얼마 나와").startswith("전기장판의 소비전력을 200W로 보고 답합니다. 200W를 하루 24시간씩 30일 켜면 144kWh를 쓰고, "))
+        self.assertTrue(say("전기히터 전기세 많이 나와?").startswith("전기히터의 소비전력을 1,500W로, 하루 5시간 켠다고 보고 답합니다. 1,500W를 하루 5시간씩 30일 켜면 225kWh를 쓰고, 전기요금은 77,450원쯤"))
+        self.assertIn("하루 20분씩 30일 켜면 15kWh를", say("드라이기 하루 20분 쓰면 전기세 얼마 나와"))
+        self.assertIn("하루 1시간 30분씩 30일", say("온풍기 하루 1시간 30분 켜면 전기요금 얼마"))
+        self.assertNotIn("소비전력을 200W로 보고", say("전기장판 100W 하루 8시간 켜면 전기요금 얼마"))
+        self.assertTrue(say("전기장판이랑 히터 중에 뭐가 전기 더 먹어").split("답합니다. ")[1].startswith("같은 시간 켜면 전기히터가 전기를 더 많이 씁니다. 전기장판의 7.5배"))
+        for q in ("전기장판 값 얼마야", "선풍기 가격 올랐어?", "TV 얼마야"):
+            self.assertIsNone(bill.reply(q, TODAY), q)
+
+    def test_saving_and_the_time_of_day(self):
+        say = lambda q: bill.reply(q, TODAY)["답"]  # noqa: E731
+        self.assertTrue(say("전기 아끼는 법 알려줘").startswith("전기요금은 누진 단계를 넘을 때 크게 뜁니다. 12월에 450kWh를 쓰면"))
+        self.assertTrue(say("전기세 아끼려면 몇 시에 세탁기 돌려").startswith("보통의 주택용 요금제는 언제 써도 1kWh의 값이 같아"))
+        for q in ("전기요금 언제 싸?", "주말에 전기요금 더 싸?", "전기요금 비싼 시간"):
+            self.assertTrue(say(q).startswith("보통의 주택용"), q)
+        self.assertTrue(say("가게 하는데 전기 언제 싸?").startswith("작은 가게가 많이 쓰는 일반용(갑)Ⅰ 요금제는 언제 써도"))
+
+    def test_when_factories_pay_most(self):
+        """시간대와 단가는 「내 전기요금 진단」(part3_tool/bill.py)과 같아야 한다."""
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "part3_tool"))
+        try:
+            spec = importlib.util.spec_from_file_location("tool_bill", Path(__file__).resolve().parents[1] / "part3_tool" / "bill.py")
+            tool = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tool)
+        finally:
+            sys.path.pop(0)
+        self.assertEqual(bill.BANDS, tool.RATES["선택Ⅱ"][1])
+        for mon, name in ((1, "겨울"), (4, "봄·가을"), (7, "여름"), (11, "겨울"), (9, "봄·가을")):
+            day = pd.date_range(f"2026-{mon:02d}-{11 if mon == 11 else 14}", periods=24, freq="h")
+            want = [round(float(v), 1) for v in tool.unit_price(tool.classify(day), "선택Ⅱ")]
+            r = bill.reply(f"공장 전기 {mon}월에 몇 시가 제일 비싸", TODAY)
+            self.assertEqual(r["그래프"][0]["값"][0]["y"], want, mon)
+        self.assertTrue(r["답"].startswith("9월 평일에는 오후 3~9시에 전기요금이 가장 비쌉니다."))
+        self.assertTrue(bill.reply("산업용 전기 언제 쓰는 게 싸", TODAY)["답"].startswith("12월에는 밤 10시~아침 8시에 전기요금이 가장 쌉니다."))
+        for q in ("공장 돌리는데 도매가격 제일 싼 시간대 언제야", "가게 전기요금 얼마 나와?", "상가 월세 언제 싸"):
+            self.assertIsNone(bill.reply(q, TODAY), q)
+
     def test_other_questions_are_left_alone(self):
-        for q in ("전기요금 올랐어?", "전기요금 언제 싸?", "내일 도매가격 얼마야?", "가게 전기요금 얼마 나와?", "오늘 전기 얼마나 쓰고 있어?", "집값 얼마야?", "전기차 충전 요금 얼마야?", "지하철 요금 얼마야", "작년보다 전기 요금 오른 거야?"):
+        for q in ("전기요금 올랐어?", "전기요금 언제 쌌어?", "내일 도매가격 얼마야?", "가게 전기요금 얼마 나와?", "오늘 전기 얼마나 쓰고 있어?", "집값 얼마야?", "전기차 충전 요금 얼마야?", "지하철 요금 얼마야", "작년보다 전기 요금 오른 거야?"):
             self.assertIsNone(bill.reply(q, TODAY), q)
 
 

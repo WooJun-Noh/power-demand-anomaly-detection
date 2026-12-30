@@ -1787,9 +1787,9 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(got[-1], "내일 도매가격")
         for q in ("작년 신정 도매가격", "신정 날씨"):
             self.assertIsNone(aside.days_with(q, d, date(2026, 12, 27), yes), q)
-        for q in ("전기세 아끼려면 몇 시에 세탁기 돌려", "전기요금 싼 시간 언제야", "내일 전기세 아끼려면 언제 써야 해"):
-            self.assertIn("요금제마다 달라", aside.cheap(q, yes)["답"], q)
-        for q in ("전기세 줄이려면 어떻게 해", "전기요금 얼마야"):
+        for q in ("전기요금 싼 시간 언제야", "내일 전기세 아끼려면 언제 써야 해"):
+            self.assertIn("어느 시간에 써도 값이 같아", aside.cheap(q, yes)["답"], q)
+        for q in ("전기세 줄이려면 어떻게 해", "전기요금 얼마야", "전기세 아끼려면 몇 시에 세탁기 돌려"):
             self.assertIsNone(aside.cheap(q, yes), q)
 
     def test_spans_small_flats_and_covid(self):
@@ -1890,6 +1890,30 @@ class HourAndHabitTest(unittest.TestCase):
         d = full()
         self.assertIn("일교차", web.reply("서울 낮밤 기온 차이", d, date(2026, 12, 26))["답"])
         self.assertIn("원자력 발전량은", web.reply("원전 밤에도 똑같이 돌아가?", d, date(2026, 12, 26))["답"])
+
+    def test_spoken_before_the_question(self):
+        """12/30 밤에 새로 물은 80개 가운데 어긋난 것. 앞에 붙은 제 사정과 입말."""
+        for q, want in (("작년 여름 폭염때 전기 최고 몇이었지", "작년 여름 전기 최고 얼마였지"), ("내일 새벽 다섯시에 김장배추 싣고 나가는데 길 얼까", "내일 새벽 다섯시 길 얼까"),
+                        ("대구 여름에 진짜 제일 더워?", "대구 여름에 제일 더워"), ("경기도에서 제일 추운 시", "경기도에서 제일 추운 곳"), ("편의점 하나 내려는데 어디가 덜 몰려있어", "편의점 경쟁이 덜한 동네"),
+                        ("인천에서 미용실 차릴 건데 어디가 안 겹쳐", "인천에서 미용실 경쟁이 덜한 동네"), ("내일 눈 온대", "내일 눈 와?"), ("다음주에 한파 온대?", "다음주에 많이 추워??"),
+                        ("우리집 강아지 산책 내일 언제가 덜 추워", "내일 몇 시에 제일 따뜻해"), ("양양 서핑 내일 날씨", "양양 내일 날씨")):
+            self.assertEqual(" ".join(words.typo(q).split()), want, q)
+        for q in ("새벽 5시에 대전 가는데 추워?", "캠핑하기 좋은 날 이번 주", "강원도에서 집값 제일 싼 군", "이번 여름 폭염 며칠이었어"):
+            self.assertEqual(words.typo(q), q)
+        self.assertEqual(words.coming_day("내년 1월에 전기 얼마나 쓸 것 같아", TODAY), "1월에 전기 얼마나 쓸 것 같아")
+        self.assertEqual(words.coming_day("내년 1월 전기요금 오를까", TODAY), "내년 1월 전기요금 오를까")
+        self.assertRegex("서른다섯 살인데 보금자리 구하려고요 하남이랑 구리 중 어디가 덜 비싸요", topic.ME)
+        self.assertEqual(" ".join(re.sub(topic.ME, " ", "서른다섯 살인데 보금자리 구하려고요 하남이랑 구리 중 어디가 덜 비싸요").split()), "하남이랑 구리 중 어디가 덜 비싸요")
+
+    def test_two_nicknames_and_why(self):
+        d = {"날": "2026-12-29", "출처": "출처", "종목": {k: ["코스피", 1000, 50000, 1.0, -33.0, y, 100.0] for k, y in (("삼성전자", 51.5), ("SK하이닉스", 80.8))}}
+        self.assertTrue(facts.stock("삼전 하닉 누가 더 많이 올랐어", d)["답"].startswith("1년 수익률이 더 높은 종목은 SK하이닉스입니다."))
+        self.assertTrue(facts.stock("요즘 삼성전자 왜 떨어져", d)["답"].startswith("주가가 왜 움직였는지는 알 수 없어"))
+
+    def test_raw_fish_is_korean_food(self):
+        """상가 자료는 표준산업분류를 따라 횟집을 한식(해산물 요리)에 넣는다. 일식집 수로 답하던 것."""
+        kind = lambda q: next(k[1] for k in town.KINDS if re.search(k[0], q))  # noqa: E731
+        self.assertEqual([kind(q) for q in ("속초 횟집 몇 개야", "춘천 닭갈비집 몇 군데", "초밥집 많은 동네")], ["한식집", "한식집", "일식집"])
 
     def test_new_province_dong_names(self):
         """경남이 들어오며 「소주」 「회원」 「반지하」 「이동」이 동 이름으로, 「마산」이 김포로 읽히던 것."""
