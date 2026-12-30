@@ -65,8 +65,8 @@ class AsideTest(unittest.TestCase):
     def test_soldier_son_and_heating_bill(self):
         self.assertEqual(self.answer("군대 간 아들 송도에 있는데 내일 추워?", {"송도 내일 추워?"})["답"], "송도 내일 추워?")
         r = self.answer("가스비 많이 나오겠네 이번 주 계속 추워?", {"이번 주 계속 추워?"})
-        self.assertEqual(r["답"], "가스비나 난방비는 자료에 없어 날씨로만 답합니다. 이번 주 계속 추워?")
-        self.assertIn("난방비는 자료에 없습니다", self.answer("난방비 많이 나올까", set())["답"])
+        self.assertEqual(r["답"], "가스비나 난방비가 얼마나 나올지는 자료에 없어 날씨로만 답합니다. 이번 주 계속 추워?")
+        self.assertIn("난방비가 얼마나 나올지는 자료에 없습니다", self.answer("난방비 많이 나올까", set())["답"])
 
     def test_always_hot_place_is_a_whole_year(self):
         """한겨울에 「제일 더운 도시」를 물으면 어제가 아니라 지난 한 해로 답한다. 때를 말했으면 그대로 둔다."""
