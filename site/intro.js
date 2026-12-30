@@ -1,14 +1,29 @@
 "use strict";
-/* 처음 온 사람에게 한 번 보이는 첫 장면(3초쯤). 영상 파일 없이 logo.svg의 조각을 움직인다.
+/* 사이트를 열 때마다 보이는 첫 장면. 처음 온 브라우저에서는 3.5초쯤, 그다음부터는 빠르게 돌아 2.3초쯤이다. 영상 파일 없이 logo.svg의 조각을 움직인다.
    낫표가 열리고 그 사이에 질문이 적히면, 글이 별 하나로 모이고 낫표가 닫혀 표지가 된다. 이름이 이어진 뒤 머리의 로고 자리로 옮겨 가고, 어둠은 별 속으로 줄어든다.
    덮을지는 index.html의 머리에서 정한다(html.intro). 누르거나 굴리면 바로 넘어가고, 느린 기기에서는 그만둔다 */
 (async () => {
   const root = document.documentElement;
   if (!root.classList.contains("intro")) return;
   window.introOn = true;
-  try { localStorage.siriusnautIntro = "1"; } catch { }
+  let pace = 1;
+  try { if (localStorage.siriusnautIntro) pace = 1.7; localStorage.siriusnautIntro = "1"; } catch { }
   const quit = () => root.classList.remove("intro");
-  const TEXT = "내일 비 와?", OUT = 2350, END = 3150;
+  /* 낫표 사이에 적힐 질문. 분야를 먼저 고르고(바로 앞에 나온 분야는 빼고) 그 안에서 하나를 고른다.
+     모두 첫 화면의 예시 질문(answer.js의 ASKS)이라 넣으면 바로 답이 나온다. 휴대폰에서 글자가 작아지지 않게 13자까지만 쓴다(tests/test_ask_page.py) */
+  const WORDS = [
+    ["내일 전기 얼마나 쓸까?", "어제 원자력 비중은?", "인천에 전기차 몇 대야?"],
+    ["인천 집값 요즘 어때?", "서울 원룸 월세 얼마야?", "인천 전세 얼마야?"],
+    ["코스피 요즘 어때?", "오늘 환율 얼마야?", "기준금리 얼마야?", "라면값 많이 올랐나?"],
+    ["내일 비 와?", "주말에 비 와?", "내일 해 몇 시에 떠?", "지금 미세먼지 어때?"],
+    ["송도는 어떤 동네야?", "부평구 예산 얼마야?"],
+    ["지금 홍대 붐벼?", "강남역은 언제 한산해?", "송도에 빈 충전기 있어?"],
+  ];
+  const any = a => a[Math.floor(Math.random() * a.length)], READ = 1180, OUT = 2350, END = 3150;
+  let last = -1;
+  try { last = +(localStorage.siriusnautWord ?? -1); } catch { }
+  const field = any(WORDS.map((_, i) => i).filter(i => i !== last)), TEXT = any(WORDS[field]);
+  try { localStorage.siriusnautWord = field; } catch { }
   const late = ms => new Promise((_, no) => setTimeout(() => no(new Error("늦음")), ms));
   let logo;
   try {
@@ -36,11 +51,11 @@
   const box = words.offsetWidth, place = chars.map(c => c.offsetLeft + c.offsetWidth / 2 - box / 2), edge = chars.map(c => c.offsetLeft + c.offsetWidth);
   const top = H / 2 - words.offsetHeight / 2;
   const part = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a))), io = p => p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2, eo = p => 1 - (1 - p) ** 3, hop = p => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2;
-  const START = 300, EACH = 92, typed = START + EACH * chars.length, len = open.getTotalLength();
+  const START = 300, EACH = Math.min(92, 736 / chars.length), len = open.getTotalLength();
   const paint = t => {
     // 1. 낫표가 그어지고, 글자가 적히는 만큼 벌어진다
     for (const q of [open, close]) { q.style.strokeDasharray = `${len * eo(part(t, 60, 420))} 999`; q.style.visibility = t > 60 ? "" : "hidden"; }
-    const gone = io(part(t, 1180, 1620));
+    const gone = io(part(t, READ, 1620));
     let wide = 0;
     chars.forEach((c, i) => {
       const e = eo(part(t, START + i * EACH, START + i * EACH + 190));
@@ -64,7 +79,7 @@
     lit.style.visibility = t < OUT ? "hidden" : "";
     skip.style.opacity = t > 700 && t < OUT ? 1 : 0;
   };
-  let t = 0, last = 0, n = 0, slow = 0;
+  let t = 0, hold = 450, before = 0, n = 0, slow = 0;
   const jump = () => { t = Math.max(t, OUT); }, events = ["pointerdown", "wheel", "keydown", "touchmove"];
   const end = () => { for (const e of events) removeEventListener(e, jump); dark.remove(); lit.remove(); home.style.visibility = ""; removeEventListener("resize", end); t = Infinity; };
   for (const e of events) addEventListener(e, jump, { passive: true });
@@ -74,10 +89,11 @@
   quit();
   const tick = now => {
     if (t === Infinity) return;
-    const d = last ? now - last : 16;
-    last = now;
+    const d = before ? now - before : 16;
+    before = now;
     if (++n > 3 && n < 14 && d > 90) slow++;
-    t += Math.min(d, 50);
+    if (t === READ && hold > 0) hold -= d;  // 다 적힌 질문을 읽을 틈
+    else t = t < READ ? Math.min(READ, t + Math.min(d, 50) * pace) : t + Math.min(d, 50) * pace;
     if (slow > 4 || t >= END) return end();
     paint(t);
     requestAnimationFrame(tick);
