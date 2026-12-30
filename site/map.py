@@ -3,7 +3,7 @@
     npm pack @82chart/map-kr  (0.7.1, MIT) 을 풀고
     python site/map.py <package/dist> <stage.json>
 
-경계는 통계청 SGIS(공공누리 1유형)의 행정동 경계를 vuski/admdongkor(CC BY 4.0)와 82chart가 다듬은 것이라, 지도를 보이는 화면에 출처를 적는다.
+경계는 통계청 SGIS(공공누리 1유형)의 행정동 경계를 vuski/admdongkor(CC BY 4.0)와 82chart가 다듬은 것이라, 자료 출처 화면(sources.html)에 적고 지도를 보이는 화면에서 그리로 잇는다. 지우지 말 것.
 시군구의 차례는 dashboard/stage.json의 「시군구」와 같아야 한다(어긋나면 여기서 멈춘다). 시군구가 바뀌면 다시 돌린다.
 """
 

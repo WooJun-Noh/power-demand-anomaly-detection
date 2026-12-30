@@ -1,5 +1,5 @@
 "use strict";
-/* 휴대폰과 컴퓨터에 설치하는 앱. 다섯 화면의 <head>에서 prefs.js 다음에 받는다. 연결이 없을 때 쓸 것을 담는 일은 저장소 맨 위의 sw.js가 한다.
+/* 휴대폰과 컴퓨터에 설치하는 앱. 모든 화면의 <head>에서 prefs.js 다음에 받는다. 연결이 없을 때 쓸 것을 담는 일은 저장소 맨 위의 sw.js가 한다.
    inside: 주소창 없이 앱으로 열렸는지, kept(응답): 연결이 없어 담아 둔 옛 값인지, again(f): 자료를 새로 받을 때가 되면 f를 부른다, install(f): 설치할 수 있는지가 바뀌면 f를 부른다 */
 window.App = (() => {
   const top = new URL("../", document.currentScript.src).pathname, ua = navigator.userAgent;

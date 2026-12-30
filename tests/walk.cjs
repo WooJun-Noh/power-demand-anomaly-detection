@@ -4,7 +4,7 @@ const { chromium, devices } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs");
 const { cuts } = require("./cut.cjs");  // 여러 폭과 큰 글자로 보려면 cut.cjs를 따로 돌린다
-const [out, qfile, base = "https://siriusnaut.com/"] = process.argv.slice(2);
+const [out, qfile, base = "https://www.siriusnaut.com/"] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
 const log = (...a) => console.log(...a);
 (async () => {
@@ -27,7 +27,7 @@ const log = (...a) => console.log(...a);
     const cut = await p.$$eval("table", a => a.filter(t => t.offsetWidth && !t.closest(".scroll") && t.offsetWidth > t.parentElement.clientWidth + 1).map(t => t.innerText.slice(0, 40)));  // 넘친 만큼 가려져 화면 폭으로는 안 잡힌다
     if (cut.length) log(`[표가 잘림] ${n}`, cut);
     for (const x of await p.evaluate(cuts)) log(`[글자] ${n}: ${x}`); };
-  for (const [name, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["설정", "site/settings.html"], ["첫화면", ""]]) {
+  for (const [name, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["설정", "site/settings.html"], ["출처", "site/sources.html"], ["첫화면", ""]]) {
     await p.goto(base + path, { waitUntil: "networkidle", timeout: 90000 }).catch(e => log("[열기]", name, e.message.split("\n")[0]));
     await p.screenshot({ path: `${out}/${name}.png`, fullPage: true, scale: "css" });
     await wide(name);
