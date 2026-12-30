@@ -79,6 +79,21 @@ class Price(unittest.TestCase):
         with self.assertRaises(SystemExit):
             price_live.table(self.p[self.p.index < before(1)], self.gfs, DAY)
 
+    def test_range(self):
+        """범위는 예측을 품고 0원 아래로 내려가지 않으며, 모자란 만큼 늘리면 열에 아홉이 들어온다."""
+        import price_range
+        rng = np.random.default_rng(0)
+        at = pd.MultiIndex.from_product([pd.date_range("2026-01-01", periods=200), range(24)], names=["날짜", "시각"])
+        real = pd.Series(rng.normal(100, 20, len(at)), at)
+        raw = pd.DataFrame({"범위 아래": 90.0, "범위 위": 110.0}, at)
+        out = price_range.widen(raw, price_range.fit(raw, real))
+        self.assertAlmostEqual(real.between(out["범위 아래"], out["범위 위"]).mean(), .9, delta=.01)
+        low = price_range.widen(pd.DataFrame({"범위 아래": 1.0, "범위 위": 90.0}, at[:24]), pd.read_csv(price_range.FILE, index_col="시각"))
+        self.assertGreaterEqual(low.min().min(), 0)
+        with mock.patch.object(price_range, "ends", lambda *a: raw[:24]):
+            got = price_range.predict(None, None, np.full(24, 300.0))
+        self.assertTrue((got["범위 위"] == 300).all() and (got["범위 아래"] < 110).all())
+
     def test_all_prices_drops_partial_days(self):
         last = price.load_prices().index[-1]
         t = pd.date_range(last + pd.Timedelta(days=1), periods=30, freq="h")

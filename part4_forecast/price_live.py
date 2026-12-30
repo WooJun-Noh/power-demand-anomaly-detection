@@ -2,7 +2,7 @@
 
 쓰는 값은 오늘까지의 가격(어제 발표됨)과 오늘 새벽 3시에 시작한 예보뿐이다. 몇 시에 돌아도, 내일 가격이 이미
 들어와 있어도 쓰지 않으므로 예측은 같다. data 브랜치의 price_forecast/ 에 남긴다.
-- <날짜>.csv: 시간별 예측. 한 번 만들면 고치지 않는다
+- <날짜>.csv: 시간별 예측과 열에 아홉이 들어올 범위(price_range.py). 한 번 만들면 고치지 않는다
 - gfs_morning.csv: 그동안 받은 예보
 - scores.csv · README.md: 채점표
 
@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 import learn  # noqa: E402
 import learn_ways  # noqa: E402
 import price  # noqa: E402
+import price_range  # noqa: E402
 import train  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
@@ -46,7 +47,8 @@ def predict(t: pd.DataFrame, day: pd.Timestamp, way: str = learn_ways.PRICE[0], 
     """table()의 표로 낸 day 0~23시 예측. way는 지금 쓰는 방법(learn.py가 고른다)."""
     guess = learn_ways.price(t, day, [way], errors)[way]
     today = t[t.index.get_level_values("날짜") == day].set_axis(guess.index)
-    return today[[price.BASE, "지난주 같은 시각"]].assign(모델=guess)[WAYS].round(2)
+    out = today[[price.BASE, "지난주 같은 시각"]].assign(모델=guess)[WAYS]
+    return out.join(price_range.predict(t, day, guess.to_numpy()).set_axis(guess.index)).round(2)
 
 
 def score(out: Path, actual: pd.Series) -> pd.DataFrame:
@@ -56,8 +58,9 @@ def score(out: Path, actual: pd.Series) -> pd.DataFrame:
         real = actual.reindex(g.index)
         if real.isna().any():
             continue
+        inside = real.between(g["범위 아래"], g["범위 위"]).mean() * 100 if "범위 아래" in g else float("nan")  # 2026-12-31까지의 파일에는 범위가 없다
         rows.append({"날짜": path.stem, "실제 평균 가격": real.mean(), "예측 평균 가격": g["모델"].mean(),
-                     **{c: g[c].sub(real).abs().mean() for c in WAYS}, "만든 시각": g["만든 시각"].iloc[0]})
+                     **{c: g[c].sub(real).abs().mean() for c in WAYS}, "범위 안(%)": inside, "만든 시각": g["만든 시각"].iloc[0]})
     return pd.DataFrame(rows)
 
 
