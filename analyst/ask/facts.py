@@ -236,7 +236,7 @@ def air(q, town, sheet, today):
     ys, at = d["해"], d["곳"]
     last = ys[-1]
     if re.search(r"지금|오늘|내일|모레|이번\s*[주달]|지난\s*[주달]|저번\s*[주달]|실시간|어제|마스크", q):
-        return _no(f"최근에 지나간 날의 미세먼지는 답하지 못합니다. 지금 값과 내일 예보, {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
+        return _no(f"그 질문에 맞는 날마다의 미세먼지 값을 찾지 못했습니다. 지금 값과 내일 예보, {last}년까지 해마다 심한 날이 며칠이었는지는 답할 수 있습니다.") | {"예시": AIR_ASKS}
     said = [y for y in re.findall(r"(20\d\d)\s*년", q)] + ([str(today.year - 2)] if "재작년" in q else []) + ([str(today.year - 1)] if re.search(r"(?<!재)작년|지난해", q) else []) + ([str(today.year)] if re.search(r"올해", q) else [])
     if any(y not in ys for y in said):
         bad = next(y for y in said if y not in ys)
