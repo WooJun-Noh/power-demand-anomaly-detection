@@ -103,7 +103,7 @@ class Learn(unittest.TestCase):
             more = learn_ways.temp_shift(folder, "2026-12-28", plain + 1)  # 모든 지점에서 1도씩 낮게 예상했다면
             self.assertEqual(len(more), 97)
             self.assertTrue(np.allclose(more, .65))
-            self.assertEqual(learn.turn(folder, plain + 1, 50, "2026-12-28", "그대로"), learn_ways.MIXED_LAST)
+            self.assertEqual(learn.turn(folder, plain + 1, 50, "2026-12-28", "그대로"), learn_ways.MAPS_LAST)
             self.assertEqual(learn.summary(tmp, "2026-12-28")["기온"]["되짚은 날"], 118)
             for f in folder.glob("20*.csv"):  # 다른 예보를 못 받은 날은 건너뛴다
                 pd.read_csv(f, index_col=0)[["그대로"]].to_csv(f)
