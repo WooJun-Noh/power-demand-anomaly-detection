@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, sky, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2170,6 +2170,30 @@ class HourAndHabitTest(unittest.TestCase):
         r = money.reply("올해 인천 집값 얼마나 올랐어", {"nation": NATION})["답"]
         self.assertTrue(r.startswith("올해 들어서의 변화는 따로 계산해 두지 않아 지난 1년의 변화로 답합니다."), r)
         self.assertNotIn("「올해」", r)
+
+    def test_break_weather_turns_into_dates(self):
+        """「이번 연휴 평창 추워?」에 지난 날씨로 답하던 것."""
+        d = date(2026, 12, 31)
+        for q, want in (("이번 연휴 평창 추워?", "1월 1일부터 1월 3일까지 평창 추워?"), ("연휴에 제주 비 와?", "1월 1일부터 1월 3일까지 제주 비 와?"), ("연휴 동안 부산 미세먼지 어때", "내일 부산 미세먼지 어때"),
+                        ("이번 연휴에 부산 놀러 가는데 비 와?", "부산 놀러 가는데 1월 1일부터 1월 3일까지 비 와?"), ("내일 등산 갈건데 추워?", "내일 추워?"), ("이번 연휴에 스키장 갈건데 평창 추워?", "1월 1일부터 1월 3일까지 스키장 평창 추워?")):
+            self.assertEqual(words.this_break(q, d), want)
+        for q in ("설 연휴 추워?", "지난 연휴 추웠어?", "연휴에 전기 덜 써?", "연휴 언제야", "크리스마스 연휴 날씨"):
+            self.assertEqual(words.this_break(q, d), q)
+        self.assertEqual(words.this_break("연휴에 추워?", date(2026, 12, 14)), "연휴에 추워?")
+
+    def test_dearest_month_within_the_year(self):
+        """「올해 배추값 언제 제일 비쌌어」에 열 해 가운데 최고로 답하던 것."""
+        months = [f"{y}{m:02d}" for y in (2025, 2026) for m in range(1, 13)][:23]
+        v = {t: 100 + n for n, t in enumerate(months)}
+        v["202503"], v["202602"] = 300, 90
+
+        class S:
+            at = {"배추": ("A021", "배추")}
+            m = staticmethod(lambda k: v)
+            y = staticmethod(lambda k: {"2025": 115.0})
+        r = lambda q, inside: prices.one(q, S, "배추", "배추값", 1, None, None, "", inside)["답"]  # noqa: E731
+        self.assertTrue(r("올해 배추값 언제 제일 비쌌어", 2026).startswith("2026년에 배추값이 가장 비쌌던 달은 2026년 11월, 가장 쌌던 달은 2026년 2월입니다."))
+        self.assertIn("가장 비쌌던 때는 2025년 3월", r("배추값 언제 제일 비쌌어", None))
 
 
 if __name__ == "__main__":

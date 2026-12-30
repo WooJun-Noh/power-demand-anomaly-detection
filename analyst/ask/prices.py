@@ -202,7 +202,7 @@ def versus(s, ks, n, front):
     return out(front + text, f"{', '.join(w for _, w, _ in got)} 비교", _table(["품목", "1년 전보다", "5년 전보다", "10년 전보다"], [(w, *(f"{(g[0] / g[1] - 1) * 100:+.1f}%" if (g := span(s, k, y)) else "-" for y in (1, 5, 10))) for k, w, _ in got]), [draw("물가지수(2025년 평균=100)", [(w, get(k)) for k, w, _ in got], yearly)])
 
 
-def one(q, s, k, called, n, year, mon, front):
+def one(q, s, k, called, n, year, mon, front, inside=None):
     m, y, w = s.m(k), s.y(k), nice(k, called)
     last, all_ = max(m), s.m("총지수")
     fresh = s.at[k][0].startswith("A")
@@ -248,6 +248,7 @@ def one(q, s, k, called, n, year, mon, front):
         if re.search(r"지난\s*달|저번\s*달|한\s*달|전월|요즘|최근|요새", q) and (b := m.get(back(last, 1))) and n == 1:
             text += f"한 달 전보다는 {moved(m[last], b) or '그대로입니다'}. "
     if re.search(r"언제|역대|최고|최저|(?:제일|가장)\s*(?:비싸|비싼|비쌌|쌌|싼|많이)", q) or (fresh and not year):
+        within = {t: v for t, v in m.items() if t[:4] == str(inside)} if inside and re.search(r"(?:제일|가장|최고|최저)[^?]*(?:때|달(?!라)|언제)|언제[^?]*(?:제일|가장)", q) else {}
         hi, lo = max(m, key=m.get), min(m, key=m.get)
         peak = f"{month(min(m))}부터 보면 가장 비쌌던 때는 {month(hi)}, 가장 쌌던 때는 {month(lo)}입니다. " if hi != last else f"{month(min(m))}부터 보면 {month(last)}이 가장 비쌉니다. "
         if re.search(r"언제|역대", q) and re.search(r"많이|크게", q) and rise:
@@ -260,7 +261,11 @@ def one(q, s, k, called, n, year, mon, front):
             peak = (f"{i(w)} 한 달 사이 1% 넘게 {'내린' if down else '오른'} 가장 최근 때는 {month(jumps[-1][0])}로, {pct(jumps[-1][1])} {'내렸' if down else '올랐'}습니다. " + (f"그 전에는 {', '.join(f'{month(t)}({x:+.1f}%)' for t, x in jumps[:-1][-3:][::-1])}입니다. " if jumps[1:] else "")
                     if jumps else f"{month(min(m))}부터 보면 {i(w)} 한 달 사이 1% 넘게 {'내린' if down else '오른'} 때는 없습니다. ")
             peak += "여름에만 싸지는 7월과 8월은 빼고 봤습니다. " if k == "전기료" else ""
-        text = peak + text if re.search(r"언제|역대", q) else text + peak
+        if len(within) > 2:  # 「올해 배추값 언제 제일 비쌌어」에 2016년부터의 최고로 답하던 것
+            hi, lo = max(within, key=within.get), min(within, key=within.get)
+            first, second = ("쌌던", "비쌌던") if re.search(r"(?<!비)(?:싼|쌌|싸)|최저", q) else ("비쌌던", "쌌던")
+            peak = f"{inside}년에 {i(w)} 가장 {first} 달은 {month(hi if first == '비쌌던' else lo)}, 가장 {second} 달은 {month(lo if first == '비쌌던' else hi)}입니다. 달마다 조사한 물가지수로 비교했고, {month(max(within))}까지의 값입니다. "
+        text = peak + text if re.search(r"언제|역대", q) or len(within) > 2 else text + peak
     if fresh:
         text += "그해 농사와 철에 따라 크게 오르내리는 품목입니다. " if s.at[k][0][:3] in ("A02", "A03") else ""
     if k == "전기료":
@@ -348,6 +353,7 @@ def reply(q, data, today):
         return versus(s, ks[:6], n, front)
     yr = re.search(r"(?<!\d)((?:19|20)\d\d)(?!\d)", q)
     year = int(yr[1]) if yr else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) and not re.search(r"(?:작년|지난해)\s*(?:보다|대비|이랑|하고|에\s*비해|과|와)|올해|요즘|지금", q) else None
+    inside = year or (today.year if re.search(r"올해|금년", q) else None)
     m = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
     mon = int(m[1]) if m else None
     last = max(s.months)
@@ -358,7 +364,7 @@ def reply(q, data, today):
             year = mon = None
     if year and year >= int(last[:4]) and not mon:  # 올해는 아직 한 해 평균이 없다
         year = None
-    return one(q, s, *ks[0], n, year, mon, front)
+    return one(q, s, *ks[0], n, year, mon, front, inside)
 
 
 WORDS = (r"쌀|현미|찹쌀|배추|상추|시금치|양배추|미나리|깻잎|부추|무\s*(?:값|가격)|열무|당근|감자|고구마|콩나물|버섯|오이|고추|호박|토마토|파\s*(?:값|가격)|양파|마늘|브로콜리|파프리카|생강|사과|배\s*(?:값|가격)|복숭아|포도|밤\s*(?:값|가격)|감\s*(?:값|가격)|오렌지|참외|수박|딸기|바나나|키위|블루베리|망고|체리|아보카도|파인애플|"

@@ -239,7 +239,7 @@ def priced(q):
 
 def reply(q, data, today):
     q = re.sub(r"(?<=\d)\s*(?:키로|킬로)(?:그램)?(?![가-힣])", "kg", priced(q))
-    if data.live is None or re.search(NOT, q):
+    if data.live is None or re.search(NOT, q) or re.search(r"(?:제일|가장)\s*(?:쌌|비쌌)[^?]*(?:달(?!라)|때)|언제[^?]*(?:제일|가장)\s*(?:쌌|비쌌)", q):  # 지난 때를 고르는 것은 prices.py가 달마다의 지수로 답한다
         return None
     wide = re.search(r"장바구니", q) and not re.search(LONG, q)
     near = re.search(r"일주일|한\s*주|(?:이번|지난)\s*[주달]|한\s*달", q)

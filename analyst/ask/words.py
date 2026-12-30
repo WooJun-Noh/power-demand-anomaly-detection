@@ -213,6 +213,36 @@ def new_week(q, today):
     return re.sub(r"(?:(?:새해|내년|신년|올해)\s*첫\s*|(?<!\d)1월\s*첫\s*(?:째\s*)?)주(?!\s*(?:말|식))(?:에는|에|은|는)?", f"1월 {a.day}일부터 1월 {b.day}일까지 " if a < b else f"1월 {a.day}일 ", q)
 
 
+FORESEEN = r"추[워운울]|춥|더[워운울]|덥|따뜻|기온|날씨|몇\s*도|(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)|바람"  # 앞날을 며칠씩 답할 수 있는 말(미세먼지는 글피까지뿐이라 뺐다)
+
+
+def this_break(q, today):
+    """「이번 연휴 평창 추워?」를 날짜로. 주말과 공휴일이 사흘 넘게 이어지는 가장 가까운 때이고, 엿새 안에 시작할 때만 읽는다. 두면 지난 날씨로 답한다."""
+    if re.search(FORESEEN, q):  # 「내일 등산 갈건데 추워?」 「스키장 갈건데 평창 추워?」의 가는 일은 물음이 아니다
+        q = re.sub(r"(?<![가-힣])(?:(?:등산|산행|캠핑|나들이|소풍|낚시|(?<=\s)여행)(?:을|를|하러)?\s*|(?<=스키장\s)|(?<=스키장에\s))갈\s*건데(?:요)?[,.]?\s+(?=\S)", "", q)
+    m = re.search(r"(?<![가-힣])(?:이번\s*|다가오는\s*|새해\s*|신정\s*)?연휴(?:\s*(?:때|동안|기간|내내))?(?:에는|에|엔|은|는)?(?=\s)", q)
+    if not m or not re.search(FORESEEN + r"|미세\s*먼지", q) or re.search(r"설|추석|명절|작년|지난|저번|[왔였했었았겼렸웠]|전기|전력|크리스마스", q):
+        return q
+    red = {d for y in (today.year, today.year + 1) for d in holidays.country_holidays("KR", years=y)}
+    off = lambda d: d in red or d.weekday() > 4  # noqa: E731
+    a = next((d for n in range(7) if off(d := today + timedelta(days=n))), None)
+    if not a:
+        return q
+    first, b = a, a
+    while off(first - timedelta(days=1)):
+        first -= timedelta(days=1)
+    while off(b + timedelta(days=1)):
+        b += timedelta(days=1)
+    if (b - first).days < 2:
+        return q
+    if re.search(r"미세\s*먼지", q):  # 미세먼지의 앞날은 글피까지뿐이라 첫날로 묻는다
+        return q.replace(m[0], ("오늘", "내일", "모레", "글피")[(a - today).days], 1) if (a - today).days < 4 else q
+    b = min(b, today + timedelta(days=6))
+    if x := re.match(r"\s*[^?!.,]{1,20}?(?:건데|는데|은데|인데)(?:요)?[,.]?\s+(?=\S)", q[m.end():]):  # 「이번 연휴에 스키장 갈건데 평창 추워?」의 날짜는 물음 쪽에 붙인다
+        q = q[:m.start()] + q[m.end():m.end() + x.end()].lstrip() + m[0] + " " + q[m.end() + x.end():]
+    return q.replace(m[0], f"{a.month}월 {a.day}일부터 {b.month}월 {b.day}일까지" if a < b else f"{a.month}월 {a.day}일", 1)
+
+
 def year_round(q):
     """「일년 중에 전기 제일 많이 쓴 날」은 자료 전체가 아니라 가장 최근 한 해다. 두면 2024년의 하루로 답한다."""
     if re.search(r"작년|지난해|재작년|올해|금년|20\d\d|역대|지금까지", q):
