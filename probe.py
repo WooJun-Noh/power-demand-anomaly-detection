@@ -56,22 +56,25 @@ def meta(tbl, kind="ITM", org="101"):
 
 
 if sys.argv[1] == "ecos":
-    for t in ("121Y002", "121Y004", "121Y013", "121Y015", "722Y001", "817Y002"):
-        d = json.loads(ecos(f"StatisticItemList/1/400/{t}")).get("StatisticItemList", {}).get("row", [])
+    for t in ("121Y002", "121Y013", "121Y015", "817Y002"):
+        try:
+            d = json.loads(ecos(f"StatisticItemList/1/400/{t}")).get("StatisticItemList", {}).get("row", [])
+        except ValueError:
+            print(t, "실패")
+            continue
         print("\n표", t, d[0]["STAT_NAME"] if d else "")
-        for r in d:
-            if r["CYCLE"] in ("M", "D"):
-                print(" ", r["ITEM_CODE"], r["ITEM_NAME"], r["CYCLE"], r["START_TIME"], r["END_TIME"], flush=True)
+        print(" · ".join(f'{r["ITEM_CODE"]}/{r["ITEM_NAME"]}/{r["START_TIME"]}~{r["END_TIME"]}' for r in d if r["CYCLE"] in ("M", "D")), flush=True)
+    d = json.loads(ecos("StatisticTableList/1/1000/")).get("StatisticTableList", {}).get("row", [])
+    print("\n".join(f'{r["STAT_CODE"]} {r["STAT_NAME"]} {r["CYCLE"]}' for r in d if "금리" in r["STAT_NAME"]), flush=True)
 else:
-    for w in ("시군구 출생", "시군구별 출생아수", "시군구 합계출산율"):
-        for r in json.loads(kosis("statisticsSearch.do", method="getList", searchNm=w, resultCount=20)):
-            print(w, "|", r["ORG_NM"], r["TBL_ID"], r["TBL_NM"], r["STRT_PRD_DE"], r["END_PRD_DE"], flush=True)
-    m = meta("DT_1M25112")
-    print("항목 수", len(m), m[:3] if isinstance(m, list) else m)
-    if isinstance(m, list):
-        print(" · ".join(f"{r.get('OBJ_NM')}/{r.get('ITM_ID')}/{r.get('ITM_NM')}" for r in m))
-    d = table("DT_1M25112", objL1="T10", objL2="ALL", prdSe="M", newEstPrdCnt=1)
-    print("값", len(d), d[:3])
+    m = meta("DT_1B81A23")
+    print("출생 표", len(m), " · ".join(f"{r.get('OBJ_NM')}/{r.get('ITM_ID')}/{r.get('ITM_NM')}/{r.get('UP_ITM_ID', '')}" for r in m)[:9000])
+    d = table("DT_1B81A23", objL1="ALL", prdSe="Y", newEstPrdCnt=1)
+    print("값", len(d), d[:2], flush=True)
     t = time.time()
-    d = table("DT_1M25112", objL1="T10", objL2="ALL", prdSe="M", newEstPrdCnt=24)
-    print("스물네 달", len(d), d if isinstance(d, str) else d[-1], round(time.time() - t, 1))
+    d = table("DT_1B81A23", objL1="ALL", prdSe="Y", newEstPrdCnt=26)
+    print("모든 해", len(d), d[:200] if isinstance(d, str) else "", round(time.time() - t, 1), flush=True)
+    for n in (60, 85, 264):
+        t = time.time()
+        d = table("DT_1M25112", objL1="T10", objL2="ALL", prdSe="M", newEstPrdCnt=n)
+        print("물가", n, len(d), d[:200] if isinstance(d, str) else "", round(time.time() - t, 1), flush=True)
