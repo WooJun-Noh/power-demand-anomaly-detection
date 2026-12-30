@@ -40,7 +40,7 @@ def collect(root, env, now=None, sources=SOURCES):
             st["problem"] = "인증키 없음"
             continue
         try:
-            rows, errors = src.fetch(key)
+            rows, errors = src.fetch(key, st.setdefault("memo", {})) if src.eager else src.fetch(key)
             if not rows and (errors or not src.may_be_empty):
                 raise RuntimeError(errors[0] if errors else "0줄")
         except NotApproved as err:

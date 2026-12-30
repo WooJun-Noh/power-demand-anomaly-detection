@@ -7,7 +7,6 @@
 import functools
 import http.client
 import json
-import random
 import re
 import time
 import urllib.error
@@ -239,9 +238,11 @@ def bikes(key, fetch=get):
     return rows, errors
 
 
-def parking(key, fetch=get, size=250, patience=240):
+def parking(key, memo=None, fetch=get, size=250, patience=240):
     """이 서버는 2026-12-30 낮부터 느려져 1,000줄은 모두 끊기고, 250줄은 셋 중 하나쯤이 10~45초 만에 온다. 작게 나누어 patience(초) 동안 끊긴 쪽만 다시 묻는다.
-    그래도 못 받은 쪽이 있으면 받은 쪽만 쌓고 몇 쪽이 빠졌는지 적는다(지난 값은 다시 받을 수 없다). 지금 값을 낼 때는 spare.py가 앞 회차로 빈 곳을 채운다."""
+    그래도 못 받은 쪽이 있으면 받은 쪽만 쌓고 몇 쪽이 빠졌는지 적는다(지난 값은 다시 받을 수 없다). 지금 값을 낼 때는 spare.py가 앞 회차로 빈 곳을 채운다.
+    memo에는 쪽마다 마지막으로 받은 때를 적어 다음 회차에 물려주고, 오래된 쪽부터 묻는다. 그래야 몇 회차 만에 전국이 모인다."""
+    memo = {} if memo is None else memo
     end, got, why = time.monotonic() + patience, {}, "?"
 
     def one(page):
@@ -250,6 +251,7 @@ def parking(key, fetch=get, size=250, patience=240):
             return
         try:
             got[page] = page_of("B553881/Parking_v1/PrkRealtimeInfo_v1", {"format": 2}, key, page, size, fetch, 50, 1)
+            memo[str(page)] = int(time.time())
         except NotApproved:
             raise
         except (RuntimeError, ValueError, ET.ParseError) as err:  # 끊지 않고 JSON이 아닌 글(「result_code:'-999'」)을 주기도 한다
@@ -259,7 +261,7 @@ def parking(key, fetch=get, size=250, patience=240):
 
     left = list(range(1, 21))
     while left and time.monotonic() < end:
-        random.shuffle(left)  # 회차마다 같은 쪽이 빠지지 않게
+        left.sort(key=lambda p: memo.get(str(p), 0))
         with ThreadPoolExecutor(3) as pool:
             list(pool.map(one, left))
         total = max((int(find(r, "totalCount") or 0) for r in got.values()), default=20 * size)
@@ -310,7 +312,7 @@ class Source:
     fetch: Callable = field(repr=False)
     key: str = "DATA_GO_KR_KEY"
     key_optional: bool = False
-    eager: bool = False  # 일부만 받았으면 gap을 기다리지 않고 다음 회차에 다시 받는다
+    eager: bool = False  # 일부만 받았으면 gap을 기다리지 않고 다음 회차에 다시 받는다. fetch에 이어 쓸 기록(memo)도 준다
     may_be_empty: bool = False  # 밤 · 휴일에 0줄이 정상인 자료. 0줄이면 파일 없이 받은 것으로만 친다
 
 

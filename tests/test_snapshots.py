@@ -53,25 +53,41 @@ class Fetch(unittest.TestCase):
                 raise RuntimeError(said)
             return json.dumps({"totalCount": "60", "PrkRealtimeInfo": [{"p": page}] * 2})
         bad = {2: ["요청 실패: RemoteDisconnected", "\r\n{ result_desc:'fail', result_code:'-999' }"], 25: ["요청 실패: TimeoutError"]}
-        rows, errors = sources.parking("k", fake, 2)
+        rows, errors = sources.parking("k", None, fake, 2)
         self.assertEqual((sorted({r["p"] for r in rows}), len(rows), errors), (list(range(1, 31)), 60, []))
         self.assertEqual((asked.count(2), asked.count(25), len(asked)), (3, 2, 33))
         bad = {7: ["요청 실패: TimeoutError"] * 999}
-        rows, errors = sources.parking("k", fake, 2)
+        rows, errors = sources.parking("k", None, fake, 2)
         self.assertEqual((len(rows), errors), (58, ["1쪽을 못 받음(요청 실패: TimeoutError)"]))
         for said in ("API 오류 22 LIMITED", "포털에 닿지 않는 서버"):  # 다시 물어도 같은 것은 바로 그만둔다
             asked.clear()
             bad = {p: [said] * 99 for p in range(1, 99)}
             with self.assertRaisesRegex(RuntimeError, said):
-                sources.parking("k", fake, 2)
+                sources.parking("k", None, fake, 2)
             self.assertLess(len(asked), 7)
+
+    def test_parking_starts_with_the_oldest_page(self):
+        """한 회차에 셋씩만 와도 다음 회차는 못 받은 쪽부터 물어, 일곱 회차면 스무 쪽이 다 모인다"""
+        now, memo, seen = [0], {}, set()
+        self.enterContext(mock.patch("time.sleep"))
+        self.enterContext(mock.patch("time.monotonic", lambda: now[0]))
+        self.enterContext(mock.patch("time.time", lambda: now[0]))
+        self.enterContext(mock.patch("snapshots.sources.ThreadPoolExecutor", lambda n: mock.MagicMock(__enter__=lambda s: mock.Mock(map=map))))
+
+        def fake(url):
+            now[0] += 10
+            return json.dumps({"totalCount": "40", "PrkRealtimeInfo": [{"p": int(url.split("pageNo=")[1].split("&")[0])}] * 2})
+        for _ in range(7):
+            now[0] += 100
+            seen |= {r["p"] for r in sources.parking("k", memo, fake, 2, 30)[0]}
+        self.assertEqual(seen, set(range(1, 21)))
 
     def test_partial_is_taken_again_at_once(self):
         got = [([{"v": 1}], ["3쪽을 못 받음"]), ([{"v": 2}], []), ([{"v": 3}], [])]
         for eager, want in ((True, 2), (False, 1)):
             root, left = self.root(), list(got)
             for i in range(3):
-                run.collect(root, {"DATA_GO_KR_KEY": "k"}, T + timedelta(minutes=12 * i), [src("p", lambda key: left.pop(0), gap=28, eager=eager)])
+                run.collect(root, {"DATA_GO_KR_KEY": "k"}, T + timedelta(minutes=12 * i), [src("p", lambda key, memo=None: left.pop(0), gap=28, eager=eager)])
             self.assertEqual(len(list(root.glob("live/p/*/*"))), want)
 
     def root(self):
