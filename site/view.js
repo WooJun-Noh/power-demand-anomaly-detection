@@ -5,8 +5,8 @@
 const View = (() => {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const dark = matchMedia("(prefers-color-scheme: dark)"), wide = matchMedia("(min-width: 1000px)");
-const paper = () => dark.matches ? "#161616" : "#ffffff";
+const wide = matchMedia("(min-width: 1000px)");
+const paper = () => Prefs.dark ? "#161616" : "#ffffff";
 
 /* ── 색. OKLab에서 섞어, 단계 사이의 밝기 차이가 고르게 보이게 한다 ── */
 const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, gam = v => Math.round(255 * clamp(v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
@@ -22,11 +22,11 @@ function rgb([L, a, b]) {
 const mix = (a, b, t) => { const p = lab(a), q = lab(b); return rgb(p.map((v, i) => v + (q[i] - v) * t)); };
 // 값이 클수록 바탕에서 멀어진다(밝은 화면은 진하게, 어두운 화면은 밝게)
 const ramp = (c, n) => Array.from({ length: n }, (_, i) => {
-  const [, a, b] = lab(c), t = i / (n - 1), L = dark.matches ? .32 + t * .5 : .955 - t * .53, k = .12 + .78 * Math.sin(Math.min(1, t * 1.1 + .1) * Math.PI * .66);
+  const [, a, b] = lab(c), t = i / (n - 1), L = Prefs.dark ? .32 + t * .5 : .955 - t * .53, k = .12 + .78 * Math.sin(Math.min(1, t * 1.1 + .1) * Math.PI * .66);
   return rgb([L, a * k, b * k]);
 });
-const TEMP = () => dark.matches ? ["#93abf7", "#5c84d8", "#3d619f", "#2c4463", "#574534", "#9b6636", "#e48f50"] : ["#31479f", "#4a78c4", "#86aede", "#c3d8ee", "#f3e6d3", "#f0bd8c", "#dd7f4d"];
-const BOTH = () => dark.matches ? ["#e58f80", "#b0604f", "#6b403a", "#3a3a3a", "#51456f", "#7f68b6", "#b7a0f2"] : ["#a8483a", "#d58f7f", "#efd3ca", "#ececec", "#d3cdea", "#a18ed4", "#6a45b4"];
+const TEMP = () => Prefs.dark ? ["#93abf7", "#5c84d8", "#3d619f", "#2c4463", "#574534", "#9b6636", "#e48f50"] : ["#31479f", "#4a78c4", "#86aede", "#c3d8ee", "#f3e6d3", "#f0bd8c", "#dd7f4d"];
+const BOTH = () => Prefs.dark ? ["#e58f80", "#b0604f", "#6b403a", "#3a3a3a", "#51456f", "#7f68b6", "#b7a0f2"] : ["#a8483a", "#d58f7f", "#efd3ca", "#ececec", "#d3cdea", "#a18ed4", "#6a45b4"];
 
 /* ── 값과 날짜를 적는 법 ── */
 const nf = (v, d) => v.toLocaleString("ko-KR", { minimumFractionDigits: d ?? 0, maximumFractionDigits: d ?? 0 });
@@ -71,7 +71,7 @@ function ticks(lo, hi, k) {
 
 /* ── 그래프. s: [[이름, 값들, 갈래]]. 갈래 g는 견줄 옅은 선, d는 예상(점선). band는 예상의 범위 ── */
 function lineChart(el, m, color) {
-  const W = el.clientWidth, big = W > 640, H = big ? clamp(innerHeight - 520, 300, 460) : 250, n = Math.max(...m.s.map(s => s[1].length)), sun = m.sun;
+  const z = Prefs.scale, W = el.clientWidth / z, big = W > 640, H = big ? clamp(innerHeight - 520, 300, 460) : 250, n = Math.max(...m.s.map(s => s[1].length)), sun = m.sun;
   const all = [...m.s.flatMap(s => s[1]), ...(m.band ? m.band.flat() : [])].filter(v => v != null);
   let lo = Math.min(...all), hi = Math.max(...all);
   if (m.zero) lo = Math.min(0, lo);
@@ -82,7 +82,7 @@ function lineChart(el, m, color) {
   const multi = m.s.length > 1, dots = m.s.some(z => z[2] === "d"), names = big && multi, R = names ? Math.max(...m.s.map(s => s[0].length)) * 13 + 22 : 8, T = 26, B = 28, ax = axis(m, n, big);
   const x = i => G + 1 + i / (n - 1 || 1) * (W - R - G - 2), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   const path = (v, hop) => { let s = "", pen = 0; v.forEach((z, i) => { if (z == null) { if (!hop) pen = 0; return; } s += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(z).toFixed(1)}`; pen = 1; }); return s; };
-  const tint = [color, "var(--ink)", mix(color, paper(), .45), "var(--base)", mix(color, dark.matches ? "#ffffff" : "#000000", .45)];
+  const tint = [color, "var(--ink)", mix(color, paper(), .45), "var(--base)", mix(color, Prefs.dark ? "#ffffff" : "#000000", .45)];
   let k = 0;
   const S = m.s.map(([nm, v, kind]) => ({ nm, v, kind, c: kind === "g" ? "var(--faint)" : kind === "d" ? color : multi && dots ? "var(--ink)" : tint[k++ % 5] }));
   if (S.length === 1) S[0].c = color;
@@ -117,7 +117,7 @@ function lineChart(el, m, color) {
   const last = S.find(s => !s.kind) || S[0], li = last.v.findLastIndex(v => v != null);
   if (S.length < 4 && n < 500 && !sun) g += `<circle class="pop" cx="${x(li)}" cy="${y(last.v[li])}" r="4.5" fill="${last.c}" stroke="var(--bg)" stroke-width="2"/>`;
   const keys = multi && !big ? `<div class="keys">${S.map(s => `<span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M1 4H19" stroke="${s.c}" stroke-width="2.5" stroke-linecap="round"${s.kind === "d" ? ' stroke-dasharray="1 5"' : ""}/></svg>${esc(s.nm)}</span>`).join("")}</div>` : "";
-  el.innerHTML = `${keys}<div class="chart" tabindex="0" role="img" aria-label="${esc(m.n)} 그래프. 좌우 화살표로 값을 볼 수 있습니다"><svg height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}<g class="cur" visibility="hidden"><line y1="${T - 8}" y2="${H - B}" stroke="var(--ink)"/>${S.map(s => `<circle r="4.5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`).join("")}</g></svg><div class="tip" aria-live="polite"></div></div>${m.note ? `<p class="unit">${m.note}</p>` : ""}`;
+  el.innerHTML = `${keys}<div class="chart" tabindex="0" role="img" aria-label="${esc(m.n)} 그래프. 좌우 화살표로 값을 볼 수 있습니다"><svg height="${H * z}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}<g class="cur" visibility="hidden"><line y1="${T - 8}" y2="${H - B}" stroke="var(--ink)"/>${S.map(s => `<circle r="4.5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`).join("")}</g></svg><div class="tip" aria-live="polite"></div></div>${m.note ? `<p class="unit">${m.note}</p>` : ""}`;
   /* 손을 대거나 화살표를 누르면 그 자리의 값을 보인다 */
   const box = el.querySelector(".chart"), cur = box.querySelector(".cur"), tip = box.querySelector(".tip"), marks = cur.querySelectorAll("circle");
   let now = -1;
@@ -137,10 +137,10 @@ function lineChart(el, m, color) {
     tip.innerHTML = `<div class="h">${ax.at(i)}</div>${t || "자료 없음"}`;
     tip.classList.add("on");
     const w = tip.offsetWidth;
-    tip.style.transform = `translate(${X + 14 + w > W ? Math.max(0, X - w - 14) : X + 14}px, ${T + 2}px)`;
+    tip.style.transform = `translate(${X * z + 14 + w > W * z ? Math.max(0, X * z - w - 14) : X * z + 14}px, ${T * z + 2}px)`;
   };
   const off = () => { cur.setAttribute("visibility", "hidden"); tip.classList.remove("on"); };
-  box.onpointermove = box.onpointerdown = e => put((e.clientX - box.getBoundingClientRect().left - G - 1) / (W - R - G - 2) * (n - 1));
+  box.onpointermove = box.onpointerdown = e => put(((e.clientX - box.getBoundingClientRect().left) / z - G - 1) / (W - R - G - 2) * (n - 1));
   box.onpointerleave = box.onblur = off;
   box.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); put(now < 0 ? li : now + d); } };
 }
@@ -150,7 +150,7 @@ const CITY = { 서울: "서울 중구", 인천: "인천 미추홀구", 대전: "
 const NEARBY = ["인천 부평구", "경기 수원시 영통구", "경기 고양시 일산동구", "경기 남양주시", "경기 용인시 처인구", "경기 파주시", "경기 김포시"];
 const FULL = [158, 0, 830, 1350], NEAR = [312, 82, 338, 356], NEAR_TALL = [306, -10, 350, 569.3];  // 보는 자리(왼쪽, 위, 너비, 높이)
 const PACE = [5, 3, 1.5];  // 한 장면을 보이는 초: 느리게 · 보통 · 빠르게
-let picked = null, playing = 0, pace = 1;
+let picked = null, playing = 0, pace = PACE[Prefs.get("pace")] ? Prefs.get("pace") : 1;
 const stop = () => { clearInterval(playing); playing = 0; };
 const ranked = v => v.map((z, i) => [z, i]).filter(z => z[0] != null).sort((a, b) => b[0] - a[0]);
 function cuts(m) {
@@ -173,7 +173,7 @@ function mapView(el, m, color, g) {
   const one = q => el.querySelector(q), svg = one("svg"), land = [...svg.querySelectorAll(".land path")], map = one(".map"), pins = one(".pins"), tip = one(".tip"), pick = one(".pick"), rank = one(".rank");
   /* 지도 위의 이름표. 가장 높고 낮은 곳과 큰 도시를 겹치지 않을 만큼만 적는다 */
   const pin = () => {
-    const v = vals(), used = [], W = map.clientWidth, H = map.clientHeight, short = i => names[i].split(" ").pop();
+    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, short = i => names[i].split(" ").pop();
     let t = "";
     const put = (i, nm) => {
       if (i < 0 || v[i] == null) return;
@@ -252,7 +252,7 @@ function mapView(el, m, color, g) {
     rest();
     one(".stops").onclick = e => { const i = stops.indexOf(e.target.closest("button")); if (i >= 0) { rest(); at = i; paint(); } };  // 직접 고른 장면은 저절로 넘기지 않는다
     key.onclick = () => { if (playing) return rest(); key.innerHTML = STOP; key.setAttribute("aria-label", "멈춤"); at = (at + 1) % m.f.length; paint(); run(); };
-    one(".pace").onclick = e => { const all = [...one(".pace").children], i = all.indexOf(e.target.closest("button")); if (i < 0) return; pace = i; all.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); if (playing) run(); };
+    one(".pace").onclick = e => { const all = [...one(".pace").children], i = all.indexOf(e.target.closest("button")); if (i < 0) return; pace = i; Prefs.set("pace", i); all.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); if (playing) run(); };
   }
   paint();
 }
@@ -389,5 +389,5 @@ function draw(el, m, big, g) {
   const color = getComputedStyle(document.documentElement).getPropertyValue(`--${big}`).trim();
   ({ line: lineChart, map: mapView, bars: barView })[m.k](el, m, color, g);
 }
-return { MODES, modes, draw, stop, top, lands: p => LANDS.has(p), dark, wide };
+return { MODES, modes, draw, stop, top, lands: p => LANDS.has(p), wide };
 })();

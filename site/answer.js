@@ -247,7 +247,7 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
   let legend = S.length > 1 ? S.map((s, i) => `<span>${key(i)}${esc(s["이름"])}</span>`).join("") : "";
   if ((g["점"] || []).length) legend += `<span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--series-2)"/></svg>평소와 다르게 쓴 때</span>`;
   box.innerHTML = `<h3>${esc(g["제목"])}${g["단위"] ? `(${esc(g["단위"])})` : ""}</h3><div class="legend">${legend}</div><div class="chart"></div>`;
-  const c = box.querySelector(".chart"), W = Math.max(280, c.clientWidth || 320);
+  const c = box.querySelector(".chart"), W = Math.max(280, (c.clientWidth || 320) / (window.Prefs ? Prefs.scale : 1));
   const vals = S.flatMap(s => s.y).filter(v => v != null);
   if (!vals.length) { box.remove(); return; }
   let body = "", H, X, pick;
