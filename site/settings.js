@@ -1,0 +1,85 @@
+"use strict";
+/* 설정 화면(settings.html). 고른 것은 prefs.js가 저장하고 입힌다. 고르면 실제로 바뀌는 것만 둔다 */
+(() => {
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/* 여럿 가운데 하나를 고르는 자리: 열쇠 → [[값, 적을 말]] */
+const PICKS = {
+  theme: [["auto", "기기대로"], ["light", "밝게"], ["dark", "어둡게"]],
+  size: [[1, "보통"], [1.125, "크게"], [1.25, "더 크게"]],
+  motion: [["auto", "기기대로"], ["less", "줄이기"]],
+  pace: [[0, "느리게"], [1, "보통"], [2, "빠르게"]],
+  intro: [[true, "켬"], [false, "끔"]]
+};
+// 첫 화면의 갈래. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_settings.py)
+const TREE = {
+  "전기": ["사용량", "도매가격", "발전원", "요금", "전기차"],
+  "집값": ["매매", "전월세", "대출", "앞으로"],
+  "경제": ["주가지수", "회사 주가", "환율", "금리", "기름값", "일과 물가"],
+  "날씨": ["예보", "지난 날씨", "미세먼지", "해 뜨는 때"],
+  "동네": ["인구", "출생", "가게와 일자리", "역과 학교", "병원과 안전", "예산"],
+  "지금": ["붐비는 곳", "차와 자전거", "공항", "도서관과 민원실"],
+  "예상": ["내일과 이번 주", "몇 달 뒤", "맞힌 기록"]
+};
+const rows = [...document.querySelectorAll("[data-pick]")];
+for (const row of rows) {
+  const k = row.dataset.pick, all = PICKS[k], box = document.createElement("div");
+  box.className = "rail";
+  box.setAttribute("role", "radiogroup");
+  box.setAttribute("aria-label", row.querySelector("h3").textContent);
+  box.style.setProperty("--n", all.length);
+  box.innerHTML = all.map(([, t], i) => `<label><input type="radio" name="${k}" value="${i}">${t}</label>`).join("") + "<i></i>";
+  box.addEventListener("change", e => save(k, all[+e.target.value][0]));
+  row.append(box);
+}
+$("open").innerHTML = '<option value="">전기, 사용량(처음 설정)</option>' + Object.entries(TREE).map(([a, subs]) => `<optgroup label="${a}">${subs.map(b => `${a}/${b}`).filter(p => p !== "전기/사용량").map(p => `<option value="${p}">${p.replace("/", ", ")}</option>`).join("")}</optgroup>`).join("");
+$("open").addEventListener("change", () => save("open", $("open").value));
+$("clear").addEventListener("click", () => { Prefs.clear(); say("설정을 지웠습니다. 모두 처음 설정입니다."); });
+const say = t => { $("said").textContent = t; };
+function save(k, v) { say(Prefs.set(k, v) ? "" : "이 브라우저는 저장을 막아 두어, 다른 화면으로 가면 처음 설정으로 돌아갑니다."); }
+/* 고른 것을 화면에 맞춘다. 다른 탭에서 바꾼 것도 따라온다 */
+function fill() {
+  for (const row of rows) {
+    const k = row.dataset.pick, at = Math.max(0, PICKS[k].findIndex(p => p[0] === Prefs.get(k))), box = row.lastElementChild;
+    box.querySelectorAll("input")[at].checked = true;
+    box.style.setProperty("--x", `${at * box.clientWidth / PICKS[k].length}px`);
+  }
+  $("open").value = Prefs.get("open");
+  $("clear").disabled = !Prefs.changed();
+}
+Prefs.on(fill);
+addEventListener("resize", fill);
+fill();
+
+/* 컴퓨터 화면의 왼쪽 목록. 지금 보는 묶음에 큰 점을 둔다 */
+const parts = [...document.querySelectorAll(".part")];
+$("toc").innerHTML = parts.map(p => `<a href="#${p.id}">${p.querySelector("h2").textContent}</a>`).join("");
+const links = [...$("toc").children];
+const mark = () => { const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4 && scrollY > 0, at = end ? parts.length - 1 : Math.max(0, parts.findLastIndex(p => p.getBoundingClientRect().top < 160)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
+addEventListener("scroll", mark, { passive: true });
+mark();
+
+/* 자료마다 언제 것인지. [이름, 꺼내는 법, 출처] */
+const day = d => `${+d.slice(0, 4) === new Date().getFullYear() ? "" : `${+d.slice(0, 4)}년 `}${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`, month = m => `${m.slice(0, 4)}년 ${+m.slice(5)}월`;
+const WHEN = [
+  ["전력 사용", d => `${day(d.수요.시각)} ${+d.수요.시각.slice(11, 13)}시`, "한국전력거래소"],
+  ["전기 도매가격", d => day(d.가격.실제.날짜), "한국전력거래소"],
+  ["아파트 실거래가", d => `${day(d.집값["마지막 거래"])} 거래`, "국토교통부"],
+  ["오피스텔과 빌라 월세", d => day(d.월세.날), "국토교통부"],
+  ["주가지수", d => `${day(d.주가.코스피.날)} 종가`, "금융위원회, 한국거래소"],
+  ["환율", d => day(d.생활.환율.날), "한국수출입은행"],
+  ["은행 금리", d => d.금리.때, "한국은행"],
+  ["기름값", d => day(d.생활.기름값.날), "한국석유공사 오피넷"],
+  ["물가", d => d.통계.물가.때, "국가데이터처"],
+  ["지난 날씨", d => day(d.날씨.날.at(-1)[0]), "기상청"],
+  ["인구", d => month(d.동네.달.인구), "행정안전부"],
+  ["가게", d => month(d.동네.달.가게), "소상공인시장진흥공단"],
+  ["일자리", d => month(d.동네.달.일자리), "국민연금공단"],
+  ["태어난 아기", d => `${d.생활.출생.해}년 ${d.생활.출생.달}월`, "국가데이터처"],
+  ["예산", d => `${d.예산.해}년`, "지방재정365"]
+];
+fetch("https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))).then(d => {
+  $("fresh").textContent = `${day(d.갱신)} ${d.갱신.slice(11, 16)}에 마지막으로 모았습니다. 전기는 12분쯤마다, 나머지는 새 값이 나오는 대로 받습니다.`;
+  $("when").innerHTML = WHEN.map(([n, f, by]) => { let t; try { t = f(d); } catch { return ""; } return `<tr><td>${n}</td><td>${esc(t)}</td><td>${by}</td></tr>`; }).join("");
+}).catch(e => { $("fresh").textContent = `지금은 자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로 고쳐 보세요.`; });
+})();

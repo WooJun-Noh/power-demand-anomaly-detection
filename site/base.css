@@ -1,6 +1,6 @@
 /* 네 화면이 함께 쓰는 바탕: 색 · 글꼴 · 머리 · 질문 칸 · 표 · 단추 · 움직임. 화면마다 다른 것만 각 화면에 둔다.
    글자와 바탕은 무채색이고, 분야의 색(--c)은 점 · 선 · 지도에만 쓴다. 상자와 그림자로 묶지 않고 가는 선과 빈자리로 나눈다.
-   글자는 본문 17px, 설명 15px, 작은 표시 14px, 그림 안 12px보다 작게 쓰지 않는다. */
+   글자는 본문 17px, 설명 15px, 작은 표시 14px, 그림 안 12px보다 작게 쓰지 않는다(설정에서 키우면 모두 같은 배수로 커진다). */
 :root {
   color-scheme: light;
   --bg: #ffffff; --ink: #141414; --sub: #5a5a5a; --line: #e7e7e7; --grid: #ececec; --edge: #8a8a8a; --soft: #f4f4f4; --faint: #a9a9a9; --rail: #d5d5d5;
@@ -10,13 +10,12 @@
   --hot: #c2410c; --cold: #2467c4; --hol: #6b6b6b;
   --note: .9375rem; --small: .875rem; --wide: 860px; --side: 20px; --out: cubic-bezier(.3, .7, .2, 1);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #161616; --ink: #ededed; --sub: #adadad; --line: #323232; --grid: #2d2d2d; --edge: #7d7d7d; --soft: #232323; --faint: #6f6f6f; --rail: #444444;
-    --전기: #dd9a2b; --집값: #ef7f78; --경제: #45b892; --날씨: #74a6ee; --동네: #b594ea; --지금: #f08a48; --예상: #98a4f2;
-    --series-3: #9a9a9a; --base: #8d8d8d; --hot: #f58d4c; --cold: #74a6ee; --hol: #a0a0a0;
-  }
+/* 어두운 화면. 기기를 따를지 고른 것을 쓸지는 prefs.js가 정해 <html data-theme>에 적는다 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161616; --ink: #ededed; --sub: #adadad; --line: #323232; --grid: #2d2d2d; --edge: #7d7d7d; --soft: #232323; --faint: #6f6f6f; --rail: #444444;
+  --전기: #dd9a2b; --집값: #ef7f78; --경제: #45b892; --날씨: #74a6ee; --동네: #b594ea; --지금: #f08a48; --예상: #98a4f2;
+  --series-3: #9a9a9a; --base: #8d8d8d; --hot: #f58d4c; --cold: #74a6ee; --hol: #a0a0a0;
 }
 @media (max-width: 359px) { :root { --side: 16px; } }
 * { box-sizing: border-box; }
@@ -42,19 +41,21 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .top { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 6px var(--side) 0; }
 .home { display: block; width: max-content; padding: 11px 0; }
 .home i { display: block; height: 30px; aspect-ratio: 5477 / 1080; background: currentColor; -webkit-mask: url(logo.svg) 0 / 100% 100% no-repeat; mask: url(logo.svg) 0 / 100% 100% no-repeat; }
-.links { display: flex; gap: 18px; font-size: var(--note); }
+.links { display: flex; gap: 18px; font-size: min(var(--note), 4vw); }
 .links a { text-decoration: none; padding: 11px 0; white-space: nowrap; }
 .links a[aria-current] { font-weight: 600; }
+.gear { display: grid; place-items: center; width: 44px; margin: 0 -11px 0 -7px; } .links .gear { padding: 0; }
+.gear svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; } .gear[aria-current] svg { stroke-width: 2.1; }
 .ask { grid-column: 1 / -1; order: 3; position: relative; margin: 4px 0 0; }
 .ask input { width: 100%; height: 52px; border: 1.5px solid var(--ink); border-radius: 6px; padding: 0 56px 0 16px; background: var(--bg); outline: 0; text-overflow: ellipsis; }
 .ask input::placeholder { color: var(--sub); opacity: 1; }
 .ask input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
 .ask button { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; display: grid; place-items: center; }
 .ask svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
-@media (max-width: 359px) { .home i { height: 26px; } .links { gap: 13px; font-size: var(--small); } }
+@media (max-width: 359px) { .home i { height: 26px; } .links { gap: 13px; } }
 @media (min-width: 1000px) {
   :root { --side: 32px; }
-  .top { grid-template-columns: 272px minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }
+  .top { grid-template-columns: calc(19rem - 32px) minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }
   .home { padding: 6px 0; } .home i { height: 36px; }
   .ask { grid-column: auto; order: 0; margin: 0; } .ask input { height: 48px; } .ask button { top: 2px; }
   .links { justify-content: flex-end; gap: 26px; padding-left: 28px; }
@@ -65,7 +66,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .doc > * { max-width: var(--wide); }
 .doc h1 { font-size: clamp(2rem, 8.6vw, 3.1rem); line-height: 1.15; letter-spacing: -.035em; margin: 0 0 8px; }
 .doc h1 + p { max-width: 38em; margin-bottom: 0; }
-@media (min-width: 1000px) { .doc { padding: 34px 40px 80px 304px; } }
+@media (min-width: 1000px) { .doc { padding: 34px 40px 80px 19rem; } }
 .panel { border-top: 1px solid var(--line); padding: 22px 0 6px; margin-top: 26px; }
 
 /* 표 · 범례 · 펼치는 줄 */
@@ -129,5 +130,7 @@ summary, .foot .cols, .more-q, .jump { text-decoration: underline; text-decorati
   a:hover, summary:hover, .foot .cols:hover, .more-q:hover, .jump:hover { text-decoration-color: currentColor; }
   .links a:hover { text-decoration: underline; }
 }
+/* 설정에서 움직임을 줄였거나 기기가 그렇게 정해져 있을 때(prefs.js) */
+[data-still] *, [data-still] ::before, [data-still] ::after, [data-still] ::details-content { animation: none !important; transition: none !important; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
