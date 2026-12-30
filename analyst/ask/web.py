@@ -29,6 +29,7 @@ from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
 from .topic import reply as topic_reply
 from .town import GWANGJU, Town, reply as town_reply
+from .years import reply as years_reply
 
 
 def _vals(s, nd=0):
@@ -187,7 +188,14 @@ def reply(question, data, today, now=None):
     question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today)))))), today), today)
     now = now or now_kst()
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
-    return _old_names(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today))
+    return _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today))
+
+
+def _said_once(r):
+    """「…답에 넣지 못했습니다. 나머지만 답합니다.」가 두 번 이어지면 하나로 묶는다. 앞말과 뒷말을 따로 떼어 냈을 때 그렇게 된다."""
+    r = _old_names(r)
+    one = lambda t: re.sub(r"(?<=」)[은는] 답에 넣지 못했습니다\. 나머지만 답합니다\. (?=「[^.]*답에 넣지 못했습니다)", ", ", t)  # noqa: E731
+    return r | {k: one(r[k]) for k in ("답", "알림") if isinstance(r.get(k), str)}
 
 
 def _old_names(x):
@@ -198,7 +206,7 @@ def _old_names(x):
 
 
 def _topic(question, data, today, now):
-    r = topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
+    r = years_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
     if r is None or "한줄" in r:
         return r or _reply(question, data, today, now)
     return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)

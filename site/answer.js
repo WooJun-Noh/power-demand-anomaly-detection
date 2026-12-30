@@ -259,7 +259,7 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
     const st = niceStep((hi - lo) / 4 || Math.abs(hi) / 4 || 1);
     lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi === lo) hi = lo + st;
     const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${hi >= 10000 ? man(v) : +v.toFixed(2)}</text>`;
+    for (let v = lo; v <= hi + st / 1e6; v += st) body += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--sub)">${hi >= 20000 ? man(v) : (+v.toFixed(2)).toLocaleString("ko-KR")}</text>`;
     if (dots) {
       let a = Math.min(...g.x), b = Math.max(...g.x);
       const xs = niceStep((b - a) / 4 || 1);
@@ -270,7 +270,7 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
     } else {
       X = i => m.l + (n > 1 ? i / (n - 1) : .5) * (W - m.l - m.r);
       const many = W < 560 ? 4 : 7, days = new Set(g.x.map(x => x.slice(0, 10))).size, span = (new Date(g.x[n - 1].slice(0, 10)) - new Date(g.x[0].slice(0, 10))) / 864e5;
-      const label = x => !/^\d{4}-/.test(x) ? x : days === 1 ? `${+x.slice(11, 13)}시` : span > 300 ? x.slice(2, 7).replace("-", ".") : `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
+      const label = x => !/^\d{4}-/.test(x) ? x : days === 1 ? `${+x.slice(11, 13)}시` : span > 1500 ? `${x.slice(0, 4)}년` : span > 300 ? `${x.slice(2, 4)}년 ${+x.slice(5, 7)}월` : `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
       const ticks = [...Array(Math.min(many, n)).keys()].map(k => Math.round(k * (n - 1) / Math.max(1, Math.min(many, n) - 1)));
       let prev = "";
       for (const i of ticks) {

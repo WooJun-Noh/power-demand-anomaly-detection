@@ -4,6 +4,7 @@
 맞는 질문이 아니면 None을 돌려준다. 앞으로의 주가와, 어느 동네가 위험한지는 말하지 않는다.
 """
 
+import itertools
 import re
 from collections import Counter
 from datetime import timedelta
@@ -23,6 +24,7 @@ SIDO = {"전라남도": "전남광주", "광주광역시": "전남광주", "전�
 INCHEON = dict.fromkeys(("중구", "동구", "제물포구", "영종구"), "제물포구·영종구") | dict.fromkeys(("서구", "서해구", "검단구"), "서해구·검단구")
 WHERE = r"지역|동네|곳|시군구|어디|(?:어느|어떤|무슨)\s*(?:구|시|군|동)|[구시군]별|[은는른한인큰높]\s*[구시군](?=[은는이가을의\s?]|$)"
 TOP = r"(?:제일|가장|젤)|순위|상위|1위|많은|높은|심한|적은|낮은|좋은|깨끗"
+SPANS = ("한 달", "석 달", "1년", "3년")  # 회사마다의 주가 변화를 재어 둔 기간
 LESS = r"적은|낮은|덜|안전|깨끗|좋은|맑은|적어|낮아"
 
 
@@ -925,7 +927,7 @@ def stock(q, d, power=None):
         return None  # 주가가 아니라 무엇을 하는 곳인지를 물었다. talk.py의 낱말 뜻이 답한다
     names, all_ = named(q, d["종목"]), d["종목"]
     fell = bool(re.search(r"떨어|내린|내렸|하락|빠졌|빠진", q)) and not re.search(r"오른|올랐|상승", q)
-    n, word = next(((i, w) for pat, i, w in ((r"3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "1달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "3달")) if re.search(pat, q)), (5, "1년"))
+    n, word = next(((i, w) for pat, i, w in ((r"3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "한 달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "석 달")) if re.search(pat, q)), (5, "1년"))
     front = f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. " if re.search(r"올해|작년|지난해|(?:2|4|5|6|10|두|다섯|열)\s*(?:년|달|개월)|20\d\d\s*년|어제|오늘|이번\s*(?:주|달)", q) else ""
     if re.search(r"최고가|최저가|신고가|신저가|고점|저점|바닥|천장|(?:제일|가장|젤)\s*(?:높|낮|비쌌|쌌)", q) and names:
         front = f"날마다의 주가는 모아 두지 않아, 가장 높거나 낮았던 때가 아니라 {word} 사이의 변화로 답합니다. "
@@ -958,11 +960,13 @@ def stock(q, d, power=None):
         return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
     k = names[0]
     x = all_[k]
-    parts = [f"{w} 사이 {v:+.1f}%" for w, v in zip(("1달", "3달", "1년", "3년"), x[3:7]) if v is not None]
+    span = [(w, v) for w, v in zip(SPANS, x[3:7]) if v is not None]
+    others = lambda rows: ", ".join(  # 「한 달 사이에는 0.2%, 석 달 사이에는 33.8% 내렸고, 3년 사이에는 127.6% 올랐습니다. 」 같은 쪽으로 움직인 것끼리 묶는다  # noqa: E731
+        ", ".join(f"{w} 사이에는 {abs(v):.1f}%" for w, v in g) + (" 올랐" if up else " 내렸") + "고" for up, g in ((k, list(g)) for k, g in itertools.groupby(rows, key=lambda r: r[1] >= 0)))[:-1] + "습니다. " if rows else ""
     if x[n] is not None:
-        text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + (f"다른 기간으로는 {', '.join(p for p in parts if not p.startswith(word + ' '))}입니다. " if len(parts) > 1 else "")
+        text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + others([r for r in span if r[0] != word])
     else:
-        text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + (f"{', '.join(parts)}입니다. " if parts else "")
+        text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + others(span)
     cap = f"{x[2] / 1e4:,.1f}조 원입니다" if x[2] >= 1e4 else f"{x[2]:,}억 원입니다"
     if re.search(r"시가\s*총액|시총", q):
         text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + text.replace(f" {date}는 {x[1]:,}원입니다.", "")
@@ -977,8 +981,8 @@ def beside_index(q, d, market):
     names, x = named(q, d["종목"]), ((market or {}).get("지수") or {}).get(side)
     if not side or not names or not x or not re.search(r"보다|비교|중에?\s|어느|뭐가|뭐\s|대비|차이|[이하]?랑\s|하고\s|[와과]\s", q):
         return None
-    span = [("1달", 3, "1달(%)"), ("3달", 4, "3달(%)"), ("1년", 5, "1년(%)"), ("3년", 6, "3년(%)")]
-    word, n, key = next((s for s in span[:2] + span[3:] if re.search({"1달": r"한\s*달|(?<!\d)1\s*(?:달|개월)", "3달": r"석\s*달|세\s*달|(?<!\d)3\s*(?:달|개월)", "3년": r"(?:3|삼)\s*년"}[s[0]], q)), span[2])
+    span = [("한 달", 3, "1달(%)"), ("석 달", 4, "3달(%)"), ("1년", 5, "1년(%)"), ("3년", 6, "3년(%)")]
+    word, n, key = next((s for s in span[:2] + span[3:] if re.search({"한 달": r"한\s*달|(?<!\d)1\s*(?:달|개월)", "석 달": r"석\s*달|세\s*달|(?<!\d)3\s*(?:달|개월)", "3년": r"(?:3|삼)\s*년"}[s[0]], q)), span[2])
     v = [(k, d["종목"][k][n]) for k in names if d["종목"][k][n] is not None] + ([(side, x[key])] if x.get(key) is not None else [])
     if len(v) < 2 or v[-1][0] != side:
         return None

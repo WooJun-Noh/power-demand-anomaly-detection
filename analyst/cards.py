@@ -113,7 +113,7 @@ def coming(s):
     last = s["지난 예측"][-1]
     return {"첫": f"{y + m // 12}년 {m % 12 + 1}월", "끝": say(s["끝"]), "폭": s["폭"]["전국"], "해": round(s["잰 달"] / 12), "지난": last[1:],
             "곳": [[k, round(v["앞으로 열두 달"], -2), v["예상(%)"]] for k, v in s["곳"].items()],
-            "지난 예측": [[say(t), a, b] for t, a, b in s["지난 예측"]]}
+            "지난 예측": [[say(f"{int(t[:4]) + 1}{t[4:]}"), a, b] for t, a, b in s["지난 예측"]]}  # 예상을 낸 달이 아니라 예상한 열두 달이 끝난 달
 
 
 def rooms_er(town, sheet, opened):

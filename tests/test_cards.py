@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from analyst import cards
+from analyst import cards, stage
 from analyst.ask import oil
 
 
@@ -71,6 +71,14 @@ class CardsTest(unittest.TestCase):
         got = cards.born(people())
         self.assertEqual([got["해"], got["달"], got["출산율"]], [2026, 3, [2025, .8]])  # 지난해 4월 뒤는 넣지 않는다
         self.assertEqual(got["시도"], [["서울", 330, 10.0]])
+
+    def test_past_birth_forecasts_are_named_by_the_month_they_end(self):
+        """2025년 10월에 낸 예상은 2026년 10월까지의 것이다. 한 해 이르게 적던 것."""
+        s = {"기준": "2026-10", "끝": "2027-10", "폭": {"전국": 7.9}, "잰 달": 120, "지난 예측": [["2025-10", 3.2, 12.8]], "곳": {"전국": {"앞으로 열두 달": 290104, "예상(%)": 2.1, "지난 열두 달": 284068}}}
+        got = cards.coming(s)
+        self.assertEqual([got["지난 예측"], got["끝"]], [[["2026년 10월", 3.2, 12.8]], "2027년 10월"])
+        months = {f"{y}{m:02d}": 100 for y in (2025, 2026) for m in range(1, 13)}
+        self.assertEqual(stage.births({"출생아": {"전국": months}}, s)["지난"], [["2026-10", 3.2, 12.8]])
 
     def test_fuel_takes_whole_days_only(self):
         hours = pd.date_range("2026-12-01", "2026-12-28 09:00", freq="h")

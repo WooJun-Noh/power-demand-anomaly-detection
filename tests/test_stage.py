@@ -54,6 +54,15 @@ class StageTest(unittest.TestCase):
         scenes = re.findall(r'"([^"]+/[^"]+)": ', re.search(r"const SCENES = \{(.*?)\n\};", js, re.S)[1])
         self.assertEqual(scenes, [f"{big}/{small}" for big, subs in tabs.items() for small in subs])
 
+    def test_every_tab_has_its_own_header_line(self):
+        """작은 갈래를 눌러도 머리의 선이 그대로이던 것(2026-12-30). 큰 갈래의 선은 첫 작은 갈래 하나만 쓴다."""
+        page = (ROOT / "index.html").read_text(encoding="utf-8")
+        own = set(re.findall(r'^  "([^"]+)": ', re.search(r"^const SKY = \{(.*?)^\};", page, re.S | re.M)[1], re.M))
+        tabs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site" / "answer.js").read_text(encoding="utf-8"), re.S)[1])
+        for big, subs in tabs.items():
+            left = [small for small in subs if f"{big}/{small}" not in own]
+            self.assertTrue(big in own and len(left) <= 1, f"{big}: {left}")
+
     def test_pictures_leave_time_to_read(self):
         """장면이 너무 빨리 넘어간다는 말을 들었다(2026-12-29). 보통 속도에서는 한 장면을 3초 이상 보인다."""
         js = (ROOT / "site" / "stage.js").read_text(encoding="utf-8")
