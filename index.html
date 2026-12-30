@@ -46,6 +46,7 @@ try {
     <div id="mine" aria-live="polite"></div>
     <div id="bad"></div>
     <div class="view" id="view">
+      <p class="town" id="town" hidden></p>
       <div class="head" id="head"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
       <div class="modes" id="modes" role="group" aria-label="보는 법"></div>
       <div class="stage" id="stage"><span class="sk"></span></div>
@@ -61,7 +62,9 @@ try {
 <footer class="from"><p>자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보와 주식시세정보(한국거래소), 금융감독원 전자공시(DART), 지방재정365, 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국환경공단 에어코리아 미세먼지, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 한국은행 경제통계시스템(ECOS) 금리, 뉴욕 연방준비은행과 유럽중앙은행 정책금리, 국립환경과학원 대기질, 국가데이터처 인구동향과 소비자물가조사, KOSIS 지표, 최저임금위원회, 국립중앙의료원 응급의료기관 정보, 경찰청 범죄 통계, 한국대학교육협의회 대학알리미, 국토교통부 지적기본통계. 전력수요와 도매가격, 태양광, 초미세먼지, 아파트값, 태어날 아기 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 지도의 경계는 통계청 SGIS(공공누리 1유형)를 <a href="https://github.com/vuski/admdongkor">vuski/admdongkor</a>(CC BY 4.0)와 82chart가 다듬은 것이고, 글꼴은 원티드 산스입니다. 자료에 없는 것은 없다고 답합니다.</p></footer>
 <script src="site/motion.js"></script>
 <script src="site/answer.js"></script>
+<script src="site/where.js"></script>
 <script src="site/view.js"></script>
+<script src="site/mine.js"></script>
 <script>
 "use strict";
 const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json";
@@ -108,7 +111,7 @@ function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
     $("subs").innerHTML = Object.keys(TREE[topic]).map(t => `<button type="button">${t}</button>`).join("");
     if (big) Motion.enter($("subs").children, side);
   }
-  big = topic; small = kept[topic] = sub; mode = 0;
+  big = topic; small = kept[topic] = sub; mode = 0; whole = false;
   document.documentElement.style.setProperty("--c", `var(--${big})`);
   press($("tabs"), big); press($("subs"), small);
   for (const f of $("side").querySelectorAll(".f")) {
@@ -356,10 +359,13 @@ const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()], sh
 const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${/^\d+\/\d+\(.\)$/.test(c) ? ' class="date"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
 const eok = v => [v >= 1e4 && `${num(Math.floor(v / 1e4))}억`, v % 1e4 && `${num(v % 1e4)}만`].filter(Boolean).join(" ") + " 원";
-let homeAt = "인천";  // 집값에서 보고 있는 시도
+let homeAt = "인천", homeSaid = "";  // 집값에서 보고 있는 시도. 설정한 동네가 바뀌면 그 시도부터 본다
 const homes = h => ({ 인천: h, ...h["다른 곳"] });
 /* 시도를 고르는 단추. 고르면 그 아래의 카드를 바꾼다 */
 function pickHome(names, draw) {
+  const h = Prefs.home;
+  if (h && h.name !== homeSaid && names.includes(h.side)) homeAt = h.side;
+  homeSaid = h ? h.name : "";
   if (names.length > 1) {
     deck.insertAdjacentHTML("beforeend", `<div class="pick-at" role="group" aria-label="집값을 볼 곳">${names.map(n => `<button type="button" aria-pressed="${n === homeAt}">${esc(n)}</button>`).join("")}</div>`);
     const pick = deck.lastElementChild;
@@ -898,14 +904,14 @@ const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)
 
 function cards() {
   const path = where(), d = { ...got, 지금: live }, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[path](d), instant = big === "지금";
-  deck.textContent = $("bad").textContent = "";
+  deck.textContent = $("bad").textContent = deck.dataset.own = "";
   $("now").textContent = now ? now[0] : small;
   $("status").textContent = now ? now[1] : instant ? LATER : "이 분야의 자료를 아직 받지 못했습니다.";
   if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
   if (["전기", "날씨", "예상"].includes(big)) for (const p of d.문제) warn(p.제목, p.설명);
   if (now) now[2]();
   show();
-  Motion.enter([...deck.children].filter(x => !x.hidden), side);
+  Motion.enter([...deck.children].filter(x => !x.hidden && x.offsetHeight), side);
   if (View.wide.matches) menu(d);
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
@@ -913,6 +919,7 @@ function show(again) {
   const path = where(), wait = path.startsWith("지금/") ? false : bulk === undefined || View.lands(path) && land === undefined;
   modes = wait || !got ? [] : View.modes(path, { ...got, 지금: live }, bulk, land);
   mode = Math.min(mode, Math.max(0, modes.length - 1));
+  own(path);
   const names = modes.map(m => m.n).join();
   if ($("modes").dataset.is !== names) {
     $("modes").dataset.is = names;
@@ -926,13 +933,37 @@ function show(again) {
   if (modes.length) View.draw($("stage"), modes[mode], big, land);
   else { View.stop(); $("stage").innerHTML = wait ? '<span class="sk"></span>' : ""; }
 }
+/* 설정한 동네의 값을 맨 앞에 두고, 전국을 비교한 카드는 단추를 누르면 나오게 접는다 */
+let whole = false;  // 이 갈래에서 전국 비교를 펼쳤는지
+function own(path) {
+  const h = Prefs.home, asks = Mine.asks(path), mine = got ? Mine.of(path, modes, { ...got, 지금: live }, bulk) : [], old = deck, open = deck.querySelector(".own details[open]");
+  $("town").hidden = !asks;
+  if (asks) { const local = h && mine.some(c => c.at === mode); $("town").innerHTML = h ? `<b>${local ? esc(h.name) : "전국"}</b>${local ? "" : `<span class="note">내 동네는 ${esc(h.name)}</span>`}<a href="site/settings.html#place">바꾸기</a>` : '<a href="site/settings.html#place">내 동네로 보기</a>'; }
+  const key = JSON.stringify([path, mine, h && h.name]);
+  if (deck.dataset.own === key && open) return;  // 펼쳐 읽는 중이면 그대로 둔다
+  deck.dataset.own = key;
+  for (const e of deck.querySelectorAll(".own, .whole")) e.remove();
+  if (!h || !asks) return deck.classList.remove("folded");
+  deck = document.createElement("div");
+  try { mine.forEach(card); } finally { [deck, mine.box] = [old, deck]; }
+  const cards = [...mine.box.children];
+  cards.forEach(c => c.classList.add("own"));
+  const rest = deck.children.length, b = document.createElement("button");
+  b.type = "button";
+  b.className = "whole";
+  b.textContent = whole ? "전국 비교 접기" : "전국 비교 보기";
+  b.addEventListener("click", () => { whole = !whole; b.textContent = whole ? "전국 비교 접기" : "전국 비교 보기"; deck.classList.toggle("folded", !whole); if (whole) Motion.enter([...deck.children].filter(x => !x.matches(".own, .whole") && !x.hidden)); });
+  if (!cards.length) { const p = document.createElement("p"); p.className = "note own"; p.textContent = `${h.name}의 값은 아직 없습니다.${Mine.asked(path) ? " 아래 질문을 누르면 그 지역으로 답합니다." : ""}`; cards.push(p); }
+  deck.prepend(...cards, ...(rest && mine.length ? [b] : []));
+  deck.classList.toggle("folded", !!mine.length && !whole);
+}
 const UNIT = /^(.*?[-−]?[\d,.~]+)(MWh|MW|°C|%p?|명|대|호|원|km|자리|곳|분|µg.*m³)$/;
 /* 보는 법에 맞는 카드를 큰 값으로 올린다. 카드가 따로 없는 것은 view.js가 적을 말을 낸다 */
 function face(again) {
   const m = modes[mode], all = [...deck.children].filter(s => s.card), was = lead;
   for (const s of all) s.hidden = false;
   [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === mode)));
-  const own = m && (m.head || m.top), s = own ? null : m && m.card && all.find(x => m.card.test(x.card.title)) || all[0], c = own ? View.top(m, land) : s && s.card;
+  const my = all.find(x => x.card.at === mode), other = !my && m && (m.head || m.top), rest = all.filter(x => !x.matches(".own")), s = my || (other ? null : m && m.card && rest.find(x => m.card.test(x.card.title)) || rest[0]), c = other ? View.top(m, land) : s && s.card;
   if (s) s.hidden = true;
   if (again || c && was && c.title === was.title && c.big === was.big && c.line === was.line && $("head").querySelector(".big")) return;  // 같은 값이면 다시 움직이지 않는다
   lead = c;
@@ -980,7 +1011,9 @@ function menu(d) {
     let text = "";
     try {
       only = [];
-      if (BRIEF[path]) text = BRIEF[path](d) || "";
+      const mine = Mine.of(path, View.modes(path, d, bulk, land), d, bulk).find(c => c.at === 0);
+      if (mine) text = mine.big;
+      else if (BRIEF[path]) text = BRIEF[path](d) || "";
       else { const now = NOW[path](d), old = deck; if (now) { deck = document.createElement("div"); try { now[2](); } finally { deck = old; } text = only.length ? only[0].big.replace(/^(평균|서울|전국) /, "").replace(/ ?(많이|쯤 오름)$/, "") : ""; } }
     } catch { text = ""; } finally { only = null; }
     s.lastElementChild.textContent = text.length <= 11 ? text : "";
@@ -989,7 +1022,7 @@ function menu(d) {
 let width = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
 addEventListener("resize", () => { if (innerWidth === width) return; width = innerWidth; dots(); fit(); if (got) { show(true); if (View.wide.matches) menu({ ...got, 지금: live }); } });
 /* 설정이 바뀌었을 때(기기가 밤 화면으로 바뀐 때도). 색과 글자 크기를 새로 재어 그린다 */
-Prefs.on(() => { dots(); fit(); if (got) show(true); });
+Prefs.on(() => { dots(); fit(); if (got) { cards(); show(true); } });
 
 /* 질문 칸의 보기. 물어볼 수 있는 말을 몇 개 적어 보이고 멈춘다. 칸을 누르면 바로 그친다 */
 let hinting = 0;
@@ -1016,8 +1049,9 @@ const ground = () => { land = undefined; get("site/map.json").then(g => { land =
 go(...(here() || first() || ["전기"]));
 requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
+Where.follow();
 setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금/붐비는 곳", "집값/매매", "날씨/예보", "동네/인구"]); }, 1600);
-get(URL_TODAY.replace("today", "stage"), { cache: "no-cache" }).then(d => { bulk = called(d); }, () => { bulk = null; }).then(() => got && show());
+get(URL_TODAY.replace("today", "stage"), { cache: "no-cache" }).then(d => { bulk = called(d); }, () => { bulk = null; }).then(() => { if (got) { show(); if (View.wide.matches) menu({ ...got, 지금: live }); } });
 get(URL_TODAY, { cache: "no-cache" }).then(d => { got = called(d); cards(); })
   .catch(e => { $("head").innerHTML = '<p class="big mid">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
 </script>

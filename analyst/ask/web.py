@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from ..sources.base import now_kst
-from . import aside, landmark, words
+from . import aside, home as home_mod, landmark, words
 from . import data as data_mod
 from .analyses import _slice, coming_days, pair, run, workdays
 from .easy import finish
@@ -185,12 +185,14 @@ def _once(text):
 ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}
 
 
-def reply(question, data, today, now=None):
-    """답 하나. 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
+def reply(question, data, today, now=None, home=""):
+    """답 하나. home은 설정에서 고른 시군구이고, 지역을 말하지 않은 질문에만 쓴다(home.py). 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = words.coming_day(words.bare_day(words.last_day(words.this_new_year(words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today)))))), today), today)
     now = now or now_kst()
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
+    if home and (r := home_mod.reply(question, home, data.town, ask_)):
+        return r
     return _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today))
 
 
@@ -308,18 +310,18 @@ def start(text, nation="", market="", places=""):
     return DATA.coverage_text()
 
 
-def ask(question):
+def ask(question, home=""):
     """답. 지금 값(live.py)이 더 필요하면 답 대신 {"받을 것": 경로}를 내고, 화면이 give로 넣은 뒤 again으로 다시 묻는다."""
     DATA.live.renew()
-    return again(question)
+    return again(question, home)
 
 
 def give(path, text):
     DATA.live.put(path, text)
 
 
-def again(question):
+def again(question, home=""):
     try:
-        return json.dumps(reply(question, DATA, now_kst().date()), ensure_ascii=False)
+        return json.dumps(reply(question, DATA, now_kst().date(), home=home), ensure_ascii=False)
     except Missing as need:
         return json.dumps({"받을 것": need.args[0], "함께": list(need.args[1:])}, ensure_ascii=False)

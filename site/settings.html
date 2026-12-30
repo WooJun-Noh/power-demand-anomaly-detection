@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>설정, Siriusnaut</title>
-<meta name="description" content="화면의 밝기와 글자 크기, 움직임, 처음 보일 분야를 고릅니다. 고른 것은 이 브라우저에만 저장합니다.">
+<meta name="description" content="화면의 밝기와 글자 크기, 움직임, 처음 보일 분야, 내 동네를 고릅니다. 고른 것은 이 브라우저에만 저장합니다.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <script src="prefs.js"></script>
@@ -30,13 +30,15 @@
   .rail:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 3px; }
   .rail i { position: absolute; left: calc(50% / var(--n)); top: 5px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--bg); pointer-events: none; transform: translateX(var(--x, 0)); }
   select { width: 100%; max-width: 18rem; min-height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 12px; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 24rem; }
+  .row[hidden] { display: none; }
   .line { min-height: 48px; border: 1.5px solid var(--ink); border-radius: 6px; padding: 8px 18px; font-weight: 600; justify-self: start; }
   .line:disabled { border-color: var(--rail); color: var(--sub); font-weight: 400; cursor: default; }
   .row > details > summary { padding: 11px 0; width: max-content; }
   .when td { white-space: normal; } .when td:nth-child(2) { white-space: nowrap; }
   .toc { display: none; }
   .doc h1 + p + .said { margin: 6px 0 -20px; min-height: 1.55em; }
-  @container (min-width: 38rem) { .row { grid-template-columns: minmax(0, 1fr) minmax(0, min(24rem, 48%)); align-items: center; } .rail, .row > select, .line { justify-self: end; } }
+  @container (min-width: 38rem) { .row { grid-template-columns: minmax(0, 1fr) minmax(0, min(24rem, 48%)); align-items: center; } .rail, .row > select, .line, .two { justify-self: end; } }
   @media (min-width: 1000px) {
     .toc { display: block; position: absolute; left: var(--side); top: 40px; bottom: 80px; width: 13rem; }
     .toc div { position: sticky; top: 24px; }
@@ -78,17 +80,26 @@
     <div class="row"><div><h3 id="h-open">처음 보일 분야</h3><p class="note">첫 화면을 열면 여기서 고른 것부터 보입니다.</p></div><select id="open" aria-labelledby="h-open"></select></div>
   </section>
 
+  <section class="part" id="place" aria-labelledby="h-place">
+    <h2 id="h-place">내 동네</h2>
+    <div class="row" id="how"><div><h3>어느 동네로 볼지</h3><p class="note">동네를 정하면 첫 화면의 집값, 날씨, 미세먼지 같은 값과, 지역을 말하지 않은 질문의 답이 그 동네 것으로 바뀝니다. 전력 사용량이나 환율처럼 전국의 값뿐인 것은 그대로입니다.</p></div></div>
+    <div class="row" id="pick" hidden><div><h3 id="h-town">동네 고르기</h3><p class="note" id="found" role="status"></p></div>
+      <div class="two"><select id="sido" aria-label="시도"></select><select id="gu" aria-label="시, 군, 구"></select></div></div>
+    <div class="row"><div class="wide"><h3>위치는 이렇게 씁니다</h3><p class="note">「현재 위치」를 고를 때만 브라우저가 위치를 써도 되는지 묻습니다. 받은 좌표는 이 브라우저 안에서 시, 군, 구의 이름으로 바꾸고 바로 버립니다. 이름은 이 브라우저에만 남기고 저희에게 보내지 않습니다. 충전소처럼 동네마다 나누어 둔 자료는 그 동네 것만 골라 받습니다. 위치를 허용해 두셨으면 첫 화면을 열 때마다 동네를 다시 확인합니다.</p></div></div>
+  </section>
+
   <section class="part" id="about" aria-labelledby="h-about">
     <h2 id="h-about">자료와 정보</h2>
     <div class="row"><div class="wide"><h3>자료가 언제 것인지</h3><p class="note" id="fresh">자료를 불러오는 중입니다.</p></div>
       <details><summary>분야마다 보기</summary><div class="scroll"><table class="when"><thead><tr><th>자료</th><th>언제까지</th><th>출처</th></tr></thead><tbody id="when"></tbody></table></div></details></div>
-    <div class="row"><div class="wide"><h3>이 브라우저에 남는 것</h3><p class="note">여기서 고른 것과, 로고와 함께 나온 질문의 분야가 남습니다. 적으신 질문은 저장하지 않습니다. 답하지 못했을 때 「이 질문 보내기」를 누르신 경우에만 질문 글과 날짜를 받아 두었다가 90일이 지나면 지웁니다.</p></div></div>
+    <div class="row"><div class="wide"><h3>이 브라우저에 남는 것</h3><p class="note">여기서 고른 것(동네 이름도 들어 있습니다)과, 로고와 함께 나온 질문의 분야가 남습니다. 적으신 질문은 저장하지 않습니다. 답하지 못했을 때 「이 질문 보내기」를 누르신 경우에만 질문 글과 날짜를 받아 두었다가 90일이 지나면 지웁니다.</p></div></div>
     <div class="row"><div><h3>처음 설정으로 되돌리기</h3><p class="note">위에서 고른 것을 모두 지웁니다.</p></div><button class="line" id="clear" type="button">설정 지우기</button></div>
     <div class="row"><div class="wide"><h3>Siriusnaut에 대해</h3><p class="note">전기, 집값, 날씨, 동네처럼 생활에 가까운 것을 물으면 공공데이터로 계산해서 답하는 사이트입니다. 자료에 없는 것은 없다고 답합니다. 전력수요와 도매가격, 태양광, 초미세먼지, 아파트값 예상은 직접 만든 모델로 내고, 얼마나 맞았는지도 <a href="../#예상/맞힌 기록">첫 화면</a>에 적습니다. 코드와 자료는 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a>에서 볼 수 있습니다.</p></div></div>
   </section>
 </main>
 <script src="motion.js"></script>
 <script src="table.js"></script>
+<script src="where.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>
