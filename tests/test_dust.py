@@ -37,6 +37,19 @@ class Dust(unittest.TestCase):
         self.assertEqual(f[list(dust.PLACES)].sum(axis=1).unique().tolist(), [1.0])
         self.assertEqual(list(t.columns), [c for c in dust.load_past().columns if c != "실제"])
 
+    def test_alike_days(self):
+        """닮은 날 모델은 17곳을 모두 내고, 먼지 예보가 짙으면 높게 낸다."""
+        try:
+            import scipy  # noqa: F401
+        except ImportError:
+            self.skipTest("scipy가 없음")
+        past = dust.load_past()
+        low, high = (dust.alike_days(past, dust.hints(fake(v), RUN), 2) for v in (5, 40))
+        self.assertEqual(len(low), 17)
+        self.assertEqual(low.index.get_level_values("날짜").unique().tolist(), [pd.Timestamp("2026-12-31")])
+        self.assertTrue((high > low).all())
+        self.assertIn(dust.years(past), pd.read_csv(dust.ALIKE).columns)
+
     def test_spread_goes_up_with_the_forecast(self):
         w = pd.read_csv(dust.WIDTH, index_col="자리")
         s = dust.spread(pd.Series([10.0, 30.0, 60.0]), w["2"])

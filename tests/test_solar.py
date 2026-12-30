@@ -42,6 +42,16 @@ class Predict(unittest.TestCase):
         r = self.real["2026-06-10"]
         self.assertLess((cut["모델"] - r).abs().mean(), (cut["최근 이레 평균"] - r).abs().mean() * 3)
 
+    def test_alike_days(self):
+        """닮은 날 모델은 그날과 그 뒤의 발전량을 보지 않고, 힌트가 빈 날에는 빈 값을 낸다."""
+        t = solar.make_table(self.real, self.weather, self.day)
+        old, new = solar.whole_days(t[t.index < self.day]), t[t.index >= self.day]
+        got = solar.alike_days(old, new)
+        np.testing.assert_allclose(got, solar.alike_days(old, new.assign(정답=9e4)))
+        self.assertTrue(np.isfinite(got).all())
+        self.assertTrue(np.isnan(solar.alike_days(old, new.assign(기온=np.nan))).all())
+        self.assertEqual(set(pd.read_csv(solar.ALIKE, index_col=0).index) - {"곧은 몫", "닮은 폭", "흔들림"}, {g for g, _ in solar.GROUPS})
+
     def test_run_keeps_old_and_scores(self):
         with tempfile.TemporaryDirectory() as d:
             store, keep = Path(d), (solar.load_real, solar.load_weather)
