@@ -236,6 +236,8 @@ def wanted(q):
         return False
     if FIT.search(q):
         return bool(re.search(SPOT, q)) and not (not who(q) and re.search(living.BUY, q) and not re.search(LIVE, q))  # 「5억이면 살 만한 아파트」는 사는(buy) 말이다
+    if who(q) and re.search(r"전세|월세|매매|집값|[만억]\s*(?:원)?\s*(?:으로|이하|대|이면|있)", q) and re.search(r"(?<!놀러\s)(?<![가-힣])(?:들어)?갈\s*만한\s*(?:데|곳|동네|지역)", q):
+        return True  # 「신혼인데 인천에서 전세 2억으로 갈만한 데」
     return bool(who(q) and re.search(SEEK, q) and re.search(rf"{SPOT}", q) and not re.search(r"(?<!이사\s)(?<!이사)가기|가\s*볼|놀", q) and re.search(r"동네|지역|도시|이사|(?:집|방)(?:을|를)?\s*(?:구|얻|찾|알아)|신혼\s*집|자취\s*방|살아야|살면|살까", q))
 
 
