@@ -239,6 +239,23 @@ def near(town, names, sheet):
     return {k: [share(n, far, km) for n in names] for k, far, km in (("지하철역", around.RAIL, 1.0), ("초등학교", around.GRADE, .5), ("소아과", around.KID, 1.0))}
 
 
+def sundays(root, town, names):
+    """시군구마다 주민 10만 명에 일요일에 여는 약국 수. 파일은 시와 구마다 하나(ask/doors/)라, 구가 있는 시는 시 전체의 값이다."""
+    people = town.t.groupby(facts.keys(town))["인구"].sum()
+
+    def one(n):
+        k = facts.place(n)
+        path = root / "ask/doors" / f"{k}.json"
+        if not path.exists() or not people.get(k):
+            return None
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return round(sum(bool(d["시간"][r[5]][6]) for r in d["약국"]) / float(people[k]) * 1e5, 1)
+    got = [one(n) for n in names]
+    if sum(x is not None for x in got) < 200:
+        raise ValueError("여는 시간 자료가 모자람")
+    return got
+
+
 def births(d, s):
     """태어난 아기: 1981년부터 달마다 지난 열두 달을 더한 수(백 명)와, 앞으로 열두 달의 예상. 지난 예측은 [끝난 달, 예상(%), 실제(%)]."""
     v = pd.Series(d["출생아"]["전국"]).sort_index()
@@ -340,7 +357,7 @@ def build(root, now):
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names)}),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
-                  "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
+                  "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "일요일 약국": safe("일요일 약국", lambda: sundays(root, town, names)), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
 
 
 def main(argv=None):

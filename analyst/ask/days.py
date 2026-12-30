@@ -46,6 +46,11 @@ def calendar(year):
     return out
 
 
+def name(d):
+    """그날이 공휴일이면 그 이름, 아니면 빈 글."""
+    return next((n for x, n in calendar(d.year) if x == d), "")
+
+
 def out(text, read, lines=()):
     return {"됨": True, "답": " ".join(text.split()), "읽은 뜻": read, "메모": ["출처: 한국 공휴일 달력(대체공휴일 포함). 새로 정해지는 임시공휴일은 없을 수 있습니다"], "줄": list(lines), "그래프": [], "예시": ASKS}
 

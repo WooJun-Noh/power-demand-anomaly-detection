@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import store
-from .ask import air, around as ask_around, bill, births, births_town, budget, college, company, data as ask_data, facts, figures, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind
+from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, facts, figures, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -406,6 +406,62 @@ def near(town, sheet):
     return out
 
 
+def groceries(d):
+    """장바구니 열한 가지의 값과 한 해 전, 한 달 사이 많이 오르내린 채소와 과일, 고기와 달걀. 값은 질문의 답(ask/basket.py)과 같다."""
+    bag = ask_basket.bag(d)
+    moved = lambda kind, k: [[n, ask_basket.unit_of(r["단위"]), r["지금"], r[k], round(g, 1)] for g, n, r in ask_basket.ranked(d, kind, k)]  # noqa: E731
+    out = {"날": max(r[4] for r in bag), "합": [sum(r[2] for r in bag), sum(r[3] for r in bag)], "값": [[n, u, a, b] for n, u, a, b, *_ in bag]}
+    for kind in ("채소", "과일"):
+        s = moved(kind, "달")
+        out[kind] = {"오른": [r for r in s[::-1] if r[4] > 0][:6], "내린": [r for r in s if r[4] < 0][:6]}
+    all_ = ask_basket.rows(d)
+    eggs = [[n, ask_basket.unit_of(r["단위"]), r["지금"], r["달"], r["해"]] for n, item, kind in (("달걀", "계란", ""), ("우유", "우유", ""), ("닭고기", "닭", ""), ("삼겹살", "돼지", "삼겹살"), ("돼지 목살", "돼지", "목심"), ("한우 등심(1등급)", "소", "등심"), ("한우 양지(1등급)", "소", "양지")) if (r := (ask_basket.pick(all_, item, kind) or [None])[0])]
+    egg = (ask_basket.pick(all_, "계란") or [None])[0]
+    return out | {"고기": eggs, "달걀": sorted(([k, v] for k, v in zip(ask_basket.SIDES, egg["시도"]) if v), key=lambda r: r[1]) if egg else []}
+
+
+def nugget(d):
+    """금 한 돈의 값(원)과 하루, 한 달, 한 해 전. 선은 달마다 마지막 날의 값."""
+    days, g = d["날"], ask_gold.DON
+    last = max(days)
+    ago = lambda n: (x := ask_gold.at(days, date.fromisoformat(last) - timedelta(days=n))) and round(x[1] * g)  # noqa: E731
+    month = sorted((d["달"] | {last[:7]: days[last]}).items())
+    return {"날": last, "값": round(days[last] * g), "전": [["일주일 전", ago(7)], ["한 달 전", ago(30)], ["1년 전", ago(365)]], "최고": [d["최고"][0], round(d["최고"][1] * g)], "첫": f"{month[0][0][:4]}년 {int(month[0][0][5:])}월", "흐름": [round(v * g / 1e4, 1) for _, v in month],
+            "날마다": [[k, round(v * g / 1e4, 1)] for k, v in sorted(days.items())[-250:]]}
+
+
+def homes_open(d, today):
+    """접수하고 있거나 곧 접수할 청약 [이름, 곳, 갈래, 시작, 끝, 집 수, 면적, 분양가(만 원)]와 시도마다의 수."""
+    t = today.isoformat()
+    rows = sorted((h for h in d["공고"] if h["접수"][1] >= t), key=lambda h: (max(h["접수"][0], t), h["접수"][1], -h["집"]))
+    kind = lambda h: ask_apply.KIND.get(h["갈래"], h["갈래"])  # noqa: E731
+    one = lambda h: [h["이름"], ask_apply.spot(h), kind(h), *h["접수"], h["집"], *((ask_apply.wide(m), m[3]) if (m := ask_apply.main_type(h)) and not h["임대"] else (None, None))]  # noqa: E731
+    sides = pd.Series([h["시도"] for h in rows]).value_counts()
+    return {"수": len(rows), "지금": sum(h["접수"][0] <= t for h in rows), "집": sum(h["집"] for h in rows), "값": [one(h) for h in rows[:20]], "시도": [[k, int(v), int(sum(h["집"] for h in rows if h["시도"] == k))] for k, v in sides.items()]} if rows else None
+
+
+def after_hours(root, town):
+    """시도마다 일요일 · 공휴일 · 밤 10시에 여는 약국 수와, 달빛어린이병원. 시군구 파일(ask/doors/)을 모두 센다."""
+    got = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((Path(root) / "ask/doors").glob("*.json"))}
+    if len(got) < 200:
+        return None
+    side, moon, day = {}, [], max(d["날"] for d in got.values())
+    for name, d in got.items():
+        n = side.setdefault(name.split()[0], [0, 0, 0, 0, 0])
+        for r in d["약국"]:
+            w = d["시간"][r[5]]
+            for i, on in enumerate((True, w[6], w[7], ask_doors.is_open(w, 2, 2200, 1))):
+                n[i] += bool(on)
+        for r in d["병원"]:
+            n[4] += bool(d["시간"][r[5]][6]) and "소아청소년과" in r[7]
+            if r[8] is not None:
+                w = d["시간"][r[8]]
+                moon.append([name, r[0], ask_doors.hours(w[2]), ask_doors.hours(w[7]), r[1] or "-"])
+    people = town.t.groupby("시도")["인구"].sum()
+    rows = sorted(([k, *v, round(v[1] / people[k] * 1e5, 1)] for k, v in side.items() if k in people.index), key=lambda r: -r[-1])
+    return {"날": day, "합": [sum(r[i] for r in rows) for i in range(1, 6)], "시도": rows, "달빛": moon}
+
+
 def build(root, now):
     """{이름: 값}. 파일이 없거나 하나가 깨져도 나머지는 낸다. 없는 것은 None이고, 화면은 그 카드를 빼고 보인다."""
     def read(name):
@@ -429,7 +485,8 @@ def build(root, now):
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
             "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
-            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
+            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
+            "장바구니": safe("장바구니", groceries, read(ask_basket.SHEET)), "금": safe("금", nugget, read(ask_gold.SHEET)), "청약": safe("청약", lambda d: homes_open(d, now.date()), read(ask_apply.SHEET)), "밤과 휴일": safe("밤과 휴일", lambda t: after_hours(root, t), town), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "맞춘 동네": safe("맞춘 동네", lambda t: ask_people.card(t, SimpleNamespace(get=read), read("dashboard/nation.json") or {}), town),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),
