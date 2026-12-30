@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from . import facts, living, match, rooms
+from . import around, facts, living, match, rooms
 from .left import lead
 from .match import LEASE, ROOM, SALE, Top, Want
 from .mix import PEOPLE
@@ -32,16 +32,19 @@ PER = lambda name, cols, note="": Want(("당", name), name, "많음", note, tupl
 CLINIC, TEACH, STORE = PER("병원과 의원", ["의원", "병원"]), PER("학원", ["일반 교육", "기타 교육"]), PER("편의점과 슈퍼", ["종합 소매"], "자료에 편의점, 슈퍼, 마트가 한데 묶여 있어 따로 세지 못합니다.")
 CHEAP_ROOM, CHEAP_LEASE = Want(("방", ROOM), "월세", "적음"), Want(("집", LEASE), "아파트 전세금", "적음")
 ER = Want(("응급", "거리"), "응급실", "많음")
+FACILITY = lambda name: next(t for t in around.THINGS if t[1] == name)  # noqa: E731
+BY = lambda name: match.facility(FACILITY(name), "가까움")  # noqa: E731 — 지하철역은 1km, 초등학교는 500m, 소아과는 1km 안
+PARK = PER("공원", ["공원"], around.NOTE["공원"])
 WHO = {  # 누구: (질문의 말, 「…좋은지는」, 고른 조건(중요한 것부터), 조건을 못 쓸 때 대신할 것, 덧붙일 말)
-    "아이": (KID, "아이 키우기 좋은지는", [AGE("10세 미만", AGES[:1]), CLINIC, TEACH], [], "소아과와 어린이집이 몇 곳인지는 따로 세지 못합니다. "),
+    "아이": (KID, "아이 키우기 좋은지는", [AGE("10세 미만", AGES[:1]), BY("소아과"), BY("초등학교"), PARK], [CLINIC, TEACH], "어린이집이 몇 곳인지는 자료에 없습니다. "),
     "학생": (TEEN, "중고생을 키우기 좋은지는", [AGE("10대", AGES[1:2]), TEACH], [CLINIC], ""),
     "부모님": (OLD, "어르신이 살기 좋은지는", [CLINIC, ER, AGE("60세 이상", AGES[6:])], [], "병원의 크기와 진료 과목은 구분하지 못합니다. "),
-    "대학생": (STUDENT, "대학생이 살기 좋은지는", [AGE("20대", AGES[2:3]), CHEAP_ROOM], [STORE], "학교까지 얼마나 걸리는지는 알 수 없습니다. "),
-    "혼자": (ALONE, "혼자 살기 좋은지는", [AGE("20~30대", AGES[2:4]), CHEAP_ROOM, STORE], [], ""),
-    "신혼": (NEWLY, "신혼부부가 살기 좋은지는", [AGE("30대", AGES[3:4]), CHEAP_LEASE], [STORE], ""),
-    "동물": (PET, "반려동물과 살기 좋은지는", [PER("동물병원", ["수의"]), PER("반려동물 가게", ["애완동물·용품 소매"])], [], "산책할 공원이 있는지는 자료에 없습니다. "),
-    "가족": (FAMILY, "가족이 살기 좋은지는", [AGE("20세 미만", AGES[:2]), CLINIC, TEACH], [], ""),
-    "": (r"(?!)", "살기 좋은지는", [CLINIC, STORE, ER], [], ""),
+    "대학생": (STUDENT, "대학생이 살기 좋은지는", [AGE("20대", AGES[2:3]), CHEAP_ROOM, BY("지하철역")], [STORE], "학교까지 얼마나 걸리는지는 알 수 없습니다. "),
+    "혼자": (ALONE, "혼자 살기 좋은지는", [AGE("20~30대", AGES[2:4]), CHEAP_ROOM, BY("지하철역")], [STORE], ""),
+    "신혼": (NEWLY, "신혼부부가 살기 좋은지는", [AGE("30대", AGES[3:4]), CHEAP_LEASE, BY("지하철역")], [STORE], ""),
+    "동물": (PET, "반려동물과 살기 좋은지는", [PER("동물병원", ["수의"]), PARK], [PER("반려동물 가게", ["애완동물·용품 소매"])], ""),
+    "가족": (FAMILY, "가족이 살기 좋은지는", [AGE("20세 미만", AGES[:2]), BY("초등학교"), CLINIC], [TEACH], ""),
+    "": (r"(?!)", "살기 좋은지는", [CLINIC, STORE, BY("지하철역")], [ER], ""),
 }
 BEATS = {"부모님": ("혼자", "가족"), "대학생": ("혼자", "학생"), "아이": ("가족",), "학생": ("가족", "아이"), "신혼": ("혼자", "가족")}  # 「혼자 사시는 어머니」는 어머니가 살 곳이다
 
@@ -57,7 +60,7 @@ NOT = (r"날씨|기온|추[워운울웠]|춥|더[워운울웠]|덥|우산(?!동)
        r"붐[비볐빈벼]|혼잡|물가|월급|최저임금|취업률|얼마나|몇\s*(?:명|곳|개|군데)|나라(?!에서)|아이폰|아이파크")
 FILLER = re.compile(rf"(?:{living.FILLER}|키우\S*|기르\S*|모시\S*|모실\S*|지내\S*|거주\S*|정착\S*|독립\S*|자취\S*|이사\S*|구하\S*|구해\S*|찾\S*|추천\S*|골라\S*|순위|조건|만한|편한|적당\S*|어울리\S*|맞는|맞춰|방|집|가까\S*|근처|주변|시|구|군|동|지역\S*|도시\S*|시군구\S*|둘\S*|셋\S*|하나\S*|있는데|있어서|전국\S*|"
                     r"가능한\S*|비교적|주세요|줘|할만|갈만한|갈만|살만한|보내\S*|낳\S*|제가|나이|생활\S*|사시\S*|사실|계실|되는데|됐는데|예정\S*|준비\S*|앞두고|앞둔|울|저희|남자|여자|여성|남성|사람\S*|너무|많이|제일|가장|젤|안전망|앞으로|괜찮\S*|뭐가|무슨|이런|저런|그런|볼|수|있을까\S*|할|걸|것|건|거|싶\S*|하려\S*|해야\S*|돼\S*|\d+살\S*|\d+명\S*)+")
-LACK = r"안전한?|치안|조용한?|교통(?:이|도)?\s*(?:편\S*|좋\S*)?|역세권|지하철(?:역)?|학군|범죄|깨끗한?|(?:공기|미세\s*먼지)\S*\s*(?:좋|맑|깨끗|적)\S*|녹지|직주\s*근접"  # 물었지만 자료에 없는 조건
+LACK = r"안전한?|치안|조용한?|교통(?:이|도)?\s*(?:편\S*|좋\S*)?|학군|범죄|깨끗한?|(?:공기|미세\s*먼지)\S*\s*(?:좋|맑|깨끗|적)\S*|직주\s*근접"  # 물었지만 자료에 없는 조건
 COUNT = {1: "이 조건에", 2: "두 조건에 모두", 3: "세 조건에 모두", 4: "네 조건에 모두", 5: "다섯 조건에 모두"}
 FEW = 11  # 이보다 적은 동네끼리는 중간값이 뜻이 없다
 CALM = {"아이", "학생", "부모님", "동물", "가족", ""}  # 사는 사람보다 일하는 사람이 많은 동네를 빼고 찾을 사람들. 종로나 명동은 주민이 적어 병원과 가게가 유난히 많게 나온다
@@ -108,6 +111,8 @@ class Units:
             return v if kind == "수" else v / self.people * (100 if kind == "몫" else 1000)
         if kind == "응급":
             return self.near()
+        if kind == "곁" and self.gu:
+            return pd.Series([around.close(self.town, v, col, reach(w)) for v in self.sets.values()], dtype=float)
         if not self.gu:
             if kind == "집" and self.town.homes is None or kind == "방" and self.town.rooms is None:
                 return None
@@ -141,7 +146,14 @@ class Units:
             return self.wide[0].line(w, self.wide[0].value(w))
         if w.key[0] == "몫":
             return self.town.total(self.rows, list(w.cols)) / self.town.total(self.rows, ["인구"]) * 100
+        if w.key[0] == "곁":
+            return around.close(self.town, self.rows, w.key[1], reach(w))
         return self.far if w.key[0] == "응급" else v.median()
+
+
+def reach(w):
+    """「1km 안」의 1."""
+    return w.want[1] if w.want[2] is None else w.want[2]
 
 
 def show(w, v, gu=False):
@@ -149,16 +161,20 @@ def show(w, v, gu=False):
         return "자료 없음"
     if w.key[0] == "응급":
         return f"{v:.0f}%" if gu else f"{max(v, .1):.1f}km"
-    return (f"{v:.2f}곳" if 0 < v < .1 else f"{v:.1f}곳") if w.key[0] == "당" else match.show(w, v)
+    if w.key[0] == "곁" and gu:
+        return f"{v:.0f}%"
+    return (f"{v:.2f}곳" if 0 < v < (1 if w.cols[0] in around.CREDIT else .1) else f"{v:.1f}곳") if w.key[0] == "당" else match.show(w, v)
 
 
 def called(w, gu):
     """값 앞에 붙이는 이름. 「10세 미만 15.0%」."""
-    return f"응급실 {living.NEAR}km 안에 사는 주민" if w.key[0] == "응급" and gu else w.name.removesuffix(" 비율") if w.key[0] == "몫" else w.name
+    return f"응급실 {living.NEAR}km 안에 사는 주민" if w.key[0] == "응급" and gu else f"{w.name} {around.km(reach(w))} 안에 사는 주민" if w.key[0] == "곁" and gu else w.name.removesuffix(" 비율") if w.key[0] == "몫" else w.name
 
 
 def phrase(w, gu, seen=()):
     """조건을 풀어 쓴 말. 「10세 미만 비율이 높은」. 앞에서 이미 「주민 수에 비해」라고 했으면(seen) 되풀이하지 않는다."""
+    if w.key[0] == "곁" and gu:
+        return f"{w.name} {around.km(reach(w))} 안에 사는 주민이 {'많은' if w.want[1] is None else '적은'}"
     if isinstance(w.want, tuple) or w.change:
         return match.cut(None, w, pd.Series([0.0]), None, "")[1]
     many = w.want == "많음"
@@ -174,6 +190,8 @@ def both(wants, gu):
 
 
 def passes(u, w, v):
+    if w.key[0] == "곁" and u.gu:
+        return v >= u.line(w, v) if w.want[1] is None else v < u.line(w, v)
     if isinstance(w.want, tuple) or w.change:
         return match.cut(u.town, w, v, None, "")[0]
     if w.key[0] == "응급" and not u.gu:
@@ -183,11 +201,14 @@ def passes(u, w, v):
     return v >= line if w.key[0] == "응급" else v > line if w.want == "많음" else v < line if not w.paid else v <= line
 
 
-def asked_for(said):
+def asked_for(said, ready=True):
     """질문에 적힌 조건들 (조건들, 자료에 없어 못 쓴 말, 못 쓰는 까닭)."""
-    got, alone = match.scan(said)
-    gone = [x[1] for x in (*got, *alone) if x[0] == "없음"]
-    got = [x for x in got if x[0] != "없음"] + [(x[0], x[1], "많음") for x in alone if isinstance(x[0], tuple) and x[0][0] == "업종"]  # 「병원 가까운」
+    got, alone = match.scan(around.plain(said))
+    out = lambda x: x[0] == "없음" or x[0][0] == "시설" and not ready  # noqa: E731
+    gone = [x[1] for x in (*got, *alone) if out(x)]
+    alone = [x for x in alone if not out(x)]
+    got = [x for x in got if not out(x)] + [(x[0], x[1], "많음") for x in alone if isinstance(x[0], tuple) and x[0][0] == "업종"]  # 「병원 가까운」
+    got += [(x[0], x[1], "가까움") for x in alone if x[0][0] == "시설"]  # 「지하철역 있는」은 앞에서 읽었고, 「지하철역이랑 공원」만 남는다
     wants, why = {}, []
     for name, word, pred, *_ in got:
         w = match.meaning(name, word, pred)
@@ -245,6 +266,7 @@ def reply(question, data):
     town, q = data.town, question.strip()
     if town is None or not wanted(q):
         return None
+    around.attach(data)
     people = who(q)
     nation = (data.money or {}).get("nation") or {}
     said, moved = renamed(PERSON.sub(" ", FIT.sub(" ", q)), nation)  # 「고양이」를 고양시로 읽지 않게 먼저 뗀다
@@ -291,17 +313,26 @@ def reply(question, data):
 
 
 def found(q, people, where, u, front, bare):
-    mine, gone, why = asked_for(bare)
+    bare = around.plain(bare)
+    mine, gone, why = asked_for(bare, around.ready(u.town))
     lack = [m[0].strip() for m in re.finditer(LACK, bare)]
     left = list(dict.fromkeys(gone + lack + [w for w in match.unused(re.sub(LACK, " ", bare)) if not FILLER.fullmatch(w)]))
     picks, spare = choose(people, mine)
-    values, no = {}, []
+    values, no, bare_rail = {}, [], False
+    ready = around.ready(u.town)
+    if not ready:  # 역과 학교의 자료를 못 받았으면 병원과 학원 같은 다른 조건으로 채운다
+        picks = [w for w in picks if not (w.cols and w.cols[0] in around.CREDIT)]
+        picks, spare = picks + spare[:max(3 - len(picks), 0)], []
 
     def usable(ws, enough=.3):
         """값을 아는 곳이 셋에 하나가 안 되는 조건은 쓰지 않는다. 강원처럼 집값을 아직 다 모으지 못한 곳이 있다."""
         out = []
+        nonlocal bare_rail
         for w in ws:
             v = u.value(w)
+            if w.key == ("곁", around.RAIL) and ws is not mine and (v.max() < 50 if u.gu else (v <= 1).mean() < .1):  # 제주나 강릉에서는 역을 따지지 않는다
+                bare_rail = True
+                continue
             if v is None or v.notna().sum() < 3 or v.notna().mean() < enough or w.key[0] == "응급" and u.far is None:
                 no.append(w)
             else:
@@ -331,6 +362,8 @@ def found(q, people, where, u, front, bare):
         few = [w for w in no if w.paid and side & set((u.town.home_at if w.home else u.town.room_at) or {})]
         for ws, say in ((few, "{0}{1} 거래가 적어 값을 아는 {2}가 몇 곳뿐이라 그 조건을 빼고 답합니다. "), ([w for w in no if w not in few], "{3}의 {0} 자료는 아직 다 모으지 못해 그 조건을 빼고 답합니다. ")):
             front += say.format(", ".join(w.name for w in ws), eun(ws[-1].name)[-1], "동네" if not u.gu else "시군구", where) if ws else ""
+    if bare_rail:
+        front += "지하철역이 거의 없는 곳이라 역까지의 거리는 넣지 않고 답합니다. "
     if dropped:
         names = [w.name for w in dropped]
         front += f"{', '.join(names)}까지 넣으면 모두 맞는 {_ga(unit)} 없어 그 조건은 빼고 답합니다. "
@@ -362,17 +395,18 @@ def found(q, people, where, u, front, bare):
     text += "".join(WHO[k][4] for k in (people[:2] or [""])) + living.KIN
     month = u.town.month
     paid = {w.key[0] for w in wants if w.paid} | ({"집"} if "안팎 아파트" in text else set())
-    src = ["행정안전부 주민등록 인구"] + (["소상공인시장진흥공단 상가(상권)정보"] if per or any(w.key[0] == "수" for w in wants) else []) + (["국토교통부 실거래가"] if paid else []) + (["국립중앙의료원 전국 응급의료기관 정보"] if any(w.key[0] == "응급" for w in wants) else [])
-    memo = [f"출처: {', '.join(src)}", f"인구는 {when(month['인구'])} 말, 가게는 {when(month['가게'])} 말 자료이고, 집값과 월세는 최근 1년 계약의 중간값입니다.",
+    src = ["행정안전부 주민등록 인구"] + (["소상공인시장진흥공단 상가(상권)정보"] if any(w.key[0] in ("당", "수") and w.cols[0] not in around.CREDIT and w.key[1] != "인구" for w in wants) else []) + [around.CREDIT[w.cols[0]] for w in wants if w.cols and w.cols[0] in around.CREDIT] + (["국토교통부 실거래가"] if paid else []) + (["국립중앙의료원 전국 응급의료기관 정보"] if any(w.key[0] == "응급" for w in wants) else [])
+    memo = [f"출처: {', '.join(dict.fromkeys(src))}", f"인구는 {when(month['인구'])} 말, 가게는 {when(month['가게'])} 말 자료이고, 집값과 월세는 최근 1년 계약의 중간값입니다.",
             f"나이의 비율은 {base} 전체와, 나머지는 {unit}들의 중간값과 비교했습니다. 순서는 조건마다 매긴 순위를 평균한 것입니다." + (" 표의 가게 수도 주민 1,000명당 수입니다." if per else "")]
     memo += [f"응급실까지의 거리는 {'가게들이 모인 한가운데에서 ' if not u.gu else ''}지도 위로 곧게 쟀습니다."] if any(w.key[0] == "응급" for w in wants) else []
+    memo += ["지하철역과 초등학교, 소아과까지의 거리는 동에 있는 가게들의 한가운데에서 지도 위로 곧게 쟀습니다. 걷는 길은 이보다 깁니다."] if any(w.key[0] == "곁" for w in wants) else []
     memo += ["월세는 전용 40㎡ 이하인 오피스텔과 빌라에 보증금 5,000만 원 이하로 새로 맺은 계약만 셌습니다. 다가구주택 원룸은 자료에 없습니다."] if "방" in paid else []
     memo += list(dict.fromkeys(w.note for w in wants if w.note))
-    head = [f"응급실 {living.NEAR}km 안" if w.key[0] == "응급" and u.gu else w.name for w in wants]
+    head = [f"응급실 {living.NEAR}km 안" if w.key[0] == "응급" and u.gu else f"{w.name} {around.km(reach(w))} 안" if w.key[0] == "곁" and u.gu else w.name for w in wants]
     table = _table([unit, *head], [(name[i], *(show(w, values[w.key][i], u.gu).removesuffix(" 원") for w in wants)) for i in order[:30]]) + (["", f"- 맞는 {unit} {n}곳 가운데 앞의 30곳입니다."] if n > 30 else [])
     w = soft[0]
-    size = "곳" if w.key[0] == "당" else "km" if w.key[0] == "응급" and not u.gu else "%" if w.key[0] == "응급" else match.unit_of(w)
-    chart = _bar(f"{'주민 1,000명당 ' if w.key[0] == '당' else ''}{head[wants.index(w)]}, 잘 맞는 {unit}부터", size, [(name[i].split()[-1], round(float(values[w.key][i]), 1 if size in ("%", "곳", "km") else None)) for i in order[:12]])
+    size = "km" if w.key[0] == "곁" and not u.gu else "%" if w.key[0] == "곁" else "곳" if w.key[0] == "당" else "km" if w.key[0] == "응급" and not u.gu else "%" if w.key[0] == "응급" else match.unit_of(w)
+    chart = _bar(f"{'주민 1,000명당 ' if w.key[0] == '당' else ''}{head[wants.index(w)]}, 잘 맞는 {unit}부터", size, [(name[i].split()[-1], round(float(values[w.key][i]), 2 if size == "km" or w.cols and w.cols[0] in around.CREDIT else 1 if size in ("%", "곳") else None)) for i in order[:12]])
     return {"됨": True, "답": (front + text).strip(), "읽은 뜻": f"{where}에서 {both(wants, u.gu)} {unit}", "메모": memo, "줄": table, "그래프": [chart], "예시": asks(q, people, where, u, name[order[0]])}
 
 

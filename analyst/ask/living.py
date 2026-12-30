@@ -7,7 +7,7 @@
 
 import re
 
-from . import facts, rooms
+from . import around, facts, rooms
 from .left import lead
 from .money import _bar, _no, _table, eok, nicknamed, renamed
 from .planner import NOUN, PART, VERB
@@ -30,12 +30,13 @@ FOCUS = [  # (누가 살 곳인지, 먼저 말할 것)
 ]
 AGE = {"아이와 청소년": AGES[:2], "20~30대": AGES[2:4], "60세 이상": AGES[6:]}
 SHOPS = {"음식점": ["음식"], "카페": ["비알코올"], "편의점과 슈퍼": ["종합 소매"], "병원과 의원": ["의원", "병원"], "학원": ["일반 교육", "기타 교육"]}
+PLACES = ["초등학교", "공원", "소아과"]
 NEAR = 3  # km
 FEW = 30  # 한 해 거래가 이보다 적은 동의 아파트값은 넣지 않는다
 FILLER = (r"발령\S*|나서|이사\S*|가는데\S*|가려는데\S*|가려고\S*|가면|갈까\S*|오면|가도|하는데|고민\S*|중인데|중이\S*|생각\S*|혼자|둘이|가족\S*|아이\S*|아기\S*|애들?|자녀\S*|아들|딸|신혼\S*|부부\S*|은퇴\S*|노후\S*|부모님\S*|모시\S*|같이|함께|어르신\S*|노인\S*|"
           r"직장\S*|취업\S*|취직\S*|대학생\S*|살기\S*|살면|살고|사는\S*|살아\S*|살까\S*|어떤|어떤지|어때\S*|동네\S*|곳\S*|데|여기\S*|거기\S*|요즘|정말|진짜|혹시|한번|좀|더|중에\S*|어디\S*|어느\S*|쪽\S*|나아\S*|나은\S*|낫\S*|좋\S*|괜찮\S*|비교\S*|비해\S*|"
           r"소개\S*|정보|알려\S*|말해\S*|대해\S*|저|제가|저는|나|나는|우리|이|그|랑|이랑|하고|와|과|및|는|은|이라는|라는|근데|그런데|지방|처음|곧|내년\S*|다음|달\S*")
-KIN = "교통이 편한지, 학교가 좋은지, 조용한지는 자료에 없습니다."
+KIN = "어느 학교가 좋은지, 버스가 자주 오는지, 조용한지는 자료에 없습니다."
 
 
 def _gwa(w):
@@ -126,6 +127,35 @@ class Place:
         self.month = rent(live.get(rooms.SHEET) if live else None, self.at, level)
         self.er = hospital(town, rows, live.get(facts.SHEET), live.get(facts.OPEN)) if live else None
 
+        self.near = around.attach(data)
+        self.count = {k: around.per(town, rows, [k]) for k in PLACES} if self.near else {}
+        self.count_base = {k: around.per(town, wide, [k]) for k in PLACES} if self.near else {}
+
+    def rail(self):
+        """지하철역까지의 거리(동이면 km, 넓은 곳이면 역에서 1km 안에 사는 주민의 %). 표에 쓴다."""
+        if not self.near:
+            return None
+        if self.level != "동":
+            return f"{around.close(self.town, self.rows, around.RAIL, 1):.0f}%"
+        v = self.town.t.loc[sorted(self.rows), around.RAIL].dropna()
+        return around.km(v.min()) if len(v) else None
+
+    def around(self):
+        """역과 학교, 공원이 어떤지 한두 문장."""
+        if not self.near:
+            return ""
+        n = {k: self.town.total(self.rows, [k]) for k in PLACES}
+        have = [f"{k} {v:,.0f}곳" for k, v in n.items() if v]
+        if self.level != "동":
+            share = around.close(self.town, self.rows, around.RAIL, 1)
+            first = f"주민의 {share:.0f}%가 지하철역에서 1km 안에 있는 동네에 살고, " if share >= 1 else "지하철역이 가까운 동네는 거의 없고, "
+        else:
+            v = self.town.t.loc[sorted(self.rows), around.RAIL].dropna()
+            st = around.station(self.town, [v.idxmin()], False) if len(v) else ""
+            inside = around.rails(self.town, self.rows)
+            first = f"지하철역이 {len(inside)}곳({', '.join(x + '역' for x, _ in inside[:3])}{' 등' if len(inside) > 3 else ''}) 있고, " if inside else f"가장 가까운 지하철역은 {st}({around.km(v.min())})이고, " if len(v) and v.min() < 10 else "10km 안에 지하철역이 없고, " if len(v) else ""
+        return first + (f"{', '.join(have)}이 있습니다. " if have else "초등학교와 공원, 소아과는 없습니다. ")
+
     def _share(self, rows, cols):
         return self.town.total(rows, cols) / self.town.total(rows, ["인구"]) * 100
 
@@ -197,7 +227,7 @@ def portrait(p, first, judge):
             text += f"{eun(k)} 전체의 {p.age[k]:.1f}%로, {p.base} 평균({p.age_base[k]:.1f}%)" + ("과 비슷합니다. " if near else f"보다 {'높' if p.age[k] > p.age_base[k] else '낮'}습니다. ")
     text += p.priced() + p.rented()
     shops, moved = p.town.total(p.rows, ["가게"]), change(p.town, p.rows, p.name)
-    text += f"{p.people:,.0f}명이 살고, " + (f"가게가 {shops:,.0f}곳 있습니다. " + ("인구는 " if moved.startswith("1년") else "") if shops is not None else "") + moved + " " + p.where()
+    text += f"{p.people:,.0f}명이 살고, " + (f"가게가 {shops:,.0f}곳 있습니다. " + ("인구는 " if moved.startswith("1년") else "") if shops is not None else "") + moved + " " + p.around() + p.where()
     if not p.home:
         text += "84㎡ 안팎 아파트는 거래가 적어 값을 넣지 않았습니다. " if p.known else f"{p.at[0]}의 아파트값은 아직 다 모으지 못해 넣지 못했습니다. "
     if any(v is None for v in p.shop.values()):
@@ -218,6 +248,9 @@ def table(ps):
         rows += row(k, pick(lambda p: f"{p.age[k]:.1f}%", lambda p: f"{p.age_base[k]:.1f}%"))  # noqa: B023
     for k in SHOPS:
         rows += row(k, pick(lambda p: None if p.shop[k] is None else f"{p.shop[k]:.1f}곳", lambda p: f"{p.shop_base[k]:.1f}곳"))  # noqa: B023
+    rows += row("지하철역" if all(p.level == "동" for p in ps) else "지하철역 1km 안", pick(lambda p: p.rail() if p.level == ps[0].level else None, lambda p: None))
+    for k in PLACES:
+        rows += row(f"{k}(1만 명당)", pick(lambda p: None if p.count.get(k) is None else f"{p.count[k]:.1f}곳", lambda p: None if p.count_base.get(k) is None else f"{p.count_base[k]:.1f}곳"))  # noqa: B023
     rows += row("아파트 매매", pick(lambda p: short(p.home[0]) if p.home else None, lambda p: short(p.home[2]) if p.home and p.home[2] else None))
     rows += row("아파트 전세", pick(lambda p: short(p.home[1]) if p.home and p.home[1] else None, lambda p: None))
     rows += row("월세", pick(lambda p: ", ".join(f"{n} {won(m)}".strip() for n, m, _ in p.month) or None, lambda p: None))
@@ -317,7 +350,7 @@ def reply(question, data):
     front = lead(left) + notes + ("" if about else f"살기 좋은지는 사람마다 기준이 달라, {base} 답합니다. ")
     text = portrait(ps[0], first, not about) if len(ps) == 1 else compare(ps, first) + KIN + " "
     month = town.month
-    src = ["행정안전부 주민등록 인구", "소상공인시장진흥공단 상가(상권)정보"] + (["국토교통부 실거래가"] if any(p.home or p.month for p in ps) else []) + (["국립중앙의료원 전국 응급의료기관 정보"] if len(ps) == 1 and ps[0].er is not None else [])
+    src = ["행정안전부 주민등록 인구", "소상공인시장진흥공단 상가(상권)정보"] + (["국토교통부 실거래가"] if any(p.home or p.month for p in ps) else []) + (["국립중앙의료원 전국 응급의료기관 정보"] if len(ps) == 1 and ps[0].er is not None else []) + (list(dict.fromkeys(around.CREDIT[k] for k in (around.RAIL, *PLACES))) if ps[0].near else [])
     memo = [f"출처: {', '.join(src)}", f"인구는 {when(month['인구'])} 말, 가게는 {when(month['가게'])} 말 자료이고, 집값과 월세는 최근 1년 계약의 중간값입니다.",
             "나이는 전체 주민 가운데 차지하는 비율, 가게는 주민 1,000명당 수, 아파트는 84㎡ 안팎의 값입니다.", "월세는 전용 40㎡ 이하인 오피스텔과 빌라에 보증금 5,000만 원 이하로 새로 맺은 계약만 셌습니다.", "응급실까지의 거리는 가게들이 모인 한가운데에서 지도 위로 곧게 쟀습니다."]
     p = ps[0]

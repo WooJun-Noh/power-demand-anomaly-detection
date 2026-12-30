@@ -31,7 +31,7 @@ class TopicTest(unittest.TestCase):
         cls.data.live = live.Files()
         for k, v in FILES.items():
             cls.data.live.put(k, json.dumps(v))
-        for k in ("parking.json", "library.json", "office.json", "airport.json", "bike.json"):
+        for k in ("parking.json", "library.json", "office.json", "airport.json", "bike.json", "ask/around.json"):
             cls.data.live.put(k, "")
         cls.data.live.put("ask/facts.json", json.dumps(sheet(cls.data.town)))
         cls.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))

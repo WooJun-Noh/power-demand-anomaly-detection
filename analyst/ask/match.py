@@ -8,6 +8,7 @@ import re
 
 import pandas as pd
 
+from . import around
 from .left import NOT_MONEY, lead, money_left
 from .money import CREDIT as MONEY_CREDIT
 from .money import HERE, POWER, SMALL, TOGETHER, _bar, _ga, _no, _table, budget, eok, pct
@@ -25,7 +26,7 @@ PLACE = r"동네|곳|데(?![가-힣]*이터)|지역|(?:(?<=[은는한린른운�
 TIED = r"관계|상관|연관|관련|영향|비례|수록"
 
 # 앞의 것부터 맞춰 본다. 말한 차례대로 「무엇」과 「어떻다」를 짝짓는다
-SUBJECTS = [("없음", r"어린이집|유치원|(?:초등|중|고등|대)?학교|도서관|공원|지하철(?:역)?|역세권|버스|범죄"), ("아파트월세", r"아파트\s*월세"), ("방전세", rf"(?:{KIND})\s*전세\s*(?:금|값|가격|가(?![가-힣]))?"), ("월세", rf"(?:(?:{KIND})(?:이랑|랑|과|와|이나|나)?\s*)*월세|자취방?|원룸"), ("다른집", r"빌라|오피스텔|단독\s*주택|다세대"), ("전세가율", r"(?:아파트\s*)?전세가율"), ("전세", r"(?:아파트\s*)?전세\s*(?:금|값|가격|가(?![가-힣]))?|전셋값"), ("집값", r"집\s*값|아파트\s*(?:값|가격|매매가|시세)?|집(?=[이은도을]?\s*(?:싸|싼|비싸|비싼|저렴|살|사(?!람)|구[하할]))|매매\s*(?:가격|값|가(?![가-힣]))?|부동산(?!\s*중개)\s*(?:가격|값)?|땅값|시세"),
+SUBJECTS = [*((("시설", i), t[0]) for i, t in enumerate(around.THINGS)), ("없음", r"어린이집|유치원|대학교|도서관|버스|범죄"), ("아파트월세", r"아파트\s*월세"), ("방전세", rf"(?:{KIND})\s*전세\s*(?:금|값|가격|가(?![가-힣]))?"), ("월세", rf"(?:(?:{KIND})(?:이랑|랑|과|와|이나|나)?\s*)*월세|자취방?|원룸"), ("다른집", r"빌라|오피스텔|단독\s*주택|다세대"), ("전세가율", r"(?:아파트\s*)?전세가율"), ("전세", r"(?:아파트\s*)?전세\s*(?:금|값|가격|가(?![가-힣]))?|전셋값"), ("집값", r"집\s*값|아파트\s*(?:값|가격|매매가|시세)?|집(?=[이은도을]?\s*(?:싸|싼|비싸|비싼|저렴|살|사(?!람)|구[하할]))|매매\s*(?:가격|값|가(?![가-힣]))?|부동산(?!\s*중개)\s*(?:가격|값)?|땅값|시세"),
             *((("업종", i), k[0]) for i, k in enumerate(KINDS)), *((("나이", i), rf"(?:{w[0]})(?:\s*(?:인구|주민|비율|비중)(?:\s*(?:비율|비중))?)?") for i, w in enumerate(WHO)), (("나이", 1), r"젊(?=고|으면서|지만|은)\w*"), ("십대", r"(?<!\d)[1-7]0\s*(?:~\s*[1-7]0\s*)?대(?!\s*(?:의|에)?\s*(?:집|아파트))(?:\s*(?:인구|주민|사람|비율|비중)(?:\s*(?:비율|비중))?)?"),
             ("일자리", JOB), ("가게", SHOP), ("인구", r"인구(?:수)?|주민(?:\s*수)?|거주자|사람(?:\s*수)?")]
 NUM = r"(?:이|가|은|는|을|를)?\s*"
@@ -35,6 +36,7 @@ PREDS = [("돈사이", rf"(?P<a1>{MONEY})\s*(?:에서|부터|~|-)\s*(?P<a2>{MONE
          ("천만", rf"(?<=전세 )(?:(?P<f1>\d)\s*천\s*만?|(?P<f3>\d,?\d{{3}})\s*만)(?:\s*원)?{SIDE.format('f2')}"),
          ("월", rf"(?:(?P<e1>\d{{2,3}})\s*만(?:\s*원(?P<e4>\s*대(?![가-힣]*[학구전]))?|(?!\s*(?:명|곳|개|군데)))|(?<=월세 )(?P<e3>\d{{2,3}})(?=\s*(?:이하|아래|밑|미만|까지|안|이상|넘))){SIDE.format('e2')}"),
          ("수", rf"(?P<d1>\d[\d,]*)(?:\s*(?P<d3>만|천)\s*(?:명|곳|개|군데)?|\s*(?:명|곳|개(?!월)|군데)){SIDE.format('d2')}"),
+         ("거리", r"(?P<g1>\d+(?:\.\d+)?)\s*(?P<g2>km|킬로(?:미터)?|m|미터)\s*(?:이내|안(?:쪽)?|이하|까지|내)?"), ("가까움", r"가까(?=[운이워])\w*|가깝\w*|근처|인근|주변|걸어서|도보(?:로)?|있(?=[는고으])\w*"), ("멂", r"먼(?=\s|$)|멀(?=[고리어])\w*"),
          ("덜내림", r"(?:안|별로)\s*(?:내린|내려|내렸|떨어|빠진|줄)\w*|(?:내리|떨어지|빠지|줄지|줄어들지|줄)지?\s*(?:않|안)\w*|버틴|버텼"),
          ("덜오름", r"적게\s*(?:오른|늘어난)|(?:안|덜|별로\s*안?)\s*(?:오른|올랐|오르|올라|늘)\w*|(?:오르|늘)지\s*(?:않|안)\w*"),
          ("적음", r"(?:안|덜)\s*(?:많|비싸|비싼|높)\w*|(?:많|비싸|높)지\s*(?:않|안)\w*|적(?=[은어고을게다지으])\w*|부족\w*|모자[라란]\w*|드문|드물\w*|낮\w*|없(?=[는고어다])\w*|(?<!비)(?:싼|싸|쌌|쌀)\w*|저렴\w*|작은|작고"),
@@ -93,6 +95,11 @@ def scan(q):
             else:
                 wait.append((name, m[0], m.end()))
             continue
+        if name in ("거리", "가까움", "멂"):  # 역과 학교처럼 자리가 있는 것에만 붙는 말이다
+            pred = near(name, m)
+            out += [(w[0], w[1], pred, m.end(), m.end()) for w in wait if w[0][0] == "시설"]
+            wait = [w for w in wait if w[0][0] != "시설"]
+            continue
         pred = value(name, m)
         if pred[0] == "월" and not any(w[0] in ("월세", "아파트월세") for w in wait) and "원" not in m[0] and not re.match(r"\s*월세", q[m.end():]):  # 「인구 30만 이상」
             pred = ("수", *(None if x is None else Over(x * 10000.0) if isinstance(x, Over) else x * 10000.0 for x in pred[1:]))
@@ -112,6 +119,11 @@ def scan(q):
         out.append((name, "", loose[0], loose[1], loose[1]))
         wait = []
     return sorted(out, key=lambda o: o[3]), wait
+
+
+def near(name, m):
+    """「500m 안」은 ("거리", km), 나머지는 낱말 그대로."""
+    return ("거리", float(m["g1"]) / (1 if m["g2"][0] in "k킬" else 1000)) if name == "거리" else name
 
 
 def fits(name, pred):
@@ -170,6 +182,8 @@ def span_of(name, m):
 def meaning(name, word, pred):
     """(무엇, 어떻다)를 Want로. 자료에 없는 짝이면 까닭(글)."""
     grew = pred in ("오름", "내림", "덜오름", "덜내림")
+    if name[0] == "시설":
+        return facility(around.THINGS[name[1]], pred)
     share = isinstance(pred, tuple) and pred[0] == "몫"
     if name in ("월세", "아파트월세", "방전세"):
         if grew or share:
@@ -205,6 +219,20 @@ def meaning(name, word, pred):
     return Want(("몫", who), f"{who} 비율", pred, cols=cols)
 
 
+def facility(t, pred):
+    """역이나 학교의 조건. 거리가 있는 것은 그 안에 있는지로, 없는 것은 수가 많은지로 가른다."""
+    _, name, cols, far, reach = t
+    if pred in ("오름", "내림", "덜오름", "덜내림"):
+        return f"{around._ga(name)} 늘었는지 줄었는지는 자료에 없습니다."
+    if isinstance(pred, tuple) and pred[0] == "수":
+        return Want(("수", name), name, pred, around.NOTE.get(name, ""), tuple(cols))
+    if far and (pred in ("가까움", "멂") or isinstance(pred, tuple) or name == "지하철역"):
+        away = pred in ("멂", "적음")
+        limit = pred[1] if isinstance(pred, tuple) and pred[0] == "거리" else reach
+        return Want(("곁", far), name, ("거리", limit, None) if away else ("거리", None, limit), "", (far,))
+    return Want(("수", name), name, Top(pred) if isinstance(pred, Top) else "적음" if pred in ("적음", "멂") else "많음", around.NOTE.get(name, ""), tuple(cols))
+
+
 def series(town, w):
     """동마다의 값. 자료가 없는 동은 빈 값."""
     t = town.t
@@ -221,6 +249,8 @@ def series(town, w):
 def show(w, v):
     if v is None or pd.isna(v):
         return "자료 없음"
+    if w.key[0] == "곁":
+        return around.km(v)
     if w.key[1] in (SALE, LEASE, ROOM_LEASE):
         return eok(v)
     if w.key[1] in (RENT, ROOM):
@@ -234,6 +264,9 @@ def show(w, v):
 
 def cut(town, w, v, scope, where):
     """(맞는 동인지, 조건을 풀어 쓴 말, 가른 값). 「많다」의 기준은 지역 전체의 비율이나 중간값이다."""
+    if w.key[0] == "곁":
+        lo, hi = w.want[1:]
+        return (v > lo, f"{_ga(w.name)} {around.km(lo)} 안에 없는") if hi is None else (v <= hi, f"{_ga(w.name)} {around.km(hi)} 안에 있는")
     if isinstance(w.want, tuple):
         lo, hi = w.want[1:]
         ok = ((v > lo if isinstance(lo, Over) else v >= lo) if lo is not None else True) & (v <= hi if hi is not None else True) & v.notna()
@@ -282,10 +315,10 @@ def find(town, wants, rows, where, front):
         each = ", ".join(f"{s} 동은 {int((c[0].reindex(scope) & have).sum())}곳" for s, c in zip(say, cuts))
         return out(town, front + text + f"없습니다. 값을 모두 아는 {int(have.sum()):,}곳을 따로 보면 {each}입니다. 조건을 조금 풀어서 다시 물어보세요.", f"{where}에서 {both(say)} 동", [], [], wants)
     # 잘 맞는 것부터: 정도를 말한 조건마다 순위를 매겨 평균한다. 금액 조건뿐이면 비싼 것부터
-    soft = [top] if top else [w for w in wants if not isinstance(w.want, tuple)] or wants[:1]
-    best = words(soft[0])[0] if isinstance(soft[0].want, tuple) else "잘 맞는"
+    soft = [top] if top else [w for w in wants if not isinstance(w.want, tuple)] or [w for w in wants if w.key[0] != "곁"][:1] or wants[:1]
+    best = words(soft[0])[soft[0].key[0] == "곁"] if isinstance(soft[0].want, tuple) else "잘 맞는"
     first = "가장 잘 맞는 곳" if best == "잘 맞는" else f"{_ga(soft[0].name)} {best} 곳"
-    score = sum(vals[w.key].reindex(scope)[ok].rank(ascending=w.want in ("적음", "내림", "덜오름")) for w in soft)
+    score = sum(vals[w.key].reindex(scope)[ok].rank(ascending=w.want in ("적음", "내림", "덜오름") or w.key[0] == "곁") for w in soft)
     order = list(score.sort_values(kind="stable").index)
     item = lambda i: f"{name(i)}({', '.join(f'{w.name} {show(w, vals[w.key][i])}' for w in wants)})"  # noqa: E731
     text += f"{int(have.sum()):,}곳 가운데 {n:,}곳입니다. "
@@ -304,7 +337,7 @@ def find(town, wants, rows, where, front):
         lines.insert(-1, "")
     w = soft[0]
     unit = unit_of(w)
-    chart = _bar(f"{title_of(w)}, {f'가장 {ends(top)}' if top else best} 동부터", unit, [(t.at[i, "동"], round(float(vals[w.key][i]), 1 if unit == "%" else None)) for i in order[:12]])
+    chart = _bar(f"{title_of(w)}, {f'가장 {ends(top)}' if top else best} 동부터", unit, [(t.at[i, "동"], round(float(vals[w.key][i]), 2 if unit == "km" else 1 if unit == "%" else None)) for i in order[:12]])
     return out(town, front + text, f"{where}에서 {both(say)} 동", lines, [chart], wants)
 
 
@@ -340,12 +373,14 @@ def notes(town, wants):
 def out(town, text, read, lines, charts, wants):
     src = []
     for w in wants:
-        src.append(MONEY_CREDIT["집"] if w.home else ROOM_CREDIT if w.paid else CREDIT["인구" if w.ratio or w.key[1] == "늘어남" or w.cols[0] == "인구" or w.cols[0][0].isdigit() else "일자리" if w.cols[0] == "일자리" else "가게"])
+        src.append(around.CREDIT[w.cols[0]] if w.cols and w.cols[0] in around.CREDIT else MONEY_CREDIT["집"] if w.home else ROOM_CREDIT if w.paid else CREDIT["인구" if w.ratio or w.key[1] == "늘어남" or w.cols[0] == "인구" or w.cols[0][0].isdigit() else "일자리" if w.cols[0] == "일자리" else "가게"])
     return {"됨": True, "답": text.strip(), "읽은 뜻": read, "메모": ["출처: " + ", ".join(dict.fromkeys(src))], "줄": lines, "그래프": charts}
 
 
 def level(w):
-    """둘을 견줄 때는 값을 1㎡로 본다. 84㎡가 없는 동도 들어가고, 넓이가 섞여도 덜 흔들린다."""
+    """둘을 견줄 때는 값을 1㎡로 본다. 84㎡가 없는 동도 들어가고, 넓이가 섞여도 덜 흔들린다. 역까지의 거리는 가까운 쪽과 먼 쪽으로 가른다."""
+    if w.key[0] == "곁":
+        return Want(w.key, w.name, "많음" if w.want[2] is None else "적음", w.note, w.cols)
     return Want(("집", M2), "아파트 1㎡ 값", w.want) if w.key == ("집", SALE) else w
 
 
@@ -356,12 +391,14 @@ def words(w):
     """그 값이 (큰, 작은) 동을 부르는 말."""
     if w.key[1] == "늘어남":
         return "늘어난", "줄어든"
+    if w.key[0] == "곁":
+        return "먼", "가까운"
     if w.change:
         return "오른", "내린"
     return ("높은", "낮은") if w.ratio or w.key[1] == "전세가율(%)" else ("비싼", "싼") if w.paid else ("많은", "적은")
 
 
-NOT_MORE = {"늘어난": "더 늘지는", "줄어든": "더 줄지는", "오른": "더 오르지는", "내린": "더 내리지는", "높은": "더 높지는", "낮은": "더 낮지는", "비싼": "더 비싸지는", "싼": "더 싸지는",
+NOT_MORE = {"먼": "더 멀지는", "가까운": "더 가깝지는", "늘어난": "더 늘지는", "줄어든": "더 줄지는", "오른": "더 오르지는", "내린": "더 내리지는", "높은": "더 높지는", "낮은": "더 낮지는", "비싼": "더 비싸지는", "싼": "더 싸지는",
             "많은": "더 많지는", "적은": "더 적지는"}
 
 
@@ -370,11 +407,11 @@ def say_value(w, v):
 
 
 def unit_of(w):
-    return "만 원" if w.key[1] in (M2, SALE, LEASE, RENT, ROOM, ROOM_LEASE) else "%" if w.change or w.ratio or w.key[1] == "전세가율(%)" else show(w, 1)[-1]
+    return "km" if w.key[0] == "곁" else "만 원" if w.key[1] in (M2, SALE, LEASE, RENT, ROOM, ROOM_LEASE) else "%" if w.change or w.ratio or w.key[1] == "전세가율(%)" else show(w, 1)[-1]
 
 
 def title_of(w):
-    return w.name + (" 1년 변화" if w.change else "")
+    return w.name + (" 1년 변화" if w.change else "까지의 거리" if w.key[0] == "곁" else "")
 
 
 def tied(town, a, b, rows, where, front):
@@ -419,7 +456,7 @@ def tied(town, a, b, rows, where, front):
     text += notes(town, [a, b])
     d = d.sort_values("a", ascending=low)
     name = namer(t, scope)
-    nd = lambda w: 1 if unit_of(w) == "%" else None  # noqa: E731
+    nd = lambda w: 2 if unit_of(w) == "km" else 1 if unit_of(w) == "%" else None  # noqa: E731
     far = pd.concat([d[c] > d[c].quantile(.97) for c, w in (("a", a), ("b", b)) if w.key[0] == "수"] or [d["a"] != d["a"]], axis=1).any(axis=1)  # 여의도 같은 몇 곳 때문에 나머지가 한 점으로 몰린다
     dots = d[~far]
     dots = dots if len(dots) <= 400 else dots.iloc[::len(dots) // 400 + 1]  # 전국은 3,500곳이 넘어 고르게 추려 그린다
@@ -447,10 +484,11 @@ def reply(question, town):
     if town is None or re.search(rf"{POWER}|{STOCK}", q):
         return None
     places, rest = town.find(q)
-    said = q if isinstance(places, str) else rest
+    said = around.plain(q if isinstance(places, str) else rest) if around.ready(town) else q if isinstance(places, str) else rest
     got, alone = scan(said)
-    gone = [x[1] for x in (*got, *alone) if x[0] == "없음"]  # 자료에 없는 것은 빼고 답하면서 뺐다고 밝힌다
-    got, alone = ([x for x in xs if x[0] != "없음"] for xs in (got, alone))
+    out_ = lambda x: x[0] == "없음" or x[0][0] == "시설" and not around.ready(town)  # noqa: E731
+    gone = [x[1] for x in (*got, *alone) if out_(x)]  # 자료에 없는 것은 빼고 답하면서 뺐다고 밝힌다
+    got, alone = ([x for x in xs if not out_(x)] for xs in (got, alone))
     asks = {(o[0], isinstance(o[2], str) and o[2] in ("오름", "내림", "덜오름", "덜내림")) for o in got}
     link = bool(re.search(TIED, said)) and len({*asks, *((w[0], False) for w in alone)}) > 1
     if link:  # 「인구랑 집값 관계 있어?」 — 어떻다를 말하지 않았으면 인구와 집값은 변화로 본다

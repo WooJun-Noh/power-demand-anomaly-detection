@@ -1,0 +1,57 @@
+# 동네마다 지하철역 · 버스 정류장 · 학교 · 공원 · 소아과 · 약국이 몇 곳인지 세어 data 브랜치 ask/around.json에 낸다(facts/around.py, 질문 화면이 읽음).
+# 모두 포털에서 신청 없이 받는 자료다. 새 판이 나왔는지만 매주 보고, 하나라도 바뀌었으면 전부 다시 받아 센다(가게 자리 350MB까지 5분쯤).
+# 포털에 안 닿는 실행 기계가 있어 다섯 번까지 기계를 바꾼다.
+
+name: around
+
+on:
+  schedule:
+    - cron: "10 20 * * 4"  # 금 05:10 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: around
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:  # GitHub 기계 가운데 일부는 포털에 닿지 않는다. 기계를 바꿔 가며 하고, 이미 받은 판은 다시 받지 않아 금방 끝난다
+      fail-fast: false
+      max-parallel: 1
+      matrix: { try: [1, 2, 3, 4, 5] }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas holidays scipy
+
+      - name: 받아서 세기
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:ask/around.json > old.json 2>/dev/null || rm -f old.json
+          python -m facts.around --old old.json --out around.json
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('around.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../around.json ask/around.json && git add ask/around.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "around: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

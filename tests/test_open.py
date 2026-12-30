@@ -69,6 +69,7 @@ class AnswerTest(unittest.TestCase):
         cls.data.live = live.Files()
         for k, v in ((facts.SHEET, sheet(cls.data.town)), (facts.OPEN, opened()), (rooms.SHEET, rents()), (births.AHEAD, coming_births()), (births_town.SHEET, cradle())):
             cls.data.live.put(k, json.dumps(v))
+        cls.data.live.put("ask/around.json", "")
         cls.real, web.now_kst = web.now_kst, lambda: NOW
 
     @classmethod
