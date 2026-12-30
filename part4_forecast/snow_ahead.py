@@ -2,7 +2,7 @@
 
 - 입력: 유럽 예보 · 미국 31개 예보 평균(GEFS) · 미국 예보(GFS)의 강수와 기온, 그날 낸 최저 · 최고기온과 비 확률, 지점마다 눈이 쌓이는 잦기
 - 정답: 그날 적설의 최댓값에서 전날 마지막 적설을 뺀 것이 1cm 이상인가(기상청 ASOS 시간자료)
-- 로지스틱 회귀 하나를 모든 지점이 함께 쓴다(며칠 뒤인지에 따라 계수 세 벌). 나무 모델과 신경망도 재 보았고 더 낫지 않았다(README)
+- 로지스틱 회귀 하나를 모든 지점이 함께 쓴다(며칠 뒤인지에 따라 계수 세 벌). 여기에 전국 예보 지도로 닮은 날을 찾은 값(spots_odds.py)을 반 섞는다. 나무 모델과 신경망도 재 보았고 더 낫지 않았다(README)
 - 5cm 넘게 쌓일 확률도 재 보았으나 2026년에 실제보다 높게 말해 쓰지 않는다
 
 data 브랜치 forecast/snow/<만든 날>.csv(고치지 않음) · forecast/snow_scores.csv에 남긴다. 화면은 spots_sky.latest()가 「쌓임」 칸으로 붙인 것을 읽는다.
@@ -24,6 +24,7 @@ import pandas as pd
 HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import sky_mix  # noqa: E402
+import spots_odds  # noqa: E402
 import spots_sky as sky  # noqa: E402
 
 FIT, PLACES, SCORE = HERE / "snow_fit.csv", HERE / "snow_places.csv", HERE / "snow_score.csv"
@@ -104,7 +105,25 @@ def predict(views, temps, days):
     place = pd.read_csv(PLACES, index_col="지점")["잦기"].reindex(on.get_level_values(1)).to_numpy()
     p = apply(hints(live_parts(views), t, place), pd.read_csv(FIT, index_col="묶음"))
     p = np.minimum(p, t["비"]).where(on.get_level_values(2).month.isin(SEASON)).dropna()  # 비나 눈이 올 확률보다 높을 수는 없다
-    return p.droplevel(0).swaplevel().sort_index().rename_axis(["날짜", "지점"]).rename("쌓임").round().to_frame()
+    return p.droplevel(0).swaplevel().sort_index().rename_axis(["날짜", "지점"]).rename("쌓임").to_frame()
+
+
+def with_maps(p, store, day):
+    """예보 지도 전체로 본 값(spots_odds.py)을 반 섞는다."""
+    try:
+        depth, temp, rain = spots_odds.hourly(store, {"dsnw": "적설", "ta": "기온", "rn": "강수"}, day)
+        got = spots_odds.forecast(spots_odds.snow_maps(store, day, SEASON), piled(depth, temp, rain), day, sky.DAYS, spots_odds.SNOW)
+        print("눈: 예보 지도에서 닮은 날도 찾아 섞음" if got is not None else "눈: 오늘의 예보 지도가 없음")
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        got = print(f"예보 지도로 보지 못함: {e!r}")
+    return p.assign(쌓임=spots_odds.blend(p["쌓임"], got))
+
+
+def piled(depth, temp, rain):
+    """→ 날짜 × 지점, DEEP 넘게 새로 쌓였으면 1. 적설을 재지 않는 지점은 뺀다."""
+    use = depth.columns[depth.notna().any()]
+    new = new_snow(depth[use], temp[use], rain[use])
+    return (new >= DEEP).astype(float).where(new.notna())
 
 
 def new_snow(depth, temp, rain):
@@ -153,7 +172,7 @@ def run(store, day, only_score=False):
             return print("눈이 쌓이는 철이 아님")
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, index_col=["날짜", "지점"], parse_dates=["날짜"])
         views = {**sky_mix.download(first), sky_mix.PLAIN: sky.look(sky.download([(first, a) for a in sky.DAYS]))}
-        p = predict(views, temps, days)
+        p = with_maps(predict(views, temps, days), store, day).round()
         folder.mkdir(parents=True, exist_ok=True)
         p.astype(int).to_csv(path, encoding="utf-8")
         print(f"눈이 쌓일 확률: {path.name} · {len(p)}줄")
@@ -197,7 +216,8 @@ def tune(folder, temps, real_folder):
         on = year != out
         x = hints(parts, t, usual(y[on], place[on]).reindex(place).to_numpy())
         p.append(np.minimum(apply(x[~on], learn(x[on], y[on])), t["비"][~on]))
-    p = pd.concat(p).reindex(t.index) / 100
+    more = spots_odds.past(spots_odds.snow_maps(months=SEASON), piled(depth, ta, rain), spots_odds.SNOW)
+    p = spots_odds.blend(pd.concat(p).reindex(t.index), more) / 100
     ahead, middle = t.index.get_level_values(0), (t["최저"] + t["최고"]) / 2
     plain = (t["비"] >= 50) & (middle < 0)
     rate = y.groupby(ahead).mean()

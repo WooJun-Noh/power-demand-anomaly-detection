@@ -69,7 +69,7 @@ def reply(question, data, today):
     have = sorted(v)
     when = have[0] if len(have) == 1 else f"{have[0]}~{have[-1]}"
     late = " 그 뒤는 아직 미리 말하지 못합니다." if not past and f"{b}" > have[-1] else ""
-    memo = ["출처: 기상청 종관기상관측(ASOS)", HOW] if past else [CREDIT, HOW, "2024~2026년으로 시험했을 때 확률이 20%를 넘는다고 말한 곳은 셋 가운데 하나꼴로 실제로 끼었고, 안개가 낀 곳의 열에 넷을 그렇게 미리 말했습니다. 고속도로나 강가처럼 좁은 곳의 안개는 알 수 없으니 운전할 때는 도로 안내를 함께 보세요."]
+    memo = ["출처: 기상청 종관기상관측(ASOS)", HOW] if past else [CREDIT, HOW, "2024~2026년으로 시험했을 때 확률이 20%를 넘는다고 말한 곳은 셋 가운데 하나꼴로 실제로 끼었고, 안개가 낀 곳의 절반 가까이를 그렇게 미리 말했습니다. 고속도로나 강가처럼 좁은 곳의 안개는 알 수 없으니 운전할 때는 도로 안내를 함께 보세요."]
     out = lambda text, chart=None: {"됨": True, "답": " ".join((text + late).split()), "읽은 뜻": f"{when} 안개 {'실제' if past else '예상'}", "메모": memo, "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
     bar = lambda title, pairs: {"꼴": "막대", "제목": title, "단위": "%", "x": [k for k, _ in pairs], "값": [{"이름": "확률", "y": [round(x) for _, x in pairs]}]}  # noqa: E731
     name, stations = said[0] if said else ("전국", list(at))
