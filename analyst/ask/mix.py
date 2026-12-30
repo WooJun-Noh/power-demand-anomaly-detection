@@ -117,7 +117,7 @@ def retire(town, level, rows, q):
     t = d[d["비율"] > all_].sort_values("만명당", ascending=False)
     say = lambda x: f"{x['곳']}(60세 이상 {x['비율']:.1f}%, 주민 1만 명에 병원과 의원 {x['만명당']:.1f}곳)"  # noqa: E731
     text = (f"60세 이상 비율이 {where} 전체({all_:.1f}%)보다 높은 곳 가운데 주민 수에 비해 병원과 의원이 가장 많은 곳은 {say(t.iloc[0])}입니다. 그다음은 {', '.join(say(x) for _, x in t.iloc[1:4].iterrows())}입니다. "
-            f"주민이 {50000 if level == '나라' else PEOPLE:,}명이 넘는 {len(d)}곳을 비교했습니다. 버스와 지하철 자료는 없어 대중교통은 넣지 못했습니다. "
+            f"주민이 {50000 if level == '나라' else PEOPLE:,}명이 넘는 {len(d)}곳을 비교했습니다. 대중교통은 넣지 않았습니다. 지하철역이 가까운 곳은 따로 물어보시면 답합니다. "
             "큰 도시의 중심가는 다른 동네 사람도 찾아와 병원이 많게 나옵니다. 병원의 크기와 진료 과목도 구분하지 못합니다. "
             f"인구는 {when(town.month['인구'])} 말, 병원은 {when(town.month['가게'])} 말 자료입니다.")
     return out(text, f"{where}에서 60세 이상 비율이 높고 병원이 많은 곳", told("인구", "가게"), _table(["곳", "60세 이상", "1만 명에 병원"], [(x["곳"], f"{x['비율']:.1f}%", f"{x['만명당']:.1f}곳") for _, x in t.head(30).iterrows()]),

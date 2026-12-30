@@ -1,0 +1,85 @@
+"""지하철역 · 정류장 · 학교 · 공원 · 소아과 · 약국. 값은 지어냈다."""
+
+import json
+import unittest
+from types import SimpleNamespace
+
+import pandas as pd
+
+from analyst.ask import around, living, match, people, rooms, town
+from facts import around as build
+from tests.test_people import OPEN, SPOTS, made
+
+NAMES = [d[1] for d in made()["동"]]
+
+
+def sheet():
+    """역은 아이동과 젊은동 곁에만 있고, 소아과는 아이동에만, 공원은 아이동과 어른동에 많다. 강릉의 정류장과 공원은 자료에 없다."""
+    near = {"아이동": [0, .4, 1, 30, 3, .2, 1, 1, 9, 4, .3, 12], "젊은동": [1, .5, 2, 40, 1, .8, 0, 1, 2, 0, 1.6, 9], "어른동": [1, 2.5, 0, 12, 1, .4, 1, 0, 8, 0, 2.0, 20]}
+    rows = {}
+    for at, name, *_ in made()["동"]:
+        side, gu = made()["시군구"][at]
+        rows[f"{side}|{gu}|{name}"] = near.get(name, [0, 3.0, 0, 10, 1, .7, 0, 0, 2, 0, 3.0, 2]) if at == 0 else [0, 90.0, 0, None, 1, .7, 1, 0, None, 0, 5.0, 2]
+    return {"달": {"가게": "2026-09", "병원": "2026-09", "정류장": "2026-11", "학교": "2026-10", "공원": "2026-11"}, "칸": build.COLUMNS, "곳": rows,
+            "역": [["아이", ["1호선"], "인천광역시|연수구|아이동"], ["젊은", ["1호선", "인천 1호선"], "인천광역시|연수구|젊은동"]]}
+
+
+class AroundTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        files = {rooms.SHEET: {"시도": {}}, "ask/facts.json": {"동": {"곳": SPOTS}}, "ask/open.json": OPEN, around.SHEET: sheet()}
+        cls.data = SimpleNamespace(town=town.Town(json.loads(json.dumps(made()))), money={"nation": {}}, live=SimpleNamespace(get=files.get))
+
+    def ask(self, q):
+        return around.reply(q, self.data)
+
+    def test_one_place(self):
+        for q, want in (("연수구 초등학교 몇 개야?", "인천 연수구에는 초등학교가 16곳 있습니다."), ("아이동에 소아과 몇 곳 있어?", "소아과가 4곳 있습니다."), ("연수구 지하철역 몇 개야?", "지하철역이 2곳 있습니다: 아이역(1호선), 젊은역(1호선, 인천 1호선)."),
+                        ("어른동에서 제일 가까운 지하철역 어디야?", "가장 가까운 역은 젊은역(1호선, 인천 1호선)이고, 곧은 거리로 2.5km"), ("강릉 지하철역 있어?", "지하철역이 없습니다."), ("강릉 공원 몇 개?", "답하지 못합니다")):
+            self.assertIn(want, self.ask(q)["답"], q)
+
+    def test_ranking(self):
+        for q, want in (("인천에서 지하철역 가까운 동네는?", "2곳이 지하철역에서 1km 안에 있습니다. 동네 한가운데에서 지하철역까지 가장 가까운 곳은 아이동(아이역 400m), 젊은동(젊은역 500m)"), ("공원 많은 동네는?", "인천에서 공원이 가장 많은 곳은 아이동(9곳)입니다."),
+                        ("인천 역세권 동네 어디?", "2곳이 지하철역에서 1km 안에")):
+            self.assertIn(want, self.ask(q)["답"], q)
+
+    def test_leaves_other_questions(self):
+        for q in ("강남역 근처 아파트 얼마야?", "지하철 요금 얼마야?", "초등학생 몇 명이야?", "공원 지금 붐벼?", "전국 초등학교 수", "약국 지금 문 연 데", "인천대학교 취업률"):
+            self.assertIsNone(self.ask(q), q)
+
+    def test_mixed_conditions(self):
+        """조건을 묶은 질문은 match.py가 같은 값으로 고른다."""
+        around.attach(self.data)
+        for q, want in (("인천에서 전세 3억 이하이고 지하철역 가까운 동네는?", "지하철역이 1km 안에 있는 동은"), ("인천에서 지하철역 450m 안이고 공원 많은 동네", "지하철역이 450m 안에 있고 공원이"), ("인천에서 역세권이고 학원 많은 동네", "아이동")):
+            self.assertIn(want, around.mixed(q, self.data)["답"], q)
+        self.assertEqual(match.meaning(("시설", 0), "지하철역", "멂").want, ("거리", 1.0, None))
+
+    def test_people_use_them(self):
+        r = people.reply("인천에서 아이 키우기 좋은 동네", self.data)
+        self.assertIn("소아과가 1km 안에 있고, 초등학교가 500m 안에 있고, 주민 수에 비해 공원이 많은", r["답"])
+        self.assertIn("이곳은 10세 미만 20.0%, 소아과 300m, 초등학교 200m, 공원 0.90곳입니다.", r["답"])
+        self.assertIn("지하철역이 거의 없는 곳이라", people.reply("강릉에서 혼자 살기 좋은 동네", self.data)["답"])
+
+    def test_portrait(self):
+
+        self.assertIn("초등학교 16곳, 공원 41곳, 소아과 4곳이 있습니다.", living.reply("연수구 살기 좋아?", self.data)["답"])
+
+
+class BuildTest(unittest.TestCase):
+    def test_same_stop_from_two_cities(self):
+        """옆 도시 버스가 서는 정류장은 두 번 실려 있어도 하나다. 길 건너(번호가 다름)와 먼 곳의 같은 번호는 따로 센다."""
+        d = pd.DataFrame([("시청", 37.4, 126.7, 38515), ("시청", 37.4001, 126.7001, 38515), ("시청", 37.4002, 126.7002, 38516), ("역앞", 35.1, 129.0, 38515), ("마을", 36.0, 127.0, None), ("마을", 36.0, 127.0, None)],
+                         columns=["정류장명", "위도", "경도", "모바일단축번호"])
+        self.assertEqual(len(build.stops(d)), 4)
+
+    def test_stations(self):
+        st = {(n, ls[0]): ls for n, ls, _ in build.stations()}
+        self.assertEqual(st["부평", "1호선"], ["1호선", "인천 1호선"])
+        self.assertGreater(len({k for k in st if k[0] == "시청"}), 1)  # 서울과 부산의 시청역은 다른 역이다
+        d = pd.read_csv(build.STATIONS)
+        self.assertEqual(len(build.placed(d)), len(d))
+        self.assertFalse(d.duplicated(["역", "노선"]).any())
+
+
+if __name__ == "__main__":
+    unittest.main()

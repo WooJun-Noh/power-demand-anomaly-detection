@@ -204,7 +204,7 @@ class Town:
     def total(self, rows, cols):
         """여러 동을 더한 값. 동 하나라도 자료가 없으면 None(시군구 합계에는 나뉘지 않은 몫이 따로 들어 있다)."""
         v = np.array([self._of(rows, c) for c in cols], float)
-        return None if np.isnan(v).any() and not self._of(rows, "합계").any() else float(np.nansum(v))
+        return None if np.isnan(v).all() or np.isnan(v).any() and not self._of(rows, "합계").any() else float(np.nansum(v))
 
     def grew(self, rows):
         """1년 전보다 몇 명 늘었나. 그사이 동이 나뉘거나 합쳐졌으면 None. 나뉜 동이 모두 들어 있으면 견줄 수 있다."""
