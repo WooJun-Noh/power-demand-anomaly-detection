@@ -1,0 +1,23 @@
+name: tmp-kosis
+on:
+  push:
+    branches: [claude/project-thread-mf0r08]
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: {n: [0, 1]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas numpy holidays
+      - env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          python3 -m analyst.collect check || exit 0
+          python3 tmp_kosis.py
