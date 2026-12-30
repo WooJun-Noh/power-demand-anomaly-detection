@@ -149,6 +149,7 @@
 /* 첫 장면(intro.js) */
 html.intro::before { content: ""; position: fixed; inset: 0; z-index: 90; background: #000; }
 .intro-dark, .intro-lit { position: fixed; inset: 0; z-index: 91; overflow: hidden; color: #fff; background: #000; touch-action: none; }
+html.intro.app::before { background: #fff; }
 .intro-lit { background: none; color: var(--ink); pointer-events: none; }
 :is(.intro-dark, .intro-lit) svg * { fill: currentColor; } :is(.intro-dark, .intro-lit) svg g:first-of-type > path { fill: none; stroke: currentColor; }
 .intro-words { position: absolute; left: 0; top: 0; width: max-content; font-weight: 600; line-height: 1; letter-spacing: -.01em; white-space: nowrap; } .intro-words span { display: inline-block; }

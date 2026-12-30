@@ -6,8 +6,11 @@
 <title>전기요금 진단, Siriusnaut</title>
 <meta name="description" content="시간별 전력 사용량 CSV를 넣으면 평소와 다르게 쓴 시간을 찾아 공휴일 때문인지 나누고 이유와 함께 표로 냅니다. 계산은 이 브라우저 안에서만 돕니다.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="app/apple-180.png">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <script src="prefs.js"></script>
+<script src="app.js"></script>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <style>
@@ -273,7 +276,7 @@ async function boot() {
     $("run").disabled = !$("file").files.length;
     say("준비됐습니다. 파일을 고르거나 가상 데이터로 먼저 살펴보세요.");
   } catch (e) {
-    say("계산을 준비하지 못했습니다: " + e.message, true);
+    say(navigator.onLine ? "계산을 준비하지 못했습니다: " + e.message : "인터넷에 연결되어 있지 않아 계산을 준비하지 못했습니다. 연결한 뒤에 다시 열어 주세요.", true);
   }
 }
 

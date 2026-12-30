@@ -306,7 +306,7 @@ const MODES = {
       const real = f.시간.map(r => r[2]), last = real.findLastIndex(v => v != null), today = f.날짜 === kst(new Date()), fix = new Map((today && d["고친 예측"] || []).map(r => [r[0], r.slice(1)]));
       const of = h => fix.get(h) || [f.시간[h][1], f.시간[h][4] ?? null, f.시간[h][5] ?? null], tail = i => f.시간.map((_, h) => h < last || last > 22 ? null : h === last ? real[h] : of(h)[i]);
       const old = s && s.수요 && s.수요.날.indexOf(ymd(f.날짜, -7)), week = old >= 0 && s.수요 ? s.수요.값[old].map(v => v == null ? null : v * 10) : null;
-      out.push(line(today ? "오늘" : md(dayOf(f.날짜)), "MW", [week && [`지난주 ${WD[dayOf(f.날짜).getUTCDay()]}요일`, week, "g"], last >= 0 && [today ? "오늘" : "실제", real], last < 23 && ["예상", tail(0), "d"]].filter(Boolean), { x: "hour", band: last < 23 ? [tail(1), tail(2)] : null, now: today && last >= 0 && last < 23 ? last : null }));
+      out.push(line(today ? "오늘" : md(dayOf(f.날짜)), "MW", [week && [`지난주 ${WD[dayOf(f.날짜).getUTCDay()]}요일`, week, "g"], last >= 0 && [today ? "오늘" : "실제", real], last < 23 && ["예상", tail(0), "d"]].filter(Boolean), { x: "hour", band: last < 23 ? [tail(1), tail(2)] : null, now: today && last >= 0 && last < 23 ? last : null, nowt: Date.now() - Date.parse(d.갱신) > 54e5 ? `${last}시까지` : "" }));  // 받은 지 오래된 자료의 끝을 「지금」이라고 하지 않는다
     }
     return [...out, fortnight && line("지난 2주", "MW", [["사용량", fortnight.v.map(v => v == null ? null : v * 10)]], { x: "hours", start: fortnight.start })];
   },
