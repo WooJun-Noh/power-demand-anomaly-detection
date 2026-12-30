@@ -57,7 +57,8 @@ const ASKS = {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fx = typeof Motion === "undefined" ? null : Motion;  // 옛 화면이 남아 motion.js 없이 열려도 답은 나오게
 // 「화요일(29일)에」 「(-3.8%)입니다」가 괄호 뒤에서 줄이 갈라지지 않게 붙인다
-const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/㎍\/㎥/g, "µg\u2060/\u2060m³").replace(/(\d월|[\d만억천조]) (?=\d+일|원)/g, "$1\u00a0");
+const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/㎍\/㎥/g, "µg\u2060/\u2060m³").replace(/(\d월|[\d만억천조]) (?=\d+일|원)/g, "$1\u00a0")
+  .replace(/(\d[만억조]) (?=\d[\d,]*(?:[만천]|원|명|대|곳|건))/g, "$1\u00a0").replace(/(\d)(?=㎡)/g, "$1\u2060");  // 「2억 5,000만 원」과 「84㎡」도 한 덩이로
 const COLORS = ["series-1", "series-2", "base"];
 const same = q => q.replace(/[\s?!.~]/g, "");  // 띄어쓰기와 물음표만 다른 질문은 같은 것으로 본다
 const ALL = new Set(Object.values(ASKS).flatMap(subs => Object.values(subs)).flat().map(same));

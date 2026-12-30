@@ -81,6 +81,8 @@ class Crowd(unittest.TestCase):
         top = live.board(files, T)["서울"]["붐비는 곳"]
         self.assertEqual(ask("지금 서울에서 제일 붐비는 곳은?")[0]["그래프"][0]["값"][0]["y"], [r[2] for r in top])
         self.assertEqual(ask("지금 서울에서 제일 붐비는 곳은?")[0]["그래프"][0]["말"], [r[1] for r in top])
+        many = [r[2] for r in live.board(files, T)["서울"]["사람 많은 곳"]]  # 「사람이 많은 곳」에 붐비는 단계 순서의 여덟 곳만 적어 목동과 홍대가 빠졌던 것
+        self.assertEqual(many, sorted((live.mid(p) for p in FILES["seoul.json"]["곳"]), reverse=True)[:8])
         self.assertIn("지난 때에", say("크리스마스 때 명동 사람 얼마나 있었어"))
         line = ask("지금 홍대 붐벼?")[0]["그래프"][0]["값"][0]
         self.assertEqual(line["y"][0], 81000)

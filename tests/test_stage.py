@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -23,6 +25,20 @@ class StageTest(unittest.TestCase):
             got = stage.build(tmp, datetime(2027, 1, 5, 10))
         self.assertEqual({k for k, v in got.items() if v}, {"해"})  # 해 뜨는 때는 계산이라 늘 있다
         self.assertIn("::warning::컴퓨터 화면의 그림 자료를 만들지 못함: 땅", said.getvalue())
+
+    @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_a_station_speaks_for_its_own_city(self):
+        """강릉의 지도 값이 가까운 대관령과 섞여 3도나 낮게 나오던 것. 지점이 있는 시군은 그 값을 그대로 쓴다."""
+        js = (ROOT / "site" / "view.js").read_text(encoding="utf-8")
+        code = re.search(r"^const CITY = .*?;$", js, re.M)[0] + re.search(r"^function spread\(.*?^}", js, re.M | re.S)[0]
+        spots = [["강릉", 128.892, 37.77], ["대관령", 128.708, 37.672], ["광주", 126.896, 35.187], ["속초", 128.586, 38.196]]
+        land = json.loads((ROOT / "site" / "map.json").read_text(encoding="utf-8"))
+        land = {"시군구": [n.replace("전남광주 서구", "광주 서구") for n in land["시군구"]], "자리": land["자리"], "식": land["식"]}  # 이름은 화면(index.html의 called)처럼 고쳐 넣는다
+        run = f"{code};console.log(JSON.stringify(spread({json.dumps(spots)}, [-8, -17, -5, null], {json.dumps(land, ensure_ascii=False)})))"
+        got = dict(zip(land["시군구"], json.loads(subprocess.run(["node", "-e", run], cwd=ROOT, capture_output=True, text=True, check=True, encoding="utf-8").stdout)))
+        self.assertEqual((got["강원 강릉시"], got["광주 서구"]), (-8, -5))
+        self.assertNotEqual(got["경기 광주시"], -5)  # 이름만 같은 경기 광주시에는 넣지 않는다
+        self.assertTrue(-17 < got["강원 속초시"] < -5)  # 값이 빠진 지점은 이웃으로 채운다
 
     def test_weather_starts_today_and_splits_the_day(self):
         names = ["서울", "제주", "없는곳"]

@@ -160,7 +160,39 @@ def most(q, got, had, r, name, y, front):
     return rates.out(front + text, f"한 달에 {won(m)}씩 갚을 때 빌리는 돈", _table(["기간", "빌리는 돈", "이자 모두"], rows), [chart], [a for a in ASKS if a != q][:3])
 
 
+CHANGE = r"금리\S*\s*(?:\S+\s*){0,3}?(?:(?P<내림>내려|내리|내릴|떨어|낮아)|오르|올라|올리|높아)\S*"
+
+
+def change(q, data):
+    """「금리 내려가면 한 달에 얼마 덜 내?」. 빌린 돈을 말하지 않았으면 1억 원으로 두고, 금리가 바뀔 때 다달이 갚는 돈의 차이를 말한다. 물은 것이 아니면 None."""
+    m = re.search(CHANGE, q)
+    if not m or not re.search(r"면|때|마다", m[0]) or not re.search(r"얼마|몇|덜|더|줄|늘", q[m.end():]) or not re.search(r"이자|부담|(?<![가-힣])월\s|한\s*달|매달|다달이|덜\s*내|더\s*내|갚", q[m.end():]) or re.search(r"예금|적금|저축|집값|주가|코스피|환율|월세|물가", q):
+        return None
+    d = data.live.get(SHEET)
+    if not d:
+        return _no(WAIT) | {"예시": ASKS}
+    p = re.search(r"(?<![\d.])(\d(?:\.\d+)?)\s*(?:%\s*p?|퍼센트|프로|퍼(?=\s|$))", m[0])
+    p = float(p[1]) if p and 0 < float(p[1]) <= 3 else 1.0
+    k = "신용대출" if re.search(r"신용|마통|마이너스", q) else "전세자금대출" if "전세" in q else "변동형 주택담보대출" if "변동" in q else "주택담보대출"
+    s = d["달"][k]
+    r, v, y, down = s[max(s)], roles(q).get("빌림"), years(q), bool(m["내림"])
+    to, n = r - p if down else r + p, y * 12
+    if to <= 0:
+        return None
+    each = (lambda x, z: x * z / 1200) if k in ("전세자금대출", "신용대출") else (lambda x, z: each_month(x, z, n))
+    w = v or 1e8
+    a, b = each(w, r), each(w, to)
+    pay_ = "이자는" if k in ("전세자금대출", "신용대출") else "갚는 돈은"
+    text = (f"{won(w)}을 빌렸다면 금리가 {p:g}%p {'내릴' if down else '오를'} 때 한 달에 {won(abs(a - b))}쯤 {'덜' if down else '더'} 냅니다. 한 달에 {pay_} {won(a)}에서 {won(b)}으로 {'줄어듭니다' if down else '늘어납니다'}. "
+            + f"지금 금리는 {month(max(s))} {rates.NAME[k]} 평균({pc(r)})으로 두었고, " + (f"{y}년 동안 원금과 이자를 합쳐 다달이 같은 돈을 갚는 것으로 계산했습니다. " if "갚" in pay_ else "이자만 내는 것으로 계산했습니다. ")
+            + ("" if v else "빌린 돈이 2억 원이면 두 배, 3억 원이면 세 배입니다. ") + "고정금리로 빌렸으면 시장 금리가 바뀌어도 내는 돈은 그대로입니다. ")
+    rows = [(pc(z), won(each(w, z)), "지금" if z == r else ("-" if z < r else "+") + won(abs(each(w, z) - each(w, r)))) for z in (r - 2, r - 1, r - .5, r, r + .5, r + 1, r + 2) if z > 0]
+    return rates.out(text, f"금리가 바뀔 때 {won(w)}을 갚는 돈", _table(["금리", "한 달에", "지금보다"], rows), [], [a for a in ASKS if a != q][:3])
+
+
 def reply(q, data, today):
+    if data.live is not None and (r := change(q, data)):
+        return r
     if data.live is None or re.search(NOT, q) or not re.search(rf"{HOME}|{LEND}|전세|\d\s*억|원금\s*균등|원리금", q):
         return None
     got, had = income(q), roles(q)

@@ -35,7 +35,7 @@ const cuts = () => {
   document.body.append(pen);
   for (const f of document.querySelectorAll("select, input[type=text]")) {  // 고르는 칸과 적는 칸의 글
     if (!seen(f)) continue;
-    const s = getComputedStyle(f), t = f.tagName === "SELECT" ? f.selectedOptions[0]?.text || "" : f.value || f.placeholder, room = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - (f.tagName === "SELECT" ? 22 : 0);
+    const s = getComputedStyle(f), t = f.tagName === "SELECT" ? f.selectedOptions[0]?.text || "" : f.value || f.placeholder, room = f.offsetWidth - 3 - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - (f.tagName === "SELECT" ? 22 : 0);
     pen.style.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
     pen.textContent = t;
     if (pen.offsetWidth > room + 1) out.add(`칸보다 긺: ${t}`);
