@@ -6,7 +6,7 @@ from pathlib import Path
 from analyst.ask import ready
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ["index.html", *(f"site/{n}.html" for n in ("ask", "dashboard", "index", "settings"))]
+PAGES = ["index.html", *(f"site/{n}.html" for n in ("ask", "dashboard", "index", "settings", "sources"))]
 
 
 class Settings(unittest.TestCase):

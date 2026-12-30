@@ -97,7 +97,7 @@ class Page(unittest.TestCase):
 
     def test_says_the_same_days(self):
         keep = re.search(r"KEEP = (\d+)", (ROOT / "asked/worker.js").read_text(encoding="utf-8"))[1]
-        for f in ("site/answer.js", "site/ask.html"):
+        for f in ("site/answer.js", "site/settings.html"):  # 질문 모음의 안내는 설정의 「질문 기록」으로 옮김
             self.assertIn(f"{keep}일이 지나면 지웁니다", (ROOT / f).read_text(encoding="utf-8"))
 
 

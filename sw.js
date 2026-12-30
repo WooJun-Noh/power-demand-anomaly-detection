@@ -2,9 +2,9 @@
 /* 설치한 앱(과 사이트)이 연결 없이도 열리게 한다. 늘 새것을 먼저 받고, 받지 못할 때만 담아 둔 것을 준다. 그래서 사이트를 고치면 이 파일을 건드리지 않아도 다음에 열 때 새 화면이 나온다.
    범위가 사이트 전체여야 해서 저장소 맨 위에 둔다. 화면이 받는 파일을 새로 더하면 SHELL에도 넣는다(tests/test_app.py가 빠진 것을 잡는다).
    계산 도구(Pyodide와 pandas, 42MB쯤)와 worker.js, 파이썬 파일은 담지 않는다. 휴대폰에 담기에는 크고, 물을 때 새로 받는 자료가 있어야 답이 맞는다. */
-const SHELL = ["./", "site/ask.html", "site/dashboard.html", "site/", "site/settings.html",
-  "site/base.css", "site/home.css", "site/answer.css", "site/fonts/fonts.css", "site/fonts/core.woff2", "site/fonts/more.woff2",
-  "site/prefs.js", "site/app.js", "site/motion.js", "site/answer.js", "site/where.js", "site/view.js", "site/mine.js", "site/intro.js", "site/settings.js", "site/table.js",
+const SHELL = ["./", "site/ask.html", "site/dashboard.html", "site/", "site/settings.html", "site/sources.html",
+  "site/base.css", "site/home.css", "site/answer.css", "site/aside.css", "site/fonts/fonts.css", "site/fonts/core.woff2", "site/fonts/more.woff2",
+  "site/prefs.js", "site/app.js", "site/motion.js", "site/answer.js", "site/where.js", "site/view.js", "site/mine.js", "site/intro.js", "site/aside.js", "site/settings.js", "site/sources.js", "site/table.js",
   "site/logo.svg", "site/icon.svg", "site/map.json", "site/where.json"];
 const RAW = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/";
 const DATA = ["data/dashboard/today.json", "data/dashboard/stage.json", "data/dashboard/summary.json", "data/ask/ready.json", "now/ready.json"].map(p => RAW + p);  // 마지막으로 받은 값

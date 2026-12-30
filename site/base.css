@@ -1,4 +1,4 @@
-/* 네 화면이 함께 쓰는 바탕: 색 · 글꼴 · 머리 · 질문 칸 · 표 · 단추 · 움직임. 화면마다 다른 것만 각 화면에 둔다.
+/* 모든 화면이 함께 쓰는 바탕: 색 · 글꼴 · 머리 · 질문 칸 · 표 · 단추 · 움직임. 화면마다 다른 것만 각 화면에 둔다.
    글자와 바탕은 무채색이고, 분야의 색(--c)은 점 · 선 · 지도에만 쓴다. 상자와 그림자로 묶지 않고 가는 선과 빈자리로 나눈다.
    글자는 본문 17px, 설명 15px, 작은 표시 14px, 그림 안 12px보다 작게 쓰지 않는다(설정에서 키우면 모두 같은 배수로 커진다). */
 :root {
@@ -70,6 +70,9 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .doc h1 + p { max-width: 38em; margin-bottom: 0; }
 @media (min-width: 1000px) { .doc { padding: 34px 40px 80px var(--menu); } }
 .panel { border-top: 1px solid var(--line); padding: 22px 0 6px; margin-top: 26px; }
+/* 화면 맨 아래의 링크 한 줄. 출처는 자료 출처(sources.html)에 모아 두고 여기에 늘어놓지 않는다(우준 12/30) */
+.from { padding: 0 var(--side) 24px; font-size: var(--note); color: var(--sub); } .from a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (min-width: 1000px) { .from { padding-left: var(--menu); } }
 
 /* 표 · 범례 · 펼치는 줄 */
 .scroll { overflow-x: auto; }

@@ -390,7 +390,7 @@ power-demand-anomaly-detection/
 │                              #   compare_anomaly.py(이상탐지 방법 네 가지 비교)
 ├── part6_ahead/               # 전기와 날씨 밖의 예측: homes.py(석 달 뒤 아파트값, 한 달에 한 번 예측 · 채점) · births.py(앞으로 한 해의 출생) · shops.py(가게가 닫을 확률, 결과는 비공개)
 ├── analyst/                   # 매일 혼자 도는 분석 프로그램: 수집기(sources) · 보고서 · 대시보드 요약 · 질문(ask)
-├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html), 질문 화면(ask.html · answer.js · worker.js), 설정(settings.html · prefs.js)과 내 동네(where.js · mine.js)
+├── site/                      # detect.py를 브라우저 안에서 돌리는 화면(index.html), 매일 갱신되는 대시보드(dashboard.html), 질문 화면(ask.html · answer.js · worker.js), 설정(settings.html · prefs.js), 자료 출처(sources.html), 내 동네(where.js · mine.js)
 ├── tests/                     # analyst 시험(가짜 응답 · 가짜 자료). python -m pytest
 ├── .github/workflows/         # collect.yml(예약 수집 · 보고서 · 대시보드 요약), ask.yml(질문)
 ├── requirements.txt
