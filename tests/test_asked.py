@@ -2223,6 +2223,17 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertTrue(said(q)["답"].endswith(want), f"{q}: {said(q)['답']}")
         self.assertIsNone(said("오토바이 얼마야"))
 
+    def test_shares_and_longer_days(self):
+        """「삼성전자 100주 있으면 얼마야」에 값을 곱하지 않고, 「해가 언제부터 길어져」를 거절하던 것. 낮의 길이는 적는 값과 차이가 맞아야 한다."""
+        d = {"날": "2026-12-29", "출처": "금융위원회", "종목": {"삼성전자": ["005930", 181100, 10588000, 1.1, -33.5, 51.5, 130.7]}}
+        for q, said in (("삼성전자 100주 있으면 얼마야", "삼성전자 100주는 1,811만 원입니다. "), ("삼성 1000주 얼마", "삼성전자 1,000주는 1억 8,110만 원입니다. "), ("삼성전자 2주 얼마", "삼성전자 2주는 362,200원입니다. "), ("삼성전자 3주 전보다 얼마나 올랐어", "삼성전자는 1년 사이")):
+            self.assertTrue(facts.stock(q, d)["답"].startswith(said), f"{q}: {facts.stock(q, d)['답']}")
+        said = lambda q: aside.turned(q, lambda x: {"됨": True, "답": x, "알림": ""})["답"]  # noqa: E731
+        self.assertTrue(said("해가 언제부터 길어져").endswith("낮이 가장 짧은 날은 언제야?"))
+        self.assertEqual(said("원자력이랑 태양광 누가 더 만들어"), "원자력이랑 태양광 뭐가 더 만들어")
+        got = sun.reply("일주일 전보다 낮 길어졌어", date(2026, 12, 31), None)["답"]
+        self.assertIn("9시간 34분에서 9시간 37분으로 3분 길어졌습니다", got)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -948,6 +948,14 @@ def week_of(k, x, d, q):
     return start + (f"지난주에는 {say(last)}. " if last is not None else "")
 
 
+def won_big(v):
+    """1,811만 원, 1억 8,110만 원처럼. 만 원보다 작은 자리는 적은 돈일 때만 쓴다."""
+    if v < 1_000_000:
+        return f"{v:,}원"
+    man = round(v / 10_000)
+    return " ".join(p for p in (f"{man // 10_000:,}억" if man >= 10_000 else "", f"{man % 10_000:,}만" if man % 10_000 else "") if p) + " 원"
+
+
 def year_ends(k, x, d, q):
     """「삼성전자 1년 최고가」의 첫 문장. 자료가 없으면 빈 글."""
     v = (d.get("1년") or {}).get(k)
@@ -1005,6 +1013,8 @@ def stock(q, d, power=None):
         front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
         if "최고가" in first and re.search(r"역대|통틀어|사상|상장|(?:[2-9]|두|세|삼|오|십)\s*년|20\d\d", q):
             front += "날마다의 값은 지난 1년 치만 있어 그 안에서 찾아 답합니다. "
+    if not first and (m := re.search(r"(?<![\d.,])(\d[\d,]*)\s*(만)?\s*주(?=\s|[?.!]|$|면|를|이면|있|사|를)(?!\s*(?:전|후|뒤|동안|사이|째|간))", q)) and 0 < (many := int(m[1].replace(",", "")) * (10_000 if m[2] else 1)) <= 10**8 and re.search(r"얼마|몇\s*원|가치|값|필요|들", q):
+        first = f"{k} {many:,}주는 {won_big(many * x[1])}입니다. 세금과 수수료는 넣지 않았습니다. "  # 「삼성전자 100주 있으면 얼마야」
     span = [(w, v) for w, v in zip(SPANS, x[3:7]) if v is not None]
     others = lambda rows: ", ".join(  # 「한 달 사이에는 0.2%, 석 달 사이에는 33.8% 내렸고, 3년 사이에는 127.6% 올랐습니다. 」 같은 쪽으로 움직인 것끼리 묶는다  # noqa: E731
         ", ".join(f"{w} 사이에는 {abs(v):.1f}%" for w, v in g) + (" 올랐" if up else " 내렸") + "고" for up, g in ((k, list(g)) for k, g in itertools.groupby(rows, key=lambda r: r[1] >= 0)))[:-1] + "습니다. " if rows else ""
