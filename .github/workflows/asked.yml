@@ -98,10 +98,11 @@ jobs:
         env:
           URL: ${{ steps.name.outputs.url }}
         run: |
-          site=https://woojun-noh.github.io
-          got=$(curl -sS -m 20 -D "$RUNNER_TEMP/head" -H "Origin: $site" -H "Content-Type: text/plain;charset=UTF-8" --data-raw "저장 확인용 질문" "$URL")
-          [ "$got" = "받았습니다." ] || { echo "::error::질문을 받지 못함"; exit 1; }
-          grep -qi "^access-control-allow-origin: $site" "$RUNNER_TEMP/head" || { echo "::error::화면이 답을 읽을 수 없음"; exit 1; }
+          for site in https://woojun-noh.github.io https://siriusnaut.com; do
+            got=$(curl -sS -m 20 -D "$RUNNER_TEMP/head" -H "Origin: $site" -H "Content-Type: text/plain;charset=UTF-8" --data-raw "저장 확인용 질문" "$URL")
+            [ "$got" = "받았습니다." ] || { echo "::error::질문을 받지 못함"; exit 1; }
+            grep -qi "^access-control-allow-origin: $site" "$RUNNER_TEMP/head" || { echo "::error::화면이 답을 읽을 수 없음"; exit 1; }
+          done
           n=$($WRANGLER d1 execute asked --remote --yes --json --command "SELECT COUNT(*) AS n FROM asked WHERE q = '저장 확인용 질문'" | jq '.[0].results[0].n')
           $WRANGLER d1 execute asked --remote --yes --command "DELETE FROM asked WHERE q = '저장 확인용 질문'" > /dev/null
           [ "$n" -ge 1 ] || { echo "::error::받았다고 했지만 저장되지 않음"; exit 1; }
