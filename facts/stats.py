@@ -40,7 +40,7 @@ def fetch(url, tries=4, wait=25):
 
 # ── 금리(한국은행) ──
 
-LOAN, SAVE, OTHER_LOAN, OTHER_SAVE = "121Y006", "121Y002", "121Y007", "121Y004"
+LOAN, SAVE = "121Y006", "121Y002"  # 은행. 저축은행 같은 곳은 121Y007(대출)과 121Y004(예금)에 있다
 RATES = {  # 이름: (통계표, 항목). 모두 그달에 새로 빌려주거나 받은 것의 평균(신규취급액 기준)
     "대출": (LOAN, "BECBLA01"), "가계대출": (LOAN, "BECBLA03"), "주택담보대출": (LOAN, "BECBLA0302"), "고정형 주택담보대출": (LOAN, "BECBLA030201"), "변동형 주택담보대출": (LOAN, "BECBLA030202"),
     "전세자금대출": (LOAN, "BECBLA03041"), "신용대출": (LOAN, "BECBLA03051"), "보증대출": (LOAN, "BECBLA0304"), "집단대출": (LOAN, "BECBLA03052"), "예적금담보대출": (LOAN, "BECBLA0303"), "소액대출": (LOAN, "BECBLA0301"),
@@ -147,20 +147,22 @@ def prices(key, old, get=fetch):
     return {"판": seen, "달": months, "해": years, "값": out}
 
 
+SHAPE = "딸린 구까지"  # 담는 모양을 바꾸면 이 말도 바꿀 것. 새 값이 없어도 다시 받는다
 BIRTHS = "DT_1B81A23"  # 시군구/출생아수, 합계출산율(해마다 8월에 지난해 확정 값이 나온다)
 SIDES = {"11": "서울", "21": "부산", "22": "대구", "23": "인천", "24": "광주", "25": "대전", "26": "울산", "29": "세종", "31": "경기", "32": "강원", "33": "충북", "34": "충남", "35": "전북", "36": "전남", "37": "경북", "38": "경남", "39": "제주"}
 
 
 def births(key, old, get=fetch):
-    """{"해": […], "값": {"인천 연수구": [[출생아 수], [합계출산율]], "서울": …, "전국": …}}. 구가 있는 시는 시 전체만 담는다."""
+    """{"해": […], "값": {"인천 연수구": [[출생아 수], [합계출산율]], "서울": …, "전국": …}}. 시에 딸린 구는 「경기 수원시 장안구」."""
     newest = table(key, BIRTHS, get, objL1="00", itmId="T1", prdSe="Y", newEstPrdCnt=1)[0]
-    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", "")]
+    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", ""), SHAPE]
     if old.get("판") == seen and old.get("값"):
         return old
     last = int(newest["PRD_DE"])
     with ThreadPoolExecutor(2) as ex:
         rows = [r for part in ex.map(lambda s: table(key, BIRTHS, get, objL1="ALL", itmId="ALL", prdSe="Y", startPrdDe=s[0], endPrdDe=s[1]), ((2000, 2012), (2013, last))) for r in part]
     years, at = [str(y) for y in range(2000, last + 1)], {}
+    name = {r["C1"]: r["C1_NM"].strip() for r in rows}
     for r in rows:
         c, n = r["C1"], r["C1_NM"].strip()
         side = SIDES.get(c[:2])
@@ -168,16 +170,18 @@ def births(key, old, get=fetch):
             k = "전국"
         elif len(c) == 2 and side:
             k = side
-        elif not side or side == "세종" or "변동전" in n or (c[2] in "01" and c[4] != "0"):  # 수원시 장안구처럼 시에 딸린 구(끝자리가 0이 아니다)
+        elif not side or side == "세종" or "변동전" in n:
             continue
+        elif c[2] in "01" and c[4] != "0":  # 수원시 장안구처럼 시에 딸린 구(끝자리가 0이 아니다)
+            k = f"{side} {name.get(c[:4] + '0', '')} {n}"
         else:
             k = f"{side} {n}"
         at.setdefault(k, {})[r["ITM_ID"], r["PRD_DE"]] = num(r["DT"])
     out = {k: [[s.get((i, y)) for y in years] for i in ("T1", "T2")] for k, s in at.items() if s.get(("T1", years[-1])) is not None}
-    towns = [k for k in out if " " in k]
+    towns = [k for k in out if k.count(" ") == 1]
     whole = out["전국"][0][-1]
     parts = sum(out[k][0][-1] for k in towns) + out["세종"][0][-1]
-    if not 220 < len(towns) < 235 or len(out) - len(towns) != 18 or abs(parts - whole) > whole * .002:
+    if not 220 < len(towns) < 235 or sum(" " not in k for k in out) != 18 or abs(parts - whole) > whole * .002:
         raise ValueError(f"시군구가 {len(towns)}곳, 더한 값 {parts:,} · 전국 {whole:,}")
     return {"판": seen, "해": years, "값": out}
 

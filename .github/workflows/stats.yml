@@ -8,6 +8,8 @@ on:
     workflows: [collect]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      again: { type: boolean, default: false, description: "오늘 이미 받았어도 다시 받기(담는 모양을 바꿨을 때)" }
   push: { branches: [claude/project-thread-hg88p2], paths: [facts/stats.py, .github/workflows/stats.yml] }  # 임시
 
 permissions:
@@ -33,12 +35,15 @@ jobs:
 
       - name: 오늘 이미 했는지 확인
         id: go
+        env:
+          AGAIN: ${{ inputs.again || github.event_name == 'push' }}
         run: |
           git fetch -q --depth 1 origin data
           mkdir -p old
           left=0
           for f in rates prices births_town; do
             git show FETCH_HEAD:ask/$f.json > old/$f.json 2>/dev/null || rm -f old/$f.json
+            if [ "$AGAIN" = true ] && [ -f old/$f.json ]; then sed -i 's/"본 날":"[^"]*"/"본 날":""/' old/$f.json; fi
             grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old/$f.json 2>/dev/null || left=1
           done
           echo "left=$left" >> "$GITHUB_OUTPUT"
