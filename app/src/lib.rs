@@ -1,0 +1,335 @@
+//! Siriusnaut 앱(Windows · 안드로이드 · 아이폰). 화면과 계산 도구는 앱 안에 들어 있고, 인터넷에서는 값만 받는다.
+//! 화면이 여는 주소는 모두 이 파일의 answer()가 대답한다. 화면은 앱의 기능을 직접 부르지 못한다(허락한 명령이 없다).
+//!   /…        화면과 파이썬 파일: 새로 받아 둔 것이 있으면 그것, 없으면 앱에 든 것
+//!   /_raw/…   저장소의 자료: 인터넷에서 받고, 못 받으면 마지막으로 받아 둔 것(x-kept를 달아 화면이 옛 값이라고 밝히게 한다)
+//!   /_cdn/…   계산 도구(Pyodide와 pandas): 앱에 든 것
+//!   /_send    「이 질문 보내기」를 누른 때만
+//! 사이트가 바뀌면 바뀐 화면 파일만 뒤에서 받아 두었다가 갈아 끼운다. 그래서 화면을 고칠 때마다 앱을 다시 깔 필요가 없다.
+use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, RwLock};
+use std::time::Duration;
+use std::{fs, io, thread};
+use tauri::http::{Method, Request, Response};
+use tauri::webview::{PermissionKind, PermissionResponse};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+
+include!(concat!(env!("OUT_DIR"), "/files.rs"));
+
+const LEVEL: u32 = 1; // 이 앱이 할 줄 아는 것의 판. 이보다 높은 것이 필요한 화면(app/make.mjs의 NEED)은 받지 않는다
+const RAW: &str = "https://raw.githubusercontent.com/";
+const CDN: &str = "https://cdn.jsdelivr.net/";
+const REPO: &str = "WooJun-Noh/power-demand-anomaly-detection/";
+const SITE: &str = "https://woojun-noh.github.io";
+const KEPT_WAIT: Duration = Duration::from_secs(8); // 받아 둔 옛 값이 있을 때 새 값을 기다리는 시간. sw.js의 DATA_WAIT와 같다
+const WAIT: Duration = Duration::from_secs(25); // 안드로이드의 웹뷰는 30초까지만 기다린다
+const LOOK: Duration = Duration::from_secs(30 * 60); // 새 화면이 나왔는지 보는 간격
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct Screens {
+    need: u32,
+    commit: String,
+    at: u64,
+    files: BTreeMap<String, String>,
+}
+
+pub struct Store {
+    dir: PathBuf,
+    now: RwLock<Screens>,
+    built: Screens,
+    web: ureq::Agent,
+}
+
+#[cfg(target_os = "android")]
+const BARS: &str = r#"addEventListener("DOMContentLoaded", () => {
+  const tell = () => { const m = document.querySelector("meta[name=theme-color]"); if (m && window.Bars) Bars.color(m.content); };
+  tell();
+  new MutationObserver(tell).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
+});"#;
+
+#[cfg(feature = "try")]
+static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // 연결이 끊긴 때를 흉내 낸다
+
+type Answer = Response<Vec<u8>>;
+
+fn bundled(path: &str) -> Option<&'static [u8]> {
+    FILES.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)
+}
+
+fn sha(parts: &[&[u8]]) -> String {
+    let mut h = Sha1::new();
+    parts.iter().for_each(|p| h.update(p));
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 쓰다가 꺼져도 반쯤 쓴 파일이 남지 않게, 다 쓴 뒤에 이름을 바꾼다
+fn write(path: &Path, data: &[u8]) -> io::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    fs::create_dir_all(path.parent().unwrap())?;
+    let part = path.with_extension(format!("{}.part", N.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&part, data)?;
+    fs::rename(&part, path).inspect_err(|_| {
+        let _ = fs::remove_file(&part);
+    })
+}
+
+fn kind(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "wasm" => "application/wasm",
+        "zip" | "whl" => "application/octet-stream",
+        _ => "text/plain; charset=utf-8",
+    }
+}
+
+/// HTTP가 쓰는 날짜 글자(「Wed, 30 Dec 2026 12:28:02 GMT」)
+fn http_date(at: u64) -> String {
+    let (days, s) = ((at / 86400) as i64, at % 86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let week = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][days.rem_euclid(7) as usize];
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m as usize - 1];
+    format!("{week}, {d:02} {month} {y} {:02}:{:02}:{:02} GMT", s / 3600, s / 60 % 60, s % 60)
+}
+
+fn say(status: u16, path: &str, body: Vec<u8>) -> Answer {
+    Response::builder().status(status).header("content-type", kind(path)).header("cache-control", "no-store").body(body).unwrap()
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < b.len() {
+        match (b[i], b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(x)) => {
+                out.push(x);
+                i += 3;
+            }
+            (x, _) => {
+                out.push(x);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+impl Store {
+    pub fn new(dir: PathBuf) -> Self {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        #[cfg(not(target_os = "android"))]
+        let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+        #[cfg(target_os = "android")]
+        let tls = ureq::tls::TlsConfig::builder().build();
+        let web = ureq::Agent::config_builder().tls_config(tls).user_agent("Siriusnaut").http_status_as_error(false).timeout_connect(Some(Duration::from_secs(10))).timeout_global(Some(Duration::from_secs(120))).build().into();
+        let built: Screens = serde_json::from_slice(bundled("screens.json").expect("screens.json")).expect("screens.json");
+        // 받아 둔 화면이 앱에 든 것보다 새것이고 파일이 다 있을 때만 쓴다. 앱을 새로 깔면 앱에 든 것이 더 새것일 수 있다
+        let got = fs::read(dir.join("screens.json")).ok().and_then(|b| serde_json::from_slice::<Screens>(&b).ok());
+        let good = got.filter(|s| s.at > built.at && s.need <= LEVEL && s.files.iter().all(|(p, h)| built.files.get(p) == Some(h) || dir.join("screens").join(h).is_file()));
+        Store { dir, now: RwLock::new(good.unwrap_or_else(|| built.clone())), built, web }
+    }
+
+    fn get(&self, url: &str) -> Result<(u16, Vec<u8>), String> {
+        #[cfg(feature = "try")]
+        if OFF.load(Ordering::Relaxed) {
+            return Err("끊긴 것으로 침".into());
+        }
+        let mut r = self.web.get(url).header("cache-control", "no-cache").call().map_err(|e| e.to_string())?;
+        let body = r.body_mut().with_config().limit(64 << 20).read_to_vec().map_err(|e| e.to_string())?;
+        Ok((r.status().as_u16(), body))
+    }
+
+    fn screen(&self, path: &str) -> Option<(Vec<u8>, u64)> {
+        let now = self.now.read().unwrap();
+        let h = now.files.get(path)?;
+        if self.built.files.get(path) == Some(h) {
+            return bundled(path).map(|b| (b.to_vec(), now.at));
+        }
+        let b = fs::read(self.dir.join("screens").join(h)).ok()?;
+        Some((b, now.at))
+    }
+
+    /// 화면은 사이트와 똑같은 파일이다. 밖을 가리키는 두 주소만 앱 안의 것으로 바꿔 준다
+    fn page(self: &Arc<Self>, path: &str) -> Answer {
+        let path = if path.is_empty() || path.ends_with('/') { format!("{path}index.html") } else { path.to_string() };
+        if let Some((b, at)) = self.screen(&path) {
+            let b = if path.ends_with(".html") || path.ends_with(".js") { String::from_utf8_lossy(&b).replace(RAW, "/_raw/").replace(CDN, "/_cdn/").into_bytes() } else { b };
+            let mut r = say(200, &path, b);
+            r.headers_mut().insert("last-modified", http_date(at).parse().unwrap());
+            return r;
+        }
+        // 목록에 없는 파일을 새 화면이 찾으면 저장소에서 받아 준다
+        self.value(&format!("{REPO}main/{path}"))
+    }
+
+    /// 자료. 새것을 먼저 받고, 못 받거나 늦으면 마지막으로 받아 둔 것을 준다
+    fn value(self: &Arc<Self>, path: &str) -> Answer {
+        if !path.starts_with(REPO) || path.contains("..") {
+            return say(404, path, vec![]);
+        }
+        let rest = &path[REPO.len()..];
+        let keep = rest.starts_with("data/dashboard/") || rest.starts_with("data/ask/") || rest.starts_with("main/") || rest == "now/ready.json"; // 「지금」 값은 금세 옛것이 되어 받아 두지 않는다
+        let at = self.dir.join("values").join(sha(&[path.as_bytes()]));
+        let kept = fs::read(&at).ok().filter(|_| keep);
+        let (tx, rx) = mpsc::channel();
+        let (me, url) = (self.clone(), format!("{RAW}{path}"));
+        thread::spawn(move || {
+            let r = me.get(&url);
+            if let (true, Ok((200, b))) = (keep, &r) {
+                let _ = write(&at, b); // 늦게 온 것도 담아 두었다가 다음에 쓴다
+            }
+            let _ = tx.send(r);
+        });
+        match (rx.recv_timeout(if kept.is_some() { KEPT_WAIT } else { WAIT }), kept) {
+            (Ok(Ok((200, b))), _) => say(200, path, b),
+            (_, Some(b)) => {
+                let mut r = say(200, path, b);
+                r.headers_mut().insert("x-kept", "1".parse().unwrap());
+                r
+            }
+            (Ok(Ok((status, _))), _) => say(status, path, vec![]),
+            _ => say(504, path, vec![]),
+        }
+    }
+
+    fn tool(&self, path: &str) -> Answer {
+        if let Some(b) = bundled(&format!("_cdn/{path}")) {
+            return say(200, path, b.to_vec());
+        }
+        // 새 화면이 앱에 든 것과 다른 판을 쓰면 인터넷에서 받는다
+        match path.starts_with("pyodide/").then(|| self.get(&format!("{CDN}{path}"))) {
+            Some(Ok((status, b))) => say(status, path, b),
+            Some(Err(_)) => say(504, path, vec![]),
+            None => say(404, path, vec![]),
+        }
+    }
+
+    /// 「이 질문 보내기」. 받는 곳은 우리 사이트에서 온 것만 받으므로(asked/worker.js) 앱이 대신 보낸다. 질문 글 말고는 아무것도 보내지 않는다
+    fn send(&self, query: &str) -> Answer {
+        let q = query.strip_prefix("q=").map(decode).unwrap_or_default();
+        let to = self.get(&format!("{RAW}{REPO}data/ask/send.json")).ok().and_then(|(_, b)| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok()).and_then(|m| m.get("주소").cloned());
+        let ok = match to {
+            Some(to) if to.starts_with("https://") && !q.is_empty() && q.chars().count() <= 200 => self.web.post(&to).header("origin", SITE).header("content-type", "text/plain;charset=UTF-8").send(q.as_str()).is_ok_and(|r| r.status().is_success()),
+            _ => false,
+        };
+        say(if ok { 200 } else { 502 }, "", vec![])
+    }
+
+    fn answer(self: &Arc<Self>, request: &Request<Vec<u8>>) -> Answer {
+        let path = decode(request.uri().path().trim_start_matches('/'));
+        let mut r = match path.split_once('/') {
+            Some(("_raw", rest)) => self.value(rest),
+            Some(("_cdn", rest)) => self.tool(rest),
+            _ if path == "_send" => self.send(request.uri().query().unwrap_or("")),
+            _ if path == "sw.js" => say(404, "", vec![]), // 브라우저에 담아 두는 일은 앱이 대신한다
+            #[cfg(feature = "try")]
+            _ if path == "_log" => {
+                let q = decode(request.uri().query().unwrap_or(""));
+                OFF.store(q.starts_with("끊기"), Ordering::Relaxed);
+                println!("TRY {q}");
+                say(200, "", vec![])
+            }
+            _ => self.page(&path),
+        };
+        if request.method() == Method::HEAD {
+            r.body_mut().clear();
+        }
+        r
+    }
+
+    /// 사이트가 바뀌었으면 바뀐 파일만 받는다. 파일마다 git의 이름(sha1)과 맞는지 보고, 다 받은 뒤에 한꺼번에 갈아 끼운다
+    fn renew(&self) -> Result<bool, String> {
+        let (status, b) = self.get(&format!("{RAW}{REPO}app/screens.json"))?;
+        let new: Screens = if status == 200 { serde_json::from_slice(&b).map_err(|e| e.to_string())? } else { return Ok(false) };
+        if new.need > LEVEL || new.at <= self.now.read().unwrap().at || !new.files.contains_key("index.html") {
+            return Ok(false);
+        }
+        let dir = self.dir.join("screens");
+        for (p, h) in &new.files {
+            let at = dir.join(h);
+            if self.built.files.get(p) == Some(h) || at.is_file() {
+                continue;
+            }
+            let (status, b) = self.get(&format!("{RAW}{REPO}{}/{p}", new.commit))?;
+            if status != 200 || sha(&[format!("blob {}\0", b.len()).as_bytes(), &b]) != *h {
+                return Err(format!("{p}: 받은 파일이 목록과 다름({status})"));
+            }
+            write(&at, &b).map_err(|e| e.to_string())?;
+        }
+        write(&self.dir.join("screens.json"), &b).map_err(|e| e.to_string())?;
+        let old = std::mem::replace(&mut *self.now.write().unwrap(), new);
+        // 바로 앞의 것은 열려 있는 화면이 아직 쓸 수 있어 한 번 더 두고, 그보다 옛것은 지운다
+        let now = self.now.read().unwrap();
+        for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let n = f.file_name().to_string_lossy().into_owned();
+            if !now.files.values().chain(old.files.values()).any(|h| *h == n) {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+        Ok(true)
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol("siriusnaut", |ctx, request, responder| {
+            let store = ctx.app_handle().state::<Arc<Store>>().inner().clone();
+            thread::spawn(move || responder.respond(store.answer(&request)));
+        })
+        .setup(|app| {
+            let store = Arc::new(Store::new(app.path().app_local_data_dir()?));
+            app.manage(store.clone());
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(3)); // 첫 화면이 값을 받는 동안은 비켜 준다
+                loop {
+                    if let Err(e) = store.renew() {
+                        eprintln!("새 화면을 받지 못함: {e}");
+                    }
+                    thread::sleep(LOOK);
+                }
+            });
+            // 화면은 이 표시를 보고 앱 안인 것을 안다(site/app.js의 App.own)
+            let me = format!("Object.defineProperty(navigator, 'siriusnaut', {{ value: Object.freeze({{ os: '{}', version: '{}' }}) }});", std::env::consts::OS, env!("CARGO_PKG_VERSION"));
+            #[cfg(target_os = "android")] // 시계 줄과 단추 줄의 색을 화면에 맞춘다(android/MainActivity.kt의 Bars)
+            let me = format!("{me}\n{BARS}");
+            #[cfg(feature = "try")] // 화면 안에서 스스로 해 보고 적는다(app/try.js). 나누어 주는 앱에는 들어가지 않는다
+            let me = format!("{me}\n{}", include_str!("../try.js"));
+            let opener = app.handle().clone();
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol("siriusnaut://localhost/".parse()?))
+                .use_https_scheme(true)
+                .initialization_script(me)
+                .background_color(tauri::utils::config::Color(255, 255, 255, 255)) // 첫 장면이 흰 바탕의 표지에서 시작한다
+                .on_permission_request(|_, kind| if kind == PermissionKind::Geolocation { PermissionResponse::Default } else { PermissionResponse::Deny })
+                .on_navigation(move |url| {
+                    let own = url.scheme() == "siriusnaut" || url.host_str() == Some("siriusnaut.localhost") || url.scheme() == "blob" || url.as_str() == "about:blank";
+                    if !own && matches!(url.scheme(), "https" | "http" | "mailto" | "tel") {
+                        let _ = opener.opener().open_url(url.as_str(), None::<&str>); // 바깥 주소는 쓰던 브라우저로 연다
+                    }
+                    own
+                });
+            #[cfg(desktop)]
+            let window = window.title("Siriusnaut").inner_size(1180.0, 820.0).min_inner_size(340.0, 480.0).center();
+            window.build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("앱을 열지 못함");
+}

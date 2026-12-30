@@ -1,0 +1,6 @@
+web/
+cache/
+gen/
+icons/
+target/
+node_modules/
