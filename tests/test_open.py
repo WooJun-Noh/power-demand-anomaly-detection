@@ -128,6 +128,18 @@ class AnswerTest(unittest.TestCase):
                    ("인천에서 원룸 월세가 가장 싼 동네는?", "부평구 산곡동(42만 원)"), ("인천 월세 50만 원 이하 원룸", "50만 원 이하인 동은 3곳 가운데 1곳"), ("부평구 자취방 월세", "단독주택의 원룸은 자료에 없습니다"))
         self.assertNotIn("오피스텔", web.reply("부평구 아파트 전세", self.data, TODAY)["답"])
 
+    def test_cheapest_city_is_not_a_county(self):
+        """「월세 제일 싼 시」에 군을 답하지 않는다."""
+        d = rents()
+        gu = d["시도"]["인천"]["구"]
+        gu |= {"강화군": {k: [v[0], v[1] and v[1] - 20, *v[2:]] for k, v in gu["부평구"].items()}, "옹진군": gu["부평구"]}
+        self.data.live.put(rooms.SHEET, json.dumps(d))
+        try:
+            self.check(True, ("인천에서 월세 제일 싼 시", "가장 싼 시나 구는 부평구(50만 원)입니다. 그다음은 연수구(65만 원)입니다. 계약이 10건 이상인 2곳"), ("인천에서 월세 제일 싼 군", "가장 싼 군은 강화군(30만 원)입니다"),
+                       ("인천에서 월세 제일 싼 구", "가장 싼 구는 부평구(50만 원)입니다"), ("인천에서 월세 제일 싼 시군구", "가장 싼 시군구는 강화군(30만 원)입니다"))
+        finally:
+            self.data.live.put(rooms.SHEET, json.dumps(rents()))
+
     def test_rooms_side_by_side(self):
         """둘을 물었는데 하나만 답하지 않는다."""
         self.check(True, ("원룸 구하는데 부평이랑 송도 중에 어디가 더 싸", "부평구가 더 쌉니다. 부평구 50만 원, 연수구 송도동 75만 원으로 25만 원 차이입니다. 오피스텔만 보면 부평구 55만 원, 연수구 송도동 80만 원이고, 빌라만 보면"),

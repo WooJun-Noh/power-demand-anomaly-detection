@@ -225,7 +225,7 @@ def reply(q, data, today, wide=False):
         return a | {"답": front + a["답"]}
     if (re.search(RANK, q) or top or not side) and not which:
         dear = bool(re.search(r"비싼|비싸|높", q))
-        by_gu = not side or not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한는인])\s*(?:구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q)
+        by_gu = not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한는인])\s*(구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q) or not side
         if by_gu:
             rows = [(f"{s} {g}" if not side else g, v[f"{one} {size}"]) for s, x in sheet["시도"].items() if not side or s == side for g, v in x["구"].items() if f"{one} {size}" in v]
         else:
@@ -233,11 +233,14 @@ def reply(q, data, today, wide=False):
             inside = merged(x, gu) or [gu]
             rows = [(f"{g} {d}" if len(inside) > 1 or not gu else d, v[f"{one} {size}"]) for g, ds in x["동"].items() if not gu or g in inside for d, v in ds.items() if f"{one} {size}" in v]
         rows = sorted(((k, s) for k, s in rows if s[n]), key=lambda r: r[1][n], reverse=dear)
+        only = by_gu is not True and by_gu and by_gu[1]  # 「가장 싼 시」에 군을, 「가장 싼 군」에 시를 말하지 않는다. 구가 있는 시는 구마다의 값이라 함께 둔다
+        fit = [r for r in rows if (r[0][-1] == only if only != "시" else r[0][-1] != "군")] if only else []
+        rows = fit if len(fit) > 1 else rows
         name = f"{side} {gu}".strip() or f"전국 시도 {len(sheet['시도'])}곳"
         if len(rows) < 2:
             return _no(f"{name}에는 {what}의 새 계약이 모자라 비교하지 못합니다.") | {"예시": ASKS}
         show = lambda r: f"{r[0]}({won(r[1][n])})"  # noqa: E731
-        unit = "시군구" if by_gu else "동"
+        unit = ("시나 구" if any(r[0][-1] == "구" for r in rows) else "시") if rows is fit and only == "시" else only if rows is fit else "시군구" if by_gu else "동"
         if top:
             hit = [r for r in rows if (r[1][n] <= top if side_ == "이하" else r[1][n] < top if side_ == "미만" else r[1][n] > top if side_ == "초과" else r[1][n] >= top)] if not band else [r for r in rows if top <= r[1][n] <= top + (99 if top % 100 == 0 else 9)]
             text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대인' if band else '을 넘는' if side_ == '초과' else f' {side_}인'} {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{('비싼' if dear else '싼') + ' 곳부터 ' if len(hit) > 1 else ''}{', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 {'비싼' if side_ in ('이상', '초과') else '싼'} 곳은 {show((max if side_ in ('이상', '초과') else min)(rows, key=lambda r: r[1][n]))}입니다. ")

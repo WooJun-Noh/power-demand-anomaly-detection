@@ -1328,6 +1328,7 @@ def stock(q, m, today=None):
             and not (a["됨"] and w in ("올해", "금년") and re.search(r"^코스[피닥][이가] 올해", a["답"]))
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"그[해달] 마지막 날", a["답"]))
+            and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"^(?:코스[피닥][은는] )?\d{4}년(?: \d+월)?(?:부터 | 말보다 |의 값은 자료에 없어)", a["답"]))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
     return a
@@ -1421,7 +1422,9 @@ def _stock(q, m, today=None):
             f"지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     key, said = ("올해(%)", "올해") if re.search(r"올해|금년|연초", q) else ("1년(%)", "1년") if re.search(r"(?:작년|지난해)\s*(?:보다|대비|에\s*비)", q) else asked_span(q, x)
     when = "올해 들어" if key == "올해(%)" else {"3달(%)": "석 달", "1달(%)": "한 달"}.get(key, (key or "")[:-3]) + " 사이"
-    if key and x[key] is not None and key != "1달(%)" and not ("코스피" in q and "코스닥" in q):
+    if (dated := from_month(name, x, q, today or now_kst().date())) and not ("코스피" in q and "코스닥" in q):
+        text = dated
+    elif key and x[key] is not None and key != "1달(%)" and not ("코스피" in q and "코스닥" in q):
         text = (f"{name}{'은' if name == '코스닥' else '는'} {when} {moved(x[key])}. {x['날']} 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     elif not said and x.get("주 시작") and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q) and not ("코스피" in q and "코스닥" in q):
@@ -1472,6 +1475,30 @@ def small_view(money):
 
 COUNT = {"한": 1, "두": 2, "석": 3, "세": 3, "넉": 4, "네": 4}
 MIXED = r"(\d+|한|두)\s*년\s*(?:(\d+)\s*(?:개월|달)|반)(?![가-힣]*\s*(?:뒤|후))"  # 1년 6개월, 1년 반
+
+
+FROM = r"(?:(20\d\d)\s*년|(재작년|작년|지난해|올해|금년))?\s*(?:(\d{1,2})\s*월)?\s*(?:초|달)?\s*(부터|이후|이래|보다|대비|에\s*비)"
+
+
+def from_month(name, x, q, today):
+    """「2024년 6월부터 얼마나 올랐어」 「작년 3월보다」. 그 달 바로 앞 달(「보다」면 그 달)의 마지막 종가와 비교한다. 그런 말이 없으면 빈 말."""
+    m = next((m for m in re.finditer(FROM, q) if m[3] or m[4] in ("부터", "이후", "이래") and (m[1] or m[2] in ("재작년", "작년", "지난해"))), None)
+    if not m or not x["달마다"] or m[3] and not 1 <= int(m[3]) <= 12:
+        return ""
+    month = int(m[3] or 1)
+    year = int(m[1]) if m[1] else today.year - {"재작년": 2, "작년": 1, "지난해": 1}.get(m[2], 0) - (not m[2] and month > today.month)
+    began = m[4] in ("부터", "이후", "이래")
+    y, mo = divmod(year * 12 + month - 1 - began, 12)
+    if (year, month) > (today.year, today.month):
+        return ""
+    was, it = x["달마다"].get(f"{y}-{mo + 1:02d}"), f"{name}{'은' if name == '코스닥' else '는'}"
+    first = min(x["달마다"])
+    if not was:
+        return (f"{year}년{f' {month}월' if m[3] else ''}의 값은 자료에 없어 {int(first[:4])}년 {int(first[5:])}월부터 답합니다. {it} 그때보다 {moved((x['종가'] / x['달마다'][first] - 1) * 100)}. "
+                f"그달의 마지막 종가는 {x['달마다'][first]:,.2f}이고, {x['날']} 종가는 {x['종가']:,.2f}입니다.")
+    when = f"{year}년{f' {month}월' if m[3] else ''}" + ("부터" if began else " 말보다")
+    return (f"{it} {when} {moved((x['종가'] / was - 1) * 100)}. {y}년 {mo + 1}월의 마지막 종가는 {was:,.2f}이고, {x['날']} 종가는 {x['종가']:,.2f}입니다. "
+            f"지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
 
 
 def ago(x, said):
