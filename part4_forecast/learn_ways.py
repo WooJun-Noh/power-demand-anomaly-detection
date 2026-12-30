@@ -32,6 +32,7 @@ WIDE = "전국의 햇빛까지 배우기"  # SUN의 두 신경망에 전국 108�
 WIDE_LAST = "전국의 햇빛까지 배우고 최근 오차만큼 고치기"
 WIDE_NETS = ["신경망(전국 햇빛)", "신경망(전국 햇빛, 추위 · 더위)"]
 ALIKE = "닮은 날도 찾아 배우기"  # WIDE의 신경망과 닮은 날을 찾는 모델(alike.py)을 반씩. 고쳐도 나아지지 않아 그대로 쓴다(README)
+HOURLY = "닮은 날을 시각마다 다르게 섞기"  # ALIKE와 같은 두 모델을, 지난 넉 달에 시각마다 누가 덜 틀렸는지로 몫을 정해 섞는다
 TURNS = 4  # 매일 예측에서는 SUN_NETS와 WIDE_NETS를 시작 값만 바꿔 네 번씩 배워 평균한다(신경망 마흔). 까닭은 README의 「어젯밤 수요」
 
 
@@ -69,12 +70,48 @@ def level(errors: pd.DataFrame) -> float:
     return got if isinstance(got, float) else float(got["하루"])
 
 
+# ---------- 섞는 몫을 스스로 정하기 ----------
+
+def hour_share(net: pd.Series, near: pd.Series, real: pd.Series, days: int = 120, least: int = 30) -> pd.Series:
+    """시각마다 near의 몫(0~1). 지난 days일의 오차가 가장 작아지는 몫(최소제곱)과 반의 가운데. 견줄 날이 least일이 안 되는 시각은 반."""
+    t = pd.DataFrame({"가": net - real, "나": near - real}).dropna()
+    t = t[t.index >= t.index.max().normalize() - pd.Timedelta(days=days - 1)] if len(t) else t
+    gap = t["가"] - t["나"]
+    by = pd.DataFrame({"위": t["가"] * gap, "아래": gap ** 2}).groupby(t.index.hour)
+    best = (by["위"].sum() / by["아래"].sum()).clip(0, 1).where(by["위"].count() >= least)
+    return (best.reindex(range(24)).fillna(.5) + .5) / 2
+
+
+def mix_by_hour(net: pd.Series, near: pd.Series, share: pd.Series) -> pd.Series:
+    s = share.reindex(net.index.hour).to_numpy()
+    return near * s + net * (1 - s)
+
+
+def walk_by_hour(net: pd.Series, near: pd.Series, real: pd.Series) -> pd.Series:
+    """날마다 그 전날까지의 오차로 몫을 정해 섞은 것. 지난날을 되짚을 때 쓴다."""
+    out = []
+    for d, a in net.groupby(net.index.normalize()):
+        seen = slice(d - pd.Timedelta(days=130), d - pd.Timedelta(hours=1))
+        out.append(mix_by_hour(a, near[a.index], hour_share(net[seen], near[seen], real[seen])))
+    return pd.concat(out)
+
+
+def past_share(folder: Path, day, actual: pd.Series) -> pd.Series:
+    """남겨 둔 WIDE와 ALIKE의 지난 예측으로 정한 day의 몫. ALIKE는 둘을 반씩 섞은 것이라 거꾸로 닮은 날 모델만의 값을 구한다."""
+    paths = [p for p in sorted(folder.glob("20*.csv")) if pd.Timestamp(p.stem) < pd.Timestamp(day)][-130:]
+    old = [t[[WIDE, ALIKE]] for t in (pd.read_csv(p, index_col=0, parse_dates=True) for p in paths) if {WIDE, ALIKE} <= set(t)]
+    if not old:
+        return pd.Series(.5, range(24))
+    old = pd.concat(old)
+    return hour_share(old[WIDE], 2 * old[ALIKE] - old[WIDE], actual.reindex(old.index))
+
+
 # ---------- 수요 ----------
 
-DEMAND = ["두 모델 평균", NET, STALE, SUN, SUN_LAST, WIDE, WIDE_LAST, ALIKE]
+DEMAND = ["두 모델 평균", NET, STALE, SUN, SUN_LAST, WIDE, WIDE_LAST, ALIKE, HOURLY]
 DEMAND_OUT = ["최근 1년 반만 배우기", LAST, NET_LAST, NET_MIX]  # 2026-12-31부터 겨루지 않는 방법(NET_MIX는 햇빛 예보를 못 받은 날에만 쓴다). 뒤처졌고, 방법이 많을수록 우연에 속기 쉽다(README)
 FIXED = {LAST: "두 모델 평균", NET_LAST: NET, NET_MIX: NET, SUN_LAST: SUN, WIDE_LAST: WIDE}  # 고치는 방법 → 무엇의 지난 오차로 고치나
-DEMAND_FIRST = ALIKE  # 2026-12-31부터. 12-30은 SUN_LAST. 처음에 쓰는 방법. 고른 까닭은 README의 「예측이 스스로 배우기」
+DEMAND_FIRST = HOURLY  # 2027-01-01부터. 12-31은 ALIKE, 12-30은 SUN_LAST. 처음에 쓰는 방법. 고른 까닭은 README의 「예측이 스스로 배우기」
 
 
 def _demand_part(job) -> pd.Series:
@@ -99,7 +136,7 @@ def _demand_part(job) -> pd.Series:
 
 def demand_errors(folder: Path, day, actual: pd.Series) -> dict:
     """고치는 방법마다 쓸 지난 오차."""
-    return {way: recent_error(folder, base, day, actual) for way, base in FIXED.items()}
+    return {way: recent_error(folder, base, day, actual) for way, base in FIXED.items()} | {HOURLY: past_share(folder, day, actual)}
 
 
 def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) -> pd.DataFrame:
@@ -107,12 +144,12 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
     day = today.index[0]
     rows = {"모두": past, "최근": past[past.index >= day - pd.DateOffset(months=18)], "처음": past[past.index < FROZEN]}
     need = {("모두", "신경망")} if set(ways) & {NET, NET_LAST, NET_MIX, "두 모델 평균", LAST} else set()
-    for nets, two in ((SUN_NETS, {SUN, SUN_LAST}), (WIDE_NETS, {WIDE, WIDE_LAST, ALIKE})):
+    for nets, two in ((SUN_NETS, {SUN, SUN_LAST}), (WIDE_NETS, {WIDE, WIDE_LAST, ALIKE, HOURLY})):
         if set(ways) & two:
             need |= {("모두", f"{k}#{i}") for k in nets for i in range(TURNS)}
     if set(ways) & {"두 모델 평균", LAST}:
         need.add(("모두", "나무"))
-    if ALIKE in ways:
+    if {ALIKE, HOURLY} & set(ways):
         need.add(("모두", ALIKE))
     if NET_MIX in ways:
         need.add(("모두", "신경망(추위 · 더위)"))
@@ -130,6 +167,7 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
             SUN: lambda: mean(SUN_NETS), SUN_LAST: lambda: mean(SUN_NETS) * (1 + level(errors[SUN_LAST])),
             WIDE: lambda: mean(WIDE_NETS), WIDE_LAST: lambda: mean(WIDE_NETS) * (1 + level(errors[WIDE_LAST])),
             ALIKE: lambda: (mean(WIDE_NETS) + got["모두", ALIKE]) / 2,
+            HOURLY: lambda: mix_by_hour(mean(WIDE_NETS), got["모두", ALIKE], errors[HOURLY]),
             NET_MIX: lambda: (got["모두", "신경망"] + got["모두", "신경망(추위 · 더위)"]) / 2 * (1 + level(errors[NET_MIX]))}
     return pd.DataFrame({w: make[w]() for w in ways})
 
@@ -137,7 +175,7 @@ def demand(past: pd.DataFrame, today: pd.DataFrame, ways: list, errors: dict) ->
 def possible(today: pd.DataFrame, way: str) -> str:
     """햇빛과 습도 예보를 못 받은 날에는 그것 없이 배우는 방법으로 바꾼다. 전국의 햇빛만 없으면 도시의 햇빛으로 배운다."""
     import sun_hints
-    if way in (WIDE, WIDE_LAST, ALIKE) and not set(sun_hints.WIDE) <= set(today):
+    if way in (WIDE, WIDE_LAST, ALIKE, HOURLY) and not set(sun_hints.WIDE) <= set(today):
         way = SUN_LAST
     return NET_MIX if way in (SUN, SUN_LAST) and not set(sun_hints.HINTS) <= set(today) else way
 

@@ -195,7 +195,7 @@ def _near_part(job):
 
 
 def walk(edges=None) -> pd.DataFrame:
-    """edges의 구간마다 그 앞 자료로 배워 예측한 것. 열: 예측(매일 쓰는 방법, 신경망과 alike.py를 반씩) · 신경망 · 실제.
+    """edges의 구간마다 그 앞 자료로 배워 예측한 것. 열: 예측(매일 쓰는 방법, 신경망과 alike.py를 시각마다 다르게 섞음) · 신경망 · 실제.
     닮은 날을 찾는 모델은 배우는 데 1초도 안 걸려 매일처럼 날마다 다시 배운다.
     범위(error_range.py)와 낮 고침(update_today.py)을 이것으로 정한다."""
     import os
@@ -210,7 +210,8 @@ def walk(edges=None) -> pd.DataFrame:
         guess = pd.concat(pool.map(_part, jobs)).groupby(level=0).mean()
         days = guess.index.normalize().unique()
         near = pd.concat(pool.map(_near_part, [(t, days[i::8]) for i in range(8)])).reindex(guess.index)
-    return pd.DataFrame({"예측": (guess + near.fillna(guess)) / 2, "신경망": guess, "실제": t["수요"].reindex(guess.index)})
+    real = t["수요"].reindex(guess.index)
+    return pd.DataFrame({"예측": learn_ways.walk_by_hour(guess, near.fillna(guess), real), "신경망": guess, "실제": real})
 
 
 if __name__ == "__main__":

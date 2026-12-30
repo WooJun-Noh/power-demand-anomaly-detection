@@ -26,7 +26,7 @@ import price  # noqa: E402
 import price_live  # noqa: E402
 from analyst import store as collected  # noqa: E402
 
-FIRST, END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일(learn.WINDOW)
+FIRST, END = pd.Timestamp("2026-09-02"), pd.Timestamp("2026-12-30")  # 120일(learn.WINDOW)
 WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오차
 PATH = Path(__file__).with_name("learn_demand.csv")
 PRICE_FIRST, PRICE_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일
@@ -125,6 +125,7 @@ def main():
     out = pd.DataFrame({"두 모델 평균": (tree + net) / 2, "신경망만": net, "최근 1년 반만 배우기": (tree18 + net18) / 2, learn_ways.SUN: (sun + sun_warm) / 2, learn_ways.WIDE: (wide + wide_warm) / 2})
     out[learn_ways.ALIKE] = (out[learn_ways.WIDE] + near_days(x, gfs, days)) / 2
     real = x.reindex(out.index)
+    out[learn_ways.HOURLY] = learn_ways.walk_by_hour(out[learn_ways.WIDE], 2 * out[learn_ways.ALIKE] - out[learn_ways.WIDE], real)
     for way, base in learn_ways.FIXED.items():
         both = pd.DataFrame({"실제": real, "예측": out[base]}).dropna()
         daily = both.groupby(both.index.normalize()).agg(["sum", "count"])

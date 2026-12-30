@@ -163,6 +163,27 @@ class Learn(unittest.TestCase):
         full = sunny.join(pd.DataFrame(1.0, t.index, sun_hints.WIDE))
         self.assertEqual(learn_ways.possible(full, learn_ways.WIDE_LAST), learn_ways.WIDE_LAST)
         self.assertEqual(learn_ways.possible(full, learn_ways.ALIKE), learn_ways.ALIKE)
+        self.assertEqual(learn_ways.possible(sunny, learn_ways.HOURLY), learn_ways.SUN_LAST)
+
+    def test_share_by_hour(self):
+        """새벽에는 닮은 날 모델이, 낮에는 신경망이 맞으면 몫이 그쪽으로 반만 옮겨 간다. 그날의 실제 값은 보지 않는다."""
+        t = pd.date_range("2027-01-01", periods=24 * 60, freq="h", name="시각")
+        real = pd.Series(100.0, t)
+        dawn = t.hour < 6
+        net, near = real + np.where(dawn, 10.0, 0), real - np.where(dawn, 0, 10.0)
+        share = learn_ways.hour_share(net, near, real)
+        self.assertEqual(share.tolist(), [.75] * 6 + [.25] * 18)
+        self.assertEqual(learn_ways.hour_share(net[:24 * 20], near[:24 * 20], real[:24 * 20]).tolist(), [.5] * 24)  # 한 달이 안 되면 반씩
+        walked = learn_ways.walk_by_hour(net, near, real)
+        other = real.copy()
+        other["2027-02-20":] = 900.0
+        pd.testing.assert_series_equal(walked[:"2027-02-20"], learn_ways.walk_by_hour(net, near, other)[:"2027-02-20"])
+        self.assertAlmostEqual(walked["2027-02-20 01:00"], 102.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            for d, g in pd.DataFrame({learn_ways.WIDE: net, learn_ways.ALIKE: (net + near) / 2}).groupby(t.normalize()):
+                g.to_csv(Path(tmp) / f"{d:%Y-%m-%d}.csv")
+            np.testing.assert_allclose(learn_ways.past_share(Path(tmp), "2027-03-02", real), share)
+            self.assertEqual(set(learn_ways.past_share(Path(tmp), "2027-01-10", real)), {.5})
 
     def test_alike(self):
         """닮은 날 모델은 요일과 날씨에 따라 달라지는 수요를 배우고, 그날과 그 뒤의 수요는 보지 않는다."""
@@ -211,7 +232,7 @@ class Learn(unittest.TestCase):
             got = pd.read_csv(folder / f"{day:%Y-%m-%d}.csv", index_col=0)
             self.assertTrue((got[learn_ways.NET] == 1).all())
             self.assertTrue((got[learn_ways.ALIKE] > 30000).all())
-            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.ALIKE)
+            self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
 
     def test_sun_hints(self):
         """여섯 시간 평균을 세 시간씩으로 풀고, 그날 뒤의 예보는 보지 않는다."""
@@ -291,7 +312,7 @@ class Learn(unittest.TestCase):
             learn_ways.begin_demand(folder)
             self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW)
             self.assertIn(",1,", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
-            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-29")
+            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-30")
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
             for f in folder.glob("20*.csv"):
                 f.unlink()
