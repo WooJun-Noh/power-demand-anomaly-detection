@@ -16,7 +16,7 @@ from datetime import timedelta
 from analyst.sources.base import now_kst, service_key
 from part5_money.realty_fetch import http_get, scrub
 
-HOSTS = {"apis": "https://apis.data.go.kr/", "odcloud": "https://api.odcloud.kr/api/"}
+HOSTS = {"apis": "https://apis.data.go.kr/", "odcloud": "https://api.odcloud.kr/api/", "ekape": "http://data.ekape.or.kr/openapi-data/service/user/grade/"}  # 축산물품질평가원은 자기 서버로 준다
 
 
 def known(now):
@@ -36,12 +36,13 @@ def known(now):
         "꽃가루": f"apis:1360000/HealthWthrIdxServiceV3/getPinePollenRiskIdxV3?{kma}&time={day()}06",
         "약국": "apis:B552657/ErmctInsttInfoInqireService/getParmacyFullDown?pageNo=1&numOfRows=2",
         "병의원": "apis:B552657/HsptlAsembySearchService/getHsptlMdcncFullDown?pageNo=1&numOfRows=2",
+        "달걀": f"ekape:consumerPriceDaily?standYmd={day(1)}&judgeKind=9903",
         "달빛어린이병원": "apis:B552657/HsptlAsembySearchService/getBabyListInfoInqire?pageNo=1&numOfRows=2",
     }
 
 
 def split(spec):
-    """「apis:경로?변수」를 (주소, 변수)로. 정해 둔 두 곳 밖으로는 부르지 않는다."""
+    """「apis:경로?변수」를 (주소, 변수)로. 정해 둔 곳 밖으로는 부르지 않는다."""
     m = re.fullmatch(r"(?:(\w+):)?([\w/.-]+)(?:\?(.*))?", spec)
     if not m or (m[1] or "apis") not in HOSTS or ".." in m[2]:
         raise ValueError(f"부를 수 없는 주소: {spec}")
