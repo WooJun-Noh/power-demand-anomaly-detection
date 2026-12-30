@@ -1045,7 +1045,7 @@ const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slic
 const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a] && TREE[a][b] && [a, b]; };  // 설정에서 고른, 처음 보일 갈래
 addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
 const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
-const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => got && View.lands(where()) && show()); };
+const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => { if (!got) return; if (View.lands(where())) show(); if (View.wide.matches && Prefs.home) menu({ ...got, 지금: live }); }); };  // 메뉴의 짧은 값도 지도가 있어야 내 동네 것이 된다
 go(...(here() || first() || ["전기"]));
 requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다

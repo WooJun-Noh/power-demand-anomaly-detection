@@ -54,7 +54,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .ask input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
 .ask button { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; display: grid; place-items: center; }
 .ask svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
-@media (max-width: 359px) { .home i { height: 26px; } .links { gap: 13px; } }
+@media (max-width: 379px) { .home i { height: 26px; } .links { gap: 13px; } }
 @media (min-width: 1000px) {
   :root { --side: 32px; }
   .top { grid-template-columns: calc(19rem - 32px) minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }
