@@ -1,0 +1,70 @@
+# 날마다의 하루 평균 미세먼지를 어제 것까지 받아 data 브랜치 ask/dust_days.json과 ask/dust_days/<시도>.json에 잇는다(facts/dust_days.py, 질문 화면이 읽음).
+# 서울은 서울 열린데이터광장, 나머지는 에어코리아 대기오염통계 현황(포털 15073855). 어제 것이 아직 없으면 다음 시간대에 다시 받는다.
+
+name: dust-days
+
+on:
+  # 바깥 예약으로 12분마다 도는 collect가 끝날 때, 아래 if의 시간대이고 그날 아직 안 했으면 받는다
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dust-days
+  cancel-in-progress: false
+
+jobs:
+  days:
+    if: >-  # 01 · 02 · 05 · 08 · 11시대 KST
+      github.event_name != 'workflow_run' || contains(github.event.workflow_run.created_at, 'T16:') || contains(github.event.workflow_run.created_at, 'T17:')
+      || contains(github.event.workflow_run.created_at, 'T20:') || contains(github.event.workflow_run.created_at, 'T23:') || contains(github.event.workflow_run.created_at, 'T02:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 오늘 이미 했는지 확인
+        id: go
+        run: |
+          git fetch -q --depth 1 origin data now
+          mkdir -p old/dust_days
+          git show origin/data:ask/dust_days.json > old/dust_days.json 2>/dev/null || rm -f old/dust_days.json
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old/dust_days.json 2>/dev/null; then exit 0; fi
+          for f in $(git ls-tree --name-only origin/data ask/dust_days/); do git show "origin/data:$f" > "old/dust_days/$(basename "$f")"; done
+          mkdir -p now && git show origin/now:air.json > now/air.json && git show origin/now:ev/places.json > now/places.json || rm -rf now
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.go.outputs.go == 'true'
+        with: { python-version: "3.12" }
+
+      - name: 받기
+        if: steps.go.outputs.go == 'true'
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
+        run: |
+          pip install -q pandas holidays
+          python -m facts.dust_days --old old --now now --out new
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('new/dust_days.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp -r ../new/. ask/ && git add ask/dust_days.json $(ls -d ask/dust_days 2>/dev/null)
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "dust-days: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
