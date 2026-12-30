@@ -28,7 +28,7 @@ jobs:
     strategy:  # GitHub 기계 가운데 일부는 두 서버에 닿지 않는다. 앞 차례가 오늘 다 했으면 뒤 차례는 금방 끝난다
       fail-fast: false
       max-parallel: 1
-      matrix: { try: [1, 2, 3] }
+      matrix: { try: [1] }
     steps:
       - uses: actions/checkout@v4
 
@@ -54,31 +54,8 @@ jobs:
       - if: steps.go.outputs.left == '1'
         run: pip install -q pandas
 
-      - name: 받아서 줄이기
-        id: make
-        if: steps.go.outputs.left == '1'
+      - name: 보기
         env:
           ECOS_KEY: ${{ secrets.ECOS_KEY }}
           KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
-          TRY: ${{ matrix.try }}
-        run: |
-          if python -m facts.stats --old old --out out; then exit 0; fi
-          if [ "$TRY" = 3 ]; then echo "::error::기계를 세 번 바꿔도 못 받은 표가 있음"; exit 1; fi
-
-      - name: data 브랜치에 올리기
-        if: always() && hashFiles('out/*.json') != ''
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch -q --depth 1 origin data
-          git worktree add -q store FETCH_HEAD
-          cd store && git checkout -q -B data
-          mkdir -p ask && cp ../out/*.json ask/ && git add ask
-          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
-          git commit -qm "stats: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
-          for i in 1 2 3 4 5; do
-            if git push -q origin data; then exit 0; fi
-            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
-            sleep $((i * 5))
-          done
-          exit 1
+        run: python -m facts.look
