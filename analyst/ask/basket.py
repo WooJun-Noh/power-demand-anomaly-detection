@@ -122,6 +122,7 @@ def one(q, d, all_, got, name, front, today, data):
     kind = call(r)
     if name not in ("한우", "돼지고기", "수입 소고기"):
         kind = re.sub(r"^(?:등심|안심|양지|설도|갈비|삼겹살|목심|앞다리|대파|쪽파|샤인머스켓|한라봉|천혜향)(?:,\s*)?", "", kind) if name != "포도" else kind
+    kind = ", ".join(x for x in kind.split(", ") if x not in name and x != r["단위"] and x != unit_of(r["단위"]))
     side = None
     if data.town is not None and (where := side_of(q, data.town)):
         side = next((s for s in where if s in SIDES), None)

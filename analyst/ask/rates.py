@@ -190,8 +190,8 @@ def note(ks):
     return SAVED if all(k in ("정기예금", "적금") for k in ks) else MINE if any(k in NAME and "대출" in k for k in ks) else ""
 
 
-def versus(d, ks, front):
-    """둘 넘게 물었을 때. 같은 달의 값끼리."""
+def versus(d, ks, front, want=""):
+    """둘 넘게 물었을 때. 같은 달의 값끼리. want는 「높」이나 「낮」이고, 어디가 가장 높은지(낮은지)를 먼저 말한다."""
     ss = {k: monthly(d, k) for k in ks}
     t = min(max(s) for s in ss.values())
     v = sorted(((k, s[t]) for k, s in ss.items()), key=lambda r: -r[1])
@@ -201,6 +201,10 @@ def versus(d, ks, front):
     gap = round(a[1] - b[1], 2)
     text = f"{month(t)} {'주택담보대출은 ' if {k for k in ks} == {'고정형 주택담보대출', '변동형 주택담보대출'} else ''}{i(label(a[0]))} {label(b[0])}보다 {gap:.2f}%p 높습니다. " if gap else f"{month(t)}에는 금리가 같습니다. "
     text += f"{', '.join(f'{label(k)} {pc(x)}' for k, x in v)}입니다. "
+    if want and gap:
+        w = v if want == "높" else v[::-1]
+        kind = "대출" if "대출" in ks[0] else "예금"
+        text = f"{month(t)} {kind} 금리가 가장 {want}은 곳은 {label(w[0][0]).split()[0]}({pc(w[0][1])})입니다. 그다음은 {', '.join(f'{label(k).split()[0]}({pc(x)})' for k, x in w[1:])}입니다. "
     p = back(t, 12)
     if all(p in s for s in ss.values()) and gap:
         old = round(ss[a[0]][p] - ss[b[0]][p], 2)
@@ -272,6 +276,10 @@ def reply(q, data, today):
         return policy.reply(q, d, today)
     spots = [k for k, pat in OTHERS if re.search(pat, q)] or ([k for k, _ in OTHERS] if re.search(SECOND, q) else [])
     spots = [k for k in spots if any(x.startswith(k) for x in d["달"])]
+    gives = bool(re.search(r"예금|적금|예적금|맡기|통장|이자\S*[^?]*(?:주나|줘|주는|준다|주니|줄까|받)", q)) and not re.search(r"대출|빌리|빌린|빌려|갚|내야", q)
+    kinds = not spots and re.search(r"어디\S*|어느\s*(?:곳|데|쪽|게)|무슨\s*은행|어느\s*은행|(?<=\s)(?:제일|가장)\s*(?:높은|많이\s*주는|좋은|싼|낮은)\s*(?:곳|데|은행)", q) and re.search(r"높|낮|많이|더|싸|싼|좋|나[아은]|유리", q) and (gives or re.search(r"대출", q)) and not re.search(rf"{policy.AWAY}|언제|주택담보|주담대|전세|고정|변동|신용\s*대출|차이", q)
+    if kinds:  # 「은행 이자 어디가 제일 많이 줘」. 은행마다의 금리는 없으므로 은행과 다른 곳을 견준다
+        spots = [k for k, _ in OTHERS if any(x.startswith(k) for x in d["달"])]
     ks, rest = [], re.sub("|".join(p for _, p in OTHERS), " ", q) if spots else q
     for pat, k in KINDS:
         if re.search(pat, rest) and k not in ks:
@@ -279,7 +287,7 @@ def reply(q, data, today):
             rest = re.sub(pat, " ", rest)
     if {"고정형 주택담보대출", "변동형 주택담보대출"} & set(ks) and "주택담보대출" in ks:
         ks.remove("주택담보대출")
-    loan = bool(re.search(r"대출|빌리|빌린|빌려|이자", rest))
+    loan = not gives and bool(re.search(r"대출|빌리|빌린|빌려|이자", rest))
     if "정기예금" in ks and loan and re.search(r"대출", rest) and re.search(r"차이|비교|보다|이랑|하고|랑|와|과", q):
         ks.append("가계대출")
     if re.search(r"예대\s*(?:금리|마진)", q):
@@ -294,7 +302,8 @@ def reply(q, data, today):
             front = "대출의 종류를 나눈 금리는 자료에 없어 대출 전체의 평균으로 답합니다. "
         mine = [next((k for k in (f"{w} {want}", f"{w} 가계대출", f"{w} 대출") if want and k in d["달"] or k in d["달"]), None) if lend else next((k for k in (f"{w} 정기예금", f"{w} 정기예탁금") if k in d["달"]), None) for w in spots]
         ks = [k for k in mine if k]
-        if re.search(OURS, re.sub("|".join(p for _, p in OTHERS), " ", q)) and ks:
+        front = "은행 이름마다의 금리는 자료에 없어, 은행과 저축은행처럼 종류끼리 비교합니다. " + front if kinds else front
+        if kinds and ks or re.search(OURS, re.sub("|".join(p for _, p in OTHERS), " ", q)) and ks:
             ks.append(PEER[ks[0]])
     elif re.search(r"코픽스|COFIX|cofix", q):
         front = "코픽스는 자료에 없어 변동형 주택담보대출 금리로 답합니다. "
@@ -329,5 +338,5 @@ def reply(q, data, today):
             front += f"{mon}월 값은 아직 나오지 않아 가장 최근인 {month(last)} 값으로 답합니다. "
             year = mon = None
     if len(ks) > 1 and not year and not n:
-        return versus(d, ks[:4], front)
+        return versus(d, ks[:5], front, ("낮" if re.search(r"대출", q) and re.search(r"싸|싼|낮|적|좋|나[아은]|유리", q) else "높") if kinds else "")
     return base(q, d, year, mon, n, front) if ks[0] == "기준금리" else one(q, d, ks[0], year, mon, n, front)

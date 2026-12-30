@@ -32,8 +32,9 @@ APPLIANCE = r"에어컨|히터|난로|온풍기|전기\s*장판|드라이기|건
 
 # 소비전력을 적지 않았을 때 쓰는 값: (질문의 말, 부르는 이름, W, 하루에 켜는 시간). 제품마다 달라 답에서 늘 밝힌다.
 # 에어컨과 냉장고, 건조기처럼 스스로 껐다 켜거나 한 번에 쓰는 양이 다른 것은 넣지 않는다
+PHONE = r"(?:휴대\s*폰|핸드\s*폰|스마트\s*폰|아이\s*폰|갤럭시|휴대\s*전화|폰)(?:을|를)?\s*충전\S*"
 TYPICAL = [(r"전기\s*(?:장판|매트|요(?!금))|온열\s*매트", "전기장판", 200, 8), (r"온풍기", "온풍기", 1500, 5), (r"(?:전기\s*)?(?:히터|난로|스토브)", "전기히터", 1500, 5), (r"선풍기", "선풍기", 50, 8),
-           (r"(?:헤어\s*)?드라이(?:기|어)", "드라이기", 1500, 1 / 6), (r"TV|텔레비전|티비|티브이", "TV", 150, 5), (r"컴퓨터|PC|피시", "컴퓨터", 200, 5), (r"공기\s*청정기", "공기청정기", 50, 24)]
+           (r"(?:헤어\s*)?드라이(?:기|어)", "드라이기", 1500, 1 / 6), (r"TV|텔레비전|티비|티브이", "TV", 150, 5), (r"컴퓨터|PC|피시", "컴퓨터", 200, 5), (r"공기\s*청정기", "공기청정기", 50, 24), (r"노트북", "노트북", 65, 5), (PHONE, "휴대폰 충전기", 20, 2)]
 RUN = r"틀[면고어었]|틀어|켜[면고놓]|켜(?=\s|[?.!]|$)|켤|켠|돌리[면고]|돌려|쓰면|사용하면|써도"
 
 # 산업용전력(을) 고압A 선택Ⅱ의 1kWh 값(2026년 4월 16일부터). part3_tool/bill.py의 표와 같아야 한다(tests/test_home_bill.py)
@@ -176,10 +177,11 @@ def reply(q, today):
         return r
     if re.search(SAVE, q) and not re.search(NOT, q):
         return save(q, today)
+    phone = re.search(PHONE, q)
     low = q.lower()
     used = re.search(USED, low)
     thing = next((t for t in TYPICAL if re.search(t[0], q, re.I)), None) if re.search(r"얼마|요금|전기세|전깃세|전기\s*(?:많이|값)", q) and (re.search(BILL, q) or re.search(RUN, q)) else None
-    if re.search(NOT, q) or not (thing or re.search(BILL, q) or used and re.search(r"요금|얼마|전기", q) or re.search(r"\d\s*(?:w|와트)(?!h)", low) and re.search(r"요금|전기", q)):
+    if re.search(NOT, re.sub(PHONE, " ", q)) or not (thing or re.search(BILL, q) or used and re.search(r"요금|얼마|전기", q) or re.search(r"\d\s*(?:w|와트)(?!h)", low) and re.search(r"요금|전기", q)):
         return None
     mon, summer, winter = season(q, today)
     kind = HIGH if re.search(r"고압", q) else LOW
@@ -192,7 +194,7 @@ def reply(q, today):
     if thing and not watt and not used:
         _, called, usual, long = thing
         said = all_day or hour or minute
-        assumed = f"{called}의 소비전력을 {usual:,}W로{'' if said else ' 보고, 하루 ' + (f'{long * 60:.0f}분' if long < 1 else f'{long:g}시간') + ' 켠다고'} 보고 답합니다. ".replace(" 보고, 하루", ", 하루")
+        assumed = f"{called}의 소비전력을 {usual:,}W로{'' if said else ' 보고, 하루 ' + (f'{long * 60:.0f}분' if long < 1 else f'{long:g}시간') + ' 켠다고'} 보고 답합니다. ".replace(" 보고, 하루", ", 하루").replace("켠다고", "충전한다고" if phone else "켠다고")
     pay = re.search(r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(만\s*(?:(\d)\s*천)?|천)?\s*원", q)
     kept = re.search(r"(\d+)\s*일(?:\s*(?:동안|간|만|씩))?", q)
     if watt or assumed:
@@ -207,10 +209,10 @@ def reply(q, today):
         at = [float(used[1].replace(",", ""))] if used and "w" in low[used.start():used.end()] else [150, 300, 450]
         more = [cost(a + k, summer, winter, kind)["청구"] - cost(a, summer, winter, kind)["청구"] for a in at]
         mid = more[len(more) // 2]
-        text = f"{assumed}{w:,.0f}W를 하루 {span}씩 {days}일 켜면 {k:,.0f}kWh를 쓰고, 전기요금은 {mid:,}원쯤 늘어납니다. 다른 전기를 한 달에 {at[len(at) // 2]:,g}kWh 쓰는 집에서 {mon}월에 켰을 때의 값입니다. "
+        text = f"{assumed}{w:,.0f}W를 하루 {span}씩 {days}일 {'충전하' if phone else '켜'}면 {k:,.{int(k < 10)}f}kWh를 쓰고, 전기요금은 {mid:,}원쯤 늘어납니다. 다른 전기를 한 달에 {at[len(at) // 2]:,g}kWh 쓰는 집에서 {mon}월에 {'충전했' if phone else '켰'}을 때의 값입니다. "
         if len(at) > 1:
             text += f"많이 쓰는 집일수록 비싼 단계의 요금이 붙어, {at[0]}kWh를 쓰는 집이면 {more[0]:,}원, {at[2]}kWh를 쓰는 집이면 {more[2]:,}원쯤입니다. "
-        text += "표시된 소비전력을 쉬지 않고 쓴다고 보았습니다. 에어컨과 냉장고처럼 스스로 껐다 켜는 것은 이보다 적게 나옵니다. " if re.search(r"에어컨|냉장고|냉난방|제습기|장판|매트", q) else "표시된 소비전력을 쉬지 않고 쓴다고 보았습니다. "
+        text += "충전이 거의 끝나면 전기를 훨씬 적게 쓰므로 실제로는 이보다 적게 나옵니다. " if phone else "표시된 소비전력을 쉬지 않고 쓴다고 보았습니다. 에어컨과 냉장고처럼 스스로 껐다 켜는 것은 이보다 적게 나옵니다. " if re.search(r"에어컨|냉장고|냉난방|제습기|장판|매트", q) else "표시된 소비전력을 쉬지 않고 쓴다고 보았습니다. "
         text += "소비전력은 제품마다 달라, 뒷면에 적힌 값을 넣어 물어보시면 그 값으로 계산합니다. " if assumed else ""
         rows = [(f"{a:,g}kWh", f"{cost(a, summer, winter, kind)['청구']:,}원", f"{cost(a + k, summer, winter, kind)['청구']:,}원", f"{m:,}원") for a, m in zip(at, more)]
         return out(text + f"{name} 요금표로 계산했습니다. " + stale(today), f"{w:,.0f}W를 하루 {span} 켤 때 늘어나는 전기요금", _table(["원래 쓰던 양", "켜기 전", "켠 뒤", "늘어난 돈"], rows))

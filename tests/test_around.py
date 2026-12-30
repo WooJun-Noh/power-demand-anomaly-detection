@@ -48,6 +48,23 @@ class AroundTest(unittest.TestCase):
         for q in ("강남역 근처 아파트 얼마야?", "지하철 요금 얼마야?", "초등학생 몇 명이야?", "공원 지금 붐벼?", "전국 초등학교 수", "약국 지금 문 연 데", "인천대학교 취업률"):
             self.assertIsNone(self.ask(q), q)
 
+    def test_lines(self):
+        """노선 하나의 역과, 역 하나의 노선."""
+        for q, want in (("1호선 역 몇 개야", "1호선은 역이 모두 2곳입니다. 아이역(인천 연수구 아이동), 젊은역(인천 연수구 젊은동)입니다."), ("인천 1호선 역 어디 있어", "인천 1호선은 역이 모두 1곳입니다."),
+                        ("젊은역 몇 호선이야?", "젊은역에는 1호선, 인천 1호선이 지나갑니다. 인천 연수구 젊은동에 있습니다."), ("강릉에 1호선 역 있어?", "강릉시에는 1호선의 역이 없습니다."), ("9호선 역 어디야", "9호선은 역 자료에 없습니다.")):
+            self.assertIn(want, self.ask(q)["답"], q)
+        for q in ("2호선 지금 붐벼?", "1호선 막차 언제야", "9호선 역 근처 아파트 얼마야", "분당 역 근처 카페"):
+            self.assertIsNone(around.line(q, self.data), q)
+
+    def test_station_places(self):
+        """노선에서 가장 가까운 다른 역이 12km보다 멀면 자리가 틀린 것이다. 덕소역이 분당에, 망우역이 화성 앞바다에 찍혀 있던 것."""
+        s = pd.read_csv(build.STATIONS)
+        for name, g in s.groupby("노선"):
+            at = g[["경도", "위도"]].to_numpy() * [88.0, 111.0]
+            gap = ((at[:, None] - at[None]) ** 2).sum(2) ** .5
+            gap[range(len(g)), range(len(g))] = 99
+            self.assertEqual([(n, round(v)) for n, v in zip(g["역"], gap.min(1)) if v > 12], [], name)
+
     def test_mixed_conditions(self):
         """조건을 묶은 질문은 match.py가 같은 값으로 고른다."""
         around.attach(self.data)

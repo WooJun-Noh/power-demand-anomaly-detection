@@ -12,6 +12,45 @@ from .analyses import WD, by_group, workdays
 POWER = r"전기|전력|수요|사용량"
 PRICE = r"SMP|smp|도매\s*(?:가격|값|가)|(?:전기|전력)\s*(?:값|가격)"
 ELSE = r"예측|예상|전망|내일|모레|다음|쓸까|기온|날씨|발전|원전|태양광|요금|이상한|평소|지난|저번|이번"
+RED = r"공휴일|빨간\s*날|쉬는\s*날|휴일"
+
+
+def red_days(q, data, today):
+    """「공휴일 전기 사용량 평일보다 얼마나 적어」. 평일이던 공휴일마다 앞뒤 두 주의 같은 요일과 비교한다. 철마다 쓰는 양이 달라, 한 해의 평일과 그냥 비교하면 공휴일이 많은 철로 기운다."""
+    if not re.search(RED, q) or not re.search(POWER, q) or not re.search(r"평일|평소|덜|적|줄|많|더\s|차이|비교|얼마나|어때", q):
+        return None
+    if re.search(rf"{PRICE}|제일|가장|예측|예상|내일|모레|다음|요금|발전|원전|태양광|날씨|기온|몇\s*시|언제|며칠|토요일|일요일|주말|\d\s*(?:월|일)|추석|설날?(?![가-힣])|크리스마스|신정", q):
+        return None
+    from .days import calendar
+    x = data.demand.dropna()
+    said = re.search(r"(20\d\d)\s*년|작년|지난해|올해", q)
+    if said:
+        x = x[x.index.year == (int(said[1]) if said[1] else today.year - (said[0] != "올해"))]
+    g = x.groupby(x.index.normalize())
+    d = g.mean()[g.count() == 24]
+    if d.empty:
+        return None
+    work, rows = workdays(d.index), []
+    names = {pd.Timestamp(a): n for y in sorted(set(d.index.year)) for a, n in calendar(y)}
+    for t in d.index[(d.index.dayofweek < 5) & ~work]:
+        near = [t + pd.Timedelta(days=k) for k in (-14, -7, 7, 14)]
+        base = [d[s] for s in near if s in d.index and work[d.index.get_loc(s)]]
+        if len(base) >= 2 and t in names:
+            rows.append((t, names[t], float(d[t]), sum(base) / len(base)))
+    if len(rows) < 5:
+        return None
+    a, b = (sum(r[i] for r in rows) / len(rows) for i in (2, 3))
+    gap = lambda r: (r[2] / r[3] - 1) * 100  # noqa: E731
+    by = {}
+    for r in rows:
+        by.setdefault(re.sub(r"\s*(?:다음\s*날|전날|대체\s*(?:공)?휴일|연휴)|[()]", "", r[1]).strip() or "대체공휴일", []).append(gap(r))
+    mean = sorted(((sum(v) / len(v), k, len(v)) for k, v in by.items() if len(v) >= 2 or len(rows) < 12))
+    text = (f"{f'{rows[0][0].year}년 ' if said else ''}공휴일에는 같은 요일의 평일보다 전기를 평균 {abs(a / b - 1) * 100:.1f}%({abs(a - b):,.0f}MW) {'덜' if a < b else '더'} {'썼습니다' if said else '씁니다'}. 평균은 공휴일이 {a:,.0f}MW, 평일이 {b:,.0f}MW입니다. ")
+    if len(mean) >= 3:
+        text += f"차이가 가장 큰 공휴일은 {mean[0][1]}({mean[0][0]:+.1f}%)이고, 가장 작은 공휴일은 {mean[-1][1]}({mean[-1][0]:+.1f}%)입니다. "
+    text += f"{rows[0][0]:%Y-%m-%d}~{rows[-1][0]:%Y-%m-%d}에서 토요일과 일요일이 아닌 공휴일 {len(rows)}일을 앞뒤 두 주의 같은 요일과 비교했습니다."
+    chart = {"꼴": "막대", "제목": "공휴일마다 평일보다 덜 쓴 전기", "단위": "%", "x": [k for _, k, _ in mean], "값": [{"이름": "평일과의 차이", "y": [round(v, 1) for v, *_ in mean]}]}
+    return _out(text, f"공휴일과 평일의 전기 사용량 비교, 공휴일 {len(rows)}일", chart, ["주말에 전기 덜 써?", "작년 추석 전기 얼마나 썼어?"])
 CREDIT = "출처: 한국전력거래소"
 
 
@@ -215,22 +254,28 @@ def whole_year(q, data, today):
 
 
 COUNT = {"두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
-TOP_DAYS = r"(?:톱|탑|top|TOP|상위)\s*(?P<a>\d{1,2})|(?P<b>\d{1,2})\s*(?:개|일|곳|번|위까지)|(?P<c>두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:개|번|날)|(?P<d>순위|순서대로|순으로|랭킹)"
+TOP_DAYS = r"(?:톱|탑|top|TOP|상위)\s*(?P<a>\d{1,2})(?:\s*(?:일|개))?|(?P<b>\d{1,2})\s*(?:개|일|곳|번|위까지)|(?P<c>두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:개|번|날)|(?P<d>순위|순서대로|순으로|랭킹)"
 
 
 def top_days(q, data, today):
     """「전기 제일 많이 쓴 날 톱5」. 하루 가운데 가장 많이 쓴 한 시간의 값으로 날을 줄 세운다."""
     m = re.search(TOP_DAYS, q)
-    if not m or not re.search(r"(?:많이|적게|덜)\s*(?:쓴|썼던|쓰는)\s*날", q) or re.search(rf"{PRICE}|요일|주말|평일|휴일|기온|더[운웠]|추[운웠]", q):
+    if not m or not re.search(r"(?:많이|적게|덜)\s*(?:쓴|썼던|쓰는)\s*날", q) or re.search(rf"{PRICE}|요일|주말|평일|휴일|기온|더[운웠]|추[운웠]|\d\s*월\s*\d+\s*일", q):
         return None
     n = int(m["a"] or m["b"] or COUNT.get(m["c"], 5))
     rest = re.sub(r"최근\s*(?:(?:일|1)\s*년|열두\s*달|12\s*개월)(?:\s*(?:동안|간|사이))?|(?:일|1)\s*년\s*(?:동안|간|중에?|사이)(?:에)?", " ", q[:m.start()] + " " + q[m.end():])
     x = data.demand.dropna()
     said = re.search(r"(20\d\d)\s*년|재작년|작년|지난해|올해|금년|역대|사상", rest)
+    if month := re.search(r"(지난|저번|이번)\s*달|(?:(20\d\d)년\s*|(작년|지난해|올해)\s*)?(?<!\d)(1[0-2]|[1-9])월(?:에|의|달)?", rest):  # 「지난달 전기 많이 쓴 날 톱3」
+        p = pd.Period(today, "M") - int(month[1] != "이번") if month[1] else None
+        if not p:
+            p = pd.Period(year=int(month[2]) if month[2] else today.year - (month[3] in ("작년", "지난해")), month=int(month[4]), freq="M")
+            p = p - 12 if not (month[2] or month[3]) and p > pd.Period(today, "M") else p
+        rest, x, said = rest.replace(month[0], " "), x[x.index.to_period("M") == p], None
     if not 1 < n <= 20 or re.search(r"\d", rest.replace(said[0], " ") if said else rest) or re.search(r"어제|지난\s*[주달]|이번|겨울|여름|봄(?![가-힣])|가을", rest):
         return None
     y = None if not said or said[0] in ("역대", "사상") else int(said[1]) if said[1] else today.year - {"재작년": 2, "작년": 1, "지난해": 1}.get(said[0], 0)
-    x = x[x.index.year == y] if y else x if said else x[x.index >= x.index[-1].normalize() - pd.Timedelta(days=364)]
+    x = x[x.index.year == y] if y else x if said else x if month or x.empty else x[x.index >= x.index[-1].normalize() - pd.Timedelta(days=364)]
     if x.empty:
         return None
     low = bool(re.search(r"적게|덜", q))
@@ -241,7 +286,7 @@ def top_days(q, data, today):
     top = top.sort_values(ascending=low).head(n)
     at = day.idxmin() if low else day.idxmax()
     word = "적게" if low else "많이"
-    show = lambda t: f"{t.year}년 {t.month}월 {t.day}일" + f"({WD[t.dayofweek]})"  # noqa: E731
+    show = lambda t: ("" if month else f"{t.year}년 ") + f"{t.month}월 {t.day}일" + f"({WD[t.dayofweek]})"  # noqa: E731
     text = (f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}에 전기를 가장 {word} 쓴 날은 {show(top.index[0])}입니다. {at[top.index[0]].hour}시에 {top.iloc[0]:,.0f}MW였습니다. "
             f"그다음은 {', '.join(f'{show(t)} {v:,.0f}MW' for t, v in top.iloc[1:].items())}입니다. "
             f"하루 가운데 가장 {word} 쓴 한 시간의 값으로 비교했습니다.")
@@ -324,7 +369,7 @@ def year_end(q, data, today):
 
 
 def reply(q, data, today):
-    if a := year_end(q, data, today):
+    if a := year_end(q, data, today) or red_days(q, data, today) or (top_days(q, data, today) if re.search(r"지난\s*달|저번\s*달|이번\s*달|\d\s*월", q) and re.search(POWER, q) else None):
         return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
