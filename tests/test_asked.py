@@ -1876,6 +1876,7 @@ class HourAndHabitTest(unittest.TestCase):
     def test_cheapest_city_and_both_indexes(self):
         """「집값 제일 싼 시」에 인천의 동을, 「코스피랑 코스닥 2024년부터」에 1년 사이를, 「원전 밤에도 똑같이」에 거절하던 것."""
         n = two_sidos()
+        self.assertIn("비싼 시부터", money.reply("집값 제일 비싼 시", {"nation": n})["그래프"][0]["제목"])
         got = money.reply("집값 제일 비싼 시", {"nation": n})["답"]
         self.assertNotIn("인천으로 답합니다", got.split(". ")[0])
         self.assertRegex(got, r"아파트의 중간값이 가장 비싼 시는 경기 과천시\(")
