@@ -91,9 +91,18 @@ class Page(unittest.TestCase):
         for say in ("이번 주는 오늘 시작해서 지난주 월요일과 비교해 답합니다.", "서구는 여러 도시에 있어, 집값 자료가 있는 인천으로 답합니다. 인천 서구는 2026년 7월에 서해구와 검단구로 나뉘어 두 곳으로 답합니다.",
                     "날씨가 좋은지는 비나 눈이 올 확률이 낮은지로 답합니다.", "어제 발전량은 아직 들어오지 않아 가장 최근 날로 답합니다.", "오늘 값은 아직 나오지 않아 가장 최근인 12월 28일 값으로 답합니다.",
                     "때를 말하지 않아 2025년 한 해로 답합니다.", "김포에는 기상청 관측 지점이 없어 가장 가까운 파주 값으로 답합니다.", "한옥마을만 따로 잰 날씨는 없어 그 도시의 값으로 답합니다.",
-                    "출근 시간과 퇴근 시간을 나누어 답합니다."):
+                    "출근 시간과 퇴근 시간을 나누어 답합니다.", "전기장판의 소비전력을 100W, 하루 1.5시간 켠다고 보고 답합니다.", "김장철을 11월로 보고 답합니다."):
             self.assertEqual(re.sub(picked, "", say), "", say)
         self.assertNotEqual(re.sub(picked, "", "「길이」는 답에 넣지 못했습니다."), "")
+
+    def test_warns_of_trading_only_on_prices(self):
+        """「매매를 권유하는 것이 아닙니다」는 집값과 주가 답에만 붙인다."""
+        js = (ROOT / "site/answer.js").read_text(encoding="utf-8")
+        money = re.search(r"const money = /(.+?)/\.test", js)[1]
+        for src in ("국토교통부 실거래가(공공데이터포털)", "국토교통부 오피스텔 · 연립다세대 전월세 실거래가", "금융위원회 지수시세정보(한국거래소)"):
+            self.assertRegex(src, money)
+        for src in ("국가철도공단 역 위치와 국토교통부 버스정류장 위치", "경찰청 범죄 발생 지역별 통계, 국토교통부 지적기본통계집계"):
+            self.assertNotRegex(src, money)
 
     def test_says_the_same_days(self):
         keep = re.search(r"KEEP = (\d+)", (ROOT / "asked/worker.js").read_text(encoding="utf-8"))[1]
