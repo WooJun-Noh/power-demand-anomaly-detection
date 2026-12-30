@@ -365,7 +365,7 @@ def place_last(q, data):
     if not m or data.town is None or not any(c[0] in ("시도", "시군구") for c in data.town.at.get(m[2], [])) or re.search(r"(?:에서|보다|이나|이랑|랑|하고|와|과|아니면|및)$", m[1]):
         return q
     rest = m[1].rstrip("?, ")
-    return f"{m[2]} {rest}" if not data.town.find(re.sub(r"우산|장마", "비", rest))[0] else q
+    return f"{m[2]} {rest}" if not data.town.find(re.sub(r"우산(?!동)|장마", "비", rest))[0] else q
 
 
 KIN = r"할머니|할아버지|어머니|아버지|엄마|아빠|어머님|아버님|(?:시|친정\s*)?부모님|장모님|장인|손주|손자|손녀|아들|딸|조카|동생|언니|오빠|누나|형|남편|아내|와이프|친구|남자\s*친구|여자\s*친구"

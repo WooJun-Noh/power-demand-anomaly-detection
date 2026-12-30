@@ -52,6 +52,7 @@ TOPICS = [  # (알아듣는 말, 지표). 위에서부터 먼저 맞는 것
     (r"미분양", "미분양"), (r"주택\s*보급률|집이\s*(?:모자라|부족|남아)", "주택보급률"), (r"주거\s*면적|1인당\s*(?:주거|집\s*넓이|집\s*크기)|한\s*사람\S*\s*집\s*(?:넓이|크기)", "1인당 주거면적"),
     (r"(?:초등학생|초등|초딩)\S*\s*(?:사교육|학원비|과외)", "초등학생 사교육비"), (r"중학생\S*\s*(?:사교육|학원비|과외)", "중학생 사교육비"), (r"(?:고등학생|고딩|고3)\S*\s*(?:사교육|학원비|과외)", "고등학생 사교육비"), (r"사교육\S*\s*(?:받는|참여|하는\s*(?:애|아이|학생))|학원\s*(?:다니는|안\s*다니는)\s*(?:애|아이|학생)", "사교육 참여율"), (r"사교육|학원비|과외비", "사교육비"),
     *((rf"{w}\s*(?:이|은|는|들이|들은)?\s*(?:(?:우리나라에|전국에|지금|모두|다|총)\s*)*(?:수(?=[\s가는은이도]|$)|몇\s*명|얼마나\s*(?:돼|되|있|줄|늘)|(?:점점\s*|많이\s*|계속\s*)*(?:줄|늘))", k) for w, k in (("유치원생", "유치원생"), ("초등학생", "초등학생"), ("중학생", "중학생"), ("고등학생", "고등학생"))),
+    (r"(?<![가-힣])(?:(?:전체|초\s*[·,]?\s*중\s*[·,]?\s*고(?:등)?)\s*)?학생\s*(?:들)?(?:이|은|는|도)?\s*(?:(?:우리나라에|전국에|지금|모두|다|총)\s*)*(?:수(?=[\s가는은이도]|$)|몇\s*명|얼마나\s*(?:돼|되|있|줄|늘)|(?:점점\s*|많이\s*|계속\s*)*(?:줄|늘))", "학생"),
     *((rf"{w}\s*(?:교사|교원|선생님?)(?:들)?\s*(?:이|은|는|가|의)?\s*(?:(?:우리나라에|전국에|모두|총)\s*)*(?:수(?=[\s가는은이도]|$)|몇|얼마나|줄|늘|부족|모자|많|적)", f"{k} 교사") for w, k in ((r"(?:초등\s*학교|초등)", "초등학교"), (r"중학교", "중학교"), (r"(?:고등\s*학교|고교)", "고등학교"))),
     *((rf"{w}\s*(?:가|는|이|은)?\s*(?:(?:우리나라에|전국에|모두|총)\s*)*(?:수(?=[\s가는은이도]|$)|몇|줄|늘|(?:가장|제일)\s*(?:많|적))", k) for w, k in ((r"초등학교", "초등학교"), (r"유치원", "유치원"), (r"중학교", "중학교"), (r"(?:고등\s*학교|고교)", "고등학교"))),
     (r"남자\S*\s*(?:흡연|담배)|(?:흡연|담배)[^?]*남자", "남자 흡연율"), (r"여자\S*\s*(?:흡연|담배)|(?:흡연|담배)[^?]*여자", "여자 흡연율"), (r"흡연[율률자]|담배\s*(?:를\s*)?(?:피|피우|끊)\S*", "흡연율"), (r"음주[율률]|술\s*(?:을\s*)?(?:마시|먹)는\s*(?:사람|비율)", "음주율"),
@@ -80,7 +81,7 @@ ABOUT = {
     "1인당 지역내총생산": (WORK, "1인당 지역내총생산", True, "그 지역에서 한 해 동안 만들어 낸 것을 사는 사람 수로 나눈 값입니다. 큰 공장이 있는 곳이 높게 나오고, 주민이 버는 돈과는 다릅니다."), "경제성장률": (WORK, "경제성장률", True, "물가가 오른 만큼을 뺀 성장률입니다."),
     "소비자심리지수": (WORK, "소비자심리지수", True, "100보다 높으면 살림살이와 경기를 평소보다 좋게 보는 사람이 많다는 뜻입니다."), "수출": (WORK, "수출", False, ""), "수입": (WORK, "수입", False, ""),
     "1인가구 비율": (PEOPLE, "혼자 사는 집의 비율", True, ""), "1인가구": (PEOPLE, "혼자 사는 집", False, ""), "외국인": (PEOPLE, "우리나라에 사는 외국인", False, ""), "기초생활수급자": (PEOPLE, "기초생활수급자", False, ""),
-    "유치원생": (PEOPLE, "유치원생", False, "어린이집에 다니는 아이는 들어 있지 않습니다."), "초등학생": (PEOPLE, "초등학생", False, ""), "중학생": (PEOPLE, "중학생", False, ""), "고등학생": (PEOPLE, "고등학생", False, ""), "초등학교": (PEOPLE, "초등학교", False, ""),
+    "유치원생": (PEOPLE, "유치원생", False, "어린이집에 다니는 아이는 들어 있지 않습니다."), "초등학생": (PEOPLE, "초등학생", False, ""), "중학생": (PEOPLE, "중학생", False, ""), "고등학생": (PEOPLE, "고등학생", False, ""), "학생": (PEOPLE, "초중고 학생", False, "초등학교, 중학교, 고등학교 학생을 더한 수이고, 대학생은 들어 있지 않습니다."), "초등학교": (PEOPLE, "초등학교", False, ""),
     "유치원": (PEOPLE, "유치원", False, "어린이집은 들어 있지 않습니다."), "중학교": (PEOPLE, "중학교", False, ""), "고등학교": (PEOPLE, "고등학교", False, ""),
     **{f"{w} 교사": (PEOPLE, f"{w} 교사", False, "") for w in ("초등학교", "중학교", "고등학교")},
     "미분양": (HOME, "미분양 주택", False, "지었거나 짓고 있는데 아직 팔리지 않은 집입니다."), "주택보급률": (HOME, "주택보급률", True, "집의 수를 가구 수로 나눈 값입니다. 100%를 넘어도 한 집이 여러 채를 가질 수 있어, 모두가 제집에 산다는 뜻은 아닙니다."), "1인당 주거면적": (HOME, "한 사람이 사는 집의 넓이", True, ""),
@@ -380,7 +381,7 @@ def basic(d, key, side, year, month, n, q, front, today):
         if m and not how and "수지" not in q and re.search(r"(?:줄|늘|올[랐라]|오르|내[렸려]|떨어[졌지]|높아|낮아|변했|나아|나빠|좋아)\S*\s*(?:거|것|편)?\S*[?\s]*$", q):  # 늘고 줄었는지를 물었으면 그것부터 말한다
             text = f"{when(t, kind) if not year else year + '년'} {eun(full)} {ro(v_(v))}, {head}({v_(before)})보다 {m}. "
         else:
-            text += f"{head}({v_(before)})보다 {m}. " if m else f"{head}({v_(before)})과 거의 같습니다. "
+            text += f"{head}({v_(before)})보다 {m}. " if m else f"{head}({v_(before)})과 {'' if v == before else '거의 '}같습니다. "
     if key in ("수출", "수입") and not year:
         a, b = d["수출"]["전국"].get(t), d["수입"]["전국"].get(t)
         if a and b and re.search(r"수지|흑자|적자", q):
@@ -434,6 +435,22 @@ def basic(d, key, side, year, month, n, q, front, today):
     return out(key, front + text + f" {note} {noisy}", f"{when(t, kind) if not year else year + '년'} {full}", _table(["때", name], rows), [draw(full, x, series)])
 
 
+SCHOOL = ("초등학생", "중학생", "고등학생")
+
+
+def together(xs):
+    """지표 여럿을 더한 것. 모두 값이 있는 때만."""
+    add = lambda ss: {t: sum(s[t] for s in ss) for t in ss[0] if all(t in s for s in ss)}  # noqa: E731
+    return xs[0] | {"전국": add([x["전국"] for x in xs]), "시도": {k: add([x["시도"][k] for x in xs]) for k in xs[0].get("시도", {}) if all(k in x["시도"] for x in xs)}}
+
+
+def year_mean(x, t):
+    """시도와 전국의 최근 열두 달 평균. 열두 달이 다 없는 곳은 뺀다."""
+    months = sorted({k for s in x["시도"].values() for k in s if k <= t})[-12:]
+    mean = lambda s: round(sum(s[m] for m in months) / 12, 2) if all(m in s for m in months) and len(months) == 12 else None  # noqa: E731
+    return months, {k: v for k, s in x["시도"].items() if (v := mean(s)) is not None}, mean(x["전국"])
+
+
 def ranking(d, key, q, year, town, front):
     x, (_, name, high, note) = d[key], ABOUT[key]
     unit, kind, low = x["단위"], x["때"], bool(re.search(LOW + r"|못\s*사는|모자|부족", q))
@@ -444,6 +461,11 @@ def ranking(d, key, q, year, town, front):
         t = year
         if len(got) < 10:
             return _no(f"{year}년의 시도별 값은 없습니다. 가장 최근 값은 답할 수 있습니다.") | {"예시": ASKS}
+    months = []
+    if key in ("실업률", "고용률") and kind == "월" and len(t) == 6:  # 한 달 값은 물어본 집이 적어 순서가 달마다 바뀐다
+        months, mean, nation = year_mean(x, t)
+        now, got = got, mean if len(mean) >= 10 else got
+        months = months if got is mean else []
     rows = sorted(got.items(), key=lambda r: r[1], reverse=not low)
     v_ = lambda v: say(key, v, unit)  # noqa: E731
     a, b = ("낮은", "높은") if high else ("적은", "많은")
@@ -454,7 +476,12 @@ def ranking(d, key, q, year, town, front):
     ends = [k for k, v in rows if v_(v) == v_(rows[-1][1])][-3:]
     first = f"{', '.join(k for k, _ in rows[:n])}{f' {n}곳' if n > 1 else ''}({v_(rows[0][1])})"
     text = f"{when(t, kind)} {i(label)} 가장 {a if low else b} 시도는 {first}입니다. 그다음은 {', '.join(f'{k}({v_(v)})' for k, v in rows[n:n + 3])}이고, 가장 {b if low else a} 곳은 {', '.join(ends)}({v_(rows[-1][1])})입니다. "
-    whole = x["전국"].get(t) if t in x["전국"] else in_year(key, x["전국"], t[:4])[0]
+    if months:
+        top = sorted(now.items(), key=lambda r: r[1], reverse=not low)
+        tied = [k for k, v in top if v_(v) == v_(top[0][1])][:3]
+        text = (text.replace(f"{when(t, kind)} ", f"최근 1년({when(months[0], '월')}~{when(t, '월')}) 평균 ", 1) + (f"전국은 {v_(nation)}입니다. " if nation else "")
+                + f"{when(t, kind)} 한 달만 보면 {', '.join(tied)}({v_(top[0][1])})이 가장 {'낮' if low else '높'}습니다. 시도의 한 달 값은 물어본 집이 적어 들쭉날쭉하므로 1년 평균으로 줄을 세웠습니다. ".replace(")이 가장", ")의 값이 가장"))
+    whole = None if months else x["전국"].get(t) if t in x["전국"] else in_year(key, x["전국"], t[:4])[0]
     if whole:
         text += f"전국은 {v_(whole)}입니다. "
     if key == "1인가구 비율" and "1인가구" in d:
@@ -470,8 +497,8 @@ def ranking(d, key, q, year, town, front):
         text += f"{', '.join(k for k in ('서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주') if k not in got)}의 값은 이 자료에 없어 넣지 못했습니다. "
     if re.search(r"시군구|동네|(?:어느|무슨|어떤|[은는한른던])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q):
         front += "시와 군, 구까지 나눈 값은 없어 시도로 답합니다. "
-    noisy = NOISY if key in ("실업률", "실업자", "고용률") else ""
-    return out(key, front + text + f" {note} {noisy}", f"{when(t, kind)} 시도별 {name}", _table(["시도", name], [(k, v_(v)) for k, v in rows]), [_bar(f"{when(t, kind)} 시도별 {name}", {"만원": "만 원", "억원": "억 원"}.get(unit, unit), rows)])
+    noisy = NOISY if key in ("실업률", "실업자", "고용률") and not months else ""
+    return out(key, front + text + f" {note} {noisy}", f"{'최근 1년 평균' if months else when(t, kind)} 시도별 {name}", _table(["시도", name], [(k, v_(v)) for k, v in rows]), [_bar(f"{'최근 1년 평균' if months else when(t, kind)} 시도별 {name}", {"만원": "만 원", "억원": "억 원"}.get(unit, unit), rows)])
 
 
 def versus(d, key, names, front):
@@ -577,7 +604,11 @@ def reply(q, data, today):
         return None  # 날마다의 용도별 자료는 없다
     if key in ("고령인구 비율", "인구밀도", "전세가율") and (sides(q, data.town)[1] or key != "전세가율" and sides(q, data.town)[0]):
         return None  # 구와 동까지 나눈 답이 따로 있다(town.py · facts.py · money.py)
+    if key == "학생" and sides(q, data.town)[1]:
+        return None  # 구와 동은 사는 10대로 답한다(town.py)
     d = (data.live.get(SHEET) or {}).get("지표")
+    if key == "학생" and d and all(k in d for k in SCHOOL):
+        d = d | {"학생": together([d[k] for k in SCHOOL])}
     if not d or key not in d:
         return _no(WAIT)
     front = ""

@@ -172,6 +172,8 @@ def crowd(q, files, now):
         return None
     only = not re.search(r"붐|혼잡|북적|한산|한적|인파|바글|미어터|핫", q)  # 「사람 많아?」만으로는 사는 사람을 묻는 것일 수 있다
     asked = re.search(r"지금|현재|방금|실시간|요즘\s*핫|오늘", q)
+    if not asked and re.search(r"(?:한산|한적|조용)한\s*(?:구|군|시|시군구|동네|동)(?=[은는이가\s?.!]|$)", q):
+        return None  # 「서울에서 한적한 구」는 명소가 지금 붐비는지가 아니라 사는 사람이 적은 곳을 묻는다. town.py가 답한다
     data = files.get("seoul.json") if files else None
     now = now.replace(tzinfo=None)
     rows = {p[0]: p for p in (data or {}).get("곳", []) if now - datetime.strptime(p[4], "%Y-%m-%d %H:%M") < timedelta(hours=3)}
@@ -390,10 +392,29 @@ def load_spots(files, st, zss):
     return out
 
 
+WIDE = {"위례": ("송파구 장지동", "성남 수정구 창곡동", "하남시 학암동")}  # 여러 시군구에 걸친 신도시. 충전소의 주소는 법정동으로 적혀 있다
+
+
+def across(q, files, now):
+    """「위례에 빈 충전기 있어?」. 걸쳐 있는 동마다 물어 첫 문장들을 이어 답한다. 그런 이름이 없으면 None."""
+    name = next((n for n in WIDE if re.search(rf"(?<![가-힣]){n}(?!동)", q)), None)
+    if not name:
+        return None
+    got = [charge(re.sub(rf"{name}(?:신도시)?", d, q, count=1), files, now) for d in WIDE[name]]
+    good = [r for r in got if r and r["됨"]]
+    if not good:
+        return got[0]
+    head = [re.split(r"(?<=[다요]\.) ", r["답"][r["답"].index(next(s for s in re.split(r"(?<=[다요]\.) ", r["답"]) if "기준)" in s)):])[0] for r in good]
+    old = re.match(r"새 값이 늦게[^.]*\. ", good[0]["답"])
+    return good[0] | {"답": (old[0] if old else "") + f"{eun(name)} {', '.join(WIDE[name])}에 걸쳐 있어 나누어 답합니다. {' '.join(head)} {KEPT} {GO}", "읽은 뜻": f"{name}의 빈 충전기", "줄": [x for r in good for x in [*r["줄"], ""]][:-1], "그래프": []}
+
+
 def charge(q, files, now):
     """빈 충전기. 그런 질문이 아니면 None."""
     if not re.search(CHARGE, q) or re.search(r"휴대폰|핸드폰|보조\s*배터리|폰\s*충전", q):
         return None
+    if a := across(q, files, now):
+        return a
     if re.search(r"수소", q):
         return _no("수소충전소 자료는 없습니다. 전기차 충전기가 지금 비어 있는지는 답할 수 있습니다.")
     if re.search(r"요금|가격|비용|얼마(?!나)|싼|비싼|할인", q):

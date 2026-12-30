@@ -1791,6 +1791,87 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("전기세 줄이려면 어떻게 해", "전기요금 얼마야"):
             self.assertIsNone(aside.cheap(q, yes), q)
 
+    def test_spans_small_flats_and_covid(self):
+        """「2년 전보다」를 1년으로, 「25평」을 84㎡로, 「코로나 전」을 1년 사이로 답하던 것."""
+        n = two_sidos()
+        flat = {"59㎡(만원)": 41000, "전세 59㎡(만원)": 29000, "1년 6개월(%)": 4.4, "2년(%)": 6.6, "코로나 전(%)": 21.5}
+        n["경기"] |= flat
+        n["경기"]["구"][0] |= flat
+        n["경기"]["동"][1] |= {"59㎡(만원)": 77000, "해마다": [None, None, 60000, 61000]}
+        say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
+        self.assertIn("4.4%", say("수원 영통구 집값 1년 6개월 전보다 올랐어?"))
+        self.assertIn("6.6%", say("수원 영통구 집값 2년 전보다 올랐어?"))
+        got = say("수원 영통구 25평 아파트 얼마야")
+        self.assertIn("20평대 중반은 전용면적 59㎡ 안팎으로 보고 답합니다.", got)
+        self.assertIn("4억 1,000만 원", got)
+        self.assertNotIn("84㎡", got)
+        self.assertIn("코로나19가 번지기 전보다 21.5% 올랐습니다", say("코로나 전보다 수원 영통구 집값 얼마나 올랐어"))
+        self.assertEqual(money.dated(n["경기"]["동"][1])[money.YEARS], {"2018": 60000, "2019": 61000})
+
+    def test_two_places_without_a_word_between(self):
+        n = two_sidos()
+        self.assertEqual(money.beside_each("시흥 과천 집값 비교", n), "시흥이랑 과천 집값 비교")
+        for q in ("마포 중동 집값 비교", "수원 영통구 집값 비교", "인천 부평구 집값"):
+            self.assertEqual(money.beside_each(q, n), q)
+
+    def test_week_and_year_of_a_stock(self):
+        """「이번 주에 올랐어?」 「1년 최고가」에 하루 변화부터 말하던 것."""
+        from analyst.ask import facts
+        d = {"날": "2026-12-30", "주": {"시작": "2026-12-28", "지난주 끝": "2026-12-24", "그 앞 주 끝": "2026-12-18", "변화": {"네이버": [2.5, -1.0]}}, "1년": {"네이버": [300000, "2026-06-01", 200000, "2026-01-05"]}}
+        x = [1, 270000]
+        self.assertRegex(facts.week_of("네이버", x, d, "네이버 이번 주에 올랐어?"), r"^네이버는 이번 주 들어 \S+ \S+까지 2\.5% 올랐습니다\. 지난주에는 1\.0% 떨어졌습니다\. $")
+        self.assertRegex(facts.week_of("네이버", x, d, "네이버 지난주에 올랐어?"), r"^네이버는 지난주\(\S+ \S+까지\)에 1\.0% 떨어졌습니다\.")
+        self.assertRegex(facts.year_ends("네이버", x, d, "네이버 1년 최고가"), r"^네이버의 지난 1년 최고가는 300,000원\(.*지금은 그보다 10\.0% 낮습니다\.")
+        self.assertRegex(facts.year_ends("네이버", x, d, "네이버 신저가"), r"^네이버의 지난 1년 최저가는 200,000원")
+        self.assertEqual(facts.week_of("네이버", x, {"날": "2026-12-30"}, "네이버 이번 주에 올랐어?"), "")
+        self.assertEqual(facts.year_ends("네이버", x, d, "네이버 얼마야"), "")
+
+    def test_over_is_not_at_least(self):
+        """「5억 넘는」에 딱 5억인 곳을 넣고 「이상인」이라 하던 것."""
+        from analyst.ask import match
+        read = lambda q: match.scan(q)[0][0][2]  # noqa: E731
+        self.assertIsInstance(read("집값 5억 넘는 동네")[1], match.Over)
+        self.assertNotIsInstance(read("집값 5억 이상인 동네")[1], match.Over)
+        self.assertEqual(read("집값 5억 이하인 동네")[1:], (None, 50000))
+        self.assertEqual(match.both(["인구가 1만 명을 넘는", "아파트값이 싼"]), "인구가 1만 명을 넘고 아파트값이 싼")
+        got = town.reply("20대 비율 10% 넘는 시군구", Places())
+        self.assertNotIn("%을", got["답"])
+        self.assertEqual(town.part_bar("20대 비율이 20% 넘는 동네"), (20.0, "20", True))
+        self.assertEqual(town.part_bar("노인 비율 5% 이하인 동네"), (5.0, "5", False))
+        self.assertIsNone(town.part_bar("20대 넘는 사람 많은 동네"))
+
+    def test_same_gu_in_many_cities(self):
+        """「중구에서 카페 제일 많은 동」에 도시를 말하라고만 하던 것과 우산동을 우산으로 읽던 것."""
+        t = Places()
+        got = town.tops(t, [("시군구", frozenset([i])) for i in range(2)], ("인구", "인구", ["인구"], ""), "사람 제일 많은 동")["답"]
+        self.assertIn("2개 도시에 있어 도시마다 사는 사람이 가장 많은 동을 답합니다.", got)
+        self.assertRegex("우산 챙겨야 해?", r"우산(?!동)")
+        d = full()
+        self.assertNotIn("비", web.reply("광주 우산동 집값", d, date(2026, 12, 26))["답"][:12])
+
+    def test_students_and_a_year_of_jobless(self):
+        """「학생 수」를 사는 10대로, 시도 실업률 순서를 들쭉날쭉한 한 달 값으로 답하던 것."""
+        from analyst.ask import figures
+        year = {k: float(v) for k, v in {"2025": 100, "2026": 90}.items()}
+        kids = {k: {"단위": "명", "때": "년", "전국": year, "시도": {"인천": year}} for k in figures.SCHOOL}
+        self.assertEqual(figures.together(list(kids.values()))["시도"]["인천"], {"2025": 300.0, "2026": 270.0})
+        months = [f"2025{m:02d}" for m in range(12, 13)] + [f"2026{m:02d}" for m in range(1, 12)]
+        side = lambda v, last: {m: v for m in months[:-1]} | {months[-1]: last}  # noqa: E731
+        names = ["서울", "부산", "대구", "인천", "대전", "울산", "세종", "경기", "강원", "충북", "충남"]
+        jobs = {"단위": "%", "때": "월", "전국": side(3.0, 3.0), "시도": {k: side(4.0 if k == "대구" else 2.0, 5.0 if k == "부산" else 2.0) for k in names}}
+        d = {"실업률": jobs} | kids
+        got = figures.ranking(d, "실업률", "실업률 제일 높은 도시", None, None, "")["답"]
+        self.assertTrue(got.startswith("최근 1년(2025년 12월~2026년 11월) 평균 실업률이 가장 높은 시도는 대구(3.8%)입니다."), got)
+        self.assertIn("2026년 11월 한 달만 보면 부산(5.0%)의 값이 가장 높습니다.", got)
+        same = {"중학교": {"단위": "곳", "때": "년", "전국": {"2025": 171.0, "2026": 171.0}, "시도": {}}}
+        self.assertIn("2025년(171곳)과 같습니다.", figures.basic(same, "중학교", "전국", None, None, None, "중학교 몇 곳이야", "", date(2026, 12, 26))["답"])
+
+    def test_new_town_over_three_cities(self):
+        """「위례에 빈 충전기」. 위례는 세 시에 걸쳐 있다."""
+        from analyst.ask import live
+        self.assertIsNone(live.across("송도에 빈 충전기 있어?", {}, None))
+        self.assertEqual(len(live.WIDE["위례"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

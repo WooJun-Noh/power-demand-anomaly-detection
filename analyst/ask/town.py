@@ -51,6 +51,7 @@ OTHER = r"전기|전력|수요|사용량|발전|SMP|smp|집값|땅값|전세|월
 NOT = [  # 물었지만 자료에 없거나 답하지 않는 것
     (r"유동\s*인구|생활\s*인구|지나다니|다니는\s*사람|붐비|혼잡", "지나다니는 사람 수는 없습니다. 주민등록을 한 사람 수로만 답할 수 있습니다. 서울의 역과 관광지가 지금 붐비는지는 「지금 홍대 붐벼?」처럼 물어보세요."),
     (r"폐업|개업|창업|망한|망하|망해|망했|망할|문\s*(?:을\s*)?(?:닫|연|열)|새로\s*(?:생긴|연)|생존|버티|버틸|차리|차릴|장사", "가게가 새로 열거나 닫은 기록과 장사가 잘되는지는 답하지 않습니다. 지금 가게가 몇 곳인지는 답할 수 있습니다."),
+    (r"배달(?=[^?]*(?:시키|시켜|주문|많|적))", "동네마다 배달을 얼마나 시키는지는 자료가 없습니다. 음식점과 치킨집이 몇 곳인지, 20~30대가 얼마나 사는지는 답할 수 있습니다."),
     (r"출생|출산|사망|태어|전입|전출|이사|외국인|혼인|이혼|결혼|미혼", "주민등록 인구의 수와 나이, 성별만 있습니다."),
     (r"혼자\s*사는|독거|자취(?:생|하는\s*사람)", "혼자 사는 사람이 몇 명인지는 동네까지 나눈 자료가 없습니다. 시도마다의 1인 가구는 따로 물으시면 답할 수 있습니다."),
     (r"가구|세대\s*수|세대수|몇\s*세대|1인\s*가구", "사람 수만 있고 가구 수는 없습니다."),
@@ -411,6 +412,8 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
     grew = kind == "인구" and name == "인구" and re.search(rf"{GREW}|{SHRANK}", q)
     pace = grew and re.search(FAST, q)  # 빨리 주는 곳은 줄어든 사람 수가 아니라 인구에 비해 줄어든 비율로
     ratio = kind == "인구" and name != "인구" and re.search(r"비율|비중|젊은\s*(?:동네|곳|도시|구|시|동|지역|군|데|시군구|시도)|(?<![가-힣])젊[어나냐니지습]|늙", q)
+    share = part_bar(q) if kind == "인구" and name != "인구" else None  # 「20대 비율 20% 넘는 동네」
+    ratio = ratio or bool(share)
     vals = {}
     all_ = groups(town, rows, unit)
     for k, (lv, rs) in all_.items():
@@ -435,6 +438,8 @@ def rank(town, level, rows, q, what, cut=frozenset(), gone="", kept=""):
         return _no(f"{where}에서는 비교할 곳이 모자랍니다.")
     if not (grew or ratio) and (cut := bar(q)):
         return above(vals, cut, kind, name, where, unit, only, level, town, f"{METRO_NOTE} {note}".strip() if metro else note)
+    if share and not grew:
+        return above(vals, share, kind, name, where, unit, only, level, town, note, share=True)
     down = bool(re.search(SHRANK, q)) if grew else bool(re.search(FEW, q)) and not re.search(r"많", q)
     v = sorted(vals.items(), key=lambda x: (x[1] if down else -x[1]))
     u = "%" if ratio or pace else COUNTED[kind]
@@ -549,21 +554,29 @@ def bar(q):
     return (n, m[1] + (m[2] or ""), bool(re.match(r"넘|이상|많", m[3]))) if n >= 100 else None  # 「60 이상」은 나이다
 
 
-def above(vals, cut, kind, name, where, unit, only, level, town, note):
+def part_bar(q):
+    """「노인 비율 30% 넘는 동네」의 (숫자, 말한 그대로, 넘는 쪽인가)."""
+    m = re.search(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*(?:%|퍼센트|프로)\s*(?:이|을|를|은|도|보다)?\s*(넘|이상|초과|많|높|안\s*(?:되|돼|넘)|못\s*(?:되|넘)|이하|미만|적|낮)", q)
+    return (float(m[1]), m[1], bool(re.match(r"넘|이상|초과|많|높", m[2]))) if m else None
+
+
+def above(vals, cut, kind, name, where, unit, only, level, town, note, share=False):
     """숫자를 넘는(안 되는) 곳을 모두 센다."""
     n, said, more = cut
-    u, thing = COUNTED[kind], only or {"동": "동네", "시군구": "시군구"}.get(unit, unit)
+    u, thing = "%" if share else COUNTED[kind], only or {"동": "동네", "시군구": "시군구"}.get(unit, unit)
+    v_ = (lambda v: f"{v:.1f}%") if share else (lambda v: f"{v:,.0f}{u}")  # noqa: E731
+    big, small = ("높은", "낮은") if share else ("많은", "적은")
     hit = sorted(((k, v) for k, v in vals.items() if (v >= n if more else v < n)), key=lambda x: -x[1] if more else x[1])
-    what = ("인구가" if name == "인구" else "일하는 사람이" if kind == "일자리" else _ga(f"{name} 인구" if kind == "인구" else name)) + f" {said}{' ' if u == '명' else ''}{u}"
-    what = f"{what}{'을' if more else _ga(u)[-1]} {'넘는' if more else '안 되는'} {thing}"
+    what = (f"{name} 비율이" if share else "인구가" if name == "인구" else "일하는 사람이" if kind == "일자리" else _ga(f"{name} 인구" if kind == "인구" else name)) + f" {said}{' ' if u == '명' else ''}{u}"
+    what = f"{what}{('를' if share else '을') if more else '가' if share else _ga(u)[-1]} {'넘는' if more else '안 되는'} {thing}"
     if not hit:
         far = (max if more else min)(vals.items(), key=lambda x: x[1])
-        text = f"{where}에 {_ga(what)[:-1]}{'은' if (ord(what[-1]) - 0xAC00) % 28 else '는'} 없습니다. 가장 {'많은' if more else '적은'} 곳은 {far[0]}({far[1]:,.0f}{u})입니다."
+        text = f"{where}에 {_ga(what)[:-1]}{'은' if (ord(what[-1]) - 0xAC00) % 28 else '는'} 없습니다. 가장 {big if more else small} 곳은 {far[0]}({v_(far[1])})입니다."
     else:
         show = len(hit) if len(hit) <= 12 else 8
-        text = f"{where}에 {eun(what)} {hit[0][0]}({hit[0][1]:,.0f}{u}) 한 곳뿐입니다." if len(hit) == 1 else f"{where}에 {eun(what)} 모두 {len(hit)}곳입니다. {'많은' if more else '적은'} 곳부터 " + ", ".join(f"{k}({v:,.0f}{u})" for k, v in hit[:show]) + ("입니다." if len(hit) <= show else " 순이고, 나머지는 아래 표에 있습니다.")
+        text = f"{where}에 {eun(what)} {hit[0][0]}({v_(hit[0][1])}) 한 곳뿐입니다." if len(hit) == 1 else f"{where}에 {eun(what)} 모두 {len(hit)}곳입니다. {big if more else small} 곳부터 " + ", ".join(f"{k}({v_(v)})" for k, v in hit[:show]) + ("입니다." if len(hit) <= show else " 순이고, 나머지는 아래 표에 있습니다.")
     text += f" {len(vals):,}곳을 살펴봤습니다({when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'})." + (f" {JOB_NOTE}" if kind == "일자리" else f" {note}" if note else "")
-    return _out(text, f"{where}에서 {what}", _table([thing, name], [(k, f"{v:,.0f}{u}") for k, v in hit[:100]]) if hit else [], [_bar(what, u, [(k.split()[-1], int(v)) for k, v in hit[:10]])] if len(hit) > 1 else [], [kind])
+    return _out(text, f"{where}에서 {what}", _table([thing, f"{name} 비율" if share else name], [(k, v_(v)) for k, v in hit[:100]]) if hit else [], [_bar(what, u, [(k.split()[-1], round(v, 1) if share else int(v)) for k, v in hit[:10]])] if len(hit) > 1 else [], [kind])
 
 
 def reply(question, town):
@@ -594,6 +607,10 @@ def _plain(question, town):
     q = re.sub(r"(?:나이|연령)(?:이|가|는)?\s*((?:제일|가장)\s*)?(?:많은|높은)\s*(?=(?:동네|곳|도시|구|시|군|동|지역|데|시군구|시도)(?=[은는이가의\s?.!]|$))", r"\1늙은 ", q)
     q = re.sub(r"(?<=\s)(?:나이|연령)(?:이|가|는)?\s*((?:제일|가장|더)\s*)?(많|적|어[리려린])\S*\s*[?.!]*$", lambda m: (m[1] or "") + ("늙었어" if m[2] == "많" else "젊어"), q) if re.search(r"어디|어느|중에?", q) else q
     q = re.sub(r"^\s*어디가\s+(?=(?:제일|가장)\s*(?:늙은|젊은)\s*(?:동네|곳|도시|구|시|군|동|지역|데))", "", q)
+    quiet = re.search(r"(?:한산|한적|조용)한(?=\s*(?:구|군|시|시군구|동네|동)(?=[은는이가의\s?.!]|$))", q)
+    if quiet:  # 얼마나 한적한지를 잰 자료는 없다
+        a = _plain(re.sub(r"인구(?:수)?(?:로|를|만)?\s*(?:보면|따지면|봤을\s*때)?", " ", q.replace(quiet[0], "사람이 제일 적게 사는")), town)
+        return a and (a | {"답": "얼마나 한적한지를 잰 자료는 없어, 사는 사람이 적은 곳으로 답합니다. " + a["답"]} if a["됨"] else a)
     kept = m[1] or m[2] if (m := re.search(KEPT, q)) else ""
     q = re.sub(KEPT, "늘어난" if kept == "줄" else "줄어든", q)
     whats = ask_what(q)
@@ -628,6 +645,8 @@ def _plain(question, town):
     for c in places:
         c = sorted(c, key=lambda x: -town.total(x[1], ["인구"]))
         if len(c) > 1 and town.total(c[0][1], ["인구"]) < 5 * town.total(c[1][1], ["인구"]):
+            if whats and len(places) == 1 and all(x[0] == "시군구" for x in c) and re.search(rf"(?:{MOST})[^?]*(?:{MANY}|{FEW}|사는)[^?]*(?:동네|동|곳|데)(?=[은는이가의\s?.!]|$)", q):
+                return tops(town, c, whats[0], q)
             return several(town, c, whats[0] if whats else ("인구", "인구", ["인구"], ""))
         if len(c) > 1:
             tell = f"같은 이름이 {town.label(*c[1])}{' 등' if len(c) > 2 else ''}에도 있지만, 사람이 가장 많은 곳으로 답합니다. "
@@ -649,7 +668,7 @@ def _plain(question, town):
         front += f"학교에 다니는 학생을 센 자료는 동네마다 없어 그곳에 사는 {whats[0][1]}로 답합니다. "
     whole = ("나라", frozenset(town.t.index))
     where = said[0] if said else whole
-    ranked = re.search(rf"(?:{MOST})[^?]*(?:{MANY}|{FEW}|{GREW}|{SHRANK}|사는|몰려|몰린|젊|늙)|(?:{MANY}|{FEW}|{GREW}|{SHRANK}|젊은|몰린)\S*\s*(?:있는\s*|사는\s*)?(?:동네|곳|동|구|시|군|도시|지역|시군구|시도)(?=[은는이가의\s?.!]|$)|(?:어느|어떤|무슨)\s*(?:동네|곳|동|구|시|군|도|도시|지역)|어디(?:가|에|야|지|인|예|일)?|순위|순서|(?:동|구|시도|지역|시군구|동네)\s*별", q) or bar(q) and re.search(r"(?:넘|이상|이하|미만|되|돼|많|적)\S*\s*(?:도시|시군구|동네|지역|곳|데|[시군구동](?![가-힣])|시도|광역시)", q) or not said and whats and re.search(METRO, q)
+    ranked = re.search(rf"(?:{MOST})[^?]*(?:{MANY}|{FEW}|{GREW}|{SHRANK}|사는|몰려|몰린|젊|늙)|(?:{MANY}|{FEW}|{GREW}|{SHRANK}|젊은|몰린)\S*\s*(?:있는\s*|사는\s*)?(?:동네|곳|동|구|시|군|도시|지역|시군구|시도)(?=[은는이가의\s?.!]|$)|(?:어느|어떤|무슨)\s*(?:동네|곳|동|구|시|군|도|도시|지역)|어디(?:가|에|야|지|인|예|일)?|순위|순서|(?:동|구|시도|지역|시군구|동네)\s*별", q) or (bar(q) or part_bar(q)) and re.search(r"(?:넘|이상|이하|미만|되|돼|많|적|높|낮)\S*\s*(?:도시|시군구|동네|지역|곳|데|[시군구동](?![가-힣])|시도|광역시)", q) or not said and whats and re.search(METRO, q)
     if len(said) > 1:
         a = versus(town, said, whats or [("인구", "인구", ["인구"], "")], q)
         extra = whats[1:]
@@ -676,18 +695,21 @@ def _plain(question, town):
     return a
 
 
-NONE = r"\s*(?:(?:하나|한\s*(?:곳|개))도\s*)?없는\s*(?=(?:동네|동|곳|데|지역)(?=[은는이가의\s?.!]|$))"
+NONE = r"\s*(?:(?:하나|한\s*(?:곳|개))도\s*)?없는\s*(?=(?:동네|동|곳|데|지역|시군구|[구군시])(?=[은는이가의\s?.!]|$))"
 
 
 def empty(town, level, rows, what, a):
     """「약국 없는 동네」: 한 곳도 없는 동이 있으면 그 이름들로 답하고, 없으면 그렇다고 말한 뒤 가장 적은 곳(a)을 잇는다."""
-    v = {k: town.total(rs, what[2]) for k, (_, rs) in groups(town, rows, "동").items()}
+    unit = "시군구" if "동마다" not in a["읽은 뜻"] and "동네마다" not in a["읽은 뜻"] else "동"
+    v = {k: town.total(rs, what[2]) for k, (_, rs) in groups(town, rows, unit).items()}
+    thing = re.search(r"의 (\S+?)마다", a["읽은 뜻"])[1] if unit == "시군구" else "동네"
+    v = {k: x for k, x in v.items() if thing not in ("구", "군") or k.endswith(thing)} if level == "나라" else v
     zero, name, where = [k for k, x in v.items() if x == 0], what[1], town.label(level, rows)
     if not zero:
-        return a | {"답": f"{where}에 {_ga(name)} 한 곳도 없는 동네는 없습니다. " + a["답"]}
-    text = (f"{where}에서 {_ga(name)} 한 곳도 없는 동네는 읍, 면, 동 {sum(x is not None for x in v.values()):,}곳 가운데 {len(zero):,}곳입니다. {', '.join(zero[:5])}{' 등입니다' if len(zero) > 5 else '입니다'}. "
+        return a | {"답": f"{where}에 {_ga(name)} 한 곳도 없는 {eun(thing)} 없습니다. " + a["답"]}
+    text = (f"{where}에서 {_ga(name)} 한 곳도 없는 {eun(thing)} {'읍, 면, 동 ' if thing == '동네' else ''}{sum(x is not None for x in v.values()):,}곳 가운데 {len(zero):,}곳입니다. {', '.join(zero[:5])}{' 등입니다' if len(zero) > 5 else '입니다'}. "
             f"{when(town.month['가게'])} 말 상가 자료로 셌고, 자료에 아직 오르지 않은 가게가 있을 수 있습니다." + (f" {what[3]}" if what[3] else ""))
-    return _out(text, f"{where}에서 {_ga(name)} 없는 동네", _table(["동네"], [(k,) for k in zero[:100]]), [], ["가게"])
+    return _out(text, f"{where}에서 {_ga(name)} 없는 {thing}", _table([thing], [(k,) for k in zero[:100]]), [], ["가게"])
 
 
 def passed(town, level, rows, q):
@@ -703,6 +725,23 @@ def one(town, level, rows, what, q):
     kind, name, cols, note = what
     r = people(town, level, rows, name, cols, q) if kind == "인구" else shops(town, level, rows, name, cols) if kind == "가게" else jobs(town, level, rows)
     return r and (r[0] + (f" {note}" if note else ""), *r[1:])
+
+
+def tops(town, cands, what, q):
+    """「중구에서 카페 제일 많은 동」. 이름이 같은 구가 여러 도시에 있으면 도시마다의 1위를 나란히 말한다."""
+    kind, name, cols, note = what
+    few, out = bool(re.search(FEW, q)) and not re.search(r"많", q), []
+    for level, rows in cands:
+        vals = {k: x for k, (_, rs) in groups(town, rows, "동").items() if (x := town.total(rs, cols)) is not None}
+        if vals:
+            k = (min if few else max)(vals, key=vals.get)
+            out.append((town.label(level, rows), k.split()[-1], vals[k]))
+    out.sort(key=lambda x: -x[2])
+    gu = cands[0] and town.label(*cands[0]).split()[-1]
+    who = "사는 사람이" if name == "인구" else "일하는 사람이" if kind == "일자리" else _ga(name)
+    text = (f"{eun(gu)} {len(out)}개 도시에 있어 도시마다 {who} 가장 {'적은' if few else '많은'} 동을 답합니다. " + ", ".join(f"{a} {b}({x:,.0f}{COUNTED[kind]})" for a, b, x in out)
+            + f"입니다. {when(town.month[kind])} {'기준' if kind == '일자리' else '말 기준'}입니다." + (f" {note}" if note else ""))
+    return _out(text, f"여러 도시의 {gu}에서 {who} 가장 {'적은' if few else '많은'} 동", _table(["구", "동", name], [(a, b, f"{x:,.0f}{COUNTED[kind]}") for a, b, x in out]), [], [kind])
 
 
 def several(town, cands, what):

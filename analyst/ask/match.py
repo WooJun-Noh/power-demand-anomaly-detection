@@ -95,7 +95,7 @@ def scan(q):
             continue
         pred = value(name, m)
         if pred[0] == "월" and not any(w[0] in ("월세", "아파트월세") for w in wait) and "원" not in m[0] and not re.match(r"\s*월세", q[m.end():]):  # 「인구 30만 이상」
-            pred = ("수", *(None if x is None else x * 10000.0 for x in pred[1:]))
+            pred = ("수", *(None if x is None else Over(x * 10000.0) if isinstance(x, Over) else x * 10000.0 for x in pred[1:]))
         if isinstance(pred, str) and re.search(r"(?:제일|가장)\s*(?:많이\s*)?$", q[:m.start()]):
             pred = Top(pred)
         if name in ("돈", "돈사이") and wait and not any(w[0] in ("전세", "집값", "방전세") for w in wait):
@@ -129,7 +129,17 @@ def fits(name, pred):
 PART_OF = {"초반": (0, 3999), "중반": (4000, 6999), "후반": (7000, 9999)}  # 「2억 중반」은 2억 4천에서 6,999만 원까지로 읽는다
 
 
+class Over(float):
+    """「5억 넘는」의 5억. 딱 그 값은 넣지 않는다."""
+
+
 def value(name, m):
+    got = span_of(name, m)
+    side = next((v for k, v in m.groupdict().items() if k in ("b2", "c2", "d2", "e2", "f2") and v), "")
+    return (got[0], Over(got[1]), None) if isinstance(got, tuple) and got[1] is not None and got[2] is None and re.match(r"넘|초과", side) else got
+
+
+def span_of(name, m):
     g = m.groupdict()
     if name == "돈" and (part := next((v for k, v in PART_OF.items() if k in g["b1"]), None)):
         base = budget(g["b1"])
@@ -226,9 +236,9 @@ def cut(town, w, v, scope, where):
     """(맞는 동인지, 조건을 풀어 쓴 말, 가른 값). 「많다」의 기준은 지역 전체의 비율이나 중간값이다."""
     if isinstance(w.want, tuple):
         lo, hi = w.want[1:]
-        ok = (v >= lo if lo is not None else True) & (v <= hi if hi is not None else True) & v.notna()
+        ok = ((v > lo if isinstance(lo, Over) else v >= lo) if lo is not None else True) & (v <= hi if hi is not None else True) & v.notna()
         edge = lambda x: show(w, x).replace(".0%", "%")  # noqa: E731
-        return ok, f"{_ga(w.name)} " + (f"{edge(lo)}에서 {edge(hi)} 사이인" if lo is not None and hi is not None else f"{edge(lo)} 이상인" if lo is not None else f"{edge(hi)} 이하인")
+        return ok, f"{_ga(w.name)} " + (f"{edge(lo)}에서 {edge(hi)} 사이인" if lo is not None and hi is not None else f"{edge(lo)}{('를' if w.ratio or '%' in edge(lo) else '을') + ' 넘는' if isinstance(lo, Over) else ' 이상인'}" if lo is not None else f"{edge(hi)} 이하인")
     if w.change:
         rise, fall = ("늘어난", "줄어든") if w.key[1] == "늘어남" else ("오른", "내린")
         return {"오름": (v > 0, f"{_ga(w.name)} {rise}"), "많음": (v > 0, f"{_ga(w.name)} {rise}"), "내림": (v < 0, f"{_ga(w.name)} {fall}"), "적음": (v < 0, f"{_ga(w.name)} {fall}"),
@@ -306,7 +316,7 @@ def ends(w):
 
 def both(say):
     """「A가 많은」 「B가 싼」 → 「A가 많고 B가 싼」."""
-    tie = [("인", "이고"), ("많은", "많고"), ("적은", "적고"), ("높은", "높고"), ("낮은", "낮고"), ("비싼", "비싸고"), ("싼", "싸고"), ("오른", "올랐고"), ("내린", "내렸고"), ("늘어난", "늘었고"), ("줄어든", "줄었고"), ("않은", "않았고"), ("있는", "있고")]
+    tie = [("넘는", "넘고"), ("인", "이고"), ("많은", "많고"), ("적은", "적고"), ("높은", "높고"), ("낮은", "낮고"), ("비싼", "비싸고"), ("싼", "싸고"), ("오른", "올랐고"), ("내린", "내렸고"), ("늘어난", "늘었고"), ("줄어든", "줄었고"), ("않은", "않았고"), ("있는", "있고")]
     return " ".join([next(s[:-len(a)] + b for a, b in tie if s.endswith(a)) + "," * (len(say) > 2) for s in say[:-1]] + say[-1:])
 
 
