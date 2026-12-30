@@ -23,6 +23,7 @@ const MAPS = {
   "동네/가게와 일자리": { 가게: ["주민 1,000명에 가게", MANY, v => `${num(v)}곳`], 일자리: ["주민 1,000명에 일자리", MANY, v => `${num(v)}개`, "국민연금에 가입한 사업장에서 일하는 사람을 셌습니다. 직원이 적은 사업장과 공무원, 교사는 빠져 있습니다."] },
   "동네/역과 학교": { 지하철역: ["지하철역에서 1km 안에 사는 사람", MANY, v => `${num(v)}%`], 초등학교: ["초등학교에서 500m 안에 사는 사람", MANY, v => `${num(v)}%`], 소아과: ["소아과에서 1km 안에 사는 사람", MANY, v => `${num(v)}%`] },
   "동네/병원과 안전": { "가장 가까운 응급실까지": ["가장 가까운 응급실까지", FAR, v => `${num(v, 1)}km`, "동마다의 직선거리를 사는 사람 수로 평균했습니다."] },
+  "동네/밤과 휴일": { "일요일에 여는 약국": ["주민 10만 명에 일요일에 여는 약국", MANY, v => `${num(v)}곳`, "여는 시간은 약국이 적어 낸 것이라 실제와 다를 수 있습니다. 출처: 국립중앙의료원"] },
   "동네/예산": { 재정자립도: ["재정자립도", HIGH, v => `${num(v, 1)}%`], "복지에 쓰는 몫": ["예산에서 복지에 쓰는 몫", ["큽니다", "작습니다"], v => `${num(v, 1)}%`], "한 사람에 예산": ["주민 한 사람에 예산", MANY, v => `${num(v)}만 원`] }
 };
 /* 시도마다의 막대: 갈래 → 이름 → [카드 제목, 순위의 말, 값을 적는 법, 막대에서 뺀 시도까지 모두 든 표] */
@@ -55,6 +56,12 @@ const MORE = {
       all && all["1년(%)"] != null && { title: `${h.side} 아파트값`, big: `1년 사이 ${ended(all["1년(%)"])}`, line: all["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(all["3달(%)"])}.`, mini: all.흐름 && { 값: all.흐름 } }];
   },
   "집값/전월세": (d, s, h) => { const g = ((homes(d.집값)[h.side] || {}).구 || []).find(r => r[0] === h.gu); return [g && g[3] != null && { title: `${h.name}의 전세금`, big: `집값의 ${num(g[3])}%`, line: `1년 사이 전세가 ${ended(g[2])}.`, notes: ["이 비율이 높으면 집값이 내릴 때 전세금을 다 돌려받지 못할 위험이 커집니다. 출처: 국토교통부 실거래가"] }]; },
+  "집값/청약": (d, s, h) => {
+    if (!d.청약) return [];
+    const L = d.청약.값.filter(r => (SIDES[h.side] || [h.side]).includes(r[1].split(" ")[0])), when = r => r[3] === r[4] ? day(r[3]) : `${day(r[3])}~${day(r[4])}`, a = L[0], n = (pick(d.청약.시도, h) || [0, 0])[1];  // 목록은 전국에서 이른 스무 건뿐이라 수는 시도의 표에서 읽는다
+    return [{ at: 0, title: `${h.side}에서 접수하고 있거나 곧 접수할 청약`, big: `${num(n)}건`, line: a ? `가장 이른 것은 ${a[0]}(${a[1]})이고, ${when(a)}에 접수합니다.` : n ? "" : "새 모집공고가 나오면 여기에 나옵니다.", notes: ["출처: 한국부동산원 청약홈"], body: a && table(["이름", "곳", "접수"], L.map(r => [r[0], r[1], when(r)])) }];
+  },
+  "경제/장바구니": (d, s, h) => { const r = d.장바구니 && pick(d.장바구니.달걀, h), all = r && d.장바구니.고기.find(x => x[0] === "달걀"); return [r && { title: `${h.side}의 달걀 한 판(30개)`, big: `${num(r[1])}원`, line: all ? `전국 평균은 ${num(all[2])}원입니다.` : "", notes: ["조사한 가게가 많지 않아 날마다 크게 바뀔 수 있습니다. 다른 먹거리는 전국의 값만 있습니다. 출처: 축산물품질평가원"] }]; },
   "집값/앞으로": (d, s, h, i, modes) => {
     const p = d["집값 예상"], v = p.시도[h.side], g = v && (p.구[h.side] || []).find(r => r[0] === h.gu), say = x => Math.abs(x) < .3 ? "거의 그대로" : `${num(Math.abs(x), 1)}%쯤 ${x > 0 ? "오름" : "내림"}`, risk = (x, w) => Math.abs(x) < w ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "";
     return [g && { at: modes.findIndex(m => m.n === h.side), ai: true, title: `${h.name} 아파트값, 앞으로 석 달`, big: say(g[1]), line: `${risk(g[1], p.폭.구)} 그래프는 ${h.side} 전체입니다.`.trim(), notes: [`${p.앞}에 팔린 값과 ${p.뒤}에 팔릴 값을 비교한 예상입니다. 열에 아홉은 실제와의 차이가 ${p.폭.구}%p 안이었습니다. 사거나 팔라는 뜻이 아닙니다.`] }];
@@ -64,6 +71,8 @@ const MORE = {
     return [a && { at: named(modes, "물가"), title: `${h.side} 물가, ${p.때}`, big: `한 해 사이 ${num(Math.abs(a[1]), 1)}% ${a[1] < 0 ? "내림" : "오름"}`, line: `${d.통계 && d.통계.물가 ? whole(a[1], d.통계.물가.값) : ""}${ALL}`.trim(), notes: ["출처: 국가데이터처 소비자물가조사"] }, b && { at: named(modes, "실업률"), title: `${b[0]} 실업률, ${j.때}`, big: `${num(b[1], 1)}%`, line: whole(b[1], j.값) + ALL, notes: ["출처: 국가데이터처 경제활동인구조사"] }];
   },
   "날씨/해 뜨는 때": (d, s, h) => { const k = Object.keys(d.해).find(k => dayGap(k) === 1), r = k && pick(d.해[k], h); return [r && { at: 0, title: `${r[0]}, 내일 해 뜨는 시각`, big: r[1], line: `${r[2]}에 지고, 낮은 ${r[3]}입니다.${r[0] === "서울" ? "" : " 그래프는 서울의 시각입니다."}` }]; },
+  // 특보는 내 동네에 없더라도 접지 않는다(KEEP). 구역의 이름이 시군구와 달라 내 동네 것인지는 질문의 답(warn.py)이 가린다
+  "날씨/특보와 자외선": (d, s, h) => { const u = d.지금 && d.지금.자외선, r = u && pick(u.시도, h); return [r && { title: `${r[0]}의 자외선지수, ${dayName(u.날)}`, big: `${r[1]} (${r[2]})`, line: "하루 가운데 가장 높을 때의 값입니다.", notes: ["출처: 기상청 생활기상지수"] }]; },
   "동네/인구": (d, s, h, i) => { const n = s.동네 && s.동네.사람 && s.동네.사람[i]; return [n && { title: `${h.name}에 사는 사람`, big: `${num(n)}명`, line: `${+s.동네.달.slice(0, 4)}년 ${+s.동네.달.slice(5)}월의 주민등록 인구입니다.`, notes: ["출처: 행정안전부 주민등록 인구"] }]; },
   "동네/출생": (d, s, h, i, modes) => {
     const b = s.아기, v = b && b.값[i], w = d.생활 && d.생활.출생, r = w && pick(w.시도, h);
@@ -99,5 +108,6 @@ function of(path, modes, d, s) {
   if (MORE[path]) try { out.push(...MORE[path](d, s || {}, h, i, modes).filter(Boolean)); } catch (e) { console.warn(path, e); }
   return out;
 }
-return { of, asked: path => ASKED.has(path), asks: path => ASKED.has(path) || path in MAPS || path in BARS || path in MORE || path === "날씨/예보" };
+const KEEP = new Set(["날씨/특보와 자외선"]);
+return { of, folds: path => !KEEP.has(path), asked: path => ASKED.has(path), asks: path => ASKED.has(path) || path in MAPS || path in BARS || path in MORE || path === "날씨/예보" };
 })();

@@ -58,7 +58,7 @@ class HomeTest(unittest.TestCase):
 
     def test_live_questions_that_name_a_place_stay(self):
         for q in ready.LIVE_ASKS:
-            self.assertEqual(bool(ready.HERE.search(q)), q != "지금 미세먼지 어때?", q)
+            self.assertEqual(bool(ready.HERE.search(q)), q not in ("지금 미세먼지 어때?", "지금 기상특보 있어?", "오늘 자외선 지수 어때?"), q)
 
     def test_site_can_read_every_name(self):
         """「전남광주」를 광주와 전남으로 나누는 법이 화면(prefs.js)과 여기(home.py)에서 같아야 한다."""
@@ -97,7 +97,7 @@ class MineTest(unittest.TestCase):
         """mine.js가 가리키는 보는 법의 이름이 view.js에 있어야 한다. 이름을 바꾸면 내 동네의 큰 값이 조용히 사라진다."""
         js, view = ((ROOT / "site" / f).read_text(encoding="utf-8") for f in ("mine.js", "view.js"))
         modes = view[view.index("const MODES"):]
-        for name in ["84㎡ 아파트 중간값", "휘발유 1리터", "나빴던 날", "값의 절반을 빌리면", "내일 예상", "빈 충전기", "주차장 빈자리", "주민 100명에", *re.findall(r'named\(modes, "(.+?)"\)', js)]:
+        for name in ["84㎡ 아파트 중간값", "휘발유 1리터", "일요일에 여는 약국", "나빴던 날", "값의 절반을 빌리면", "내일 예상", "빈 충전기", "주차장 빈자리", "주민 100명에", *re.findall(r'named\(modes, "(.+?)"\)', js)]:
             self.assertIn(f'"{name}"', modes)
             self.assertIn(name, js)
         paths = set(re.findall(r'"((?:%s)/[^"]+)"' % "|".join(ready.QUESTIONS), js))
