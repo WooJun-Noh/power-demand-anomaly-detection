@@ -39,7 +39,7 @@ function say(v, m, plain) {
 }
 const WD = "일월화수목금토", dayOf = (s, n = 0) => { const d = new Date(s.slice(0, 10) + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d; };
 const ymd = (s, n) => dayOf(s, n).toISOString().slice(0, 10), md = d => `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WD[d.getUTCDay()]})`;
-const clock = m => `${m >= 720 ? "오후" : "오전"} ${Math.floor(m / 60) % 12 || 12}시 ${m % 60}분`;
+const clock = m => { const h = Math.floor(m / 60); return `${h ? h < 12 ? "오전 " : h === 12 ? "낮 " : "오후 " : ""}${h % 12 || h}시 ${m % 60}분`; };
 const kst = t => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(t);
 const wideOf = t => [...t].reduce((a, c) => a + (/[가-힣]/.test(c) ? 11.5 : /\d/.test(c) ? 7.6 : /[,. ]/.test(c) ? 3.8 : 7), 0);
 
@@ -176,11 +176,11 @@ function mapView(el, m, color, g) {
   const one = q => el.querySelector(q), svg = one("svg"), land = [...svg.querySelectorAll(".land path")], map = one(".map"), pins = one(".pins"), tip = one(".tip"), pick = one(".pick"), rank = one(".rank");
   /* 지도 위의 이름표. 가장 높고 낮은 곳과 큰 도시를 겹치지 않을 만큼만 적는다 */
   const pin = () => {
-    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, short = i => i < 0 ? "" : names[i].split(" ").pop();
+    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, last = n => n.split(" ").pop(), short = i => i < 0 ? "" : /^\S+ \S+구$/.test(names[i]) && (!near || names.filter(n => last(n) === last(names[i])).length > 1) ? names[i] : last(names[i]);  // 「중구」는 여러 도시에 있어 도시 이름을 붙인다
     let t = "";
     const put = (i, nm) => {
       if (i < 0 || v[i] == null) return;
-      const s = say(v[i], m, true), w = Math.max(nm.length * 13, s.length * 8.5) / 2 + 4, X = (g.자리[i][0] - box[0]) / box[2] * W, Y = (g.자리[i][1] - box[1]) / box[3] * H - (i === mine && !near ? 18 : 0);  // 작은 동네는 테두리가 글자에 겹치므로 위로 올린다
+      const s = say(v[i], m, true), w = Math.max(nm.length * 13, s.length * 8.5) / 2 + 4, x = (g.자리[i][0] - box[0]) / box[2] * W, X = Math.abs(Math.min(Math.max(x, w), W - w) - x) < 18 ? Math.min(Math.max(x, w), W - w) : x, Y = (g.자리[i][1] - box[1]) / box[3] * H - (i === mine && !near ? 18 : 0);  // 작은 동네는 테두리가 글자에 겹치므로 위로 올린다
       if (X < w || X > W - w || Y < 18 || Y > H - 20 || used.some(u => Math.abs(u[0] - X) < u[2] + w && Math.abs(u[1] - Y) < 34)) return;
       used.push([X, Y, w]);
       t += `<text x="${X}" y="${Y - 3}">${nm}</text><text class="b" x="${X}" y="${Y + 13}">${s}</text>`;
@@ -356,7 +356,7 @@ const MODES = {
       s && s.먼지 && { n: "나빴던 날", unit: "한 해 가운데 초미세먼지가 나빴던 날", k: "map", u: "일", years: 1, card: /나빴던 날$/, f: s.먼지.해.map((y, j) => [String(y), Array.from({ length: s.시군구.length }, (_, i) => (s.먼지.값[i] || [])[j] ?? null)]) }];
   },
   "날씨/해 뜨는 때": (d, s) => [s && s.해 && line(`${s.해.해}년 서울`, "", [["지는 때", s.해.값.map(r => r[1])], ["뜨는 때", s.해.값.map(r => r[0])]], { x: "year", every: 5, sun: 1 })],
-  "날씨/특보와 자외선": d => { const u = d.지금 && d.지금.자외선; return [u && bars("자외선", "", u.시도.map(r => [r[0], r[1], null, `${r[1]} ${r[2]}`]), { unit: `${md(dayOf(u.날))} 하루 가운데 가장 높은 자외선지수(11부터 위험)`, full: 11, dd: 0 })]; },
+  "날씨/특보와 자외선": d => { const u = d.지금 && d.지금.자외선, flat = u && !Prefs.home && u.시도.every(r => r[1] === u.시도[0][1]); return [u && !flat && bars("자외선", "", u.시도.map(r => [r[0], r[1], null, `${r[1]} ${r[2]}`]), { unit: `${md(dayOf(u.날))} 하루 가운데 가장 높은 자외선지수(11부터 위험)`, full: 11, dd: 0 })]; },
   "동네/인구": (d, s) => [s && s.동네 && map("1년 사이 늘거나 준 사람", "%", s.동네.값, { kind: "both", cuts: [-2, -1, -.3, .3, 1, 2] })],
   "동네/출생": (d, s) => { const f = d.생활 && d.생활.출산율; return [babies(s && s.출생, s && s.출생 && s.출생.예상), f && line("합계출산율", "명", [["합계출산율", f.값]], { x: "years", first: f.첫, zero: 1, dd: 2, card: /합계출산율/ })]; },
   "동네/가게와 일자리": (d, s) => s && s.가게 ? [map("가게", "곳", s.가게.가게, { unit: "주민 1,000명에 가게", dd: 0 }), map("일자리", "개", s.가게.일자리, { unit: "주민 1,000명에 일자리", dd: 0, card: /^일하는 사람/ })] : [],

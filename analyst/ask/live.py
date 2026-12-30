@@ -9,7 +9,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from .easy import LIVE_ASKS, next_asks
+from .easy import LIVE_ASKS, next_asks, oclock
 from .left import lead
 from .money import _bar, _ga, _no, _table
 from .planner import NOUN, PART, VERB
@@ -48,8 +48,7 @@ class Files:
 def clock(t, now=None):
     """오후 3시 25분. now를 주면 다른 날일 때 어제 · 내일을 붙인다."""
     day = {-1: "어제 ", 1: "내일 "}.get((t.date() - now.date()).days, "") if now else ""
-    h = t.hour % 12 or 12
-    return f"{day}{'오전' if t.hour < 12 else '오후'} {h}시" + (f" {t.minute}분" if t.minute else "")
+    return day + oclock(t.hour, t.minute)
 
 
 def eun(w):

@@ -8,6 +8,7 @@ import re
 from datetime import timedelta
 
 from . import sky
+from .easy import oclock
 
 SHEET = "ask/gen_mix.json"
 CLEAN = r"깨끗|친환경|탄소|온실|녹색|환경에|화력[^?]*(?:덜|적|낮)|(?:석탄|가스)[^?]*(?:덜|적게|적은|낮은)"
@@ -30,7 +31,7 @@ def _no(text):
 
 
 def _at(h):
-    return {0: "자정", 12: "낮 12시"}.get(h % 24) or f"{'오전' if h < 12 else '오후'} {h % 12}시"
+    return oclock(h % 24) if h % 24 else "자정"
 
 
 def _span(h):

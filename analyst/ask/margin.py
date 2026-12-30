@@ -7,6 +7,8 @@
 import re
 from datetime import date, datetime, timedelta
 
+from .easy import oclock
+
 ASK = r"예비율|예비력|예비\s*전력|공급\s*능력|블랙\s*아웃|대정전|순환\s*(?:정전|단전)|전력\s*(?:수급\s*)?(?:경보|비상)"
 POWER = r"(?<![가-힣])(?:전기|전력)(?!\s*(?:차|요금|세|료|기사|공사|기술|자동차|인력|회사))"
 SHORT = r"부족|모자[라랄]|모자란|충분|넉넉|여유|빠듯|남아(?!있는\s*자리)|남는|남나|남았|동나|바닥"
@@ -28,8 +30,7 @@ def _ok(text, title, chart=None, lines=()):
 
 
 def _clock(t):
-    h, m = map(int, t[11:16].split(":"))
-    return f"{'오전' if h < 12 else '오후'} {h % 12 or 12}시" + (f" {m}분" if m else "")
+    return oclock(*map(int, t[11:16].split(":")))
 
 
 def level(spare, rate):

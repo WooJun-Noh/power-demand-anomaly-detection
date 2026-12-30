@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from math import acos, asin, cos, degrees, pi, radians, sin, tan
 
 from . import words
+from .easy import oclock
 
 CREDIT = "출처: 날짜와 위도, 경도로 계산한 값(미국 해양대기청 태양 위치 식)"
 AT = {  # 곳 → (위도, 경도). 시와 군은 시청 둘레, 나머지는 해돋이를 보러 가는 자리
@@ -55,8 +56,7 @@ def times(day, lat, lon):
 
 
 def clock(t):
-    h, m = divmod(round(t), 60)
-    return f"{'오전' if h < 12 else '오후'} {h if h <= 12 else h - 12}시" + (f" {m}분" if m else "")
+    return oclock(*divmod(round(t), 60))
 
 
 def span(minutes):

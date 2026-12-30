@@ -6,14 +6,14 @@ import tempfile
 import time
 import unittest
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, bill, births, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, past, planner, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, bill, births, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, past, planner, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -1995,6 +1995,36 @@ class HourAndHabitTest(unittest.TestCase):
         names = habit.red_days("공휴일에 전기 덜 써?", SimpleNamespace(demand=pd.Series(60000.0, index=pd.date_range("2021-01-01", "2026-12-28 23:00", freq="h"))), TODAY)["그래프"][0]["x"]
         self.assertEqual(len({n.replace(" ", "") for n in names}), len(names), names)
         self.assertIsNone(habit.red_days("공휴일 언제야", d, TODAY))
+
+    def test_midnight_is_not_twelve_in_the_morning(self):
+        """자정을 넘긴 값에 「오전 12시 21분」이라 적어 낮으로 읽히던 것."""
+        self.assertEqual([easy.oclock(0, 21), easy.oclock(7), easy.oclock(12, 5), easy.oclock(23, 50)], ["0시 21분", "오전 7시", "낮 12시 5분", "오후 11시 50분"])
+        now = datetime(2026, 12, 31, 0, 25)
+        self.assertEqual([live.clock(datetime(2026, 12, 30, 23, 50), now), live.clock(datetime(2026, 12, 31, 0, 21), now)], ["어제 오후 11시 50분", "0시 21분"])
+        self.assertEqual([words.spell("자정에 전기 얼마나 써"), words.spell("정오에 전기 얼마나 써")], ["0시에 전기 얼마나 써", "12시에 전기 얼마나 써"])
+
+    def test_rent_fraud(self):
+        """「전세 사기 많은 동네」에 아파트값이 많이 오른 동을 내밀던 것."""
+        asked = []
+        again = lambda q: asked.append(q) or {"됨": True, "답": "답.", "알림": ""}  # noqa: E731
+        for q in ("전세 사기 많은 동네 어디", "서울에서 전세 사기 많은 동네 어디야", "깡통전세 많은 동네", "전세 위험한 동네"):
+            self.assertIn("전세가율이 높은 곳)으로 답합니다", topic.swap(q, again)["답"], q)
+        self.assertEqual(asked[:2], ["전세가율이 높은 구는?", "서울에서 전세가율이 높은 구는?"])
+        none = lambda q: any(re.search(p, q) for p, *_ in topic.NONE[:1])  # noqa: E731
+        self.assertTrue(none("전세 사기 안 당하려면"))
+        self.assertFalse(none("서울에서 전세 사기 많은 동네 어디야"))
+
+    def test_two_forecasts_on_the_same_hours(self):
+        """우리 예측의 이틀과 전력거래소의 열흘을 나란히 적어, 어느 쪽이 나은지 잘못 읽히던 것."""
+        t = pd.date_range("2026-12-21", periods=240, freq="h")
+        real, gov = pd.Series(70000.0, index=t), pd.Series(63000.0, index=t)
+        gov[-48:] = 69300.0
+        d = SimpleNamespace(demand=real, model=real[-48:] * .98, fixed=pd.DataFrame(), smp=pd.DataFrame({"예측수요": gov}))
+        a, b = date(2026, 12, 21), date(2026, 12, 30)
+        f, _ = analyses.forecast(d, a, b)
+        self.assertEqual((f["같은 시간"]["시간"], f["같은 시간"]["모두"], f["같은 시간"]["평균 절대 오차"]), (48, True, 700))
+        said = narrator.direct("전기 예측은 얼마나 맞아?", {"종류": "예측", "시작": a, "끝": b}, f)
+        self.assertIn("우리 모델의 예측은 평균 1,400MW(2.0%) 빗나갔습니다. 같은 시간에 전력거래소가 하루 전에 낸 예측은 평균 700MW(1.0%) 빗나갔습니다.", said)
 
 
 if __name__ == "__main__":

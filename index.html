@@ -472,7 +472,7 @@ function oilCards(o) {
       notes: ["주유소 평균값이고, 아래는 휘발유가 싼 시도부터입니다. 출처: 한국석유공사 오피넷"], mini: o.흐름.length > 7 && { 값: o.흐름 }, body: table(["시도", "휘발유(원)", "경유(원)"], o.시도.map(r => [r[0], num(r[1]), num(r[2])])) });
     const [first] = o["싼 곳"];
     if (first) card({ title: "시도마다 휘발유가 가장 싼 주유소", big: `1리터 ${num(first[2])}원`, line: `${first[0]}의 ${first[1]}입니다. 전국 평균보다 ${num(gas - first[2])}원 쌉니다.`,
-      notes: [`고속도로에 있는 주유소는 뺐습니다.${o["가장 싼 값"] < first[2] ? ` 고속도로까지 넣으면 가장 싼 값은 ${num(o["가장 싼 값"])}원입니다.` : ""} ${day(o["싼 곳"].map(r => r[3]).sort()[0])}부터 ${day(o.날)}까지 받은 값이라, 가기 전에 오피넷에서 확인해 보세요. 동네는 「부평구에서 제일 싼 주유소는?」처럼 물어보세요.`, "출처: 한국석유공사 오피넷"],
+      notes: [`고속도로에 있는 주유소는 뺐습니다.${o["가장 싼 값"] < first[2] ? ` 고속도로까지 넣으면 가장 싼 값은 ${num(o["가장 싼 값"])}원입니다.` : ""} ${(a => a === o.날 ? `${day(a)}에` : `${day(a)}부터 ${day(o.날)}까지`)(o["싼 곳"].map(r => r[3]).sort()[0])} 받은 값이라, 가기 전에 오피넷에서 확인해 보세요. 동네는 「부평구에서 제일 싼 주유소는?」처럼 물어보세요.`, "출처: 한국석유공사 오피넷"],
       body: table(["주유소", "휘발유(원)"], o["싼 곳"].map(r => [`${r[0]} ${r[1]}`, num(r[2])])) });
   }
 }
@@ -632,13 +632,13 @@ function applyCards(c) {
   card({ title: open ? "가장 먼저 접수를 마감하는 청약" : "가장 먼저 접수하는 청약", big: a[0], line: `${a[1]}의 ${a[2]} ${num(a[5])}채이고, ${when(a)}에 접수합니다.`,
     notes: [BY], body: table(["이름", "곳", "접수"], c.값.map(r => [r[0], r[1], when(r)])) });
   card({ title: "집이 가장 많은 청약", big: `${big[0]} ${num(big[5])}채`, line: `${big[1]}에서 ${when(big)}에 접수합니다.${big[7] ? ` 전용 ${big[6]} 분양가는 가장 비싼 층이 ${eok(big[7])}입니다.` : ""}`,
-    notes: [`분양가는 그 면적에서 가장 비싼 층의 값입니다. ${BY}`], body: table(["이름", "면적", "분양가"], c.값.filter(r => r[7]).map(r => [r[0], r[6], eok(r[7])])) });
+    notes: [`분양가는 그 면적에서 가장 비싼 층의 값입니다. ${BY}`], body: table(["이름", "면적", "분양가"], c.값.filter(r => r[7]).map(r => [r[0], r[6].replace("㎡", "\u2060㎡"), eok(r[7])])) });
 }
 /* 기상특보와 자외선. 지금 값(warn.board)이라 12분쯤마다 새로 온다 */
 function alertCards({ 특보: w, 자외선: u }) {
   if (w) {
     const names = w.지금.map(r => r[0]), storm = w.태풍;
-    card({ title: "지금 내려진 기상특보", big: names.length ? names.join(", ") : "없음", line: names.length ? `${clock(w.때)}에 나온 발표입니다. 내려진 곳은 「표로 보기」에 있습니다.` : `${clock(w.때)}에 나온 발표입니다.`,
+    card({ title: "지금 내려진 기상특보", big: names.length ? names.join(", ") : "없음", line: names.length ? `${stamped(w.때)}에 나온 발표입니다. 내려진 곳은 「표로 보기」에 있습니다.` : `${stamped(w.때)}에 나온 발표입니다.`,
       notes: ["출처: 기상청 기상특보"], body: names.length ? table(["특보", "내려진 곳"], w.지금) : "" });
     if (w.예비.length) card({ title: "미리 알린 특보", big: [...new Set(w.예비.map(r => r[0]))].join(", "), line: `${w.예비[0][1]}${w.예비.length > 1 ? "부터" : "에"} 내려질 수 있습니다.`, notes: ["출처: 기상청 기상특보"], body: table(["특보", "때", "곳"], w.예비) });
     if (storm) card({ title: "지금 있는 태풍", big: storm.length ? storm.map(r => r[0]).join(", ") : "없음", line: storm.length ? `${storm[0][0]}의 자리는 ${storm[0][1]}입니다.` : "기상청이 소식을 내고 있는 태풍이 없습니다.", notes: ["출처: 기상청 태풍정보"] });
@@ -718,47 +718,49 @@ function stockCards(m) {
       r["1년 최고"] == null ? "" : `지난 1년 최고(${num(r["1년 최고"], 2)})보다는 ${num(Math.abs(r["최고에서(%)"]), 1)}% 낮습니다.`, "출처: 금융위원회 지수시세정보(한국거래소)"], mini: r.흐름 && { 값: r.흐름 } });
 }
 
-const clock = t => { const h = +t.slice(11, 13), m = +t.slice(14, 16); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`; };
+const clock = t => { const h = +t.slice(11, 13), m = +t.slice(14, 16); return `${h ? h < 12 ? "오전 " : h === 12 ? "낮 " : "오후 " : ""}${h % 12 || h}시${m ? ` ${m}분` : ""}`; };  // 자정은 「0시」. 「오전 12시」는 낮으로도 읽힌다. analyst/ask/easy.py의 oclock과 같다
+/* 지금 값의 때. 오늘 것이 아니면 날을 붙인다(자정을 막 넘긴 때의 「오후 11시 50분」, 어제 아침에 나온 특보) */
+const stamped = t => { const d = t.slice(0, 10), now = kst(new Date()); return `${d === now ? "" : d === kst(Date.now() - 864e5) ? "어제 " : `${day(d)} `}${clock(t)}`; };
 /* 아래 넷과 airCards의 값은 now 브랜치의 ready.json(analyst/ask/live.py의 board) */
 function crowdCards({ 서울: s }) {
   if (s) {
-    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계);
-    card({ title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `약 ${num(top[0][2])}명이 있습니다. 그다음은 ${top[1][0]}, ${top[2][0]}입니다.`,
-      notes: [`${clock(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], top.map(r => [r[0], r[1], `${num(r[2])}명`])) });
+    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계), most = top.reduce((a, r) => r[2] > a[2] ? r : a);  // 단계는 평소와 비교한 것이라 사람이 더 많은 곳이 따로 있을 수 있다
+    card({ title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `평소와 비교해 「${top[0][1]}」이고, 약 ${num(top[0][2])}명이 있습니다. ${most[2] > top[0][2] ? `사람 수는 ${most[0]}에 더 많습니다(${num(most[2])}명).` : `그다음은 ${top[1][0]}, ${top[2][0]}입니다.`}`,
+      notes: [`${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], top.map(r => [r[0], r[1], `${num(r[2])}명`])) });
     card({ title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: n.붐빔 + n["약간 붐빔"] ? `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.` : "지금 붐비는 곳은 없습니다.",
-      notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", `${clock(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
+      notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
   }
 }
 function airCards(a) {
   if (a) {
     const n = Object.fromEntries(a.단계), bad = n["매우 나쁨"] + n.나쁨, top = a["높은 곳"][0], by = "출처: 한국환경공단 에어코리아";
     card({ title: "지금 초미세먼지", big: bad ? `나쁨 ${bad}곳` : "나쁨 없음", line: `전국 측정소 ${num(a.곳)}곳 가운데 「좋음」은 ${num(n.좋음)}곳, 「보통」은 ${num(n.보통)}곳입니다.${top ? ` 가장 높은 곳은 ${top[0]}(${top[1]}µg/m³)입니다.` : ""}`,
-      notes: ["표의 좋음, 보통, 나쁨은 측정소 수이고 최고는 가장 높은 값(µg/m³)입니다. 확정 전 값이라 나중에 바뀔 수 있습니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.", `${clock(a.때)}의 값입니다. ${by}`],
+      notes: ["표의 좋음, 보통, 나쁨은 측정소 수이고 최고는 가장 높은 값(µg/m³)입니다. 확정 전 값이라 나중에 바뀔 수 있습니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.", `${stamped(a.때)}의 값입니다. ${by}`],
       body: table(["곳", "좋음", "보통", "나쁨", "최고"], a.시도.map(r => [r[0], num(r[1]), num(r[2]), num(r[3] + r[4]), num(r[5])])) });
     const t = a.내일, dirty = t ? t.곳.filter(r => /나쁨/.test(r[1] + r[2])).map(r => r[0]) : [], clear = t ? t.곳.filter(r => r[1] === "좋음").length : 0;
     if (t && t.날 > kst(new Date())) card({ title: "내일 미세먼지 예보", big: dirty.length ? `나쁨 ${dirty.length}곳` : clear === t.곳.length ? "모두 좋음" : "나쁨 없음",
-      line: dirty.length ? `${dirty.join(", ")}에서 미세먼지나 초미세먼지가 나쁠 것으로 예보됐습니다.` : `초미세먼지가 「좋음」으로 예보된 곳은 ${t.곳.length}곳 가운데 ${clear}곳입니다.`,
+      line: dirty.length ? `${dirty.join(", ")}에서 미세먼지나 초미세먼지가 나쁠 것으로 예보됐습니다.` : clear === t.곳.length ? "전국의 초미세먼지가 「좋음」으로 예보됐습니다." : `초미세먼지가 「좋음」으로 예보된 곳은 ${t.곳.length}곳 가운데 ${clear}곳입니다.`,
       notes: [`${+t.발표.slice(8, 10)}일 ${+t.발표.slice(11, 13)}시에 나온 예보이고, 하루 평균의 등급입니다. 출처: 국립환경과학원 대기질 예보(에어코리아)`], body: table(["곳", "초미세먼지", "미세먼지"], t.곳) });
   }
 }
 function rideCards({ 충전기: c, 주차장: p, 자전거: k }) {
   if (c) card({ title: "전국의 빈 전기차 충전기", big: `${num(c.합[0])}대`, line: `${num(c.합[1])}대는 충전 중이고, ${num(c.합[2])}대는 고장이거나 상태를 알 수 없습니다.`,
-    notes: ["누구나 쓸 수 있는 충전기만 셌습니다. 아파트 안과 주민, 직원 전용은 뺐습니다.", `${clock(c.때)}의 값입니다. 출처: 한국환경공단 전기자동차 충전소 정보`], body: table(["곳", "빈 충전기", "전체"], c.시도.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}대`])) });
+    notes: ["누구나 쓸 수 있는 충전기만 셌습니다. 아파트 안과 주민, 직원 전용은 뺐습니다.", `${stamped(c.때)}의 값입니다. 출처: 한국환경공단 전기자동차 충전소 정보`], body: table(["곳", "빈 충전기", "전체"], c.시도.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}대`])) });
   if (p) card({ title: "전국의 주차장 빈자리", big: `${num(p.빈)}자리`, line: `빈자리 수를 실시간으로 알려 주는 주차장 ${num(p.곳)}곳을 더한 값입니다.`,
-    notes: ["값이 실제로 바뀌는 주차장만 셌습니다. 요금과 운영 시간은 자료에 없습니다.", `${clock(p.때)}의 값입니다. 출처: 한국교통안전공단 주차정보`], body: table(["곳", "빈자리", "전체"], p.시도.map(r => [r[0], `${num(r[1])}자리`, `${num(r[2])}자리`])) });
+    notes: ["값이 실제로 바뀌는 주차장만 셌습니다. 요금과 운영 시간은 자료에 없습니다.", `${stamped(p.때)}의 값입니다. 출처: 한국교통안전공단 주차정보`], body: table(["곳", "빈자리", "전체"], p.시도.map(r => [r[0], `${num(r[1])}자리`, `${num(r[2])}자리`])) });
   if (k) card({ title: "대여소에 남은 공영자전거", big: `${num(k.합)}대`, line: `남은 수가 요즘 실제로 바뀐 대여소 ${num(k.대여소)}곳을 더한 값입니다.`,
-    notes: ["구, 동이나 역 이름을 넣어 「여의도에 자전거 남아 있어?」처럼 물어보세요.", `${clock(k.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 전국 공영자전거 실시간 정보`], body: table(["곳", "남은 자전거", "대여소"], k.도시.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}곳`])) });
+    notes: ["구, 동이나 역 이름을 넣어 「여의도에 자전거 남아 있어?」처럼 물어보세요.", `${stamped(k.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 전국 공영자전거 실시간 정보`], body: table(["곳", "남은 자전거", "대여소"], k.도시.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}곳`])) });
 }
 function gateCards({ 출국장: g }) {
   if (g) card({ title: "인천공항 출국장에서 기다리는 시간", big: g.터미널[0][1], line: `${g.터미널[0][0]}터미널에서 지금 기다리는 시간입니다.${g.터미널[1] ? ` ${g.터미널[1][0]}터미널은 ${g.터미널[1][1]}입니다.` : ""}`,
-    notes: ["지금 열려 있는 출국장만 적었습니다. 체크인 줄은 자료에 없습니다.", `${clock(g.때)}의 값입니다. 출처: 인천국제공항공사 출국장 혼잡도`], body: table(["출국장", "기다리는 시간"], g.곳) });
+    notes: ["지금 열려 있는 출국장만 적었습니다. 체크인 줄은 자료에 없습니다.", `${stamped(g.때)}의 값입니다. 출처: 인천국제공항공사 출국장 혼잡도`], body: table(["출국장", "기다리는 시간"], g.곳) });
 }
 function deskCards({ 도서관: b, 민원실: o }) {
   if (b) card({ title: "도서관 열람실에 남은 자리", big: `${num(b.빈)}자리`, line: `남은 자리를 실시간으로 알려 주는 도서관 ${num(b.곳)}곳의 ${num(b.전체)}자리 가운데 비어 있는 자리입니다.`,
-    notes: ["아래는 남은 자리가 많은 도서관입니다. 문 여는 시간은 자료에 없습니다.", `${clock(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
+    notes: ["아래는 남은 자리가 많은 도서관입니다. 문 여는 시간은 자료에 없습니다.", `${stamped(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
   const busy = o ? o.곳.filter(r => r[1]) : [], none = o ? o.곳.filter(r => !r[1]).map(r => r[0]) : [];  // 0명이 줄줄이 이어지지 않게 이름만 모아 적는다
   if (o) card({ title: "민원실에서 기다리는 사람", big: o.곳[0][1] ? `${o.곳[0][0]} ${num(o.곳[0][1])}명` : "없습니다", line: o.곳[0][1] ? `대기 인원을 알려 주는 시청과 구청 ${o.곳.length}곳 가운데 가장 많습니다.` : `대기 인원을 알려 주는 시청과 구청 ${o.곳.length}곳 모두 기다리는 사람이 없습니다.`,
-    notes: ["번호표를 뽑고 기다리는 사람 수입니다.", none.length && busy.length ? `${none.join(", ")}에는 지금 기다리는 사람이 없습니다.` : "", `${clock(o.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 민원실 이용 현황 실시간 정보`], body: table(["곳", "기다리는 사람"], (busy.length ? busy : o.곳).map(r => [r[0], `${num(r[1])}명`])) });
+    notes: ["번호표를 뽑고 기다리는 사람 수입니다.", none.length && busy.length ? `${none.join(", ")}에는 지금 기다리는 사람이 없습니다.` : "", `${stamped(o.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 민원실 이용 현황 실시간 정보`], body: table(["곳", "기다리는 사람"], (busy.length ? busy : o.곳).map(r => [r[0], `${num(r[1])}명`])) });
 }
 
 const AHEAD_FROM = "출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값";  // analyst/ask/sky.py의 CREDIT와 같아야 한다
@@ -915,9 +917,11 @@ function recordCards(d) {
 const PAST = "지난 기록일 뿐, 예측이나 매매 권유가 아닙니다.";
 const life = (k, make) => d => d.생활 && d.생활[k] && make(d.생활, d);
 const LATER = "지금 값을 받지 못했습니다. 잠시 뒤에 다시 눌러 보세요.";
+/* 밤에는 문을 닫아 값을 싣지 않는 갈래(analyst/ask/spare.py의 board). 못 받은 것이 아니라 닫은 것이라고 말한다 */
+const SHUT = { "지금/도서관과 민원실": () => { const h = new Date(Date.now() + 324e5).getUTCHours(); return (h >= 22 || h < 8) && "도서관과 민원실이 문을 닫는 밤이라 보여 드릴 값이 없습니다. 도서관은 아침 8시, 민원실은 평일 아침 9시부터 나옵니다."; } };
 const right = (names, title, more, draw) => d => {  // 지금 값. 받은 때를 함께 적는다
   const at = names.map(k => d.지금 && d.지금[k] && d.지금[k].때).filter(Boolean).sort(), from = at[0], to = at[at.length - 1];
-  return from && [title, `${from.slice(0, 16) === to.slice(0, 16) ? clock(from) : `${clock(from)}에서 ${clock(to)} 사이`}의 값입니다. ${more}`, () => draw(d.지금)];
+  return from && [title, `${from.slice(0, 16) === to.slice(0, 16) ? stamped(from) : `${stamped(from)}에서 ${from.slice(0, 10) < to.slice(0, 10) && to.slice(0, 10) === kst(new Date()) ? "오늘 " : ""}${stamped(to)} 사이`}의 값입니다. ${more}`, () => draw(d.지금)];
 };
 const NOW = {
   "전기/사용량": d => (d.수요 || d.예측) && ["오늘 전기는 이렇습니다", fresh(d), () => {
@@ -949,9 +953,9 @@ const NOW = {
   "경제/일과 물가": d => d.통계 && (d.통계.물가 || d.통계.실업률) && ["일자리와 물가는 이렇습니다", "나라가 낸 통계입니다. 다른 것은 「계란값 올랐어?」처럼 물어보세요.", () => { livingCards(d.통계); if (d.품목) goodsCards(d.품목); if (d["시도 물가"]) regionCard(d["시도 물가"]); if (d.최저임금) wageCard(d.최저임금); }],
   "날씨/예보": d => d.날씨 && ["내일 날씨는 이럴 것으로 봅니다", "다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.", () => skyCards(d.날씨, d.바람)],
   "날씨/지난 날씨": d => d.날씨 && ["요즘 날씨는 이랬습니다", `${day(d.날씨.날[d.날씨.날.length - 1][0])}까지의 기록입니다.`, () => pastCards(d.날씨, d["올해 날씨"])],
-  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지 || d["먼지 예상"]) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `${clock(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustAheadCard(d["먼지 예상"]); dustCard(d.먼지); }],
+  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지 || d["먼지 예상"]) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `${stamped(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustAheadCard(d["먼지 예상"]); dustCard(d.먼지); }],
   "날씨/해 뜨는 때": d => d.해 && ["해는 이때 뜨고 집니다", "다른 곳은 「정동진 해 몇 시에 떠?」처럼 물어보세요.", () => { sunCard(d.해); dayCard(d.낮); }],
-  "날씨/특보와 자외선": right(["특보", "자외선"], "특보와 자외선은 이렇습니다", "동네는 「부평구 자외선 지수 어때?」처럼 물어보세요.", d => alertCards(d)),
+  "날씨/특보와 자외선": ({ 지금: v }) => v && (v.특보 || v.자외선) && ["특보와 자외선은 이렇습니다", `${v.특보 ? `특보는 ${stamped(v.특보.때)}에 나온 발표입니다. ` : ""}동네는 「부평구 자외선 지수 어때?」처럼 물어보세요.`, () => alertCards(v)],
   "동네/인구": d => d.동네 && ["사람은 여기에 많이 삽니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => { townCards(d.동네, d.밀도); fitCard(d["맞춘 동네"]); aloneCard(d.통계 && d.통계.혼자, d.통계 && d.통계["혼자 수"]); }],
   "동네/출생": life("출생", (v, d) => ["아기는 이만큼 태어납니다", `${v.출생.해}년 ${v.출생.달}월까지의 값입니다. 다른 곳은 「수원시 출산율은?」처럼 물어보세요.`, () => { birthCards(v); if (d["시군구 출생"]) cradleCards(d["시군구 출생"]); }]),
   "동네/가게와 일자리": d => d.동네 && ["가게와 일자리는 여기에 많습니다", "전국을 비교한 것입니다. 다른 동네는 「부평구에 카페 몇 곳이야?」처럼 물어보세요.", () => workCards(d.동네, d.생활 && d.생활.대학)],
@@ -973,7 +977,7 @@ function cards() {
   const path = where(), d = { ...got, 지금: live }, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[path](d), instant = big === "지금";
   deck.textContent = $("bad").textContent = deck.dataset.own = "";
   $("now").textContent = now ? now[0] : small;
-  $("status").textContent = now ? now[1] : instant ? LATER : "이 분야의 자료를 아직 받지 못했습니다.";
+  $("status").textContent = now ? now[1] : instant ? SHUT[path] && SHUT[path]() || LATER : "이 분야의 자료를 아직 받지 못했습니다.";
   if (stale) warn(navigator.onLine ? "새 자료를 받지 못했습니다." : "인터넷에 연결되어 있지 않습니다.", instant ? `${live ? "마지막으로 받은 값이라 지금과 다를 수 있습니다. " : ""}연결되면 새로 받습니다.` : `${fresh(d)}를 보여 드립니다. 연결되면 새로 받습니다.`);
   else if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
   if (["전기", "날씨", "예상"].includes(big)) for (const p of d.문제) warn(p.제목, p.설명);
