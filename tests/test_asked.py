@@ -1429,7 +1429,7 @@ class HourAndHabitTest(unittest.TestCase):
 
     def test_was_that_day_a_holiday(self):
         self.assertTrue(self.answer("올해 전기 제일 적게 쓴 날이 설날이지?")["한줄"].startswith("하루 평균으로 보면 아닙니다. 가장 적게 쓴 한 시간은 설날 연휴에 있었습니다. "))  # 가장 적게 쓴 날은 4월 26일, 가장 적은 한 시간은 2월 17일
-        self.assertTrue(self.answer("2023년에 전기 제일 적게 쓴 날이 추석이야?")["한줄"].startswith("맞습니다. 추석 연휴였습니다. "))
+        self.assertTrue(self.answer("2022년에 전기 제일 적게 쓴 날이 추석이야?")["한줄"].startswith("맞습니다. 추석 연휴였습니다. "))
         self.assertTrue(self.answer("작년에 전기 제일 많이 쓴 날이 크리스마스야?")["한줄"].startswith("아닙니다. 다른 날이었습니다. "))
 
     def test_reason_is_not_the_question(self):
