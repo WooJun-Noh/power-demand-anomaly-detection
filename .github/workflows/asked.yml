@@ -98,7 +98,7 @@ jobs:
         env:
           URL: ${{ steps.name.outputs.url }}
         run: |
-          for site in https://woojun-noh.github.io https://siriusnaut.com; do
+          for site in https://www.siriusnaut.com https://siriusnaut.com https://woojun-noh.github.io; do
             got=$(curl -sS -m 20 -D "$RUNNER_TEMP/head" -H "Origin: $site" -H "Content-Type: text/plain;charset=UTF-8" --data-raw "저장 확인용 질문" "$URL")
             [ "$got" = "받았습니다." ] || { echo "::error::질문을 받지 못함"; exit 1; }
             grep -qi "^access-control-allow-origin: $site" "$RUNNER_TEMP/head" || { echo "::error::화면이 답을 읽을 수 없음"; exit 1; }
