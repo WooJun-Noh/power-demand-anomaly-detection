@@ -261,9 +261,9 @@ function mapView(el, m, color, g) {
   paint();
 }
 
-/* ── 막대. r: [[이름, 값, 견줄 값, 값 대신 적을 글]] ── */
+/* ── 막대. r: [[이름, 값, 견줄 값, 값 대신 적을 글]], full: 끝이 정해진 값이면 그 끝(없으면 가장 큰 값이 끝까지 찬다) ── */
 function barView(el, m) {
-  const v = m.r.flatMap(r => [r[1], r[2] ?? 0]), lo = Math.min(0, ...v), hi = Math.max(0, ...v), s = hi - lo || 1, z = -lo / s, text = r => r[3] && !m.sign ? r[3] : say(r[1], m), room = Math.max(...m.r.map(r => wideOf(text(r)))) / 12.5 + 1;
+  const v = m.r.flatMap(r => [r[1], r[2] ?? 0]), lo = Math.min(0, ...v), hi = Math.max(0, m.full || 0, ...v), s = hi - lo || 1, z = -lo / s, text = r => r[3] && !m.sign ? r[3] : say(r[1], m), room = Math.max(...m.r.map(r => wideOf(text(r)))) / 12.5 + 1;
   const at = f => `calc((100% - ${room.toFixed(1)}rem) * ${+f.toFixed(4)})`, soft = n => n.replace(/(?<=[가-힣]{2})(도서관|문화센터|솔루션|로직스|타워)/g, "\u200b$1");  // 긴 이름이 꺾여야 하면 뜻이 나뉘는 데서
   const row = ([n, a, c, note]) => {
     const past = c != null && c >= a && (c - a) / s < .16;  // 견줄 줄이 값의 글과 겹치면 글을 그 뒤로 민다
@@ -356,7 +356,7 @@ const MODES = {
       s && s.먼지 && { n: "나빴던 날", unit: "한 해 가운데 초미세먼지가 나빴던 날", k: "map", u: "일", years: 1, card: /나빴던 날$/, f: s.먼지.해.map((y, j) => [String(y), Array.from({ length: s.시군구.length }, (_, i) => (s.먼지.값[i] || [])[j] ?? null)]) }];
   },
   "날씨/해 뜨는 때": (d, s) => [s && s.해 && line(`${s.해.해}년 서울`, "", [["지는 때", s.해.값.map(r => r[1])], ["뜨는 때", s.해.값.map(r => r[0])]], { x: "year", every: 5, sun: 1 })],
-  "날씨/특보와 자외선": d => { const u = d.지금 && d.지금.자외선; return [u && bars("자외선", "", u.시도.map(r => [r[0], r[1], null, r[2]]), { unit: `${md(dayOf(u.날))} 하루 가운데 가장 높은 자외선지수`, dd: 0 })]; },
+  "날씨/특보와 자외선": d => { const u = d.지금 && d.지금.자외선; return [u && bars("자외선", "", u.시도.map(r => [r[0], r[1], null, `${r[1]} ${r[2]}`]), { unit: `${md(dayOf(u.날))} 하루 가운데 가장 높은 자외선지수(11부터 위험)`, full: 11, dd: 0 })]; },
   "동네/인구": (d, s) => [s && s.동네 && map("1년 사이 늘거나 준 사람", "%", s.동네.값, { kind: "both", cuts: [-2, -1, -.3, .3, 1, 2] })],
   "동네/출생": (d, s) => { const f = d.생활 && d.생활.출산율; return [babies(s && s.출생, s && s.출생 && s.출생.예상), f && line("합계출산율", "명", [["합계출산율", f.값]], { x: "years", first: f.첫, zero: 1, dd: 2, card: /합계출산율/ })]; },
   "동네/가게와 일자리": (d, s) => s && s.가게 ? [map("가게", "곳", s.가게.가게, { unit: "주민 1,000명에 가게", dd: 0 }), map("일자리", "개", s.가게.일자리, { unit: "주민 1,000명에 일자리", dd: 0, card: /^일하는 사람/ })] : [],
