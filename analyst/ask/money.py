@@ -944,6 +944,8 @@ def towns(q, nation):
     if unit == "시" and any(x["지역"] in g["구"] and x["지역"] == g["구"] for x in have for g in rows):
         text += " 특별시와 광역시는 통째로 한 곳으로 셌습니다."
     won = lambda g, k: eok(g[k]) if g.get(k) else "-"  # noqa: E731
+    for g in a["그래프"]:
+        g["제목"] = g["값"][0]["이름"] = re.sub(r" 구부터,", f" {unit}부터,", g["제목"])
     return a | {"여러 시도": len(have) > 1, "답": text, "읽은 뜻": a["읽은 뜻"].replace(" 구별", f" {unit}별"), "줄": _table([unit, "84㎡ 안팎", "전세 84㎡ 안팎", "1년", "5년"], [(g["구"], won(g, DEAL), won(g, LEASE), pct(g.get("1년(%)")), pct(g.get("5년(%)"))) for g in sorted(rows, key=lambda g: g.get(LEASE if "전세" in q else DEAL) or 10 ** 9)])}
 
 
