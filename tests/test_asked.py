@@ -1873,6 +1873,23 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(live.across("송도에 빈 충전기 있어?", {}, None))
         self.assertEqual(len(live.WIDE["위례"]), 3)
 
+    def test_cheapest_city_and_both_indexes(self):
+        """「집값 제일 싼 시」에 인천의 동을, 「코스피랑 코스닥 2024년부터」에 1년 사이를, 「원전 밤에도 똑같이」에 거절하던 것."""
+        n = two_sidos()
+        got = money.reply("집값 제일 비싼 시", {"nation": n})["답"]
+        self.assertNotIn("인천으로 답합니다", got.split(". ")[0])
+        self.assertRegex(got, r"아파트의 중간값이 가장 비싼 시는 경기 과천시\(")
+        self.assertIn("특별시와 광역시는 통째로 한 곳으로 셌습니다.", got)
+        self.assertRegex(money.reply("경기도에서 전세 제일 싼 시", {"nation": n})["답"], r"^경기에서 84㎡ 안팎 아파트 전세금이 가장 싼 시는 \S+시\(")
+        self.assertIsNone(money.towns("서울에서 제일 싼 구", n))
+        x = {"달마다": {"2023-12": 100.0, "2024-05": 200.0}}
+        self.assertEqual(money.month_of(x, "코스피랑 코스닥 2024년부터 비교"), (100.0, "2023년 12월", "2024년부터"))
+        self.assertEqual(money.month_of(x, "코스피랑 코스닥 2024년 6월부터 비교"), (200.0, "2024년 5월", "2024년 6월부터"))
+        self.assertIsNone(money.month_of(x, "코스피랑 코스닥 비교"))
+        d = full()
+        self.assertIn("일교차", web.reply("서울 낮밤 기온 차이", d, date(2026, 12, 26))["답"])
+        self.assertIn("원자력 발전량은", web.reply("원전 밤에도 똑같이 돌아가?", d, date(2026, 12, 26))["답"])
+
 
 if __name__ == "__main__":
     unittest.main()
