@@ -1,6 +1,7 @@
 """설치하는 앱: 화면이 받는 파일이 sw.js의 목록에 다 있는지, 설치에 필요한 것이 다섯 화면에 다 있는지."""
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -54,6 +55,35 @@ class App(unittest.TestCase):
         self.assertIn("beforeinstallprompt\", e => { e.preventDefault();", read("site/app.js"))
         self.assertEqual([p for p in PAGES if "App.prompt" in read(p)], [])
         self.assertIn('$("install").addEventListener("click", App.prompt)', read("site/settings.js"))
+
+
+class Native(unittest.TestCase):
+    """설치 파일로 까는 앱(app/)"""
+
+    def test_app_carries_every_screen_and_python_file(self):
+        """앱에 담는 목록은 sw.js와 worker.js에서 읽는다. 두 파일의 적는 모양이 바뀌면 앱에서 화면이나 계산이 빠진다"""
+        got = json.loads(subprocess.run(["node", str(ROOT / "app/make.mjs"), "--list"], capture_output=True, check=True, text=True).stdout)
+        need = set(re.findall(r'"([^"]+)"', re.search(r"const FILES = \[(.*?)\];", read("site/worker.js"), re.S)[1])) | {"index.html", "site/index.html", "site/worker.js", "site/ask.html"}
+        need |= set(re.findall(r'"\.\./(part3_tool/[a-z]+\.py)"', read("site/index.html")))
+        need |= {str(p.relative_to(ROOT)) for p in SITE.glob("*.js")} | {str(p.relative_to(ROOT)) for p in (ROOT / "analyst/history").glob("*.json")}
+        self.assertEqual(need - set(got["files"]), set())
+        self.assertEqual({p for p in got["files"] if not (ROOT / p).is_file()}, set())
+
+    def test_versions_agree(self):
+        conf, cargo = json.loads(read("app/tauri.conf.json")), read("app/Cargo.toml")
+        self.assertIn(f'version = "{conf["version"]}"\nedition', cargo)
+        self.assertEqual(re.search(r"const NEED = (\d+)", read("app/make.mjs"))[1], re.search(r"const LEVEL: u32 = (\d+)", read("app/src/lib.rs"))[1])
+
+    def test_only_known_addresses_leave_the_app(self):
+        """앱이 안의 것으로 바꿔 주는 주소는 둘이다. 화면이 다른 곳에서 파일을 받기 시작하면 앱에서는 연결 없이 열리지 않는다"""
+        for p in [*PAGES, *(str(f.relative_to(ROOT)) for f in SITE.glob("*.js"))]:
+            for url in re.findall(r"""(?:src="|fetch\(["'`]|importScripts\(["'`]|= ["'`])(https://[^"'`$]+)""", read(p)):
+                self.assertTrue(url.startswith(("https://raw.githubusercontent.com/", "https://cdn.jsdelivr.net/pyodide/", "https://github.com/")), f"{p}: {url}")
+
+    def test_no_keys_here(self):
+        """공개 저장소에 서명 열쇠를 두지 않는다"""
+        names = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, check=True, text=True).stdout.split("\n")
+        self.assertEqual([n for n in names if re.search(r"\.(p12|jks|keystore|pfx|mobileprovision)$", n)], [])
 
 
 if __name__ == "__main__":

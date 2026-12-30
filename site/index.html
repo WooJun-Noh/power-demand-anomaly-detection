@@ -462,6 +462,16 @@ function drawChart(r) {
   Motion.play($("chart"));
 }
 
+/* 휴대폰 앱에서는 파일로 내려받을 수 없어, 같은 단추로 표를 복사하게 한다 */
+if (App.own && /android|ios/.test(App.own.os)) for (const [id, what, rows] of [["dl-seg", "구간별 표", "segs_csv"], ["dl-hour", "시간별 표", "hours_csv"]]) {
+  const b = $(id), name = b.textContent = `${what} 복사하기`;
+  b.addEventListener("click", async e => {
+    e.stopImmediatePropagation();
+    if (!last) return;
+    b.textContent = await navigator.clipboard.writeText(last[rows]).then(() => "복사했습니다", () => "복사하지 못했습니다");
+    setTimeout(() => { b.textContent = name; }, 2500);
+  });
+}
 function download(name, text) {
   const blob = new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" });
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });

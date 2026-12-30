@@ -42,6 +42,7 @@ pub struct Store {
     now: RwLock<Screens>,
     built: Screens,
     web: ureq::Agent,
+    raw: String,
 }
 
 #[cfg(target_os = "android")]
@@ -130,7 +131,7 @@ fn decode(s: &str) -> String {
 }
 
 impl Store {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, raw: &str) -> Self {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         #[cfg(not(target_os = "android"))]
@@ -142,7 +143,7 @@ impl Store {
         // 받아 둔 화면이 앱에 든 것보다 새것이고 파일이 다 있을 때만 쓴다. 앱을 새로 깔면 앱에 든 것이 더 새것일 수 있다
         let got = fs::read(dir.join("screens.json")).ok().and_then(|b| serde_json::from_slice::<Screens>(&b).ok());
         let good = got.filter(|s| s.at > built.at && s.need <= LEVEL && s.files.iter().all(|(p, h)| built.files.get(p) == Some(h) || dir.join("screens").join(h).is_file()));
-        Store { dir, now: RwLock::new(good.unwrap_or_else(|| built.clone())), built, web }
+        Store { dir, now: RwLock::new(good.unwrap_or_else(|| built.clone())), built, web, raw: raw.into() }
     }
 
     fn get(&self, url: &str) -> Result<(u16, Vec<u8>), String> {
@@ -188,7 +189,7 @@ impl Store {
         let at = self.dir.join("values").join(sha(&[path.as_bytes()]));
         let kept = fs::read(&at).ok().filter(|_| keep);
         let (tx, rx) = mpsc::channel();
-        let (me, url) = (self.clone(), format!("{RAW}{path}"));
+        let (me, url) = (self.clone(), format!("{}{path}", self.raw));
         thread::spawn(move || {
             let r = me.get(&url);
             if let (true, Ok((200, b))) = (keep, &r) {
@@ -223,7 +224,7 @@ impl Store {
     /// 「이 질문 보내기」. 받는 곳은 우리 사이트에서 온 것만 받으므로(asked/worker.js) 앱이 대신 보낸다. 질문 글 말고는 아무것도 보내지 않는다
     fn send(&self, query: &str) -> Answer {
         let q = query.strip_prefix("q=").map(decode).unwrap_or_default();
-        let to = self.get(&format!("{RAW}{REPO}data/ask/send.json")).ok().and_then(|(_, b)| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok()).and_then(|m| m.get("주소").cloned());
+        let to = self.get(&format!("{}{REPO}data/ask/send.json", self.raw)).ok().and_then(|(_, b)| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok()).and_then(|m| m.get("주소").cloned());
         let ok = match to {
             Some(to) if to.starts_with("https://") && !q.is_empty() && q.chars().count() <= 200 => self.web.post(&to).header("origin", SITE).header("content-type", "text/plain;charset=UTF-8").send(q.as_str()).is_ok_and(|r| r.status().is_success()),
             _ => false,
@@ -255,7 +256,7 @@ impl Store {
 
     /// 사이트가 바뀌었으면 바뀐 파일만 받는다. 파일마다 git의 이름(sha1)과 맞는지 보고, 다 받은 뒤에 한꺼번에 갈아 끼운다
     fn renew(&self) -> Result<bool, String> {
-        let (status, b) = self.get(&format!("{RAW}{REPO}app/screens.json"))?;
+        let (status, b) = self.get(&format!("{}{REPO}app/screens.json", self.raw))?;
         let new: Screens = if status == 200 { serde_json::from_slice(&b).map_err(|e| e.to_string())? } else { return Ok(false) };
         if new.need > LEVEL || new.at <= self.now.read().unwrap().at || !new.files.contains_key("index.html") {
             return Ok(false);
@@ -266,7 +267,7 @@ impl Store {
             if self.built.files.get(p) == Some(h) || at.is_file() {
                 continue;
             }
-            let (status, b) = self.get(&format!("{RAW}{REPO}{}/{p}", new.commit))?;
+            let (status, b) = self.get(&format!("{}{REPO}{}/{p}", self.raw, new.commit))?;
             if status != 200 || sha(&[format!("blob {}\0", b.len()).as_bytes(), &b]) != *h {
                 return Err(format!("{p}: 받은 파일이 목록과 다름({status})"));
             }
@@ -295,7 +296,7 @@ pub fn run() {
             thread::spawn(move || responder.respond(store.answer(&request)));
         })
         .setup(|app| {
-            let store = Arc::new(Store::new(app.path().app_local_data_dir()?));
+            let store = Arc::new(Store::new(app.path().app_local_data_dir()?, RAW));
             app.manage(store.clone());
             thread::spawn(move || {
                 thread::sleep(Duration::from_secs(3)); // 첫 화면이 값을 받는 동안은 비켜 준다
@@ -332,4 +333,113 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("앱을 열지 못함");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::Mutex;
+
+    type Pages = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+
+    /// raw.githubusercontent.com을 흉내 낸다. 두지 않은 것은 404
+    fn server() -> (String, Pages) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (to, pages) = (format!("http://{}/", l.local_addr().unwrap()), Pages::default());
+        let all = pages.clone();
+        thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut lines = BufReader::new(c.try_clone().unwrap()).lines();
+                let path = lines.next().unwrap().unwrap().split(' ').nth(1).unwrap()[1..].to_string();
+                while !lines.next().unwrap().unwrap().is_empty() {}
+                let b = all.lock().unwrap().get(path.strip_prefix(REPO).unwrap_or(&path)).cloned();
+                let head = format!("HTTP/1.1 {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", if b.is_some() { "200 OK" } else { "404 Not Found" }, b.as_ref().map_or(0, Vec::len));
+                let _ = c.write_all(&[head.as_bytes(), &b.unwrap_or_default()].concat());
+            }
+        });
+        (to, pages)
+    }
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("siriusnaut-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+    fn ask(s: &Arc<Store>, path: &str) -> Answer {
+        s.answer(&Request::builder().uri(format!("siriusnaut://localhost{path}")).body(vec![]).unwrap())
+    }
+    fn blob(b: &[u8]) -> String {
+        sha(&[format!("blob {}\0", b.len()).as_bytes(), b])
+    }
+
+    #[test]
+    fn screens_come_from_the_app() {
+        let s = Arc::new(Store::new(dir("own"), "http://127.0.0.1:1/"));
+        let home = ask(&s, "/?q=%EB%82%B4%EC%9D%BC");
+        let text = String::from_utf8(home.body().clone()).unwrap();
+        assert!(text.contains("<title>") && text.contains("\"/_raw/WooJun-Noh/") && !text.contains(RAW));
+        assert!(home.headers()["last-modified"].to_str().unwrap().ends_with(" GMT"));
+        assert!(String::from_utf8_lossy(ask(&s, "/site/worker.js").body()).contains("\"/_cdn/pyodide/"));
+        assert_eq!(ask(&s, "/_cdn/pyodide/v0.26.4/full/pyodide.asm.wasm").headers()["content-type"], "application/wasm");
+        for (p, h) in &s.built.files {
+            assert_eq!(blob(bundled(p).unwrap()), *h, "{p}");
+            assert_eq!(ask(&s, &format!("/{p}")).status(), 200, "{p}");
+        }
+        assert_eq!(ask(&s, "/sw.js").status(), 404);
+        assert_eq!(ask(&s, "/_raw/other/repo/x").status(), 404);
+        assert_eq!(ask(&s, &format!("/_raw/{REPO}data/../../x")).status(), 404);
+    }
+
+    #[test]
+    fn old_values_are_marked() {
+        let (to, pages) = server();
+        let (d, today) = (dir("value"), format!("/_raw/{REPO}data/dashboard/today.json"));
+        let s = Arc::new(Store::new(d.clone(), &to));
+        assert_eq!(ask(&s, &today).status(), 404);
+        pages.lock().unwrap().insert("data/dashboard/today.json".into(), b"{}".to_vec());
+        let r = ask(&s, &today);
+        assert!(r.status() == 200 && !r.headers().contains_key("x-kept"));
+        let cut = Arc::new(Store::new(d, "http://127.0.0.1:1/"));
+        let r = ask(&cut, &today);
+        assert!(r.body() == b"{}" && r.headers()["x-kept"] == "1");
+        assert_eq!(ask(&cut, &format!("/_raw/{REPO}data/dashboard/none.json")).status(), 504);
+    }
+
+    #[test]
+    fn new_screens_replace_old_ones_only_when_whole() {
+        let (to, pages) = server();
+        let d = dir("new");
+        let s = Arc::new(Store::new(d.clone(), &to));
+        assert_eq!(s.renew(), Ok(false)); // 목록이 아직 없는 때
+        let page = b"<title>new</title>".to_vec();
+        let mut new = s.built.clone();
+        (new.at, new.commit) = (new.at + 10, "c1".into());
+        new.files.insert("index.html".into(), blob(&page));
+        let list = |n: &Screens| serde_json::to_vec(n).unwrap();
+        let put = |k: &str, v: Vec<u8>| { pages.lock().unwrap().insert(k.into(), v); };
+        put("app/screens.json", list(&new));
+        put("c1/index.html", b"broken".to_vec());
+        assert!(s.renew().is_err());
+        assert_ne!(ask(&s, "/").body(), &page);
+        put("c1/index.html", page.clone());
+        assert_eq!(s.renew(), Ok(true));
+        assert_eq!(ask(&s, "/").body(), &page);
+        assert_eq!(s.renew(), Ok(false));
+        assert_eq!(ask(&Arc::new(Store::new(d.clone(), &to)), "/").body(), &page); // 다시 열어도 새 화면
+        new.at += 10;
+        new.need = LEVEL + 1; // 앱을 새로 깔아야 쓸 수 있는 화면은 받지 않는다
+        put("app/screens.json", list(&new));
+        assert_eq!(s.renew(), Ok(false));
+        fs::remove_file(d.join("screens").join(blob(&page))).unwrap(); // 받아 둔 것이 상했으면 앱에 든 것으로
+        assert_ne!(ask(&Arc::new(Store::new(d, &to)), "/").body(), &page);
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT");
+        assert_eq!(http_date(1798633682), "Wed, 30 Dec 2026 12:28:02 GMT");
+        assert_eq!(http_date(1709164800), "Thu, 29 Feb 2024 00:00:00 GMT");
+        assert_eq!(decode("%EB%82%B4%20%zz"), "내 %zz");
+    }
 }

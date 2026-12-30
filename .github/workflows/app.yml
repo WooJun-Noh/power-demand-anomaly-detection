@@ -119,9 +119,10 @@ jobs:
           IMAGE="system-images;android-36;google_apis;x86_64"
           (yes || true) | "$TOOLS/sdkmanager" --install "$IMAGE" emulator platform-tools > /dev/null
           echo no | "$TOOLS/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_7
-          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 > emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 -accel on > out/emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          timeout 300 "$adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          "$adb" start-server
+          timeout 240 "$adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -40 out/emulator.log; df -h /; ls -l /dev/kvm; exit 1; }
           keytool -genkeypair -keystore t.jks -storepass android -alias t -dname CN=t -keyalg RSA -validity 2 2> /dev/null
           "$BUILD/zipalign" -p 4 out/*-unsigned.apk t.apk
           "$BUILD/apksigner" sign --ks t.jks --ks-pass pass:android t.apk
@@ -138,8 +139,50 @@ jobs:
         if: always()
         with: { name: "android-${{ matrix.kind }}", path: out/, retention-days: 7 }
 
+  iphone:  # 아이폰에 까는 파일은 아직 만들지 않고, 같은 코드가 가상 아이폰에서 도는지만 본다
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: app-ios-${{ hashFiles('app/Cargo.lock') }}
+      - working-directory: app
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          npm ci --no-audit --no-fund
+          node make.mjs
+          npm run -s tauri -- icon icon/icon.json > /dev/null
+          npm run -s tauri -- ios init --ci
+          npm run -s tauri -- icon icon/icon.json > /dev/null
+          npm run -s tauri -- ios build --target aarch64-sim --features try --ci
+          find gen/apple/build -maxdepth 3 -name "*.app"
+      - name: 가상 아이폰에 깔고 열어 보기
+        timeout-minutes: 12
+        run: |
+          mkdir -p out
+          app=$(find app/gen/apple/build -name "*.app" -maxdepth 4 | head -1)
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" > /dev/null
+          xcrun simctl install "$id" "$app"
+          xcrun simctl launch --console-pty "$id" io.github.woojunnoh.siriusnaut > log.txt 2>&1 &
+          for n in 1 2 3 4 5 6 7 8; do sleep 1; xcrun simctl io "$id" screenshot out/iphone-$n.png 2> /dev/null; done
+          for n in $(seq 240); do grep -q "끝" log.txt && break; sleep 1; done
+          xcrun simctl io "$id" screenshot out/iphone-end.png
+          cat log.txt | tail -60
+          grep TRY log.txt > out/iphone-try.log
+          grep -q "끝" out/iphone-try.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone, path: out/, retention-days: 7 }
+
   put:
-    needs: [windows, android]
+    needs: [windows, android, iphone]
     if: always()
     runs-on: ubuntu-latest
     permissions:

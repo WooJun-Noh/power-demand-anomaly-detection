@@ -15,8 +15,8 @@
   const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < ms) await rest(100); return `${((performance.now() - t) / 1000).toFixed(1)}초${f() ? "" : " 안에 안 됨"}`; };
   const ask = async q => {
     if (new URLSearchParams(location.search).get("q") !== q) { $("#q").value = q; $("#form").requestSubmit(); await rest(300); }
-    const t = await until(() => $("#answers article .head"), 90000);
-    log("물음", q, "→", text("#answers article .head"), t);
+    const t = await until(() => $("#answers article:first-child .head"), 90000);
+    log("물음", q, "→", text("#answers article:first-child .head"), t);
   };
   const steps = [
     async () => {
@@ -30,7 +30,7 @@
     async () => { const t = await until(() => $("#sample") && !$("#sample").disabled, 60000); $("#sample").click(); const u = await until(() => !$("#result").hidden, 30000); log("요금 진단 준비", t, "계산", u, text("#cards")); return "dashboard.html"; },
     async () => { await rest(4000); log("매일 보고", text("main")); return "settings.html"; },
     async () => { await rest(1500); log("설정", [...document.querySelectorAll("main .row")].filter(r => !r.hidden).length, "줄, 설치 줄 숨김", $("#app").hidden); return "../"; },
-    async () => { await rest(1500); log("돌아옴", "첫 장면이 또 나왔나", document.documentElement.classList.contains("intro"), text("#head")); history.back(); await rest(4000); return "site/settings.html"; },
+    async () => { await rest(1500); log("돌아옴", "첫 장면이 또 나왔나", document.documentElement.classList.contains("intro"), text("#head")); sessionStorage.tryAt = 6; history.back(); await rest(4000); },
     async () => { log("뒤로 간 곳", location.pathname); return "../"; },
     async () => { await rest(500); return "."; },
     async () => { await until(() => $("#lead").innerText.trim(), 20000); await rest(1500); log("연결 없는 첫 화면", text("#head"), "| 경고:", text("#bad"), "| 상태", text("#status")); return "site/ask.html?q=" + encodeURIComponent("연수구 인구 몇 명이야?"); },
