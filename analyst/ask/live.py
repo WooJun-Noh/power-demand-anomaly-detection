@@ -545,8 +545,8 @@ def board(files, now):
             for i, x in enumerate("230"):
                 v[i] += s.count(x)
         out["충전기"] = {"때": st["때"][:16].replace("T", " "), "합": [sum(v[i] for v in by.values()) for i in range(3)], "시도": sorted(([k, v[0], sum(v)] for k, v in by.items()), key=lambda r: -r[1])}
-    from . import air, spare  # 서로 부르는 사이라 여기서 부른다
-    return out | air.board(files, now) | spare.board(files, now)
+    from . import air, spare, warn  # 서로 부르는 사이라 여기서 부른다
+    return out | air.board(files, now) | spare.board(files, now) | warn.board(files, now)
 
 
 def reply(question, files, now):

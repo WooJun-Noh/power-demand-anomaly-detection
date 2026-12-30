@@ -317,16 +317,21 @@ const MODES = {
   "집값/매매": (d, s) => [s && s.집값 && { n: "84㎡ 아파트 중간값", k: "map", u: "억 원", zoom: 1, years: 1, cuts: [3, 4, 6, 9, 14], f: s.집값.해.map((y, j) => [y, Array.from({ length: s.시군구.length }, (_, i) => { const v = s.집값.값[i] && s.집값.값[i][j]; return v == null ? null : v / 1e4; })]) }],
   "집값/전월세": (d, s) => s && s.월세 ? Object.entries(s.월세.값).map(([k, v]) => map(`${k} 월세`, "만 원", v, k === "오피스텔" ? { card: /^원룸 크기 오피스텔/ } : { head: `${k} 월세 중간값이 가장 비싼 곳`, low: "싼" })) : [],
   "집값/대출": d => [d.대출 && bars("값의 절반을 빌리면", "만 원", d.대출.시도.map(r => [r[0], Math.round(r[2] / 1e4)]), { unit: "84㎡ 아파트값의 절반을 30년 동안 갚을 때 한 달에", dd: 0 }), d.대출 && bars("빌린 돈마다", "만 원", d.대출["빌린 돈"].map(r => [`${r[0]}억 원`, Math.round(r[2] / 1e4)]), { unit: "30년 동안 갚을 때 한 달에", dd: 0, card: /^3억 원을/ })],
+  "집값/청약": d => { const c = d.청약; if (!c) return []; const price = c.값.filter(r => r[7] && /^8[45]/.test(r[6])).sort((a, b) => b[7] - a[7]).slice(0, 12);
+    return [bars("시도마다", "건", c.시도.map(r => [r[0], r[1]]), { unit: "접수하고 있거나 곧 접수할 청약", dd: 0 }), bars("분양가", "억 원", price.map(r => [r[0].replace(/\(.*?\)/g, ""), r[7] / 1e4]), { unit: "84㎡ 안팎에서 가장 비싼 층의 분양가", dd: 1 })]; },
   "집값/앞으로": d => d["집값 예상"] ? Object.keys(d["집값 예상"].시도).map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `) })) : [],
   "경제/주가지수": (d, s) => s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
   "경제/회사 주가": d => [d.종목 && bars("1년 사이 주가", "%", d.종목.종목.filter(r => r[3] != null).map(r => [r[0], r[3], null, `${nf(r[1])}원`]), { sign: 1 }), d.회사 && bars("영업이익", "조 원", d.회사.이익.map(r => [r[0], r[1] / 1e4, r[2] == null ? null : r[2] / 1e4]), { unit: `${d.회사.올해}년 ${d.회사.때}`, cmp: "한 해 전", card: /영업이익이 가장 많은/ })],
   "경제/환율": (d, s) => s && s.환율 ? [["1달러", "달러", /^환율/], ["100엔", "엔", /엔/], ["1유로", "유로", /유로/], ["1위안", "위안", /위안/]].filter(r => s.환율[r[1]]).map(([n, k, card]) => line(n, "원", [[n, s.환율[k]]], { x: "month", lab: s.환율.달, card })) : [],
+  "경제/금": d => { const g = d.금; return g ? [line(`${g.첫.slice(0, 4)}년부터`, "만 원", [["금 한 돈", g.흐름]], { x: "month", lab: since(g.첫, g.흐름.length), zero: 1 }), line("최근 1년", "만 원", [["금 한 돈", g.날마다.map(r => r[1])]], { lab: g.날마다.map(r => md(dayOf(r[0]))) })] : []; },
   "경제/금리": (d, s) => {
     if (!s || !s.금리) return [];
     const n = d["나라 금리"], lab = months(s.금리.때), some = n => ({ s: s.금리.값.map(([k, v]) => [k, v.slice(-n)]), lab: lab.slice(-n) }), short = some(61);
     return [line("2001년부터", "%", s.금리.값, { x: "month", lab, zero: 1 }), line("최근 5년", "%", short.s, { x: "month", lab: short.lab, zero: 1 }), n && line("미국과의 차이", "%p", [["미국 금리에서 한국 금리를 뺀 값", n.흐름]], { x: "month", lab: since(n.첫, n.흐름.length), zero: 1, sign: 1, dd: 2, card: /^미국과 한국/ })];
   },
   "경제/기름값": (d, s) => { const o = d.생활 && d.생활.기름값; return [s && s.생활 && map("휘발유 1리터", "원", s.생활.값), o && o.흐름.length > 7 && line("날마다", "원", [["전국 휘발유", o.흐름]], { x: "days", start: ymd(o.날, 1 - o.흐름.length), dd: 0 })]; },
+  "경제/장바구니": d => { const g = d.장바구니; if (!g) return []; const both = k => [...g[k].오른, ...[...g[k].내린].reverse()].map(r => [r[0], r[4], null, `${nf(r[2])}원`]);
+    return [bars("장바구니", "%", g.값.map(r => [r[0], Math.round((r[2] / r[3] - 1) * 1e3) / 10, null, `${nf(r[2])}원`]).sort((a, b) => b[1] - a[1]), { unit: "1년 전보다 바뀐 값", sign: 1 }), bars("채소", "%", both("채소"), { unit: "한 달 사이 많이 오르내린 채소", sign: 1, card: /^한 달 사이 가장 많이 .*채소/ }), bars("과일", "%", both("과일"), { unit: "한 달 사이 많이 오르내린 과일", sign: 1, card: /^한 달 사이 가장 많이 .*과일/ })]; },
   "경제/일과 물가": (d, s) => {
     const of = (n, u, card) => { const b = s && s.통계 && s.통계[n]; return b && line(n, u, Array.isArray(b.값[0]) ? b.값 : [[n, b.값]], { x: "month", lab: months(b.때), zero: 1, card }); };
     return [of("물가", "%", /^물가, /), of("실업률", "%", /^실업률/), of("월급", "만 원", /^월급/)];
@@ -346,11 +351,13 @@ const MODES = {
       s && s.먼지 && { n: "나빴던 날", unit: "한 해 가운데 초미세먼지가 나빴던 날", k: "map", u: "일", years: 1, card: /나빴던 날$/, f: s.먼지.해.map((y, j) => [String(y), Array.from({ length: s.시군구.length }, (_, i) => (s.먼지.값[i] || [])[j] ?? null)]) }];
   },
   "날씨/해 뜨는 때": (d, s) => [s && s.해 && line(`${s.해.해}년 서울`, "", [["지는 때", s.해.값.map(r => r[1])], ["뜨는 때", s.해.값.map(r => r[0])]], { x: "year", every: 5, sun: 1 })],
+  "날씨/특보와 자외선": d => { const u = d.지금 && d.지금.자외선; return [u && bars("자외선", "", u.시도.map(r => [r[0], r[1], null, r[2]]), { unit: `${md(dayOf(u.날))} 하루 가운데 가장 높은 자외선지수`, dd: 0 })]; },
   "동네/인구": (d, s) => [s && s.동네 && map("1년 사이 늘거나 준 사람", "%", s.동네.값, { kind: "both", cuts: [-2, -1, -.3, .3, 1, 2] })],
   "동네/출생": (d, s) => { const f = d.생활 && d.생활.출산율; return [babies(s && s.출생, s && s.출생 && s.출생.예상), f && line("합계출산율", "명", [["합계출산율", f.값]], { x: "years", first: f.첫, zero: 1, dd: 2, card: /합계출산율/ })]; },
   "동네/가게와 일자리": (d, s) => s && s.가게 ? [map("가게", "곳", s.가게.가게, { unit: "주민 1,000명에 가게", dd: 0 }), map("일자리", "개", s.가게.일자리, { unit: "주민 1,000명에 일자리", dd: 0, card: /^일하는 사람/ })] : [],
   "동네/역과 학교": (d, s) => s && s.둘레 ? [map("지하철역", "%", s.둘레.지하철역, { unit: "지하철역에서 1km 안에 사는 사람", dd: 0, cuts: [1, 20, 40, 60, 80] }), map("초등학교", "%", s.둘레.초등학교, { unit: "초등학교에서 500m 안에 사는 사람", dd: 0, card: /^초등학교에서/ }), map("소아과", "%", s.둘레.소아과, { unit: "소아과에서 1km 안에 사는 사람", dd: 0, card: /^소아과에서/ })] : [],
   "동네/병원과 안전": (d, s) => [s && s.응급실 && map("가장 가까운 응급실까지", "km", s.응급실.값)],
+  "동네/밤과 휴일": (d, s) => [s && s["일요일 약국"] && map("일요일에 여는 약국", "곳", s["일요일 약국"], { unit: "주민 10만 명에 일요일에 여는 약국", dd: 0, cuts: [4, 7, 10, 13, 16] })],
   "동네/예산": (d, s) => s && s.예산 ? [["자립", "재정자립도", "%", { card: /^재정자립도가 가장 높은/ }], ["복지", "복지에 쓰는 몫", "%", { head: "예산에서 복지의 몫이 가장 큰 곳", low: "작은" }], ["한 사람", "한 사람에 예산", "만 원", { head: "주민 한 사람에 돌아가는 예산이 가장 많은 곳", low: "적은" }]].map(([k, n, u, more]) => map(n, u, s.예산.값[k], more)) : [],
   "지금/붐비는 곳": d => { const s = d.지금 && d.지금.서울; return s ? [bars("사람이 많은 곳", "명", s["붐비는 곳"].map(r => [r[0].replaceAll("·", ", "), r[2]]).sort((a, b) => b[1] - a[1]), { unit: "지금 있는 사람" }), s.흐름.length > 2 && bars("앞으로 몇 시간", "곳", s.흐름.slice(0, 9).map(r => [r[0] ? `${+r[0].slice(11, 13)}시` : "지금", r[1]]), { unit: "붐비는 곳의 수, 지금 다음은 예상", card: /^서울 주요 장소/ })] : []; },
   "지금/차와 자전거": d => { const { 충전기: c, 주차장: p, 자전거: k } = d.지금 || {}; return [c && bars("빈 충전기", "대", sent(c.시도)), p && bars("주차장 빈자리", "자리", sent(p.시도), { card: /주차장/ }), k && bars("남은 자전거", "대", sent(k.도시), { card: /자전거/ })]; },
@@ -369,7 +376,7 @@ function since(first, n) { const [, y, k] = /(\d+)년 (\d+)월/.exec(first); ret
 /* 기온의 색 구간. 겨울에는 영하를, 여름에는 더위를 나눠 보이게 그때의 폭에 맞춘다 */
 function heat(v) { const a = v.filter(x => x != null), mid = 3 * Math.round((Math.min(...a) + Math.max(...a)) / 6), step = Math.max(3, Math.ceil((Math.max(...a) - Math.min(...a)) / 7)); return [-2.5, -1.5, -.5, .5, 1.5, 2.5].map(k => Math.round(mid + k * step)); }
 
-const LANDS = new Set(["전기/전기차", "집값/매매", "집값/전월세", "경제/기름값", "날씨/예보", "날씨/미세먼지", "동네/인구", "동네/가게와 일자리", "동네/역과 학교", "동네/병원과 안전", "동네/예산"]);  // 지도의 땅(map.json)을 받아야 하는 갈래
+const LANDS = new Set(["전기/전기차", "집값/매매", "집값/전월세", "경제/기름값", "날씨/예보", "날씨/미세먼지", "동네/인구", "동네/가게와 일자리", "동네/역과 학교", "동네/병원과 안전", "동네/밤과 휴일", "동네/예산"]);  // 지도의 땅(map.json)을 받아야 하는 갈래
 const modes = (path, d, s, g) => (MODES[path](d, s, g) || []).filter(m => m && (m.k !== "map" || g && g.시군구.length === m.f[0][1].length));
 /* 지도의 보는 법에 맞는 카드가 없을 때, 값이 가장 높은 곳을 큰 값으로 삼는다 */
 function top(m, g) {
