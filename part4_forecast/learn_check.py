@@ -37,7 +37,7 @@ def guesses() -> pd.DataFrame:
     jobs, names = [], []
     for a, b in zip(months, months[1:]):
         for name, start, cut in (("모두", FIRST, a), ("최근", a - pd.DateOffset(months=18), a), ("반년", FIRST, a - pd.DateOffset(months=6))):
-            for kind in ("나무", "신경망") + (("신경망(추위 · 더위)", *learn_ways.SUN_NETS) if name == "모두" else ()):
+            for kind in ("나무", "신경망") + (("신경망(추위 · 더위)", *learn_ways.SUN_NETS, *learn_ways.WIDE_NETS) if name == "모두" else ()):
                 jobs.append((table, kind, start, cut, a, b))
                 names.append((name, kind))
     with ProcessPoolExecutor(os.cpu_count()) as pool:
@@ -53,8 +53,8 @@ def guesses() -> pd.DataFrame:
         missed = (real.groupby(day).sum() / base.groupby(day).sum() - 1).to_frame("하루")
         fix = pd.Series({d: learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index})
         return p * (1 + fix.reindex(day).to_numpy())
-    sun = sum(g["모두", k] for k in learn_ways.SUN_NETS) / 2
-    return pd.DataFrame({"실제": real, learn_ways.SUN: sun, learn_ways.SUN_LAST: fixed(sun), "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
+    sun, wide = (sum(g["모두", k] for k in nets) / 2 for nets in (learn_ways.SUN_NETS, learn_ways.WIDE_NETS))
+    return pd.DataFrame({"실제": real, learn_ways.WIDE: wide, learn_ways.WIDE_LAST: fixed(wide), learn_ways.SUN: sun, learn_ways.SUN_LAST: fixed(sun), "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
                          learn_ways.LAST: fixed(base), OLD: both("반년"),
                          learn_ways.NET_LAST: fixed(g["모두", "신경망"]),
                          learn_ways.NET_MIX: fixed((g["모두", "신경망"] + g["모두", "신경망(추위 · 더위)"]) / 2, g["모두", "신경망"])})

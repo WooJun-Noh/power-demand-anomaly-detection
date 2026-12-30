@@ -144,21 +144,27 @@ def one_day(day) -> dict:
     return {"날짜": f"{day:%Y-%m-%d}"} | dict(zip(COLUMNS, [*narrow(gfs, others, fit).ravel().round(3), *np.round(rest, 2), 1 + len(others)]))
 
 
+def far_sun(run, a, fit):
+    """run에 시작한 세 예보로 본 a일 뒤의 햇빛(SUNS × SLOTS)."""
+    import fetch_gfs
+    import sky_mix
+    more = 24 * (a - 1)
+    return narrow(american(fetch_gfs.URL.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
+                  [american(sky_mix.GEFS.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
+                   european(sky_mix.EURO.replace("{h}", "{{h}}").format(d=run), more) * fit[1][:, None]], fit)
+
+
 def far_days(run) -> pd.DataFrame:
-    """run에 시작한 예보로 본 FAR일 뒤들. load_weather()와 같은 칸이고, 하나라도 못 받으면 빈 표."""
+    """run에 시작한 예보로 본 FAR일 뒤들과 그 하루 뒤(며칠 뒤 수요가 이레 뒤까지 쓴다). load_weather()와 같은 칸이고, 하나라도 못 받으면 빈 표."""
     import eccodes
 
     import fetch_gfs
-    import sky_mix
     import sun_hints
-    fit, rows = load_fit(), {}
+    fit, rows, days = load_fit(), {}, range(FAR[0], FAR[-1] + 2)
     try:
-        dew, temp = sun_hints.later(run, FAR), fetch_gfs.later(run, FAR)
-        for a in FAR:
-            more = 24 * (a - 1)
-            sun = narrow(american(fetch_gfs.URL.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
-                         [american(sky_mix.GEFS.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
-                          european(sky_mix.EURO.replace("{h}", "{{h}}").format(d=run), more) * fit[1][:, None]], fit)
+        dew, temp = sun_hints.later(run, days), fetch_gfs.later(run, days)
+        for a in days:
+            sun = far_sun(run, a, fit)
             rows[run + pd.Timedelta(days=a)] = [*sun.ravel(), *(dew[a][c] for c in DEWS), np.mean([v for k, v in temp[a].items() if k.startswith("기온")]), 3]
     except (OSError, StopIteration, IndexError, ValueError, KeyError, TypeError, eccodes.CodesInternalError) as e:
         print(f"며칠 뒤 예보를 못 받음: {e!r}", file=sys.stderr)
@@ -398,7 +404,7 @@ def run(store: Path, day: pd.Timestamp, now, only_score=False) -> None:
             print(f"예측함: {path.name} · 하루 {guess['모델'].sum():,.0f}MWh · 예보 {int(weather.loc[day, '예보 수'])}개")
             later = far_days(day - pd.Timedelta(days=1))
             if len(later):
-                later.to_csv(out / "far_weather.csv", index_label="날짜")  # 자정 뒤 발전원 예측이 내일의 햇빛으로 쓴다
+                later.to_csv(out / "far_weather.csv", index_label="날짜")  # 자정 뒤 수요와 발전원 예측이 내일부터의 햇빛으로 쓴다
                 near = load_weather(live)
                 parts = [whole(predict_far(real, near, later, d, a)).assign(**{"며칠 뒤": a}) for a, d in zip(FAR, later.index)]
                 (out / "far").mkdir(exist_ok=True)

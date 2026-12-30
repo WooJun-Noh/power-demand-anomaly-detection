@@ -7,7 +7,8 @@
 며칠 뒤 예보로 학습시키면 빗나간 예보를 보고 배우게 되어 검증에서 오히려 나빴다(이레 뒤 3.54% 대 3.25%).
 
 2026-12-30부터는 나무 모델에, 세 시간마다의 햇빛과 습도까지 배운 신경망 둘(sun_hints.py)을 섞는다. 나무의 몫은 내일 30%, 모레 40%, 그 뒤 50%다.
-그 예보를 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
+2026-12-31부터는 그 두 신경망이 전국 108곳의 햇빛(sun_hints.WIDE)도 본다. 전날 밤 태양광 예측이 받아 둔 것(solar_forecast/far_weather.csv)을 쓴다.
+그것을 못 받은 날에는 도시의 햇빛만으로, 습도와 햇빛도 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
 
 끝으로 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
 
@@ -48,8 +49,10 @@ from analyst import store as collected  # noqa: E402
 
 DAYS = range(2, 8)
 TREE = {1: 0, 2: .3, 3: .4}  # 새 방법에서 나무 모델의 몫. 가까운 날일수록 신경망이 낫다. 적지 않은 날은 절반
+CITY = "도시의 햇빛만"
 AGAIN = {12: range(1, 2), 21: range(1, 7)}  # 다시 내는 때 → 내일부터 며칠 치를 내나
-WAYS = {"새 방법": learn_ways.SUN_NETS, "전 방법": ["신경망"]}  # 나무와 섞는 신경망
+WAYS = {"새 방법": learn_ways.WIDE_NETS, CITY: learn_ways.SUN_NETS, "전 방법": ["신경망"]}  # 나무와 섞는 신경망
+FIXED_BY = {"새 방법": learn_ways.WIDE_LAST, CITY: learn_ways.SUN_LAST, "전 방법": learn_ways.NET_LAST}  # 방법 → 무엇의 요즘 오차로 고치나
 
 
 def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) -> pd.DataFrame:
@@ -70,12 +73,14 @@ def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) 
     t = holiday_hints.add(t, x, ahead)
     if set(sun_hints.COLUMNS) <= set(own):
         t = t.join(sun_hints.hints(t.index, own, x, near, ahead))
+    if set(sun_hints.WIDE_COLUMNS) <= set(own):
+        t = t.join(sun_hints.wide_hints(t.index, own, near, ahead))
     return t
 
 
 def shares(way: str, ahead: int) -> dict:
     """ahead일 뒤를 낼 때 섞는 모델마다의 몫."""
-    tree = TREE.get(ahead, .5) if way == "새 방법" else .5
+    tree = .5 if way == "전 방법" else TREE.get(ahead, .5)
     return {"나무": tree} | {net: (1 - tree) / len(WAYS[way]) for net in WAYS[way]}
 
 
@@ -97,15 +102,41 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, m
         own = pd.concat([gfs[:day], pd.DataFrame(weather[a], index=[target])]).asfreq("D")
         table = make_table(longer, own, gfs.reindex(own.index), a)
         rows = table[target:]
-        base = [c for c in table if c not in sun_hints.HINTS]
+        base = [c for c in table if c not in sun_hints.HINTS + sun_hints.WIDE]
         missing = [c for c in base if c != "수요" and rows[c].isna().any()]
         if missing:
             raise SystemExit(f"{target:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
         jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(subset=base), rows))
-    full = all(set(sun_hints.HINTS) <= set(rows) and rows[sun_hints.HINTS].notna().all(axis=None) for _, rows in jobs)
-    way = "새 방법" if full else "전 방법"  # 습도와 햇빛 예보를 하루라도 못 받았으면 그것 없이 낸다
+    full = lambda hints: all(set(hints) <= set(rows) and rows[hints].notna().all(axis=None) for _, rows in jobs)  # noqa: E731
+    way = "전 방법" if not full(sun_hints.HINTS) else "새 방법" if full(sun_hints.WIDE) else CITY  # 예보를 하루라도 못 받았으면 그것 없이 낸다
     out = pd.concat(mix(jobs, [way] * len(jobs), list(weather)))
     return pd.DataFrame({"모델": (out * (1 + (more or {}).get(way, 0))).round(0).astype(int)}), way
+
+
+def level(store: Path, day: pd.Timestamp, x: pd.Series) -> dict:
+    """방법마다의 요즘 빗나간 비율."""
+    errors = learn_ways.demand_errors(store / "learn" / "수요", day, x)
+    return {way: learn_ways.level(errors[last]) for way, last in FIXED_BY.items()}
+
+
+def saved_sun(store: Path, first: pd.Timestamp) -> pd.DataFrame:
+    """전날 밤 태양광 예측이 받아 둔 first부터의 전국 햇빛. 그 밤에 받은 것이 아니면 빈 표."""
+    file = store / "solar_forecast" / "far_weather.csv"
+    t = pd.read_csv(file, index_col="날짜", parse_dates=True) if file.exists() else pd.DataFrame()
+    return t[sun_hints.WIDE_COLUMNS] if len(t) and t.index[0] == first else pd.DataFrame()
+
+
+def fresh_sun(run: pd.Timestamp, days) -> dict:
+    """run일에 시작한 예보로 본 며칠 뒤마다의 전국 햇빛. 하나라도 못 받으면 빈 것."""
+    import eccodes
+
+    import solar
+    fit = solar.load_fit()
+    try:
+        return {a: dict(zip(sun_hints.WIDE_COLUMNS, solar.far_sun(run, a, fit)[:len(solar.SUNS) - 1].ravel().round(3))) for a in days}
+    except (OSError, StopIteration, IndexError, ValueError, KeyError, RuntimeError, eccodes.CodesInternalError) as e:
+        print(f"전국의 햇빛 예보를 아직 못 받음: {e!r}", file=sys.stderr)
+        return {}
 
 
 def fill_today(guess: pd.Series, real: pd.Series, yesterday: pd.Series | None = None) -> pd.Series:
@@ -134,14 +165,15 @@ def again(store: Path, day: pd.Timestamp, hour: int, recent: pd.Series) -> str:
         weather = fetch_gfs.later(day, AGAIN[hour])
         for a, row in sun_hints.later(day, AGAIN[hour]).items():
             weather[a].update(row)
+        for a, row in fresh_sun(day, AGAIN[hour]).items():
+            weather[a].update(row)
     else:
         rows = pd.read_csv(saved, index_col="날짜", parse_dates=True)
         weather = {a: rows.loc[day + pd.Timedelta(days=a)].dropna().to_dict() for a in AGAIN[hour]}
     x, gfs = live.known(recent, folder / "gfs.csv")
     x = pd.concat([x[:day - pd.Timedelta(hours=1)], today])
     tomorrow = day + pd.Timedelta(days=1)
-    errors = learn_ways.demand_errors(store / "learn" / "수요", tomorrow, x)
-    more = {"새 방법": learn_ways.level(errors[learn_ways.SUN_LAST]), "전 방법": learn_ways.level(errors[learn_ways.NET_LAST])}
+    more = level(store, tomorrow, x)
     week, way = predict(x, gfs[:day], weather, tomorrow, more)
     path.parent.mkdir(parents=True, exist_ok=True)
     week.to_csv(path, index_label="시각", encoding="utf-8-sig")
@@ -164,9 +196,9 @@ def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
 
 
 def check(path) -> None:
-    """지난 며칠 뒤 예보(날짜 · 며칠 뒤 · fetch_gfs와 sun_hints의 칸)로 두 방법의 점수를 내고 폭을 week_top.FILE에 쓴다."""
+    """지난 며칠 뒤 예보(날짜 · 며칠 뒤 · fetch_gfs와 sun_hints의 칸, 전국의 햇빛까지)로 방법들의 점수를 내고 폭을 week_top.FILE에 쓴다."""
     x = pd.concat([train.detect.to_series(train.detect.read_any(p)) for p in train.history("kpx")]).asfreq("h")
-    near = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D").join(sun_hints.load())
+    near = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).asfreq("D").join(sun_hints.load()).join(sun_hints.load_wide())
     later = pd.read_csv(path, index_col="날짜", parse_dates=True).sort_index()
     spans = {"검증 2024-01 ~ 2025-10": neural.EDGES[:-1], "2026-01-01 ~ 08-28": ["2026-01-01", "2026-04-01", "2026-07-01", "2026-08-29"]}
     # 요즘 빗나간 만큼: 같은 신경망으로 하루 뒤를 예측해 그날까지 빗나간 몫
@@ -186,16 +218,17 @@ def check(path) -> None:
     rows = []
     for (span, a, way), p, (_, new) in zip(tags, mix(jobs, ways, [a for _, a, _ in tags]), jobs):
         made = p.index.normalize() - pd.Timedelta(days=a - 1)
-        if way == "새 방법":
+        if way != "전 방법":
             p = p * made.map({d: 1 + learn_ways.level(missed[missed.index < d].tail(60)) for d in made.unique()})
         rows.append(pd.DataFrame({"기간": span, "며칠 뒤": a, "방법": way, "만든 날": made, "예측": p, "실제": new["수요"]}))
     d = pd.concat(rows)
     d["오차율(%)"], d["오차(MW)"] = (d["예측"] / d["실제"] - 1).abs() * 100, (d["예측"] - d["실제"]).abs()
     print(d.groupby(["기간", "며칠 뒤", "방법"])[["오차율(%)", "오차(MW)"]].mean().unstack().round(2).to_string())
     for span, g in d.groupby("기간"):  # 같은 날 만든 엿새는 함께 빗나가므로 만든 날마다 평균해 견준다
-        gain = g.pivot_table(index="만든 날", columns="방법", values="오차(MW)").eval("`전 방법` - `새 방법`").dropna()
+        t = g.pivot_table(index="만든 날", columns="방법", values="오차(MW)")
+        gain = (t[CITY] - t["새 방법"]).dropna()
         low, high = train.gain_range(gain.to_numpy())
-        print(f"{span}: 새 방법이 평균 {gain.mean():.0f}MW 작음(만든 날 {len(gain)}일, 95% {low:.0f} ~ {high:.0f}MW)")
+        print(f"{span}: 새 방법이 「{CITY}」보다 평균 {gain.mean():.0f}MW 작음(만든 날 {len(gain)}일, 95% {low:.0f} ~ {high:.0f}MW)")
     d = d[d["방법"] == "새 방법"]
     top = d.groupby(["기간", "며칠 뒤", d.index.normalize().rename("날짜")])[["예측", "실제"]].max()
     top["최대 폭(%)"] = (top["실제"] / top["예측"] - 1).abs() * 100
@@ -228,12 +261,15 @@ def main():
         weather = fetch_gfs.later(day - pd.Timedelta(days=1), DAYS)
         for a, row in sun_hints.later(day - pd.Timedelta(days=1), DAYS).items():
             weather[a].update(row)
+        wide = saved_sun(args.store, day + pd.Timedelta(days=1))
+        for a in DAYS:
+            if (d := day + pd.Timedelta(days=a - 1)) in wide.index:
+                weather[a].update(wide.loc[d])
         seen.parent.mkdir(exist_ok=True)
         pd.DataFrame(weather.values(), index=[day + pd.Timedelta(days=a - 1) for a in weather]).to_csv(seen, index_label="날짜", encoding="utf-8")
     if not path.exists():
         x, gfs = live.known(recent, args.store / "forecast" / "gfs.csv")
-        errors = learn_ways.demand_errors(args.store / "learn" / "수요", day, x)
-        more = {"새 방법": learn_ways.level(errors[learn_ways.SUN_LAST]), "전 방법": learn_ways.level(errors[learn_ways.NET_LAST])}
+        more = level(args.store, day, x)
         week, way = predict(x, gfs, weather, day, more)
         week.to_csv(path, index_label="시각", encoding="utf-8-sig")
         print(f"예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more[way]:+.2%}")
