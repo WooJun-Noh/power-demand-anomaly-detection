@@ -30,6 +30,9 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+
 [profile.release]
 strip = true
 lto = "thin"

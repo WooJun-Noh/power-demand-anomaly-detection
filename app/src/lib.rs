@@ -45,9 +45,9 @@ pub struct Store {
     raw: String,
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 const BARS: &str = r#"addEventListener("DOMContentLoaded", () => {
-  const tell = () => { const m = document.querySelector("meta[name=theme-color]"); if (m && window.Bars) Bars.color(m.content); };
+  const tell = () => { const m = document.querySelector("meta[name=theme-color]"); if (m) window.Bars ? Bars.color(m.content) : fetch("/_bar?" + encodeURIComponent(m.content)); };
   tell();
   new MutationObserver(tell).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
 });"#;
@@ -239,6 +239,11 @@ impl Store {
             Some(("_cdn", rest)) => self.tool(rest),
             _ if path == "_send" => self.send(request.uri().query().unwrap_or("")),
             _ if path == "sw.js" => say(404, "", vec![]), // 브라우저에 담아 두는 일은 앱이 대신한다
+            #[cfg(target_os = "ios")]
+            _ if path == "_bar" => {
+                iphone::color(&decode(request.uri().query().unwrap_or("")));
+                say(200, "", vec![])
+            }
             #[cfg(feature = "try")]
             _ if path == "_log" => {
                 let q = decode(request.uri().query().unwrap_or(""));
@@ -287,6 +292,53 @@ impl Store {
     }
 }
 
+/// 아이폰: 화면이 시계 줄 아래에서 시작하게 하고, 남은 자리를 화면의 색으로 칠한다
+#[cfg(target_os = "ios")]
+mod iphone {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    use std::sync::{atomic::{AtomicPtr, Ordering}, OnceLock};
+
+    pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+    static BACK: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut()); // 웹뷰를 담은 바탕. 앱이 켜져 있는 동안 없어지지 않는다
+
+    pub fn fit(view: *mut AnyObject) {
+        unsafe {
+            let back: *mut AnyObject = msg_send![view, superview];
+            if back.is_null() {
+                return;
+            }
+            let _: () = msg_send![view, setTranslatesAutoresizingMaskIntoConstraints: false];
+            let safe: *mut AnyObject = msg_send![back, safeAreaLayoutGuide];
+            let pairs: [(*mut AnyObject, *mut AnyObject); 4] = [
+                (msg_send![view, topAnchor], msg_send![safe, topAnchor]),
+                (msg_send![view, leadingAnchor], msg_send![safe, leadingAnchor]),
+                (msg_send![view, trailingAnchor], msg_send![safe, trailingAnchor]),
+                (msg_send![view, bottomAnchor], msg_send![back, bottomAnchor]),
+            ];
+            for (a, b) in pairs {
+                let c: *mut AnyObject = msg_send![a, constraintEqualToAnchor: b];
+                let _: () = msg_send![c, setActive: true];
+            }
+            let white: *mut AnyObject = msg_send![class!(UIColor), whiteColor];
+            let _: () = msg_send![back, setBackgroundColor: white];
+            BACK.store(back, Ordering::Release);
+        }
+    }
+
+    pub fn color(hex: &str) {
+        let (Some(n), Some(app)) = (hex.trim().strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()), APP.get()) else { return };
+        let _ = app.run_on_main_thread(move || unsafe {
+            let back = BACK.load(Ordering::Acquire);
+            if back.is_null() {
+                return;
+            }
+            let part = |at: u32| f64::from(n >> at & 255) / 255.0;
+            let c: *mut AnyObject = msg_send![class!(UIColor), colorWithRed: part(16), green: part(8), blue: part(0), alpha: 1.0f64];
+            let _: () = msg_send![back, setBackgroundColor: c];
+        });
+    }
+}
+
 /// 작업 표시줄과 Alt+Tab의 아이콘. Tauri는 제목 줄의 작은 것만 넣어 주어, 실행 파일에 든 큰 것을 직접 넣는다
 #[cfg(windows)]
 fn big_icon(window: windows_sys::Win32::Foundation::HWND) {
@@ -322,7 +374,7 @@ pub fn run() {
             });
             // 화면은 이 표시를 보고 앱 안인 것을 안다(site/app.js의 App.own)
             let me = format!("Object.defineProperty(navigator, 'siriusnaut', {{ value: Object.freeze({{ os: '{}', version: '{}' }}) }});", std::env::consts::OS, env!("CARGO_PKG_VERSION"));
-            #[cfg(target_os = "android")] // 시계 줄과 단추 줄의 색을 화면에 맞춘다(android/MainActivity.kt의 Bars)
+            #[cfg(mobile)] // 시계 줄과 단추 줄의 색을 화면에 맞춘다(안드로이드는 MainActivity.kt의 Bars, 아이폰은 iphone::color)
             let me = format!("{me}\n{BARS}");
             #[cfg(feature = "try")] // 화면 안에서 스스로 해 보고 적는다(app/try.js). 나누어 주는 앱에는 들어가지 않는다
             let me = format!("{me}\n{}", include_str!("../try.js"));
@@ -341,8 +393,13 @@ pub fn run() {
                 });
             #[cfg(desktop)]
             let window = window.title("Siriusnaut").inner_size(1180.0, 820.0).min_inner_size(340.0, 480.0).prevent_overflow().center();
-            #[cfg_attr(not(windows), allow(unused_variables))]
+            #[cfg_attr(not(any(windows, target_os = "ios")), allow(unused_variables))]
             let window = window.build()?;
+            #[cfg(target_os = "ios")]
+            {
+                window.with_webview(|w| iphone::fit(w.inner() as _))?;
+                let _ = iphone::APP.set(app.handle().clone());
+            }
             #[cfg(windows)]
             big_icon(window.hwnd()?.0 as _);
             Ok(())

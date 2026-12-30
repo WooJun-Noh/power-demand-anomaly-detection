@@ -3024,6 +3024,7 @@ checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 name = "siriusnaut"
 version = "1.0.0"
 dependencies = [
+ "objc2",
  "rustls",
  "serde",
  "serde_json",
