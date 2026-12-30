@@ -30,10 +30,27 @@ def ga(word):
     return word + ("이" if (ord(word[-1]) - 0xAC00) % 28 else "가")
 
 
-def what(d):
-    """그날들의 기온으로 비인지 눈인지. 최저와 최고의 가운데가 0°C 아래면 눈, 4°C 아래면 둘 다 말한다.
+def falling(d):
+    """비나 눈이 올 만한 때의 기온. 날과 곳마다 확률이 가장 높은 때(새벽 · 오전 · 오후 · 밤)의 기온을 골라, 그 확률만큼 무게를 두고 평균한다. 시각마다의 기온이 없는 날이면 None."""
+    if "0시" not in d or d["0시"].isna().any():
+        return None
+    ends = [[d[f"{h}시"] for h in (6 * i, 6 * i + 3, (6 * i + 6) % 24)] for i in range(4)]
+    ends[3][2] = ends[3][1]  # 밤의 끝은 이튿날 0시라 21시 값을 쓴다
+    temps = pd.concat([(a + 2 * b + c) / 4 for a, b, c in ends], axis=1).to_numpy()
+    odds_ = d[PARTS].to_numpy(float)
+    top = odds_.argmax(axis=1)
+    on, w = range(len(d)), odds_.max(axis=1) + .01
+    return float((temps[on, top] * w).sum() / w.sum())
 
-    2025 · 2026년 실측에서 비나 눈이 내린 시각의 기온이 1°C 아래였던 비율: 가운데가 -1~0°C면 70%, 0~1°C 53%, 3~4°C 12%, 4~5°C 4%."""
+
+def what(d):
+    """그날들의 기온으로 비인지 눈인지. 비나 눈이 올 만한 때의 기온이 0°C 아래면 눈, 3°C 아래면 둘 다 말한다.
+
+    2024~2026년 11~3월 실측에서 가장 많이 온 때의 기온으로 가른 것이 97% 맞았다(내린 양의 절반 넘게 1°C 아래에서 왔는지). 하루 최저와 최고의 가운데로 가르면 92%였고,
+    낮에 비가 오고 밤늦게 추워지는 날을 눈이라고 했다. 시각마다의 기온이 없는 날에는 그 가운데로 가른다(0°C와 4°C)."""
+    t = falling(d)
+    if t is not None:
+        return "눈" if t < 0 else "비나 눈" if t < 3 else "비"
     mid = (d["최저"].mean() + d["최고"].mean()) / 2
     return "눈" if mid < 0 else "비나 눈" if mid < 4 else "비"
 
@@ -121,7 +138,8 @@ def rain(question, data, today):
     near = d[d.index.isin([x for _, v in said for x in v], level=1)] if said else d
     kinds = {what(x) for _, x in near.groupby(level=1)}
     kind = next(iter(kinds)) if len(kinds) == 1 else "비나 눈"
-    kind = "눈" if kind == "비나 눈" and only_snow and "비" not in kinds else "비나 눈" if kind == "눈" and not only_snow and near[col].max() < 40 else kind
+    warm = (falling(near) or 0) >= 1  # 1°C가 넘으면 눈보다 비로 내린 양이 많았다
+    kind = "눈" if kind == "비나 눈" and only_snow and "비" not in kinds and not warm else "비나 눈" if kind == "눈" and not only_snow and near[col].max() < 40 else kind
     big = bool(re.search(BIG, question)) and not only_snow
     late = "" if b <= end else " 그 뒤는 아직 예상이 없습니다."
     asks = [x for x in ASKS if x != question]
@@ -158,7 +176,7 @@ def rain(question, data, today):
     if col == "비" and p >= 40:
         text += f" 온다면 하루에 {amount(r)}쯤 내릴 것으로 봅니다{'(눈은 녹은 물의 양)' if '눈' in kind else ''}."
     text += heavy(r.to_frame().T, big) if kind != "눈" else ""
-    text += " 기온이 높아 온다면 눈이 아니라 비일 것으로 봅니다." if only_snow and kind == "비" else ""
+    text += " 기온이 높아 온다면 눈이 아니라 비일 것으로 봅니다." if only_snow and kind == "비" else f" 올 만한 때의 기온이 {falling(here):.1f}°C쯤이라 눈보다는 비에 가깝습니다." if only_snow and kind == "비나 눈" and warm and p >= 20 else ""
     text += " " + ends(r.to_frame().T)
     chart = {"꼴": "막대", "제목": f"{name} 시간대별 비나 눈이 올 확률", "단위": "%", "x": PARTS, "값": [{"이름": "확률", "y": [int(round(r[k])) for k in PARTS]}]}
     return _ok(text, read, asks[:2], 그래프=[chart] if p >= 20 else [], **more)

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import ahead, clear, sky, spots, words
+from . import ahead, clear, hours, sky, spots, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -125,7 +125,7 @@ def outlook(question, data, today):
     if len(d) == 1:
         day, v, wide = d.index[0], d["기온"].iloc[0], d["폭"].iloc[0]
         text = f"{day:%Y-%m-%d} {place} 평균기온은 {v:.1f}°C쯤으로 예상합니다."
-        text += " " + sky.ends(e) if len(e) else ""
+        text += " " + sky.ends(e) + hours.note(e.mean(numeric_only=True)) if len(e) else ""
         if known.index[0] < day:
             base = known[known.index < day].index[-1] if a > today and not re.search(than, q) else known.index[0]
             gap = v - known[base]
@@ -175,10 +175,10 @@ def edges(question, asked, d, place, lead, a, b, today):
         if asked == "일교차":
             text = f"{day} {place} 일교차는 {r['최고'] - r['최저']:.1f}°C쯤으로 예상합니다. {sky.ends(d)}"
         elif asked in ("영하", "영상"):
-            text = (f"{day} {place}{'의 기온은' if place == '전국' else spots.un(place)[len(place):]} {'하루 내내 영하에 머물' if r['최고'] < 0 else '영하로 내려갈' if r['최저'] < 0 else '영하로 내려가지 않을'} 것으로 예상합니다. {sky.ends(d)}")
+            text = (f"{day} {place}{'의 기온은' if place == '전국' else spots.un(place)[len(place):]} {'하루 내내 영하에 머물' if r['최고'] < 0 else '영하로 내려갈' if r['최저'] < 0 else '영하로 내려가지 않을'} 것으로 예상합니다. {sky.ends(d)}" + hours.note(r))
         else:
             one, two = ("최고", "최저") if "최고" in asked else ("최저", "최고")
-            text = f"{day} {place} {one}기온은 {r[one]:.1f}°C쯤으로 예상합니다. {two}기온은 {r[two]:.1f}°C쯤입니다."
+            text = f"{day} {place} {one}기온은 {r[one]:.1f}°C쯤으로 예상합니다." + (hours.note(r) if one == "최저" else "") + f" {two}기온은 {r[two]:.1f}°C쯤입니다."
         text += test(r) if place != "전국" else ""
     else:
         ends = [f"최저기온이 가장 낮을 날은 {_day(low, d, today)}({d['최저'].min():.1f}°C)", f"최고기온이 가장 높을 날은 {_day(high, d, today)}({d['최고'].max():.1f}°C)"]

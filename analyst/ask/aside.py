@@ -7,7 +7,7 @@ import re
 
 import pandas as pd
 
-from . import spots
+from . import hours, spots
 from .left import lead
 from .nearby import reply as nearby
 from .planner import PART
@@ -173,9 +173,9 @@ TONIGHT = r"(오늘|내일)\s*밤(?:에는|에|엔|은|의)?\s*(?=.*(?:최저|�
 
 
 def tonight(q, data, today, ask):
-    """「오늘 밤에 부산 몇 도까지 떨어져」. 밤만 따로 낸 최저기온은 없다. 하루의 최저는 대개 새벽에 나오므로 그날의 값만 말하면 지나간 새벽을 답하게 된다. 그날과 이튿날의 최저를 함께 말한다."""
+    """「오늘 밤에 부산 몇 도까지 떨어져」. 시각마다의 예상이 있으면 hours.py가 답하고, 여기는 그것을 못 만든 날의 답이다. 하루의 최저는 대개 새벽에 나오므로 그날의 값만 말하면 지나간 새벽을 답하게 된다. 그날과 이튿날의 최저를 함께 말한다."""
     m = re.search(TONIGHT, q)
-    if not m or not len(data.sky) or re.search(r"전기|전력|수요(?!일)|보다|비교|눈|(?<![가-힣])비|바람", q):
+    if not m or not len(data.sky) or hours.ready(data) or re.search(r"전기|전력|수요(?!일)|보다|비교|눈|(?<![가-힣])비|바람", q):
         return None
     said, rest = spots.find(re.sub(TONIGHT, " ", q), spots.names(data))
     if len(said) > 1 or re.search(spots.WHERE, rest):

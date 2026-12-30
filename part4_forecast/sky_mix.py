@@ -96,7 +96,7 @@ PLAIN = "미국"  # GFS
 
 def look(x):
     """(일, 14, 격자) → spots_sky.look()과 같은 이름의 값."""
-    return {"평균": x[:, :8].mean(axis=1), "최고": x[:, 8], "최저": x[:, 9], "비": x[:, 10:]}
+    return {"평균": x[:, :8].mean(axis=1), "최고": x[:, 8], "최저": x[:, 9], "비": x[:, 10:]} | sky.by_hour(x[:, :8])
 
 
 def download(run):

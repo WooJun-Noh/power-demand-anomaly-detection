@@ -177,7 +177,7 @@ function weather() {
     },
     hit(x, y, f) {
       const c = nearest(v, x, y);
-      return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[`${n0(S[f].t[c.i], 1)}°C`, S[f][1] === "아침" ? "최저기온" : "최고기온"], [S[f].p[c.i] < 5 ? "5% 아래" : `${5 * Math.round(S[f].p[c.i] / 5)}%`, "비나 눈이 올 확률"]] };
+      return c && { key: c.t, x: c.x, y: c.y, head: called(c.t), rows: [[`${n0(S[f].t[c.i], 1)}°C`, S[f][1] === "아침" ? "아침 최저기온" : "최고기온"], [S[f].p[c.i] < 5 ? "5% 아래" : `${5 * Math.round(S[f].p[c.i] / 5)}%`, "비나 눈이 올 확률"]] };
     },
   };
 }
