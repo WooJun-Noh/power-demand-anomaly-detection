@@ -465,7 +465,15 @@ def pick(q, nation):
 
 def elsewhere(q, nation, town):
     """자료가 없는 시도의 도시나 구를 물었으면 그 까닭. 「수원 집값」에 인천 값을 내밀지 않는다. 그런 곳을 말하지 않았으면 빈 문자열."""
-    if town is None or any(re.search(p, q) for p in SIDO.values()):
+    if town is None:
+        return ""
+    if said := [p for p in SIDO.values() if re.search(p, q)]:  # 「천안이랑 대전 집값」에 대전 값만 내밀지 않는다
+        have = {str(g["구"]).split()[-1] for r in nation.values() for g in r.get("구", [])}  # 광주 광산구처럼 시도 이름이 자료마다 다른 곳은 구 이름으로 안다
+        got = town.find(re.sub("|".join(said), " ", q))[0] if re.search(r"비교|어디|보다|이랑|랑\s|하고", q) else []
+        for cands in [] if isinstance(got, str) else got:
+            level, rows = cands[0]
+            if level == "시군구" and len(cands) == 1 and str(town.t.at[min(rows), "시군구"]).split()[-1] not in have and not {town.t.at[min(rows), "시도"]} & (set(nation) | set(sidos_in(q))) and any(len(short(w)) > 1 and short(w) in q for w in str(town.t.at[min(rows), "시군구"]).split()):
+                return f"{town.label(level, rows)} 집값 자료는 아직 모으지 못해 비교하지 못합니다. 지금은 {', '.join(nation)} 집값을 볼 수 있고, 나머지 지역도 날마다 차례로 더하고 있습니다."
         return ""
     ours = [got for r in nation.values() if (got := place(q, r))[0]]
     if any(kind == "구" or beside(q, p) for kind, p in ours):
@@ -677,6 +685,19 @@ def dearer(name, v, wide, base, what):
     r = (v / wide - 1) * 100
     end = "비슷합니다" if abs(r) < 5 else f"{abs(r):.0f}% {'비쌉니다' if r > 0 else '쌉니다'}"
     return f"{name} {what} 84㎡ 안팎의 중간값이 {eok(v)}으로, {base} 전체({eok(wide)}){'와' if abs(r) < 5 else '보다'} {end}. "
+
+
+FAIR = r"적당|적절|괜찮|비싼\s*(?:편|거|건|가|축)|비싸|싼\s*(?:편|거|건|가|축)|(?<!비)싸(?:요|지|냐|나)?\s*[?.!]*$|저렴|바가지|시세(?:에)?\s*(?:맞|대로)|맞[나는아]\S*\s*[?.!]*$|합리적"
+
+
+def fair(q, name, v, what):
+    """「간석동 전세 2억 5천 적당한가요」의 첫 문장. 물은 값을 84㎡ 안팎의 중간값과 견준다. 값을 말하지 않았거나 싼지 묻지 않았으면 빈 글."""
+    money = budget(q) if re.search(FAIR, q) and not re.search(r"동네|어디|곳|살\s*수|이하|이상|미만|넘는|대\s", q) else None
+    if not money or money[0] or not money[1] or money[1] == INF:
+        return ""
+    ask, gap = int(money[1]), money[1] - v
+    end = "비슷합니다" if abs(gap) < v * .05 else f"{eok(round(abs(gap)))}({abs(gap) / v * 100:.0f}%) {'비쌉니다' if gap > 0 else '쌉니다'}"
+    return f"{name}에서 {eok(ask)}은 84㎡ 안팎 {what} 중간값({eok(v)}){'과' if end == '비슷합니다' else '보다'} {end}. 집이 이보다 작거나 크면 1㎡ 값으로 따져 보세요. 층과 지은 해에 따라서도 다릅니다. "
 
 
 def among(nation, r, key, what):
@@ -1030,7 +1051,9 @@ def _home(q, nation, left):
             a = _all(r, lease, bool(re.search(PRICED, q)))
         said = asked_span(q, p or r) if len(many) < 2 else (None, "")
         key = LEASE if lease else "84㎡(만원)"
-        if a["됨"] and p and len(many) < 2 and re.search(DEARER, q) and not re.search(r"보다|어디", q) and p.get(key) and r.get(key):
+        if a["됨"] and p and len(many) < 2 and p.get(key) and (one := fair(q, f"{p['구']} {p['동']}" if kind == "동" else p["구"], p[key], "아파트 전세금" if lease else "아파트")):
+            a["답"] = one + re.sub(rf"(?:^|(?<=\. ))[^.]*84㎡ 안팎(?:의 중간값이| 아파트는 중간값이) {re.escape(eok(p[key]))}입니다\. ", "", a["답"], count=1)  # 바로 앞에서 말한 값
+        elif a["됨"] and p and len(many) < 2 and re.search(DEARER, q) and not re.search(r"보다|어디", q) and p.get(key) and r.get(key):
             a["답"] = a["답"].replace(f"84㎡ 안팎은 중간값이 {eok(p[key])}이고, ", "")  # 바로 앞에서 말한 값
             a["답"] = dearer(f"{p['구']} {p['동']}" if kind == "동" else p["구"], p[key], r[key], r["지역"], "아파트 전세금은" if lease else "아파트는") + a["답"]
         elif a["됨"] and not p and sidos_in(q) and re.search(DEARER, q) and not re.search(r"보다|어디", q):

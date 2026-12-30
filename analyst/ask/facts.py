@@ -995,7 +995,7 @@ def stock(q, d, power=None):
         lost = [k for k in names if all_[k][n] is None]
         if not v:
             return _no(f"{', '.join(names)}: {word} 사이에 {blank}.")
-        head = (f"{word} 사이 더 많이 떨어진 종목은 {v[0]}입니다. " if fell and all_[v[0]][n] < 0 else f"{word} 수익률이 더 {'낮은' if fell else '높은'} 종목은 {v[0]}입니다. ") if len(v) > 1 else ""
+        head = (f"{word} 사이 더 많이 떨어진 종목은 {v[0]}입니다. " if fell and all_[v[0]][n] < 0 else f"{'둘' if len(v) == 2 else '모두'} 다 내렸고, {word} 사이 덜 내린 종목은 {v[0]}입니다. ".replace("모두 다", "모두") if not fell and all_[v[0]][n] < 0 else f"{word} 수익률이 더 {'낮은' if fell else '높은'} 종목은 {v[0]}입니다. ") if len(v) > 1 else ""
         text = head + f"{date}를 {word} 전과 비교하면 " + ", ".join(f"{josa(k, '은', '는')} {all_[k][n]:+.1f}%" for k in v) + "입니다. " + (f"{josa(', '.join(lost), '은', '는')} {blank}. " if lost else "")
         return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
     k = names[0]

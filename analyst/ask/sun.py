@@ -67,7 +67,7 @@ def span(minutes):
 def when(q, today):
     """(날, 때를 뺀 질문). 때를 말하지 않았으면 오늘. 읽지 못하는 때(3월, 지난주)는 말로 남아 뒤에서 걸린다."""
     q = re.sub(r"(?:크리스마스|성탄절?)\s*이브", "12월 24일", q)
-    q = re.sub(r"크리스마스|성탄절", "12월 25일", re.sub(r"(?:(?:내년|신년|새해)\s*)?(?:새해|신정|신년)(?:\s*첫\s*(?:날|해)?)?|내년\s*첫\s*날|(?<!\d)1월\s*첫\s*날|첫\s*해(?=\s|$)", "1월 1일", q))
+    q = re.sub(r"크리스마스|성탄절", "12월 25일", re.sub(r"(?:(?:내년|신년|새해)\s*)?(?:새해|신정|신년)(?:\s*첫\s*(?:날|해(?!\s*(?:돋|가|뜨|뜰|떠)))?)?|내년\s*첫\s*날|(?<!\d)1월\s*첫\s*날|첫\s*해(?=\s|$)", "1월 1일", q))
     for pat, n in ((r"그저께|그제", -2), (r"어제", -1), (r"글피", 3), (r"내일\s*모레|모레", 2), (r"내일", 1), (r"오늘|지금|요즘|현재", 0)):
         if re.search(pat, q):
             return today + timedelta(days=n), re.sub(rf"(?:{pat})(?:은|는|의|에)?", " ", q)
@@ -110,6 +110,43 @@ def extreme(q, today, name):
         {"꼴": "막대", "제목": f"{name}의 낮 길이(달마다 21일)", "단위": "시간", "x": [f"{d.month}월" for d in months], "값": [{"이름": "낮", "y": [round(long(d) / 60, 1) for d in months]}]}])
 
 
+AGO = r"(?:(\d+)\s*(일|주일?|달|개월)|(일주일|이\s*주일?|한\s*달|두\s*달|석\s*달|세\s*달|보름|열흘))\s*(?:전|사이|동안|만에|새)\S*"
+SHIFTED = r"(?:빨라|늦어|길어|짧아|앞당겨|바뀌|달라)[졌지]\S*|(?:빨라|늦어)진\S*"
+
+
+def shifted(q, today):
+    """「일주일 동안 해 뜨는 시간 얼마나 빨라졌어」 「한 달 전보다 해 얼마나 길어졌어」. 그때와 오늘의 시각을 비교한다. 아니면 None."""
+    if not re.search(SHIFTED, q) or not re.search(rf"{UP}|{DOWN}|{LENGTH}|(?<![가-힣])해(?:가|는)?\s*(?:(?:얼마나|많이|좀)\s*)*(?:길어|짧아)|(?<![가-힣])낮(?:이|은)?\s*(?:(?:얼마나|많이|좀)\s*)*(?:길어|짧아)", q) or re.search(OTHER, q):
+        return None
+    m, word = re.search(AGO, q), ""
+    if m:
+        n = int(m[1]) * {"일": 1, "주": 7, "주일": 7, "달": 30, "개월": 30}[m[2]] if m[1] else {"일주일": 7, "이주": 14, "이주일": 14, "한달": 30, "두달": 61, "석달": 91, "세달": 91, "보름": 15, "열흘": 10}[m[3].replace(" ", "")]
+        word = f"{m[1]}{m[2]}" if m[1] else m[3]
+    elif re.search(r"지난\s*달|저번\s*달", q):
+        n, word = 30, "한 달"
+    elif re.search(r"지난\s*주|저번\s*주", q) or not re.search(r"동지|하지|작년|지난|어제|올해|\d", q):
+        n, word = 7, "일주일"
+    else:
+        return None
+    if not 0 < n <= 200:
+        return None
+    known = AT | {k: AT[v] for k, v in ALSO.items()}
+    name = next((k for k in sorted(known, key=len, reverse=True) if k in q), "")
+    front, name = ("" if name else "지역 이름이 없어 서울 시각으로 답합니다. "), name or "서울"
+    old = today - timedelta(days=n)
+    (a, b), (c, d) = times(old, *known[name]), times(today, *known[name])
+    min_ = lambda v: "거의 그대로입니다" if abs(v) < .5 else f"{abs(round(v))}분 {'늦어졌습니다' if v > 0 else '빨라졌습니다'}"  # noqa: E731
+    long = (d - c) - (b - a)
+    to = lambda t: clock(t) + ("으로" if clock(t).endswith("분") else "로")  # noqa: E731
+    rise, down = f"해 뜨는 때는 {clock(a)}에서 {to(c)} {min_(c - a)}. ", f"해 지는 때는 {clock(b)}에서 {to(d)} {min_(d - b)}. "
+    size = f"낮의 길이는 {span(b - a)}에서 {span(d - c)}으로 " + ("거의 그대로입니다. " if abs(long) < .5 else f"{abs(round(long))}분 {'길어졌습니다' if long > 0 else '짧아졌습니다'}. ")
+    parts = [size, rise, down] if re.search(LENGTH + r"|길어|짧아", q) and not re.search(rf"{UP}|{DOWN}", q) else [down, rise, size] if re.search(DOWN, q) and not re.search(UP, q) else [rise, down, size]
+    text = f"{front}{word} 사이에 {name}에서 " + parts[0] + "".join(parts[1:])
+    text += "낮은 12월 하순부터 6월 하순까지 길어지고, 그 뒤로 다시 짧아집니다. 해가 가장 늦게 뜨는 때는 1월 초라, 낮이 길어지기 시작해도 해 뜨는 때는 며칠 더 늦어집니다." if today.month in (12, 1) else "낮은 12월 하순부터 6월 하순까지 길어지고, 그 뒤로 다시 짧아집니다."
+    table = ["| 날 | 해 뜨는 때 | 해 지는 때 | 낮의 길이 |", "| --- | --- | --- | --- |", f"| {old.month}월 {old.day}일 | {clock(a)} | {clock(b)} | {span(b - a)} |", f"| {today.month}월 {today.day}일 | {clock(c)} | {clock(d)} | {span(d - c)} |"]
+    return _out(text, f"{name}의 해 뜨고 지는 때, {word} 전과 오늘", ["내일 해 몇 시에 떠?", "올해 낮이 제일 긴 날은?"], table)
+
+
 def near(word, town):
     """표에 없는 곳을 대신할 도시. 어디인지 모르면 빈 글자."""
     got = town.find(word)[0] if town is not None else []
@@ -123,6 +160,8 @@ def near(word, town):
 def reply(question, today, town=None):
     """해가 뜨고 지는 시각이나 낮의 길이를 묻지 않았으면 None."""
     q = words.spell(question)
+    if r := shifted(q, today):
+        return r
     up, down, length, solstice = (re.search(p, q) for p in (UP, DOWN, LENGTH, SOLSTICE))
     if not (up or down or length or solstice) or re.search(OTHER, q):
         return None

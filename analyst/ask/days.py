@@ -4,7 +4,7 @@
 """
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 import holidays
 
@@ -63,8 +63,17 @@ def year_of(w, today):
     return today.year + {"올해": 0, "금년": 0, "이번": 0, "내년": 1, "내후년": 2, "작년": -1, "지난해": -1}.get(w, 1)
 
 
+LEFT = r"\s*(?:이제\s*)?(?:며칠|몇\s*일|얼마나|얼마)(?:이나)?\s*"
+YEAR_END = re.compile(rf"(?:(?:올해|올\s*한\s*해|금년)(?:가|는|이|도)?{LEFT}남|(?:내년|새해)까지{LEFT}(?:남|걸리)?)\S*(?:\s*(?:있|거)\S*)?\s*[?.!~]*")
+
+
 def reply(q, today):
     q = " ".join(q.split())
+    if YEAR_END.fullmatch(q):
+        end = date(today.year, 12, 31)
+        n = (end - today).days
+        text = f"오늘이 {today.year}년의 마지막 날입니다. " if not n else f"{today.year}년은 오늘을 빼고 {n}일 남았습니다. 새해 첫날은 {said(end + timedelta(days=1))}입니다. "
+        return out(text + f"오늘까지 {today.year}년의 {(today - date(today.year, 1, 1)).days + 1}일째이고, 한 해의 {((today - date(today.year, 1, 1)).days + 1) / ((end - date(today.year, 1, 1)).days + 1) * 100:.1f}%가 지났습니다. ", f"{today.year}년에 남은 날")
     if m := TODAY.fullmatch(q):
         d = today + timedelta(days={"오늘": 0, "내일": 1, "모레": 2, "글피": 3, "어제": -1}.get(m["날"], -2))
         name = next((n for a, n in calendar(d.year) if a == d), "")

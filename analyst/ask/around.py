@@ -8,7 +8,7 @@ import re
 
 import pandas as pd
 
-from .facts import dongs
+from .facts import dongs, josa
 from .left import lead
 from .money import HERE, _bar, _ga, _no, _table
 from .town import FEW, MANY, SIDO, eun, unread, when
@@ -324,8 +324,82 @@ def station(town, rows, tail=True):
     return town.near["역"][nearest_no(town, min(rows))][0] + ("역 " if tail else "역")
 
 
+CITY = r"서울|수도권|부산|대구|인천|광주|대전"
+LINE = rf"(?:(?P<시>{CITY})\s*(?:지하철\s*|도시\s*철도\s*)?)?(?P<번>\d{{1,2}})\s*호선|(?P<이름>GTX|지티엑스|신분당|수인\s*분당|분당|경의\s*중앙|경춘|공항\s*철도|서해|경강|신림|우이\s*신설|김포\s*(?:골드\s*라인|경전철|도시\s*철도)|골드\s*라인|의정부\s*경전철|용인\s*경전철|에버라인|부산\s*김해\s*경전철|김해\s*경전철|동해|대경)\s*-?\s*(?:[aA](?![a-zA-Z]))?\s*(?:노선|라인|선)?"
+NAMED = {"지티엑스": "GTX-A", "GTX": "GTX-A", "신분당": "신분당선", "수인분당": "수인분당선", "분당": "수인분당선", "경의중앙": "경의중앙선", "경춘": "경춘선", "공항철도": "공항철도", "서해": "서해선", "경강": "경강선", "신림": "신림선", "우이신설": "우이신설선", "골드라인": "김포골드라인",
+         "김포경전철": "김포골드라인", "김포도시철도": "김포골드라인", "김포골드라인": "김포골드라인", "의정부경전철": "의정부경전철", "용인경전철": "용인경전철", "에버라인": "용인경전철", "부산김해경전철": "부산김해경전철", "김해경전철": "부산김해경전철", "동해": "동해선", "대경": "대경선"}
+NOT_LINE = r"집값|아파트|전세|월세|매매|시세|오피스텔|빌라|원룸|[만억]\s*원?|요금|붐[비볐빈벼]|혼잡|막차|첫차|배차|몇\s*시|언제|파업|지연|사람|승객|개통|연장|환승|몇\s*분|걸려|가는\s*(?:법|길)|날씨|카페|식당|맛집|가게|학교|병원|약국|초등|공원|버스|좋은|살기"
+
+
+def line(q, data):
+    """「서울 2호선 역 몇 개야」 「일산 GTX역 가까운 동네」 「킨텍스역 몇 호선이야」. 노선 하나의 역과, 역 하나의 노선. 물은 것이 아니면 None."""
+    town = data.town
+    if town is None or data.live is None or re.search(NOT_LINE, q):
+        return None
+    where = lambda k: re.sub(r"\s+", " ", re.sub(r"^\S+?(?=\|)", lambda m: SHORT.get(m[0], m[0][:2]), k).replace("|", " ")).strip()  # noqa: E731
+    asks = ["서울 9호선 역 어디 있어?", "강남역 몇 호선이야?", "인천에서 지하철역 가까운 동네는?"]
+    memo_ = ["출처: 국가철도공단 역 위치와 국토교통부 버스정류장 위치", "환승역은 노선마다 한 곳으로 셌습니다. 역이 있는 동은 가장 가까운 가게의 행정동이라, 경계에 있으면 옆 동일 수 있습니다."]
+    if m := re.fullmatch(r"(?:(?P<곳>[가-힣]{2,4})\s+)?(?P<역>[가-힣\d.·]+?)역(?:은|는|이|에는|에)?\s*(?:지하철\s*)?(?:몇\s*호선|무슨\s*(?:호?선|노선)|어떤\s*(?:호?선|노선)|노선)\S*(?:\s*(?:있|지나|다니|서)\S*)?\s*[?.!]*", q.strip()):
+        if not attach(data):
+            return None
+        hit = [(n, ls, k) for n, ls, k in town.near["역"] if n == m["역"] or n == m["역"] + "역"]
+        if not hit:
+            return None
+        n, ls, k = hit[0]
+        text = " ".join(f"{a}역에는 {josa(', '.join(b), '이', '가')} 지나갑니다. {where(c)}에 있습니다." for a, b, c in hit)
+        return {"됨": True, "답": text, "읽은 뜻": f"{n}역의 노선", "메모": memo_[:1], "줄": [], "그래프": [], "예시": asks}
+    m = re.search(LINE, q)
+    if not m or not re.search(r"역|정거장|동네|지나|호선|노선|GTX|지티엑스", q) or not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|역\s*(?:목록|이름|들|전부|알려|뭐)|지나", q):
+        return None
+    if m["이름"] == "분당" and not re.search(r"분당\s*선", m[0]) or m["이름"] in ("서해", "신림", "경춘", "동해", "대경", "경강") and "선" not in m[0]:
+        return None
+    if not attach(data):
+        return None
+    has = {x for _, ls, _ in town.near["역"] for x in ls}
+    if m["번"]:
+        city = "" if m["시"] in (None, "서울", "수도권") else m["시"]
+        name = f"{city} {m['번']}호선".strip()
+        rest = q[:m.start()] + (" 서울 " if m["시"] == "서울" else " ") + q[m.end():]
+        if name not in has and not city:
+            name = next((f"{c} {m['번']}호선" for c in ("부산", "대구", "인천", "광주", "대전") if f"{c} {m['번']}호선" in has and c in rest), name)
+    else:
+        name, rest = NAMED[re.sub(r"\s", "", m["이름"])], q[:m.start()] + " " + q[m.end():]
+    if name not in has:
+        return _no(f"{name}은 역 자료에 없습니다. 자료에 있는 노선은 {', '.join(sorted(has))}입니다.") | {"예시": asks}
+    places, rest = town.find(re.sub(rf"{WORD}|(?<![가-힣])역(?=\s|[?.!은는이가]|$)|호선|노선|근처|주변", " ", rest))
+    if isinstance(places, str) or [w for w in unread(rest) if not FILLER.fullmatch(w) and not re.fullmatch(r"(?:역\S*|지나\S*|다니\S*|어디어디\S*|들|알려\S*|서는|사는데|살|사는|이사\S*|가려\S*|집)", w)]:
+        return None
+    rows = frozenset().union(*(max(c, key=lambda x: town.total(x[1], ["인구"]) or 0)[1] for c in places)) if places else None
+    whole = [(n, ls, k) for n, ls, k in town.near["역"] if name in ls]
+    inside = {n for n, ls in rails(town, rows)} if rows else None
+    got = [x for x in whole if inside is None or x[0] in inside]
+    label = ", ".join(town.label(*max(c, key=lambda x: town.total(x[1], ["인구"]) or 0)) for c in places) if places else ""
+    call = "GTX-A 노선" if name == "GTX-A" else name
+    if not got:
+        near = {}
+        for n, _, k in whole:
+            near.setdefault(" ".join(where(k).split()[:2]), []).append(n)
+        return {"됨": True, "답": f"{label}에는 {call}의 역이 없습니다. {eun(call)} {', '.join(near)}에 역이 {len(whole)}곳 있습니다.", "읽은 뜻": f"{label}의 {call} 역", "메모": memo_, "줄": [], "그래프": [], "예시": asks}
+    by = {}
+    for n, _, k in got:
+        by.setdefault(" ".join(where(k).split()[:2 if not rows or len(got) > 8 else 3]), []).append(f"{n}역" if not n.endswith("역") else n)
+    text = f"{label + '에는 ' if label else ''}{_ga(call + '의 역')} {len(got)}곳 있습니다. " if label else f"{eun(call)} 역이 모두 {len(got)}곳입니다. "
+    if len(got) <= 12:
+        text += ", ".join(f"{n}역({where(k)})" for n, _, k in got) + "입니다. "
+    else:
+        top = sorted(by.items(), key=lambda x: -len(x[1]))
+        text += f"역이 가장 많은 곳은 {', '.join(f'{k}({len(v)}곳)' for k, v in top[:4])}입니다. "
+    text += "GTX의 다른 노선은 역 자료에 없습니다. " if name == "GTX-A" else ""
+    if m["번"] and not m["시"] and not places and (also := [c for c in ("부산", "대구", "인천", "광주", "대전") if f"{c} {m['번']}호선" in has]):
+        text += f"수도권의 {name}으로 답했습니다. {', '.join(also)}에도 {m['번']}호선이 있어, 도시 이름을 함께 적으면 그곳으로 답합니다. "
+    text += "역까지 얼마나 가까운지는 노선마다 따로 재지 않아, 역이 있는 곳을 적었습니다. " if re.search(rf"{CLOSE}", q) else ""
+    return {"됨": True, "답": text.strip(), "읽은 뜻": f"{label} {call} 역".strip(), "메모": memo_, "줄": _table(["역", "있는 곳", "지나는 노선"], [(f"{n}역", where(k), ", ".join(ls)) for n, ls, k in got]), "그래프": [], "예시": asks}
+
+
 def reply(question, data):
     q = question.strip()
+    if r := line(q, data):
+        return r
     town = data.town
     if town is None or data.live is None or not re.search(WORD, q) or re.search(LONE, q):
         return None

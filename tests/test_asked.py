@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, births, data, easy, ever, facts, fuel, habit, landmark, left, live, money, past, planner, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, bill, births, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, past, planner, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -1937,6 +1937,62 @@ class HourAndHabitTest(unittest.TestCase):
         got = facts.year_ends("삼성전자", [0, 181100], d, "삼성전자 1년 최저가")
         self.assertIn("119,500원(2025년 12월 29일)", got)
         self.assertIn("362,500원(6월 18일)", got)
+
+    def test_said_another_way(self):
+        """12/30 22시에 새로 물은 100개 가운데 어긋난 것. 입말과 제 사정."""
+        for q, want in (("낼 대전 추워?", "내일 대전 추워?"), ("낼 수 있는 돈", "낼 수 있는 돈"), ("첫 월급 받았는데 230이면 적은 편인가", "월급 230이면 적은 편인가"),
+                        ("원자력이랑 석탄 중에 누가 더 많이 만들어", "원자력이랑 석탄 중에 뭐가 더 많아"), ("올겨울 전력수급 괜찮아?", "올겨울 전기 부족해"), ("미세먼지 없는 도시", "미세먼지 적은 도시"),
+                        ("학원 차리려는데 동탄에 학생 많아?", "동탄에 학생 많아?")):
+            self.assertEqual(" ".join(words.typo(q).split()), want, q)
+        self.assertIn("부산에서는 오전 7시 32분에 해가 뜹니다", sun.reply("새해 첫 해돋이 부산에서 몇 시", TODAY)["답"])
+        self.assertRegex(sun.reply("일주일 동안 해 뜨는 시간 얼마나 빨라졌어", TODAY)["답"], r"\d+분")
+        self.assertRegex(bill.reply("아이폰 충전하면 전기세 얼마나 나와", TODAY)["답"], r"원")
+        self.assertIn("5일", days.reply("올해 며칠 남았어", date(2026, 12, 26))["답"])
+
+    def test_asked_for_a_place_in_the_order(self):
+        ask = lambda q: {"됨": True, "알림": "", "답": "서울에서 집값이 가장 비싼 구는 강남구(3,704만 원)입니다. 그다음은 서초구(2,691만 원), 송파구(2,300만 원)입니다.", "한줄": "", "본문": []}  # noqa: E731
+        for q, want in (("서울에서 두 번째로 비싼 구", "서초구"), ("서울에서 강남 다음으로 비싼 구", "서초구"), ("서울에서 세 번째로 비싼 구", "송파구")):
+            self.assertIn(want, aside.nth(q, ask)["답"].split("입니다")[0], q)
+        for q in ("다음 주 비싼 구", "서울에서 비싼 구"):
+            self.assertIsNone(aside.nth(q, ask), q)
+
+    def test_dearer_than_another_place(self):
+        """「창원 집값 부산보다 싸?」에 부산이 얼마나 올랐는지만 말하던 것."""
+        got = []
+        ask = lambda q: got.append(q) or {"됨": True, "답": "", "알림": ""}  # noqa: E731
+        for q, want in (("창원 집값 부산보다 싸?", "창원이랑 부산 집값 어디가 더 싸?"), ("제주 아파트 가격 울산보다 높아?", "제주이랑 울산 아파트 가격 어디가 더 비싸?")):
+            aside.turned(q, ask)
+            self.assertEqual(got[-1], want)
+        self.assertIsNone(re.search(aside.TURN[2][0], "버스 많이 다니는 동네 인천에서 어디야"))
+        self.assertTrue(re.search(aside.TURN[2][0], "집앞에 버스 몇 대 다녀 주안동"))
+        got.clear()
+        for q in ("서울 집값 작년보다 비싸?", "인천 집값 전세보다 비싸?", "서울 집값 전국보다 비싸?"):
+            aside.turned(q, ask)
+        self.assertEqual(got, [])
+
+    def test_no_numbers_for_one_side(self):
+        """「천안이랑 대전 집값 비교」에 대전 값만 내밀던 것."""
+        t = pd.DataFrame({"시도": ["충남", "전남광주"], "시군구": ["천안시", "광산구"]})
+        find = lambda q: ([[("시군구", {0} if "천안" in q else {1})]] if re.search("천안|광산", q) else [], q)  # noqa: E731
+        at = SimpleNamespace(t=t, find=find, label=lambda *a: "충남 천안시")
+        nation = {"대전": {"지역": "대전", "구": [{"구": "중구"}]}, "광주": {"지역": "광주", "구": [{"구": "광산구"}, {"구": "북구"}]}}
+        self.assertIn("충남 천안시 집값 자료는 아직 모으지 못해 비교하지 못합니다", money.elsewhere("천안이랑 대전 집값 비교", nation, at))
+        self.assertEqual(money.elsewhere("광주 북구랑 광산구 중에 전세 싼 데 어디", nation, at), "")
+        self.assertEqual(money.elsewhere("대전 집값", nation, at), "")
+
+    def test_fair_price(self):
+        say = lambda q: money.fair(q, "간석동", 26000, "전세")  # noqa: E731
+        self.assertIn("중간값(2억 6,000만 원)과 비슷합니다", say("간석동 전세 2억 5천 적당한가요"))
+        self.assertIn("1억 4,000만 원(54%) 비쌉니다", say("간석동 전세 4억이면 비싼 거야?"))
+        self.assertEqual(say("간석동 전세 2억 5천 이하 동네"), "")
+
+    def test_holidays_against_workdays(self):
+        x = pd.Series(60000.0, index=pd.date_range("2025-01-01", "2026-12-28 23:00", freq="h"))
+        for d in days.calendar(2025):
+            x[str(d[0])[:10]] = 48000.0
+        d = SimpleNamespace(smp={"SMP": x}, demand=x)
+        self.assertTrue(habit.red_days("작년 공휴일에 전기 덜 써?", d, TODAY)["답"].startswith("2025년 공휴일에는 같은 요일의 평일보다 전기를 평균 20.0%(12,000MW) 덜 썼습니다."))
+        self.assertIsNone(habit.red_days("공휴일 언제야", d, TODAY))
 
 
 if __name__ == "__main__":
