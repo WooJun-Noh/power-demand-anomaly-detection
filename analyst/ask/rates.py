@@ -92,7 +92,7 @@ def draw(title, series):
 
 def won(v):
     """원을 「124만 원」으로. 백만 원이 안 되면 천 원까지."""
-    man, rest = divmod(round(v / 1000), 10)
+    man, rest = divmod(round(v / 1e4) * 10 if v >= 1e6 else round(v / 1000), 10)
     eok, man = divmod(man, 10000)
     return " ".join(x for x in (f"{eok}억" if eok else "", f"{man:,}만" if man else "", f"{rest},000" if rest and v < 1e6 else "") if x) + ("원" if rest and v < 1e6 else " 원")
 
