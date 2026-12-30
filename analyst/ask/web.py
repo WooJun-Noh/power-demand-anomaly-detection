@@ -190,7 +190,7 @@ def reply(question, data, today, now=None, home=""):
     question = " ".join(question.split())[:200]
     question = words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today))))
     question = words.this_new_year(words.new_week(words.year_round(question), today))
-    question = words.coming_day(words.bare_day(words.last_day(question), today), today)
+    question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
     now = now or now_kst()
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):

@@ -689,3 +689,28 @@ def power(q, data):
     r = _ok(text, "미세먼지가 심한 날의 전기 사용량", f"{SETTLED}, 한국전력거래소 전력수요", (), [], POWER_ASKS)
     r["메모"].append(f"{j.index[0]:%Y-%m-%d}~{j.index[-1]:%Y-%m-%d}의 평일(공휴일 제외)로 계산했습니다. 함께 움직였는지를 본 것이고, 미세먼지 때문이라는 뜻은 아닙니다.")
     return r
+
+
+def rain(q, data):
+    """「비 오면 미세먼지 줄어?」 「비 온 다음날 공기 깨끗해?」. 지점 절반이 넘게 비나 눈이 온 날과 거의 오지 않은 날의 초미세먼지를 비교한다."""
+    if data.live is None or not (re.search(WORD, q) or re.search(r"공기", q)) or not re.search(r"(?<![가-힣])(?:비|눈)(?:가|이)?\s*(?:오[면는고]|온|왔|내리[면는고]|내린|올\s*때)", q) or re.search(r"내일|모레|오늘|지금|어제|이번|지난|올해|작년|전기(?!차)|전력|발전|\d\s*[월일]", q) or not re.search(r"줄|깨끗|좋|낮|적|사라|없어|씻|어때|어떻|영향|관계|상관|나[빠쁘]|심", q):
+        return None
+    d = data.live.get(SHEET)
+    if not d or not {"비온곳", "곳"} <= set(data.weather):
+        return _no("날마다의 미세먼지 값을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
+    t = pd.DataFrame(d["확정"]["곳"], pd.date_range(d["확정"]["시작"], periods=len(next(iter(d["확정"]["곳"].values())))), dtype=float).mean(axis=1)
+    wide = (data.weather["비온곳"] / data.weather["곳"]).reindex(t.index)
+    t, wide = t[wide.notna()], wide[wide.notna()]
+    wet, dry = wide >= .5, wide < .1
+    after, before = (dry & (wet.shift(n, fill_value=False)) & (pd.Series(t.index, t.index).diff(n).abs().dt.days == 1) for n in (1, -1))
+    if min(wet.sum(), dry.sum(), after.sum(), before.sum()) < 20:
+        return _no("비가 온 날의 미세먼지를 비교할 만큼 자료가 모이지 않았습니다.") | {"예시": POWER_ASKS}
+    v = {k: t[x].mean() for k, x in (("비가 온 날", wet), ("비가 오지 않은 날", dry), ("비 오기 전날", before), ("비 온 다음 날", after))}
+    fell, kept = (v["비가 온 날"] / v["비가 오지 않은 날"] - 1) * 100, (v["비 온 다음 날"] / v["비 오기 전날"] - 1) * 100
+    how = lambda x: f"{abs(x):.0f}% {'적었습' if x < 0 else '많았습'}니다"  # noqa: E731
+    text = (f"비가 온 날은 오지 않은 날보다 초미세먼지가 {how(fell)}. 비가 온 날은 평균 {v['비가 온 날']:.1f}㎍/㎥, 오지 않은 날은 {v['비가 오지 않은 날']:.1f}㎍/㎥입니다. "
+            f"비가 그친 다음 날도 비 오기 전날보다 {how(kept)}({v['비 오기 전날']:.1f}㎍/㎥에서 {v['비 온 다음 날']:.1f}㎍/㎥). "
+            "비는 먼지를 씻어 내리지만, 비가 올 때는 바람도 함께 부는 날이 많아 모두 비 때문이라고 할 수는 없습니다.")
+    r = _ok(text, "비가 온 날과 다음 날의 초미세먼지", f"{SETTLED}, 기상청 지점 날씨", _table(["언제", "초미세먼지", "날 수"], [(k, f"{v[k]:.1f}㎍/㎥", f"{int(x.sum())}일") for k, x in (("비가 온 날", wet), ("비가 오지 않은 날", dry), ("비 오기 전날", before), ("비 온 다음 날", after))]), [], POWER_ASKS)
+    r["메모"].append(f"{t.index[0]:%Y-%m-%d}~{t.index[-1]:%Y-%m-%d}의 시도 17곳 평균입니다. 전국 지점의 절반이 넘게 비나 눈이 온 날을 「비가 온 날」, 열에 하나도 안 온 날을 「오지 않은 날」로 셌습니다.")
+    return r

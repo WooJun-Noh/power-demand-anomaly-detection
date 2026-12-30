@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from .health import gh
 
 # 워크플로 파일: 마지막 시작 뒤 이만큼(시간) 지나면 깨운다. 하루 한도는 자정에 새로 시작하므로 하루 서너 번이면 다 쓴다
-EVERY = {"licenses.yml": 6, "places.yml": 8, "daily.yml": 4, "doors.yml": 24 * 8}
+EVERY = {"licenses.yml": 6, "places.yml": 8, "daily.yml": 4, "doors.yml": 24 * 8, "visit.yml": 24 * 8}
 
 
 def due(runs, hours, now):

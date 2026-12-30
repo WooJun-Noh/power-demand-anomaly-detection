@@ -263,6 +263,13 @@ def last_day(q):
     return re.sub(r"(?<=[년해])(?:의)?\s*마지막\s*날", " 12월 31일", q)
 
 
+def today_said(q, today):
+    """오늘을 날짜로 물은 「12월 31일에 대전 눈 와?」를 「오늘」로. 두면 지난 날로 읽어 그저께 날씨로 답한다."""
+    if not re.search(SKY, q) or re.search(r"[썼왔았었였겼쳤렸웠했]|전기(?!차)|전력|보다|비교|작년|지난|20\d\d|평년|평소", q) or len(re.findall(r"\d\s*일", q)) > 1:
+        return q
+    return re.sub(rf"(?:올해\s*)?(?<!\d){today.month}\s*월\s*{today.day}\s*일(?:에|날)?(?=은|\s|[?.!]|$)", "오늘", q)
+
+
 def bare_day(q, today):
     """달을 말하지 않은 「31일에 눈 와?」 「25일 전기 얼마나 썼어」. 지난 일은 가장 최근의 그 날, 앞일은 엿새 안의 그 날로 읽는다."""
     m = re.search(rf"(?<![\d월년])(?<!월 )([12]\d|3[01]|[1-9])일(?=에|은|날|\s|[?.!]|$)(?!\s*(?:{LONG}))", q)
