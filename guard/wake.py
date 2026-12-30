@@ -14,15 +14,15 @@ from datetime import datetime, timedelta, timezone
 from .health import gh
 
 # 워크플로 파일: 마지막 시작 뒤 이만큼(시간) 지나면 깨운다. 하루 한도는 자정에 새로 시작하므로 하루 서너 번이면 다 쓴다
-EVERY = {"licenses.yml": 6, "places.yml": 8}
+EVERY = {"licenses.yml": 6, "places.yml": 8, "daily.yml": 4, "doors.yml": 24 * 8}
 
 
 def due(runs, hours, now):
     """runs는 최근 것부터. 도는 중이거나 기다리는 실행이 있으면 깨우지 않는다."""
     if any(r["status"] != "completed" for r in runs):
         return False
-    if runs and runs[0]["conclusion"] == "failure":  # 포털에 안 닿는 기계에 걸린 때가 많아 새 기계로 일찍 다시 한다
-        hours = 1
+    if runs and runs[0]["conclusion"] == "failure":  # 포털에 안 닿는 기계에 걸린 때가 많아 새 기계로 일찍 다시 한다. 이레에 한 번 하는 것은 하루 한도를 넘기지 않게 여덟 시간 뒤에
+        hours = max(1, hours // 24)
     return not runs or now - datetime.fromisoformat(runs[0]["created_at"].replace("Z", "+00:00")) >= timedelta(hours=hours)
 
 

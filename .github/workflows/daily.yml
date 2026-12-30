@@ -1,0 +1,56 @@
+# 날마다 바뀌는 살림 자료(장바구니 가격, 금값, 청약 일정)를 data 브랜치 ask/에 낸다(facts/daily.py, 질문 화면이 읽음).
+# 농산물 가격은 조사한 날 오후에, 금값은 다음 영업일 오후에 나온다. guard/wake.py가 네 시간마다 깨운다. 한 번에 요청 200개 안쪽이다.
+
+name: daily
+
+on:
+  schedule:
+    - cron: "20 7 * * *"  # 16:20 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas holidays
+
+      - name: 받아서 줄이기
+        id: make
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          mkdir -p old
+          git fetch -q --depth 1 origin data
+          for f in basket gold apply; do git show FETCH_HEAD:ask/$f.json > old/$f.json 2>/dev/null || rm -f old/$f.json; done
+          python -m facts.daily --old old --out new
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('new/*.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../new/*.json ask/ && git add ask
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "daily: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
