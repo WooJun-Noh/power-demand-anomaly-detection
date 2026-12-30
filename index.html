@@ -3,188 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Siriusnaut — 생활 자료에 묻기</title>
+<title>Siriusnaut, 생활 자료에 묻기</title>
 <meta name="description" content="전기, 집값, 동네, 생활, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답합니다. 오늘 전력 사용량과 예측, 도매가격, 인천 아파트값, 주가지수도 한눈에 볼 수 있습니다.">
+<link rel="icon" href="site/icon.svg" type="image/svg+xml">
 <link rel="preload" href="site/fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/fonts/fonts.css">
 <link rel="stylesheet" href="site/base.css">
 <link rel="stylesheet" href="site/answer.css">
-<style>
-  @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
-  :root { --wide: 680px; }
-  /* 머리 아래의 선: 고른 분야의 실제 자료. 노란 점이 가장 최근 값이고, 점선은 예측이다 */
-  .top { padding-bottom: 0; }
-  .sky { margin-top: 18px; }
-  .top .sky p { font-size: var(--small); line-height: 1.5; min-height: 1.5em; }
-  .sky svg { display: block; width: 100%; height: 72px; overflow: visible; }
-  .sky .halo { transform-box: fill-box; transform-origin: center; opacity: 0; }
-  .tabs { position: relative; display: flex; gap: clamp(0px, 1vw - 4px, 4px); border-bottom: 1px solid var(--line); }
-  main { padding-top: 14px; }
-  /* 스크립트가 채우기 전에도 자리를 잡아 아래가 밀리지 않게 */
-  .tabs:empty { min-height: 49px; }
-  #asks:empty { min-height: 260px; }
-  .tabs button { position: relative; font: inherit; color: var(--sub); background: none; border: 0; padding: 10px clamp(5px, 7.1vw - 19.7px, 14px); min-height: 48px; min-width: 44px; white-space: nowrap; cursor: pointer; }
-  @media (max-width: 345px) { .tabs { margin-inline: -12px; } } @media (max-width: 375px) { .day table { font-size: var(--small); } .day th, .day td { padding-inline: 3px; } }  /* 일곱 분야를 한 줄에 */
-  .tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
-  .tabs i { position: absolute; left: 0; bottom: -1px; width: 1px; height: 3px; background: var(--accent); transform-origin: 0 0; }
-  /* 작은 갈래. 좁으면 다음 줄로 넘긴다 */
-  .subs { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 0 6px; }
-  .subs:empty { min-height: 64px; }
-  .subs button { font: inherit; font-size: var(--note); color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 22px; padding: 0 clamp(11px, 3.6vw, 16px); min-height: 44px; min-width: 44px; cursor: pointer; }
-  .subs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
-  .ai { display: inline-block; font-style: normal; font-size: var(--small); font-weight: 700; line-height: 1.5; color: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 0 6px; margin-left: 2px; white-space: nowrap; }
-  .jump { font: inherit; font-size: var(--note); color: var(--accent); background: none; border: 1px solid var(--edge); border-radius: 10px; padding: 8px 14px; min-height: 44px; margin-top: 14px; text-align: left; cursor: pointer; }
-  .q { border-bottom: 1px solid var(--line); }
-  .q > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; padding: 10px 2px; list-style: none; color: var(--ink); font-size: 1.0625rem; }
-  .q > summary::-webkit-details-marker { display: none; }
-  .q > summary::after { content: ""; flex: none; width: 14px; height: 14px; margin-right: 2px; background: linear-gradient(var(--accent) 0 0) center / 100% 2px no-repeat, linear-gradient(var(--accent) 0 0) center / 2px 100% no-repeat; }
-  .q[open] > summary { font-weight: 700; }
-  .q[open] > summary::after { background-size: 100% 2px, 2px 0; }
-  .more { font: inherit; color: var(--accent); background: none; border: 0; padding: 10px 2px; min-height: 48px; cursor: pointer; }
-  .q .a { padding: 4px 2px 18px; }
-  #mine > article { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 8px 0 16px; scroll-margin-top: 12px; }
-  #mine h2 { position: relative; z-index: 1; font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; color: var(--sub); }
-  main > h2 { font-size: 1.4rem; letter-spacing: -.03em; margin: 40px 0 4px; }
-  .pick { display: flex; gap: 8px; overflow-x: auto; padding: 24px 2px 8px; }  /* 시도가 늘면 옆으로 민다 */
-  .pick button { flex: none; font: inherit; font-size: var(--note); color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 22px; padding: 0 16px; min-height: 44px; cursor: pointer; }
-  .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
-  .part { font-size: 1.2rem; letter-spacing: -.02em; margin: 32px 0 4px; }
-  .say { font-weight: 700; line-height: 1.55; }
-  .bad { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--series-2); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
-  .ghost { display: grid; grid-template-columns: 1fr 104px; gap: 10px 14px; align-items: center; padding: 18px 2px; border-bottom: 1px solid var(--line); }
-  .ghost .sk:nth-child(1) { width: 38%; } .ghost .sk:nth-child(2) { grid-row: 1 / 3; grid-column: 2; height: 46px; } .ghost .sk:nth-child(3) { width: 62%; height: 1.6em; } .ghost .sk:nth-child(4) { width: 88%; }
-  #cards.wait { min-height: 460px; }  /* 자료가 오기 전에 자리를 잡아, 아래 글이 밀려 내려가지 않게 */
-  .day { border-bottom: 1px solid var(--line); }
-  .day > summary { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 2px 14px; align-items: center; padding: 16px 2px; list-style: none; color: var(--ink); font-size: 1rem; }
-  .day > summary::-webkit-details-marker { display: none; }
-  .day small { font-size: var(--note); line-height: 1.55; color: var(--sub); }
-  .day .full, .day small.wide { grid-column: 1 / -1; }
-  .day small.wide::after { content: " 자세히"; color: var(--accent); white-space: nowrap; }
-  .day[open] small.wide::after { content: " 접기"; }
-  .day strong { display: block; font-size: 1.5rem; line-height: 1.3; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  .day > summary > svg { display: block; width: 104px; height: 46px; }
-  .body { padding: 2px 2px 18px; }
-  .body details { margin-top: 8px; }
-  .body .legend { margin-top: 12px; }
-  .go { display: block; position: relative; padding: 14px 34px 14px 2px; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
-  .go b { color: var(--accent); }
-  .go span { display: block; }
-  .go::after { content: "→"; position: absolute; right: 6px; top: 50%; translate: 0 -50%; color: var(--accent); }
-  @media (hover: hover) {
-    .tabs button:hover { color: var(--ink); }
-    .q > summary:hover, .day > summary:hover, .go:hover { background: var(--grid); }
-    .go:hover::after { translate: 4px -50%; }
+<link rel="stylesheet" href="site/home.css">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+<script>
+/* 처음 온 사람에게만 첫 장면(intro.js)을 보인다. 화면이 먼저 비치지 않게 여기서 덮고, 못 받으면 바로 걷는다 */
+try {
+  const net = navigator.connection || {};
+  if (!localStorage.siriusnautIntro && !location.hash && !matchMedia("(prefers-reduced-motion: reduce)").matches && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
+    document.documentElement.classList.add("intro");
+    setTimeout(() => window.introOn || document.documentElement.classList.remove("intro"), 2500);
   }
-  .q > summary:active, .day > summary:active, .go:active { background: var(--grid); }
-  th, td { text-align: right; }
-  th:first-child, td:first-child { text-align: left; }
-  .day td:first-child { white-space: normal; word-break: keep-all; }  /* 이름이 길면 줄을 바꿔 옆 칸의 숫자가 잘리지 않게 */
-  .day td:first-child { overflow-wrap: normal; }
-  .day th { white-space: normal; word-break: keep-all; vertical-align: bottom; }
-  .day td.date { white-space: nowrap; }
-  .span { width: 40%; min-width: 60px; padding: 8px 0 8px 8px; }
-  .span svg { display: block; width: 100%; max-width: 160px; height: 14px; margin-left: auto; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  @media (prefers-reduced-motion: no-preference) {
-    .q > summary::after { transition: background-size .28s, rotate .28s; }
-    .q[open] > summary::after { rotate: 180deg; }
-    .tabs i.set { transition: transform .34s var(--out); }
-    .go::after { transition: translate .2s; }
-    .sky .halo.ping { animation: ping .9s ease-out 2; }
-  }
-  /* 컴퓨터 화면: 왼쪽에 글, 오른쪽에 고른 분야의 그림(site/stage.js). 좁은 화면은 그림을 받지도 않는다 */
-  .stage { display: none; }
-  @media (min-width: 1100px) {
-    body:not(.solo) { display: grid; grid-template-columns: clamp(540px, 45vw, 780px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; --wide: 100%; }
-    body:not(.solo) > :is(.brand, .top, main) { grid-column: 1; min-width: 0; }
-    body:not(.solo) > main { width: 100%; }
-    body:not(.solo) :is(main, .top > div, .brand > div) { padding-inline: clamp(28px, 3vw, 52px); }
-    body:not(.solo) > .stage { display: flex; flex-direction: column; grid-column: 2; grid-row: 1 / 4; position: sticky; top: 0; height: 100vh; min-height: 560px; padding: 22px clamp(24px, 2.4vw, 44px) 18px; background: #0b1437; color: #eceefa; }
-  }
-  .stage h2 { font-size: clamp(1.5rem, 2vw, 2.1rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.25; margin: 0 0 6px; }
-  .stage p { margin: 0; }
-  .s-say { font-size: 1.0625rem; line-height: 1.55; min-height: 3.1em; max-width: 40em; color: #d3d8ee; font-variant-numeric: tabular-nums; }
-  .s-swap { display: flex; gap: 6px; margin-top: 8px; } .s-swap:empty { display: none; }
-  .s-swap button { font: inherit; font-size: var(--note); color: #d3d8ee; background: none; border: 1px solid #55618f; border-radius: 22px; padding: 0 14px; min-height: 44px; cursor: pointer; }
-  .s-swap button[aria-pressed="true"] { background: #ffd23f; border-color: #ffd23f; color: #12152a; font-weight: 700; }
-  .s-plot { position: relative; flex: 1; min-height: 0; margin: 4px 0 8px; }
-  .s-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .stage .tip { background: #fff; border: 0; color: #12152a; line-height: 1.5; }
-  .stage .tip b { font-size: 1rem; } .stage .tip span { color: #50556f; } .stage .tip i { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
-  .s-time { margin-bottom: 8px; } .s-line { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 18px; } .s-line .s-when { min-width: 9.2em; }
-  .s-keys { display: flex; align-items: center; gap: 8px; }
-  .s-keys button { font: inherit; font-size: var(--note); min-height: 44px; border: 1px solid #55618f; border-radius: 22px; background: none; color: #eceefa; cursor: pointer; padding: 0; }
-  .s-keys svg { width: 20px; height: 20px; display: block; } .s-prev svg, .s-next svg { margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .s-prev, .s-next { width: 44px; } .s-keys button:disabled { opacity: .35; cursor: default; }
-  .s-keys .s-play { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 94px; background: #ffd23f; border-color: #ffd23f; color: #12152a; font-weight: 700; } .s-play svg { fill: currentColor; }
-  .s-speed { display: flex; align-items: center; margin-left: auto; font-size: var(--note); color: #d3d8ee; } .s-speed span { margin-right: 10px; }
-  .s-speed button { padding: 0 13px; border-radius: 0; margin-left: -1px; } .s-speed button:first-of-type { border-radius: 22px 0 0 22px; } .s-speed button:last-of-type { border-radius: 0 22px 22px 0; }
-  .s-speed button[aria-pressed="true"] { background: #eceefa; border-color: #eceefa; color: #12152a; font-weight: 700; }
-  .s-when { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .s-time input { appearance: none; width: 100%; height: 44px; margin: 0; background: linear-gradient(90deg, #ffd23f var(--at, 0%), #3b4778 0) center / 100% 4px no-repeat; cursor: pointer; }
-  .s-time input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #ffd23f; border: 3px solid #0b1437; }
-  .s-time input::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: #ffd23f; border: 3px solid #0b1437; }
-  .s-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: var(--small); color: #d3d8ee; min-height: 24px; }
-  .s-legend span { display: inline-flex; align-items: center; gap: 7px; }
-  .s-legend .band { gap: 10px; } .s-legend .band i { order: 1; width: 150px; height: 8px; border-radius: 4px; } .s-legend em { font-style: normal; } .s-legend em + em { order: 2; }
-  .s-note { font-size: var(--small); line-height: 1.5; color: #aeb4cf; min-height: 3em; margin-top: 6px !important; max-width: 60em; }
-  .stage.empty > :not(.s-say) { visibility: hidden; }
-  .stage :focus-visible { outline-color: #ffd23f; }
-  @keyframes ping { from { opacity: .7; transform: scale(.4); } to { opacity: 0; transform: scale(2.2); } }
-</style>
+} catch { }
+</script>
 </head>
 <body>
-<header class="brand"><div><a href="./"><b>Siriusnaut</b></a>
-  <nav aria-label="화면"><a href="./" aria-current="page">묻기</a><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav></div></header>
-<section class="top"><div>
-  <h1>무엇이 궁금하세요?</h1>
-  <p>전기, 집값, 동네, 기름값, 주가, 날씨와 지금 붐비는 곳을 물어보세요. 공공데이터로 직접 계산해서 답합니다.</p>
-  <form id="form" action="site/ask.html" method="get">
+<header class="top">
+  <a class="home" href="./" aria-label="Siriusnaut 첫 화면"><i></i></a>
+  <form class="ask" id="form" action="site/ask.html" method="get" role="search">
     <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
-    <button type="submit">묻기</button>
+    <button type="submit" aria-label="묻기"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg></button>
   </form>
-  <div class="sky"><p id="skyText"></p><svg id="sky" role="img" aria-label="고른 분야의 자료를 그린 선"></svg></div>
-</div></section>
-<main>
-  <div id="mine" aria-live="polite"></div>
-  <div class="tabs" id="tabs" role="group" aria-label="분야"></div>
-  <div class="subs" id="subs" role="group" aria-label="작은 분야"></div>
-  <div id="asks"></div>
-
-  <h2 id="now">오늘은 이렇습니다</h2>
-  <p class="note" id="status" role="status">자료를 불러오는 중입니다.</p>
-  <div id="cards" class="wait"><div class="ghost"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div><div class="ghost"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div><div class="ghost"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div></div>
-
-  <h2>더 자세히</h2>
-  <a class="go" href="site/ask.html"><b>질문 예시 모두 보기</b><span class="note">물어볼 수 있는 질문과 자료가 있는 기간을 모아 뒀습니다.</span></a>
-  <a class="go" href="site/dashboard.html"><b>매일 보고</b><span class="note">최근 30일 동안 전기를 얼마나 썼는지, 평소와 달랐던 때는 언제인지, 예측은 맞았는지 볼 수 있습니다.</span></a>
-  <a class="go" href="site/"><b>내 전기요금 진단</b><span class="note">가게나 공장의 전기 사용량 파일을 넣으면 평소와 달랐던 때와 더 싼 요금제를 찾아 줍니다.</span></a>
-
-  <p class="note" style="margin-top:20px">자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보와 주식시세정보(한국거래소), 금융감독원 전자공시(DART), 지방재정365, 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국환경공단 에어코리아 미세먼지, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 한국은행 경제통계시스템(ECOS) 금리, 뉴욕 연방준비은행과 유럽중앙은행 정책금리, 국립환경과학원 대기질, 국가데이터처 인구동향과 소비자물가조사, KOSIS 지표, 최저임금위원회, 국립중앙의료원 응급의료기관 정보, 경찰청 범죄 통계, 한국대학교육협의회 대학알리미, 국토교통부 지적기본통계. 전력수요와 도매가격, 태양광, 초미세먼지, 아파트값, 태어날 아기 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 자료에 없는 것은 없다고 답합니다.</p>
-</main>
-<aside class="stage empty" id="stage" aria-label="고른 분야의 그림">
-  <h2></h2>
-  <p class="s-say"></p>
-  <div class="s-swap" role="group" aria-label="볼 곳"></div>
-  <div class="s-plot"><canvas role="img"></canvas><div class="tip" hidden></div></div>
-  <div class="s-time">
-    <div class="s-line"><span class="s-when"></span><input type="range" min="0" value="0" aria-label="시각"></div>
-    <div class="s-keys">
-      <button class="s-prev" type="button" aria-label="이전 장면" title="이전 장면"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6"/></svg></button><button class="s-play" type="button"></button><button class="s-next" type="button" aria-label="다음 장면" title="다음 장면"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4 6 6-6 6"/></svg></button>
-      <div class="s-speed" role="group" aria-label="넘어가는 속도"><span>속도</span><button type="button" value="0">느리게</button><button type="button" value="1">보통</button><button type="button" value="2">빠르게</button></div>
+  <nav class="links" aria-label="다른 화면"><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav>
+</header>
+<div class="wrap">
+  <nav class="nav" aria-label="분야">
+    <div class="fields" id="tabs"></div>
+    <div class="subs" id="subs"></div>
+    <div class="side" id="side"></div>
+  </nav>
+  <main class="page">
+    <h1 class="sr" id="now">무엇이 궁금하세요?</h1>
+    <div id="mine" aria-live="polite"></div>
+    <div id="bad"></div>
+    <div class="view" id="view">
+      <div class="head" id="head"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+      <div class="modes" id="modes" role="group" aria-label="보는 법"></div>
+      <div class="stage" id="stage"><span class="sk"></span></div>
+      <div class="lead" id="lead"></div>
+      <p class="status" id="status" role="status">자료를 불러오는 중입니다.</p>
+      <div class="low">
+        <div class="more" id="cards"></div>
+        <section class="asks" aria-labelledby="askTitle"><h2 id="askTitle">이어서 물어보기</h2><div id="asks"></div><a href="site/ask.html">질문 예시 모두 보기</a></section>
+      </div>
     </div>
-  </div>
-  <div class="s-legend"></div>
-  <p class="s-note"></p>
-</aside>
+  </main>
+</div>
+<footer class="from"><p>자료: 한국전력거래소, 기상청, 국토교통부 실거래가, 금융위원회 지수시세정보와 주식시세정보(한국거래소), 금융감독원 전자공시(DART), 지방재정365, 행정안전부 주민등록 인구, 소상공인시장진흥공단 상가정보, 국민연금공단 가입 사업장, 서울특별시 실시간 도시데이터(SKT, KT), 한국환경공단 전기자동차 충전소 정보, 한국교통안전공단 주차정보, 한국지역정보개발원 도서관 열람실, 민원실, 공영자전거 정보, 인천국제공항공사 출국장 혼잡도, 한국환경공단 에어코리아 미세먼지, 한국석유공사 오피넷 기름값, 한국수출입은행 환율, 한국은행 경제통계시스템(ECOS) 금리, 뉴욕 연방준비은행과 유럽중앙은행 정책금리, 국립환경과학원 대기질, 국가데이터처 인구동향과 소비자물가조사, KOSIS 지표, 최저임금위원회, 국립중앙의료원 응급의료기관 정보, 경찰청 범죄 통계, 한국대학교육협의회 대학알리미, 국토교통부 지적기본통계. 전력수요와 도매가격, 태양광, 초미세먼지, 아파트값, 태어날 아기 예측은 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">직접 만든 모델</a>로 냅니다. 지도의 경계는 통계청 SGIS(공공누리 1유형)를 <a href="https://github.com/vuski/admdongkor">vuski/admdongkor</a>(CC BY 4.0)와 82chart가 다듬은 것이고, 글꼴은 원티드 산스입니다. 자료에 없는 것은 없다고 답합니다.</p></footer>
 <script src="site/motion.js"></script>
 <script src="site/answer.js"></script>
+<script src="site/view.js"></script>
 <script>
 "use strict";
 const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json";
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/㎍\/㎥/g, "㎍\u2060/\u2060㎥").replace(/\((?=[일월화수목금토]\))/g, "\u2060(");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
+const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/µg\/m³/g, "µg\u2060/\u2060m³").replace(/\((?=[일월화수목금토]\))/g, "\u2060(");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
 const num = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(0(\.0+)?)$/, "$1");  // 「-0.0」은 0.0으로 적는다
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 // 보는 사람이 어디에 있든 한국 날짜로 말한다
@@ -195,33 +75,47 @@ function dayName(d) {
   const near = { "-1": "어제", 0: "오늘", 1: "내일" }[dayGap(d)];
   return near || `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 }
-// 분야를 고르면 그 분야의 질문과 지금 모습이 나온다. 질문을 누르면 그 자리에서 답이 펼쳐진다
-let got = null;  // 받은 today.json
+// 분야를 고르면 그 분야의 지금 모습과 질문이 나온다. 질문을 누르면 그 자리에서 답이 펼쳐진다
+let got = null, bulk, land;  // 받은 today.json · stage.json(그래프와 지도의 값) · map.json(지도의 땅). 뒤의 둘은 받는 중이면 undefined, 못 받았으면 null
 // 2026년 7월에 합쳐진 전남광주를 시군구는 「광주 북구」 「전남 여수시」, 시도는 「전남과 광주」로 적는다. 질문의 답(web._old_names)과 같게
 const called = x => typeof x === "string" ? x.replace(/전남광주 (?=[가-힣]+구(?![가-힣]))/g, "광주 ").replace(/전남광주 (?=[가-힣]+[시군](?![가-힣]))/g, "전남 ").replace(/^전남광주$/, "전남과 광주")
   : Array.isArray(x) ? x.map(called) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, called(v)])) : x;
 let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
-const TREE = Ask.ASKS, kept = {};  // kept: 큰 갈래마다 마지막에 본 작은 갈래
+const TREE = Ask.ASKS, BIGS = Object.keys(TREE), kept = {};  // kept: 큰 갈래마다 마지막에 본 작은 갈래
 let big = "", small = "", side = 0;  // side: 오른쪽 갈래로 넘기면 새것도 오른쪽에서 들어온다
+let modes = [], mode = 0, lead = null;  // 지금 갈래의 보는 법들, 고른 것, 큰 값으로 올린 카드
 const where = () => `${big}/${small}`, LIVE = p => p.startsWith("지금/") || p === "날씨/미세먼지";  // 지금 값이 있어야 그리는 갈래
-const renew = () => Ask.now().then(d => { live = d && d.지금; if (got && LIVE(where())) cards(); });
-$("tabs").innerHTML = Object.keys(TREE).map(t => `<button type="button" aria-pressed="false">${t}</button>`).join("") + "<i></i>";
-function underline() {
-  const b = $("tabs").querySelector("[aria-pressed=true]");
-  $("tabs").lastElementChild.style.transform = `translateX(${b.offsetLeft}px) scaleX(${b.offsetWidth})`;
-}
+const renew = () => Ask.now().then(d => { live = d && called(d.지금); if (got && LIVE(where())) cards(); });
+$("tabs").innerHTML = BIGS.map(t => `<button type="button" aria-pressed="false">${t}</button>`).join("") + '<i class="run"></i>';
+$("side").innerHTML = `<i class="car"></i><ul>${BIGS.map(a => `<li class="f" data-a="${a}"><button type="button" aria-expanded="false">${a}</button><div><ul>${Object.keys(TREE[a]).map(b => `<li><button type="button" class="st" data-b="${b}">${b}<span></span></button></li>`).join("")}</ul></div></li>`).join("")}</ul>`;
 const press = (box, name) => { for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.textContent === name)); };
+/* 고른 자리의 점을 옮긴다. 메뉴의 줄 높이(분야 40px, 갈래 36px)는 home.css와 같아야 한다 */
+function dots() {
+  const n = BIGS.indexOf(big), j = Object.keys(TREE[big]).indexOf(small), w = $("tabs").clientWidth;
+  $("tabs").lastElementChild.style.transform = `translateX(${8 + (n + .5) / BIGS.length * (w - 16)}px)`;
+  $("side").firstElementChild.style.transform = `translate(32px, ${12 + (n + 1) * 40 + j * 36 + 11.5}px)`;
+  const on = $("subs").querySelector("[aria-pressed=true]");
+  if (on) $("subs").scrollTo({ left: on.offsetLeft - 20, behavior: Motion.scroll() });
+}
 /* 갈래를 연다. sub가 없으면 그 큰 갈래에서 마지막에 본 것, 처음이면 첫째 */
 function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
-  const at = (list, a, b) => Math.sign(list.indexOf(b) - list.indexOf(a)) * 36;
-  side = !big ? 0 : topic === big ? at(Object.keys(TREE[big]), small, sub) : at(Object.keys(TREE), big, topic);
+  const at = (list, a, b) => Math.sign(list.indexOf(b) - list.indexOf(a)) * 36, first = !big;
+  side = first ? 0 : topic === big ? at(Object.keys(TREE[big]), small, sub) : at(BIGS, big, topic);
   if (topic !== big) {
     $("subs").innerHTML = Object.keys(TREE[topic]).map(t => `<button type="button">${t}</button>`).join("");
     if (big) Motion.enter($("subs").children, side);
   }
-  big = topic; small = kept[topic] = sub;
+  big = topic; small = kept[topic] = sub; mode = 0;
+  document.documentElement.style.setProperty("--c", `var(--${big})`);
   press($("tabs"), big); press($("subs"), small);
-  underline();
+  for (const f of $("side").querySelectorAll(".f")) {
+    const on = f.dataset.a === big;
+    f.classList.toggle("on", on);
+    f.firstElementChild.setAttribute("aria-expanded", String(on));
+    for (const s of f.querySelectorAll(".st")) s.setAttribute("aria-current", String(on && s.dataset.b === small));
+  }
+  dots();
+  if (!first) try { history.replaceState(null, "", `#${where()}`); } catch { }
   const list = TREE[big][small];
   $("asks").innerHTML = list.map(q => `<details class="q"><summary>${esc(q)}</summary><div></div></details>`).join("");
   const all = [...$("asks").children], more = document.createElement("button");
@@ -233,60 +127,60 @@ function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
     more.textContent = `질문 ${on.length - 3}개 더 보기`;
   };
   more.type = "button";
-  more.className = "more";
+  more.className = "more-q";
   more.addEventListener("click", () => { const old = all.filter(d => !d.hidden); open = true; few(); Motion.enter(all.filter(d => d.isConnected && !old.includes(d))); all.filter(d => d.isConnected)[3].firstElementChild.focus(); });
   $("asks").append(more);
   few();
-  Motion.enter(all.filter(d => !d.hidden), side);
   Ask.prune(all).then(few);
-  scene(where());
+  if (View.lands(where()) && land === undefined) ground();
   if (LIVE(where())) renew();
   else if (got) cards();
   all.forEach(d => d.addEventListener("toggle", () => {
     if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine, list); }
   }));
 }
+const pickTopic = (a, b) => { if (a === big && (!b || b === small)) return; go(a, b); hint([where()]); };
+$("tabs").addEventListener("click", e => { if (e.target.tagName === "BUTTON") pickTopic(e.target.textContent); });
+$("subs").addEventListener("click", e => { if (e.target.tagName === "BUTTON") pickTopic(big, e.target.textContent); });
+$("side").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  pickTopic(b.closest(".f").dataset.a, b.dataset.b);
+  if (scrollY > 200) $("view").scrollIntoView({ block: "start", behavior: Motion.scroll() });
+});
 /* 카드 안에서 다른 갈래로 건너간다 */
 const jump = to => `<button class="jump" type="button" data-to="${to}">「${to.replace("/", "」의 「")}」에서 더 보기</button>`;
-$("cards").addEventListener("click", e => {
+$("view").addEventListener("click", e => {
   const to = e.target.dataset && e.target.dataset.to;
   if (!to) return;
   go(...to.split("/"));
-  $("tabs").scrollIntoView({ block: "start", behavior: Motion.scroll() });
-  $("subs").querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+  (View.wide.matches ? $("view") : $("tabs")).scrollIntoView({ block: "start", behavior: Motion.scroll() });
+  (View.wide.matches ? $("side").querySelector("[aria-current=true]") : $("subs").querySelector("[aria-pressed=true]")).focus({ preventScroll: true });
 });
-/* 컴퓨터 화면의 그림. 넓은 화면이 되었을 때 한 번만 받아 온다 */
-const WIDE = matchMedia("(min-width: 1100px)");
-let seen = null;
-function scene(path, place) {
-  if (!WIDE.matches) return;
-  if (!seen) seen = new Promise(ok => { const s = document.createElement("script"); s.src = "site/stage.js"; s.onload = () => ok(Stage); s.onerror = () => document.body.classList.add("solo"); document.body.append(s); });
-  seen.then(s => s.show(path, place));
-}
-WIDE.addEventListener("change", () => big && scene(where()));
 /* 직접 적은 질문. 새 답을 맨 위에 둔다 */
 function mine(q) {
   q = q.trim();
   if (!q) return;
   const el = document.createElement("article");
-  el.innerHTML = `<h2>${esc(q)}</h2><div></div>`;
+  el.className = "answer";
+  el.innerHTML = `<h2>${esc(q)}</h2><div class="a"></div>`;
   $("mine").prepend(el);
   Motion.fly(el.firstElementChild, $("q"));
-  Motion.push([...$("mine").children, ...$("mine").parentElement.children].filter(x => x !== el && x.id !== "mine"), el.offsetHeight + 16);
-  Ask.show(el.lastElementChild, q, mine).then(t => {  // 물은 것에 맞춰 아래 소식과 옆 그림도 그 갈래로 바꾼다. 그사이 다른 것을 물었으면 그대로 둔다
+  Motion.push([...$("mine").children, $("view")].filter(x => x !== el), el.offsetHeight + 26);
+  Ask.show(el.lastElementChild, q, mine).then(t => {  // 물은 것에 맞춰 아래 소식도 그 갈래로 바꾼다. 그사이 다른 것을 물었으면 그대로 둔다
     if (t && t !== where() && el === $("mine").firstElementChild) { go(...t.split("/")); hint([t]); }
   });
-  el.scrollIntoView({ block: "start", behavior: Motion.scroll() });
+  View.wide.matches ? scrollTo({ top: 0, behavior: Motion.scroll() }) : el.scrollIntoView({ block: "start", behavior: Motion.scroll() });
 }
 $("form").addEventListener("submit", e => { e.preventDefault(); mine($("q").value); $("q").value = ""; $("q").blur(); });
 $("q").addEventListener("focus", Ask.warm, { once: true });
-$("tabs").addEventListener("click", e => { if (e.target.tagName === "BUTTON" && e.target.textContent !== big) { go(e.target.textContent); hint([where()]); } });
-$("subs").addEventListener("click", e => { if (e.target.tagName === "BUTTON" && e.target.textContent !== small) { go(big, e.target.textContent); hint([where()]); } });
 const at = (a, f) => a.indexOf(f(...a));
 
+const cell = (v, digits) => v == null ? "–" : num(v, digits);
+const hours = (lines, digits) => `<table><thead><tr><th>시각</th>${lines.map(l => `<th>${esc(l.이름)}</th>`).join("")}</tr></thead><tbody>${Array.from({ length: 24 }, (_, h) => `<tr><td>${h}시</td>${lines.map(l => `<td>${cell(l.값[h], digits)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 /* 0~23시 꺾은선. lines: [{이름, 값[24], 색, 점선}] */
 function chart(box, lines, unit, digits) {
-  const W = Math.max(270, Math.min(680, $("cards").clientWidth) - 4), H = W < 560 ? 200 : 250, L = 42, R = 8, T = 10, B = 24;
+  const W = Math.max(270, Math.min(680, box.clientWidth)), H = W < 560 ? 200 : 250, L = 42, R = 8, T = 10, B = 24;
   const all = lines.flatMap(l => l.값).filter(v => v != null), pad = (Math.max(...all) - Math.min(...all)) * .08 || 1;
   const lo = Math.min(...all) - pad, hi = Math.max(...all) + pad;
   const x = h => L + h / 23 * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
@@ -302,11 +196,9 @@ function chart(box, lines, unit, digits) {
     g += `<path class="flow" d="${d}" fill="none" stroke="var(--${l.색})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${l.점선 ? ' stroke-dasharray="5 4"' : ""}/>`;
   }
   const key = l => `<svg width="20" height="8" aria-hidden="true"><line x1="1" x2="19" y1="4" y2="4" stroke="var(--${l.색})" stroke-width="2"${l.점선 ? ' stroke-dasharray="5 4"' : ""}/></svg>`;
-  const cell = v => v == null ? "–" : num(v, digits);
   box.innerHTML = `<div class="legend">${lines.map(l => `<span>${key(l)}${esc(l.이름)}</span>`).join("")}<span>단위 ${unit}</span></div>
     <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(lines.map(l => l.이름).join(", "))} 시간별 그래프">${g}<line class="x" y1="${T}" y2="${H - B}" stroke="var(--base)" visibility="hidden"/></svg><div class="tip" hidden></div></div>
-    <details><summary>시간별 값</summary><table><thead><tr><th>시각</th>${lines.map(l => `<th>${esc(l.이름)}</th>`).join("")}</tr></thead><tbody>${
-      Array.from({ length: 24 }, (_, h) => `<tr><td>${h}시</td>${lines.map(l => `<td>${cell(l.값[h])}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`;
+    <details><summary>시간별 값</summary>${hours(lines, digits)}</details>`;
   Motion.play(box.querySelector(".chart"));
   const svg = box.querySelector(".chart > svg"), tip = box.querySelector(".tip"), cross = svg.querySelector(".x");
   const hide = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
@@ -314,7 +206,7 @@ function chart(box, lines, unit, digits) {
     const r = svg.getBoundingClientRect();
     const h = Math.max(0, Math.min(23, Math.round(((e.clientX - r.left) / r.width * W - L) / (W - L - R) * 23)));
     cross.setAttribute("x1", x(h)); cross.setAttribute("x2", x(h)); cross.setAttribute("visibility", "visible");
-    tip.innerHTML = `<b>${h}시</b>` + lines.map(l => `<br>${key(l)} ${esc(l.이름)} ${cell(l.값[h])}`).join("");
+    tip.innerHTML = `<b>${h}시</b>` + lines.map(l => `<br>${key(l)} ${esc(l.이름)} ${cell(l.값[h], digits)}`).join("");
     tip.hidden = false;
     const px = x(h) / W * r.width;
     tip.style.left = Math.max(0, px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px";
@@ -327,25 +219,35 @@ function spark(l) {
   let d = "", pen = false;
   v.forEach((y, i) => { if (y == null) { pen = false; return; } d += `${pen ? "L" : "M"}${(3 + i / (v.length - 1) * 98).toFixed(1)} ${(4 + (hi - y) / (hi - lo || 1) * 38).toFixed(1)}`; pen = true; });
   const end = v.findLastIndex(y => y != null), ex = (3 + end / (v.length - 1) * 98).toFixed(1), ey = (4 + (hi - v[end]) / (hi - lo || 1) * 38).toFixed(1);
-  return `<svg viewBox="0 0 104 46" aria-hidden="true"><path class="flow" d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"${l.점선 ? ' stroke-dasharray="5 4"' : ""}/>${l.점선 ? "" : `<circle class="pop" cx="${ex}" cy="${ey}" r="3" fill="var(--accent)"/>`}</svg>`;
+  return `<svg viewBox="0 0 104 46" aria-hidden="true"><path class="flow" d="${d}" fill="none" stroke="var(--c)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"${l.점선 ? ' stroke-dasharray="5 4"' : ""}/>${l.점선 ? "" : `<circle class="pop" cx="${ex}" cy="${ey}" r="3" fill="var(--c)"/>`}</svg>`;
 }
 
-/* 한 줄 요약을 누르면 펼쳐진다. line: 요약 아래 한 줄, say: 펼친 자리의 첫 문장, body: 덧붙일 HTML, ai: 직접 만든 모델의 예상이라는 표, to: 이어 볼 갈래 */
-function card({ title, big, line, say, notes = [], lines, unit, digits, mini, body = "", ai, to }) {
-  const s = document.createElement("details");
-  s.className = "day";
-  s.innerHTML = `<summary><span${mini ? "" : ' class="full"'}><small>${esc(title)}${ai ? ' <em class="ai">AI 예상</em>' : ""}</small><strong>${tie(esc(big))}</strong></span>${mini ? spark(mini) : ""}<small class="wide">${tie(esc(line))}</small></summary>
-    <div class="body">${say ? `<p class="say">${esc(say)}</p>` : ""}${notes.filter(Boolean).map(n => `<p class="note">${esc(n)}</p>`).join("")}${body}${to ? jump(to) : ""}<div></div></div>`;
-  if (lines) chart(s.lastElementChild.lastElementChild, lines, unit, digits);
-  $("cards").append(s);
-  if (mini) Motion.play(s.querySelector("summary > svg"));
+/* 카드 하나. title: 무엇의 값인지, big: 값, line: 한 줄 설명, say: 펼친 자리의 첫 문장, body: 덧붙일 HTML, ai: 직접 만든 모델의 예상, to: 이어 볼 갈래.
+   첫 카드나 고른 보는 법에 맞는 카드 하나는 화면의 큰 값이 되고, 나머지는 deck에 차례로 놓인다 */
+let deck = $("cards"), only = null;  // only: 메뉴에 적을 값만 셀 때 카드를 그리지 않고 여기에 모은다
+const named = c => `${esc(c.title)}${c.ai ? ", 모델 예상" : ""}`;
+function details({ say, notes = [], lines, unit, digits, body = "", to }, drawn) {
+  const text = notes.filter(Boolean);
+  if (!say && !text.length && !body && !lines && !to) return null;
+  const d = document.createElement("details");
+  d.className = "day";
+  d.innerHTML = `<summary>${body.includes("<table") || drawn && lines ? "표로 보기" : "자세히"}</summary><div class="body">${say ? `<p class="say">${tie(esc(say))}</p>` : ""}${text.map(n => `<p class="note">${tie(esc(n))}</p>`).join("")}${body}${to ? jump(to) : ""}${lines ? `<div>${drawn ? hours(lines, digits) : ""}</div>` : ""}</div>`;
+  if (lines && !drawn) d.addEventListener("toggle", () => chart(d.lastElementChild.lastElementChild, lines, unit, digits), { once: true });
+  return d;
 }
-
+function card(c) {
+  if (only) return only.push(c);
+  const s = document.createElement("section"), more = details(c);
+  s.className = "fact";
+  s.card = c;
+  s.innerHTML = `<h3>${named(c)}</h3><p class="v">${tie(esc(c.big))}</p>${c.mini ? spark(c.mini) : ""}<p class="l">${tie(esc(c.line || ""))}</p>`;
+  if (more) s.append(more);
+  deck.append(s);
+  if (c.mini) Motion.play(s);
+}
 function warn(big, note) {
-  const s = document.createElement("div");
-  s.className = "bad";
-  s.innerHTML = `<p class="say">${esc(big)}</p><p class="note">${esc(note)}</p>`;
-  $("cards").append(s);
+  if (only) return;
+  $("bad").insertAdjacentHTML("beforeend", `<div class="bad"><p>${esc(big)}</p><p class="note">${esc(note)}</p></div>`);
 }
 
 function demandCard(d) {
@@ -440,7 +342,7 @@ function carCards(c) {
   const [a, b] = c["많은 곳"];
   card({ title: "주민 수에 비해 전기차가 많은 시군구", big: `${a[0]} 100명에 ${num(a[1], 1)}대`, line: `그다음은 ${b[0]}(${num(b[1], 1)}대)입니다. 전국은 ${num(c.몫, 1)}대입니다.`,
     notes: [`대수가 전국 평균의 두 배를 넘는 ${c["뺀 곳"]}곳은 다른 곳에서 타는 차가 등록되어 있을 수 있어 뺐습니다. 제주와 울릉도는 실제로 전기차가 많은 섬이라 그대로 뒀습니다.`, `${from}, 행정안전부 주민등록 인구`], body: table(["시군구", "100명에", "전기차"], c["많은 곳"].map(r => [r[0], `${num(r[1], 1)}대`, `${num(r[2])}대`])) });
-  $("cards").insertAdjacentHTML("beforeend", `<p class="note" style="margin-top:16px">지금 비어 있는 충전기는 다른 갈래에 있습니다.</p>${jump("지금/차와 자전거")}`);
+  deck.insertAdjacentHTML("beforeend", `<p class="note">지금 비어 있는 충전기는 다른 갈래에 있습니다.</p>${jump("지금/차와 자전거")}`);
 }
 
 const ended = v => Math.abs(v) < .05 ? "거의 그대로입니다" : `${num(Math.abs(v), 1)}% ${v > 0 ? "올랐습니다" : "내렸습니다"}`;
@@ -453,22 +355,20 @@ const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`
 const eok = v => [v >= 1e4 && `${num(Math.floor(v / 1e4))}억`, v % 1e4 && `${num(v % 1e4)}만`].filter(Boolean).join(" ") + " 원";
 let homeAt = "인천";  // 집값에서 보고 있는 시도
 const homes = h => ({ 인천: h, ...h["다른 곳"] });
-/* 시도를 고르는 단추. 고르면 그 아래의 카드와 옆 그림을 바꾼다 */
+/* 시도를 고르는 단추. 고르면 그 아래의 카드를 바꾼다 */
 function pickHome(names, draw) {
   if (names.length > 1) {
-    $("cards").insertAdjacentHTML("beforeend", `<div class="pick" role="group" aria-label="집값을 볼 곳">${names.map(n => `<button type="button" aria-pressed="${n === homeAt}">${esc(n)}</button>`).join("")}</div>`);
-    const pick = $("cards").lastElementChild;
+    deck.insertAdjacentHTML("beforeend", `<div class="pick-at" role="group" aria-label="집값을 볼 곳">${names.map(n => `<button type="button" aria-pressed="${n === homeAt}">${esc(n)}</button>`).join("")}</div>`);
+    const pick = deck.lastElementChild;
     pick.addEventListener("click", e => {
       if (e.target.tagName !== "BUTTON" || e.target.textContent === homeAt) return;
       homeAt = e.target.textContent;
       for (const b of pick.children) b.setAttribute("aria-pressed", String(b === e.target));
       while (pick.nextElementSibling) pick.nextElementSibling.remove();
       draw();
-      if (small === "매매") scene(where(), homeAt);
       $("status").textContent = NOW[where()](got)[1];
       side = 0;
-      Motion.enter([...$("cards").children].slice([...$("cards").children].indexOf(pick) + 1));
-      sky(got);
+      Motion.enter([...deck.children].slice([...deck.children].indexOf(pick) + 1));
     });
   }
   draw();
@@ -731,8 +631,8 @@ function crowdCards({ 서울: s }) {
 function airCards(a) {
   if (a) {
     const n = Object.fromEntries(a.단계), bad = n["매우 나쁨"] + n.나쁨, top = a["높은 곳"][0], by = "출처: 한국환경공단 에어코리아";
-    card({ title: "지금 초미세먼지", big: bad ? `나쁨 ${bad}곳` : "나쁨 없음", line: `전국 측정소 ${num(a.곳)}곳 가운데 「좋음」은 ${num(n.좋음)}곳, 「보통」은 ${num(n.보통)}곳입니다.${top ? ` 가장 높은 곳은 ${top[0]}(${top[1]}㎍/㎥)입니다.` : ""}`,
-      notes: ["표의 좋음, 보통, 나쁨은 측정소 수이고 최고는 가장 높은 값(㎍/㎥)입니다. 확정 전 값이라 나중에 바뀔 수 있습니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.", `${clock(a.때)}의 값입니다. ${by}`],
+    card({ title: "지금 초미세먼지", big: bad ? `나쁨 ${bad}곳` : "나쁨 없음", line: `전국 측정소 ${num(a.곳)}곳 가운데 「좋음」은 ${num(n.좋음)}곳, 「보통」은 ${num(n.보통)}곳입니다.${top ? ` 가장 높은 곳은 ${top[0]}(${top[1]}µg/m³)입니다.` : ""}`,
+      notes: ["표의 좋음, 보통, 나쁨은 측정소 수이고 최고는 가장 높은 값(µg/m³)입니다. 확정 전 값이라 나중에 바뀔 수 있습니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.", `${clock(a.때)}의 값입니다. ${by}`],
       body: table(["곳", "좋음", "보통", "나쁨", "최고"], a.시도.map(r => [r[0], num(r[1]), num(r[2]), num(r[3] + r[4]), num(r[5])])) });
     const t = a.내일, dirty = t ? t.곳.filter(r => /나쁨/.test(r[1] + r[2])).map(r => r[0]) : [], clear = t ? t.곳.filter(r => r[1] === "좋음").length : 0;
     if (t && t.날 > kst(new Date())) card({ title: "내일 미세먼지 예보", big: dirty.length ? `나쁨 ${dirty.length}곳` : clear === t.곳.length ? "모두 좋음" : "나쁨 없음",
@@ -772,14 +672,14 @@ function dustCard(m) {
   if (!m) return;
   const ys = m.해, last = ys[ys.length - 1], [top] = m.시도, low = m.시도[m.시도.length - 1];
   card({ title: `${last}년에 초미세먼지가 나빴던 날`, big: `${top[0]} ${num(top[1])}일`, line: `시도 가운데 가장 많습니다. 가장 적은 곳은 ${low[0]}(${num(low[1])}일)입니다.`,
-    notes: [`하루 평균이 35㎍/㎥를 넘은 날을 셌습니다. ${ys[0]}년부터 계속 잰 측정소만 썼고, 며칠 차이는 그해 날씨만으로도 생깁니다. `, "출처: 국립환경과학원 대기오염도 확정자료"],
+    notes: [`하루 평균이 35µg/m³를 넘은 날을 셌습니다. ${ys[0]}년부터 계속 잰 측정소만 썼고, 며칠 차이는 그해 날씨만으로도 생깁니다. `, "출처: 국립환경과학원 대기오염도 확정자료"],
     body: table(["시도", `${last}년`, `${ys[0]}~${ys[2].slice(2)}년 평균`, `${ys[ys.length - 3]}~${last.slice(2)}년 평균`], m.시도.map(r => [r[0], `${num(r[1])}일`, `${num(r[2])}일`, `${num(r[3])}일`])) });
 }
 /* 우리 모델이 낸 하루 평균 초미세먼지. 공식 예보는 등급만 있고 모레까지라, 숫자와 글피를 여기서 본다 */
 function dustAheadCard(s, to) {
   const days = Object.keys(s ? s.날 : {}).sort().filter(k => dayGap(k) > 0);
   if (!days.length) return;
-  const v = s.날[days[0]], rows = Object.keys(v).sort((a, b) => v[b][0] - v[a][0]), top = rows[0], low = rows[rows.length - 1], un = "㎍/㎥", risk = days.flatMap(k => rows.filter(n => (s.날[k][n] || [])[3] >= 30).map(n => `${dayName(k)} ${n}`));
+  const v = s.날[days[0]], rows = Object.keys(v).sort((a, b) => v[b][0] - v[a][0]), top = rows[0], low = rows[rows.length - 1], un = "µg/m³", risk = days.flatMap(k => rows.filter(n => (s.날[k][n] || [])[3] >= 30).map(n => `${dayName(k)} ${n}`));
   card({ ai: true, to, title: `${dayName(days[0])} 초미세먼지`, big: `서울 ${num(v.서울[0])}${un}`, line: `가장 높을 곳은 ${top}(${num(v[top][0])}${un}), 가장 낮을 곳은 ${low}(${num(v[low][0])}${un})입니다. 15까지가 「좋음」, 35까지가 「보통」입니다.`,
     notes: [risk.length ? `「나쁨」일 가능성이 30%를 넘는 때와 곳: ${risk.join(", ")}.` : "앞으로 며칠 사이 「나쁨」일 가능성이 30%를 넘는 곳은 없습니다.", `하루 평균을 예측한 값입니다. 2025년으로 시험해 보니 평균 ${num(Math.min(...s.빗나감), 1)}~${num(Math.max(...s.빗나감), 1)}${un} 빗나갔습니다. 「나쁨」인 날은 셋에 하나쯤만 미리 맞혔으니 공식 예보를 먼저 보세요.`, "출처: 직접 만든 모델, 미국 해양대기청의 먼지와 날씨 예보(GEFS)"],
     body: table(["곳", ...days.map(short)], rows.map(n => [n, ...days.map(k => s.날[k][n] ? num(s.날[k][n][0]) : "–")])) });
@@ -929,7 +829,7 @@ const NOW = {
   "전기/도매가격": d => d.가격 && (d.가격.실제 || d.가격.예측) && ["전기 도매가격은 이렇습니다", "집에서 내는 전기요금이 아니라, 발전소가 전기를 팔 때 받는 값(육지 SMP)입니다.", () => priceCards(d.가격)],
   "전기/발전원": d => (d.발전원 || d.태양광) && ["전기는 이렇게 만듭니다", fresh(d), () => {
     fuelCard(d.발전원);
-    if (!solarCard(d.태양광)) $("cards").insertAdjacentHTML("beforeend", `<p class="note" style="margin-top:16px">내일 태양광이 얼마나 나올지는 날마다 밤 10시가 지나면 여기에 나옵니다.</p>`);
+    if (!solarCard(d.태양광)) deck.insertAdjacentHTML("beforeend", `<p class="note">내일 태양광이 얼마나 나올지는 날마다 밤 10시가 지나면 여기에 나옵니다.</p>`);
   }],
   "전기/전기차": d => d.전기차 && ["전기차는 이만큼 있습니다", `${d.전기차.해}년 ${d.전기차.달}월에 등록된 차입니다. 다른 곳은 「수원에 전기차 몇 대야?」처럼 물어보세요.`, () => carCards(d.전기차)],
   "집값/매매": d => d.집값 && ["요즘 집값은 이렇습니다", `${day(homes(d.집값)[homeAt]["마지막 거래"])} 거래까지. ${PAST}`, () => { saleCards(d.집값); landCard(d.통계 && d.통계.땅값); unsoldCard(d.통계 && d.통계.미분양); }],
@@ -962,142 +862,97 @@ const fresh = d => `${dayName(kst(new Date(d.갱신)))} ${d.갱신.slice(11, 16)
 
 function cards() {
   const path = where(), d = { ...got, 지금: live }, old = (Date.now() - Date.parse(d.갱신)) / 6e4, now = NOW[path](d), instant = big === "지금";
-  $("cards").textContent = "";
-  $("cards").className = "";
+  deck.textContent = $("bad").textContent = "";
   $("now").textContent = now ? now[0] : small;
   $("status").textContent = now ? now[1] : instant ? LATER : "이 분야의 자료를 아직 받지 못했습니다.";
   if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
   if (["전기", "날씨", "예상"].includes(big)) for (const p of d.문제) warn(p.제목, p.설명);
   if (now) now[2]();
-  Motion.enter($("cards").children, side);
-  sky(d);
+  show();
+  Motion.enter([...deck.children].filter(x => !x.hidden), side);
+  if (View.wide.matches) menu(d);
 }
+/* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
+function show(again) {
+  const path = where(), wait = path.startsWith("지금/") ? false : bulk === undefined || View.lands(path) && land === undefined;
+  modes = wait || !got ? [] : View.modes(path, { ...got, 지금: live }, bulk, land);
+  mode = Math.min(mode, Math.max(0, modes.length - 1));
+  const names = modes.map(m => m.n).join();
+  if ($("modes").dataset.is !== names) {
+    $("modes").dataset.is = names;
+    $("modes").innerHTML = modes.length > 1 ? modes.map(m => `<button type="button">${esc(m.n)}</button>`).join("") : "";
+  }
+  $("modes").hidden = !wait && modes.length < 2;
+  $("view").classList.toggle("hasmap", !!modes.length && modes[mode].k === "map");  // 큰 값의 폭이 달라지므로 먼저 정한다
+  face(again);
+  $("stage").classList.toggle("none", !wait && !modes.length);
+  $("stage").classList.toggle("still", !!again);
+  if (modes.length) View.draw($("stage"), modes[mode], big, land);
+  else { View.stop(); $("stage").innerHTML = wait ? '<span class="sk"></span>' : ""; }
+}
+const UNIT = /^(.*?[-−]?[\d,.~]+)(MWh|MW|°C|%p?|명|대|호|원|km|자리|곳|분|µg.*m³)$/;
+/* 보는 법에 맞는 카드를 큰 값으로 올린다. 카드가 따로 없는 것은 view.js가 적을 말을 낸다 */
+function face(again) {
+  const m = modes[mode], all = [...deck.children].filter(s => s.card), was = lead;
+  for (const s of all) s.hidden = false;
+  [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === mode)));
+  const own = m && (m.head || m.top), s = own ? null : m && m.card && all.find(x => m.card.test(x.card.title)) || all[0], c = own ? View.top(m, land) : s && s.card;
+  if (s) s.hidden = true;
+  if (again || c && was && c.title === was.title && c.big === was.big && c.line === was.line && $("head").querySelector(".big")) return;  // 같은 값이면 다시 움직이지 않는다
+  lead = c;
+  $("lead").textContent = "";
+  if (!c) { $("head").innerHTML = got ? `<p class="big mid">${esc(small)}</p>` : ""; return; }
+  const u = !/\d시 /.test(c.big) && UNIT.exec(tie(c.big)), text = u && c.big.length < 15 ? `${esc(u[1])}<small>${u[2]}</small>` : tie(esc(c.big));
+  $("head").innerHTML = `<p class="t">${named(c)}</p><p class="big${c.big.length > 9 ? " mid" : ""}">${text}</p><p class="d">${tie(esc(c.line || ""))}</p>`;
+  const more = s && details(c, !!m);
+  if (more) $("lead").append(more);
+  fit();
+  Motion.enter($("head").children, side);
+  Motion.digits($("head").querySelector(".big"));
+}
+/* 큰 값이 한 줄에 들어갈 만큼만 글자를 줄인다 */
+function fit() {
+  const h = $("head").querySelector(".big");
+  if (!h) return;
+  h.style.fontSize = "";
+  h.style.whiteSpace = "nowrap";
+  let s = parseFloat(getComputedStyle(h).fontSize);
+  while (h.scrollWidth > h.clientWidth && s > 26) h.style.fontSize = `${s -= 1}px`;
+  if (h.scrollWidth > h.clientWidth) h.style.whiteSpace = "";
+}
+$("modes").addEventListener("click", e => {
+  const i = [...$("modes").children].indexOf(e.target);
+  if (i < 0 || i === mode) return;
+  side = Math.sign(i - mode) * 36;
+  mode = i;
+  show();
+});
 
-/* 머리 아래의 선. 작은 갈래의 것이 없으면 큰 갈래의 것을 그린다. SKY[갈래]는 { 점: [[가로, 값]], 별: 노란 점의 가로, 글, 나란히: 이름마다의 높이인지 } */
-const steps = (rows, text) => rows && rows.length > 2 && { 점: rows.flatMap((r, i) => [[i, r[1]], [i + .96, r[1]]]), 별: .48, 나란히: true, 글: text(rows[0]) };
-const SKY = {
-  "전기/도매가격": d => {
-    const { 실제: a, 예측: f } = d.가격 || {};
-    return (a || f) && { 점: [...(a ? a.값 : []), ...(f ? f.값 : [])].map((v, i) => [i, v]), 별: a ? 23 : 0, 글: a ? `${dayName(a.날짜)} 도매가격 평균 ${num(mean(a.값), 1)}원${f ? `, 점선은 ${dayName(f.날짜)} 예측` : ""}` : `${dayName(f.날짜)} 도매가격 예측` };
-  },
-  "전기/전기차": d => d.전기차 && steps(d.전기차.시도, r => `시도마다 등록된 전기차. ${r[0]} ${num(r[1])}대`),
-  "전기/발전원": d => d.발전원 && steps(d.발전원.비중, r => `${dayName(d.발전원.날)} 전기를 만든 곳. ${r[0]} ${num(r[1], 1)}%`),
-  "집값/앞으로": d => {  // 서울의 지난 세 해에 석 달 뒤의 예상을 이어 그린다
-    const h = d.집값 && homes(d.집값).서울, a = d["집값 예상"] && d["집값 예상"].시도.서울;
-    if (!h || !h.흐름 || !a) return null;
-    const past = h.흐름.slice(-12);
-    return { 점: [...past, past.at(-1) * (1 + a[0] / 100)].map((v, i) => [i, v]), 별: past.length - 1, 글: `서울 아파트값, 최근 ${num(past.length / 4)}년. 점선은 석 달 뒤 예상` };
-  },
-  "집값/전월세": d => d.월세 && steps(d.월세.시도, r => `시도마다 원룸 크기 오피스텔 월세. ${r[0]} ${num(r[1])}만 원`),
-  "경제/회사 주가": d => d.회사 && steps(d.회사.이익.filter(r => r[1] > 0), r => `${d.회사.올해}년 ${d.회사.때} 영업이익. ${r[0]} ${num(r[1] / 1e4, 1)}조 원`),
-  "경제/환율": d => d.생활 && d.생활.환율 && d.생활.환율.흐름.length > 5 && { 점: d.생활.환율.흐름.map((v, i) => [i, v]), 글: `달러 환율, 최근 ${num(d.생활.환율.흐름.length / 12)}년. ${day(d.생활.환율.날)} ${num(d.생활.환율.돈[0][2], 1)}원` },
-  "경제/금리": d => d.금리 && { 점: d.금리["기준 선"].흐름.map((v, i) => [i, v]), 글: `한국은행 기준금리, 최근 10년. 지금 ${num(d.금리.기준[0][1], 2)}%` },
-  "경제/일과 물가": d => d.통계 && d.통계.물가 && { 점: d.통계.물가.흐름.map((v, i) => [i, v]), 글: `한 해 사이 오른 물가, ${d.통계.물가.첫.slice(0, 5)}부터. 지금 ${num(d.통계.물가.값, 1)}%` },
-  "날씨/지난 날씨": d => { const y = d["올해 날씨"]; return y && y.달.length > 2 && { 점: y.달.map(r => [r[0], r[1]]), 글: `${y.해}년 달마다의 평균기온. 가장 더운 날은 ${num(y.더운[1], 1)}°C` }; },
-  "날씨/미세먼지": d => d.먼지 && steps(d.먼지.시도, r => `${d.먼지.해[d.먼지.해.length - 1]}년에 초미세먼지가 나빴던 날. ${r[0]} ${num(r[1])}일`),
-  "날씨/해 뜨는 때": d => d.낮 && { 점: d.낮.분.map((v, i) => [i, v]), 별: new Date(TODAY).getUTCMonth(), 꽉: true, 글: `서울의 낮 길이, 1월부터 12월까지. 오늘 ${d.낮.오늘[1]}` },
-  "동네/출생": d => d.생활 && d.생활.출산율 && { 점: d.생활.출산율.값.map((v, i) => [i, v]), 글: `합계출산율, ${d.생활.출산율.첫}년부터. ${d.생활.출산율.첫 + d.생활.출산율.값.length - 1}년 ${num(d.생활.출산율.값.at(-1), 2)}명` },
-  "동네/가게와 일자리": d => d.동네 && steps(d.동네.일자리, r => `일하는 사람이 많은 시군구. ${r[0]} 약 ${num(Math.round(r[1] / 1e4))}만 명`),
-  "동네/병원과 안전": d => d.생활 && d.생활.응급실 && steps(d.생활.응급실.시도, r => `시도마다 응급실. ${r[0]} ${num(r[1])}곳`),
-  "동네/예산": d => d.예산 && steps(d.예산.시도, r => `시도마다 한 해 예산. ${r[0]} ${cho(r[1])}`),
-  "지금/차와 자전거": d => d.지금 && d.지금.충전기 && steps(d.지금.충전기.시도, r => `시도마다 비어 있는 충전기. ${r[0]} ${num(r[1])}대`),
-  "지금/공항": d => {
-    const g = d.지금 && d.지금.출국장, long = r => +(/(\d+)분/.exec(r[1]) || [0, 0])[1];
-    return g && steps(g.곳.map(r => [r[0], long(r), r[1]]).sort((a, b) => b[1] - a[1]), r => `출국장에서 기다리는 시간. ${r[0]} ${r[2]}`);
-  },
-  "지금/도서관과 민원실": d => d.지금 && d.지금.도서관 && steps(d.지금.도서관["많은 곳"].map(r => [r[0], r[2]]), r => `빈자리가 많은 도서관. 가장 많은 곳은 ${num(r[1])}자리`),
-  "예상/몇 달 뒤": d => {  // 올해 수에서 해마다의 변화를 거꾸로 되짚어 한 해 동안 태어난 아기 수를 잇는다
-    const n = d.생활 && d.생활["출생 예상"], all = n && n.곳.find(r => r[0] === "전국");
-    if (!all || !n["지난 예측"]) return null;
-    const v = [all[1], all[1] / (1 + all[2] / 100)];
-    for (const r of [...n["지난 예측"]].reverse()) v.push(v.at(-1) / (1 + r[2] / 100));
-    return { 점: v.reverse().map((y, i) => [i, y]), 별: v.length - 2, 글: "한 해 동안 태어난 아기, 점선은 앞으로 한 해" };
-  },
-  "예상/맞힌 기록": d => {
-    const r = d.기록 && d.기록.전력.filter(x => x[4] != null), last = r && r.at(-1);
-    return r && r.length > 2 && { 점: r.map((x, i) => [i, x[4]]), 글: `전력 예측이 날마다 빗나간 정도. ${dayName(last[0])} ${num(last[4], 1)}%` };
-  },
-  "예상": d => {
-    const w = (d.앞으로 || []).filter(r => dayGap(r[0]) > 0);
-    return w.length > 2 && { 점: w.map((r, i) => [i, r[1]]), 별: 0, 글: `하루 최대 전력 예상. ${dayName(w[0][0])} 약 ${num(Math.round(w[0][1] / 100) * 100)}MW` };
-  },
-  "전기": d => {
-    const f = d.예측;
-    if (!f) return null;
-    const fix = new Map((d["고친 예측"] || []).map(r => [r[0], r[1]])), real = f.시간.filter(r => r[2] != null), last = real[real.length - 1];
-    return { 점: f.시간.map(r => [r[0], r[2] ?? (last && r[0] > last[0] && fix.get(r[0]) || r[1])]), 별: last ? last[0] : 0,
-      글: last ? `${dayName(f.날짜)} 전력 ${last[0]}시 ${num(last[2])}MW${last[0] < 23 ? ", 점선은 예측" : ""}` : `${dayName(f.날짜)} 전국 전력 사용 예측` };
-  },
-  "지금": d => {
-    const s = d.지금 && d.지금.서울;
-    return s && s.흐름.length > 2 && { 점: s.흐름.map((r, i) => [i, r[1]]), 별: 0, 글: `서울에서 붐비는 곳 ${s.흐름[0][1]}곳, 점선은 예상` };
-  },
-  "집값": d => {
-    const h = d.집값 && homes(d.집값)[homeAt];
-    return h && h.흐름 && { 점: h.흐름.map((v, i) => [i, v]), 글: `${homeAt} 아파트값, 최근 ${num(h.흐름.length / 4)}년` };
-  },
-  "동네": d => d.동네 && { 점: d.동네.도시.flatMap((r, i) => [[i, r[1]], [i + .96, r[1]]]), 별: .48, 나란히: true, 글: `사람이 많이 사는 도시. ${d.동네.도시[0][0]} ${num(Math.round(d.동네.도시[0][1] / 1e4))}만 명` },
-  "경제/기름값": d => {
-    const o = d.생활 && d.생활.기름값;
-    return o && o.흐름.length > 7 && { 점: o.흐름.map((v, i) => [i, v]), 글: `전국 휘발유값, 최근 ${num(o.흐름.length)}일. ${day(o.날)} ${num(o.전국[0])}원` };
-  },
-  "경제": d => d.주가 && d.주가.코스피 && d.주가.코스피.흐름 && { 점: d.주가.코스피.흐름.map((v, i) => [i, v]), 글: `코스피, 최근 ${num(d.주가.코스피.흐름.length / 12)}년. ${day(d.주가.코스피.날)} ${num(d.주가.코스피.종가, 2)}` },
-  "날씨": d => {
-    if (!d.날씨) return null;
-    const past = d.날씨.날, end = past[past.length - 1], ahead = (d.날씨.예상 || []).filter(r => r[0] > end[0]), at = r => [Date.parse(r[0]) / 864e5, r[1]];
-    return { 점: [...past, ...ahead].map(at), 별: at(end)[0], 글: `전국 평균기온. ${dayName(end[0])} ${num(end[1], 1)}°C${ahead.length ? ", 점선은 예상" : ""}` };
-  }
+/* 왼쪽 메뉴에서 갈래 옆에 적는 짧은 값. 그 갈래의 첫 카드에서 옮기고, 길면 여기서 줄인다 */
+const BRIEF = {
+  "집값/매매": d => { const h = homes(d.집값).서울 || d.집값; return h[P84] && `서울 ${num(h[P84] / 1e4, 1)}억`; },
+  "집값/전월세": d => d.월세 && d.월세.시도.length && `${d.월세.시도[0][0]} ${num(d.월세.시도[0][1])}만 원`,
+  "경제/회사 주가": d => { const r = d.종목 && d.종목.종목[0]; return r && `${r[0].replace("전자", "")} ${num(r[1])}원`; },
+  "경제/환율": d => d.생활 && d.생활.환율 && `${num(d.생활.환율.돈[0][2], 1)}원`,
+  "경제/기름값": d => d.생활 && d.생활.기름값 && `${num(d.생활.기름값.전국[0])}원`,
+  "동네/인구": d => d.동네 && `${num(Math.round(d.동네.인구 / 1e4))}만 명`,
+  "예상/내일과 이번 주": d => { const r = (d.앞으로 || []).find(x => dayGap(x[0]) > 0); return r && `${num(Math.round(r[1] / 100) * 100)}MW`; }
 };
-const FINE = 160, SH = 72;
-let shape = null, spin = 0;  // 지금 그려 둔 선 { y: 0~1 높이들, 별: 0~1 }
-/* 가로로 고르게 나눈 FINE개의 높이로 바꾼다. 분야가 달라도 수가 같아 한 선이 다른 선으로 바뀔 수 있다 */
-function smooth(s) {
-  const p = s.점, a = p[0][0], b = p[p.length - 1][0], vs = p.map(r => r[1]), hi = Math.max(...vs), lo = s.나란히 ? 0 : Math.min(...vs), y = [];
-  for (let k = 0, i = 0; k < FINE; k++) {
-    const x = a + k / (FINE - 1) * (b - a);
-    while (i < p.length - 2 && p[i + 1][0] < x) i++;
-    const [x0, v0] = p[i], [x1, v1] = p[i + 1];
-    y.push(((v0 + (v1 - v0) * Math.min(1, Math.max(0, (x - x0) / (x1 - x0 || 1)))) - lo) / (hi - lo || 1));
+function menu(d) {
+  for (const s of $("side").querySelectorAll(".f.on .st")) {
+    const path = `${big}/${s.dataset.b}`;
+    let text = "";
+    try {
+      only = [];
+      if (BRIEF[path]) text = BRIEF[path](d) || "";
+      else { const now = NOW[path](d), old = deck; if (now) { deck = document.createElement("div"); try { now[2](); } finally { deck = old; } text = only.length ? only[0].big.replace(/^(평균|서울|전국) /, "").replace(/ ?(많이|쯤 오름)$/, "") : ""; } }
+    } catch { text = ""; } finally { only = null; }
+    s.lastElementChild.textContent = text.length <= 11 ? text : "";
   }
-  return { y, 별: s.별 == null ? 1 : (s.별 - a) / (b - a), 끝: s.나란히 || s.꽉 ? 1 : null };
 }
-/* upto: 왼쪽에서 여기까지만 그린다(0~1). 처음 그을 때 노란 점이 선을 끌고 간다 */
-function paint(s, upto = 1) {
-  const W = $("sky").clientWidth || 320, R = 8, X = t => t * (W - R), Y = v => 8 + (1 - v) * (SH - 22), n = FINE - 1;
-  const val = t => { const k = Math.min(n - 1, Math.floor(t * n)); return s.y[k] + (s.y[k + 1] - s.y[k]) * (t * n - k); };
-  const line = (a, b) => { let d = `M${X(a).toFixed(1)} ${Y(val(a)).toFixed(1)}`; for (let k = Math.floor(a * n) + 1; k < b * n; k++) d += `L${X(k / n).toFixed(1)} ${Y(s.y[k]).toFixed(1)}`; return d + `L${X(b).toFixed(1)} ${Y(val(b)).toFixed(1)}`; };
-  const cut = s.끝 ?? s.별, solid = Math.min(cut, upto), star = Math.min(s.별, upto), g = $("sky");
-  if (!g.firstChild) g.innerHTML = `<defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
-    <path fill="url(#fade)"/><path fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path fill="none" stroke="#b9c5ff" stroke-width="2" stroke-dasharray="1 6" stroke-linecap="round"/><circle class="halo" r="11" fill="#ffd23f"/><circle r="5.5" fill="#ffd23f" stroke="#1b3fd8" stroke-width="2"/>`;
-  const [, area, main, dash, halo, dot] = g.children;
-  g.setAttribute("viewBox", `0 0 ${W} ${SH}`);
-  area.setAttribute("d", solid > 0 ? `${line(0, solid)}V${SH}H0Z` : "");
-  main.setAttribute("d", solid > 0 ? line(0, solid) : "");
-  dash.setAttribute("d", upto > cut && cut < 1 ? line(cut, upto) : "");
-  for (const c of [halo, dot]) { c.setAttribute("cx", X(star)); c.setAttribute("cy", Y(val(star))); }
-}
-function sky(d) {
-  const s = (SKY[where()] && SKY[where()](d)) || SKY[big](d);
-  $("skyText").textContent = s ? s.글 : "";
-  $("sky").setAttribute("aria-label", s ? `${s.글}. 자세한 값은 아래에 있습니다.` : "");
-  $("sky").style.visibility = s ? "" : "hidden";
-  if (!s) return;
-  const to = smooth(s), from = shape, ms = from ? 620 : 1300, turn = ++spin, ease = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
-  shape = to;
-  if (!Motion.on()) return paint(to);
-  const halo = () => { const h = $("sky").querySelector(".halo"); h.classList.remove("ping"); h.getBoundingClientRect(); h.classList.add("ping"); };
-  let t0 = null;
-  const step = t => {
-    if (turn !== spin) return;
-    t0 ??= t;
-    const k = Math.min(1, (t - t0) / ms), e = ease(k), mix = (a, b) => a + (b - a) * e;
-    if (from) paint({ y: to.y.map((v, i) => mix(from.y[i], v)), 별: mix(from.별, to.별), 끝: from.끝 == null && to.끝 == null ? null : mix(from.끝 ?? from.별, to.끝 ?? to.별) });
-    else paint(to, Math.max(.002, e));
-    if (k < 1) requestAnimationFrame(step); else halo();
-  };
-  requestAnimationFrame(step);
-}
-addEventListener("resize", () => { underline(); if (shape) { spin++; paint(shape); } });
+let width = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
+addEventListener("resize", () => { if (innerWidth === width) return; width = innerWidth; dots(); fit(); if (got) { show(true); if (View.wide.matches) menu({ ...got, 지금: live }); } });
+View.dark.addEventListener("change", () => got && show(true));
 
 /* 질문 칸의 보기. 물어볼 수 있는 말을 몇 개 적어 보이고 멈춘다. 칸을 누르면 바로 그친다 */
 let hinting = 0;
@@ -1116,12 +971,18 @@ async function hint(topics) {
 }
 $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금한 것을 적어 보세요"; });
 
-go("전기");
-requestAnimationFrame(() => $("tabs").lastElementChild.classList.add("set"));
-document.fonts.ready.then(underline);  // 글꼴이 바뀌면 탭의 너비도 달라진다
+const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slice(1)).split("/"); } catch { } return TREE[a[0]] ? [a[0], TREE[a[0]][a[1]] ? a[1] : undefined] : null; };
+addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
+const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => got && View.lands(where()) && show()); };
+go(...(here() || ["전기"]));
+requestAnimationFrame(() => document.body.classList.add("set"));
+document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
 setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금/붐비는 곳", "집값/매매", "날씨/예보", "동네/인구"]); }, 1600);
-fetch(URL_TODAY, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(d => { got = called(d); cards(); })
-  .catch(e => { $("cards").className = ""; $("cards").textContent = ""; $("status").textContent = `오늘 자료를 불러오지 못했습니다(${e.message}). 아래 다른 화면은 그대로 쓸 수 있습니다.`; });
+get(URL_TODAY.replace("today", "stage"), { cache: "no-cache" }).then(d => { bulk = called(d); }, () => { bulk = null; }).then(() => got && show());
+get(URL_TODAY, { cache: "no-cache" }).then(d => { got = called(d); cards(); })
+  .catch(e => { $("head").innerHTML = '<p class="big mid">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
 </script>
+<script src="site/intro.js"></script>
 </body>
 </html>

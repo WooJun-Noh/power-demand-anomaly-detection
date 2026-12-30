@@ -16,7 +16,7 @@ from .easy import LIVE_ASKS, finish
 from .web import reply
 
 # 큰 갈래 → 작은 갈래 → 질문. 화면이 이 순서로 보여 준다. 첫 화면은 작은 갈래마다 앞의 셋만 먼저 보이고 나머지는 「더 보기」를 누르면 나온다. site/answer.js의 ASKS와 같아야 한다.
-# 새 자료를 더하면 맞는 작은 갈래에 넣고, 없을 때만 갈래를 새로 만든다. 갈래마다 index.html의 카드(NOW)와 stage.js의 그림(SCENES)도 있어야 한다(tests/test_ask_page.py · test_stage.py가 확인)
+# 새 자료를 더하면 맞는 작은 갈래에 넣고, 없을 때만 갈래를 새로 만든다. 갈래마다 index.html의 카드(NOW)와 site/view.js의 그림(MODES)도 있어야 한다(tests/test_ask_page.py · test_stage.py가 확인)
 QUESTIONS = {
     "전기": {
         "사용량": ["오늘 전기 얼마나 쓰고 있어?", "내일 전기 얼마나 쓸까?", "앞으로 일주일 예측은?", "지금 전력 예비율 얼마야?", "작년에 전기 제일 많이 쓴 날은?", "해마다 수요가 늘고 있어?", "작년 여름과 겨울 비교", "추운 날 전기를 더 써?", "전기를 어디에 가장 많이 써?"],

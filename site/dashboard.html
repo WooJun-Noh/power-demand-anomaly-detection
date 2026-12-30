@@ -3,54 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>전력수요 매일 보고 — Siriusnaut</title>
+<title>전력수요 매일 보고, Siriusnaut</title>
 <meta name="description" content="전국에서 전기를 얼마나 쓰는지 매시간 모아, 앞 4주의 같은 요일, 같은 시각과 비교해 평소와 달랐던 때를 찾습니다. 예측과 매일 보고서도 함께 볼 수 있습니다.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <style>
   @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
-  :root { --wide: 1000px; }
-  .status { color: var(--sub); font-size: var(--note); margin: 0; }
+  :root { --wide: 1000px; --c: var(--전기); --series-1: var(--ink); --series-2: var(--c); }  /* 첫 화면과 같게, 실제는 글자색이고 예측은 분야의 색이다 */
+  .status { color: var(--sub); font-size: var(--note); margin: 14px 0 0; }
   .status.err { color: var(--hot); }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin-top: 14px; }
-  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 18px 28px; margin-top: 24px; }
   .tile > .sk { height: 5.4rem; }
   .tile .k, .tile .s { font-size: var(--small); line-height: 1.5; color: var(--sub); }
-  .tile .n { font-size: 1.7rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.3; }
-  .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .tile .n { font-size: 2rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.3; }
+  .head { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
   .head h2 { margin: 0; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .seg { position: relative; }
-  .seg i { position: absolute; inset: 0 auto 0 0; width: 50%; background: var(--accent); }
-  .seg button:last-of-type[aria-pressed="true"] ~ i { transform: translateX(100%); }
-  @media (prefers-reduced-motion: no-preference) { .seg i { transition: transform .3s var(--out); } .fold > summary::after { transition: transform .28s var(--out); } }
-  .seg button { position: relative; z-index: 1; flex: 1 0 64px; white-space: nowrap; font: inherit; font-size: var(--note); background: transparent; color: var(--sub); border: 0; padding: 0 16px; min-height: 44px; cursor: pointer; }
-  .seg button[aria-pressed="true"] { color: var(--accent-ink); font-weight: 600; }
+  .seg { display: flex; gap: 18px; }
+  .seg button { min-height: 44px; font-size: var(--note); color: var(--sub); white-space: nowrap; }
+  .seg button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+  .seg button[aria-pressed="true"]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 1px; }
+  .panel > details > summary { padding: 11px 0; width: max-content; max-width: 100%; }
   .legend { margin: 4px 0 8px; }
   td.note { white-space: normal; padding-left: 0; padding-right: 0; border: 0; }
-  .fold > summary { min-height: 44px; display: flex; align-items: center; }
-  .fold > summary h2 { margin: 0; }
-  .fold > summary::after { content: ""; margin-left: auto; width: 9px; height: 9px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); }
-  .fold[open] > summary::after { transform: translateY(2px) rotate(225deg); }
-  .panel.fold { padding-block: 10px; }
-  .panel.fold[open] { padding-bottom: 18px; }
-  .panel.fold > summary { color: var(--ink); }
+  .fold > summary { min-height: 48px; display: flex; align-items: center; text-decoration: none; }
+  .fold > summary h2 { margin: 0; text-decoration: underline; text-decoration-color: var(--faint); text-decoration-thickness: 1px; text-underline-offset: 6px; }
+  .panel.fold { padding: 8px 0; margin-top: 14px; }
   td.day { white-space: normal; }
-  .tag { white-space: nowrap; }
   td.reason { white-space: normal; min-width: 16em; }
-  .tag { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: var(--small); border: 1px solid var(--line); color: var(--sub); }
-  .mark { font-weight: 700; }
+  .tag { white-space: nowrap; font-size: var(--small); color: var(--sub); }
+  .mark { font-weight: 600; }
 </style>
 </head>
 <body>
-<header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
-  <nav aria-label="화면"><a href="../">묻기</a><a href="dashboard.html" aria-current="page">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
-<section class="top"><div>
+<header class="top">
+  <a class="home" href="../" aria-label="Siriusnaut 첫 화면"><i></i></a>
+  <form class="ask" id="form" action="ask.html" method="get" role="search">
+    <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 내일 비 와?">
+    <button type="submit" aria-label="묻기"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg></button>
+  </form>
+  <nav class="links" aria-label="다른 화면"><a href="dashboard.html" aria-current="page">매일 보고</a><a href="./">요금 진단</a></nav>
+</header>
+<main class="doc">
   <h1>전력수요 매일 보고</h1>
   <p>전국에서 전기를 얼마나 쓰는지 매시간 모읍니다. 앞 4주의 같은 요일, 같은 시각과 비교해 평소와 달랐던 때를 찾고, 매일 아침 전날 보고서를 올립니다.</p>
-</div></section>
-<main>
   <p class="status" id="status" role="status">자료를 불러오는 중입니다.</p>
 
   <div class="tiles" id="tiles"><div class="tile"><span class="sk"></span></div><div class="tile"><span class="sk"></span></div><div class="tile"><span class="sk"></span></div><div class="tile"><span class="sk"></span></div></div>
@@ -80,7 +77,7 @@
       <h2 id="h-chart">시간별 수요와 기준선</h2>
       <div class="seg" role="group" aria-label="기간">
         <button type="button" data-days="7" aria-pressed="false">7일</button>
-        <button type="button" data-days="30" aria-pressed="true">30일</button><i></i>
+        <button type="button" data-days="30" aria-pressed="true">30일</button>
       </div>
     </div>
     <div class="legend" id="legend"></div>
@@ -159,7 +156,7 @@ async function load() {
   const warn = [];
   let text = up === "?" ? "언제 갱신했는지 알 수 없습니다" : `${dayText(up)} ${up.slice(11, 16)}에 갱신(한국 시각)`;
   if (lastData) {
-    text += ` · 수요 자료는 ${lastData.slice(0, 10) === up.slice(0, 10) ? "" : dayText(lastData) + " "}${+lastData.slice(11, 13)}시까지`;
+    text += `, 수요 자료는 ${lastData.slice(0, 10) === up.slice(0, 10) ? "" : dayText(lastData) + " "}${+lastData.slice(11, 13)}시까지`;
     const lag = (parseT(up.slice(0, 10) + "T" + up.slice(11, 13)) - parseT(lastData)) / 36e5;
     if (lag >= 3) warn.push(`수요 자료가 ${Math.floor(lag)}시간째 새로 들어오지 않았습니다`);
   }
@@ -183,8 +180,8 @@ function tiles() {
   const anomalies = days.reduce((a, d) => a + d["이상"], 0);
   const judged = judgedDays();
   const t = [
-    { k: `${dayLabel(full["날짜"])} 최대`, n: `${fmt(full["최대"])}`, s: `MW · ${full["최대시"]}시${full["자료"] === 24 ? "" : ` · 자료 ${full["자료"]}/24시간`}` },
-    { k: `${dayLabel(full["날짜"])} 평균`, n: `${fmt(full["평균"])}`, s: `MW · 최소 ${fmt(full["최소"])}MW` },
+    { k: `${dayLabel(full["날짜"])} 최대`, n: `${fmt(full["최대"])}`, s: `MW, ${full["최대시"]}시${full["자료"] === 24 ? "" : `, 자료 ${full["자료"]}/24시간`}` },
+    { k: `${dayLabel(full["날짜"])} 평균`, n: `${fmt(full["평균"])}`, s: `MW, 최소 ${fmt(full["최소"])}MW` },
     { k: "평소와 달랐던 시간", n: judged ? `${anomalies}시간` : "–", s: judged ? `최근 ${days.length}일 동안${anomalies ? ` ${DATA["구간"].filter(g => g["분류"] === "이상").length}번에 걸쳐` : ""}` : "아직 판정 전" },
     { k: "판정한 날", n: `${judged}/${days.length}`, s: judged ? "같은 요일 자료가 3주치 모인 날부터" : "같은 요일 자료가 3주치 모이면 시작" },
   ];
@@ -293,9 +290,9 @@ function legend(rows) {
   const has = f => rows.some(f);
   $("legend").innerHTML = [
     `<span><svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--series-1)" stroke-width="2"/></svg>실제 수요</span>`,
-    has(r => r[2] != null) && `<span><svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3"/></svg>기준선(같은 요일·같은 시각 중앙값)</span>`,
-    has(r => r[4] === "이상" && r[3] > 0) && `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 10 L1 10 Z" fill="var(--series-2)"/></svg>이상 · 높음</span>`,
-    has(r => r[4] === "이상" && r[3] <= 0) && `<span><svg width="12" height="12" aria-hidden="true"><path d="M1 2 L11 2 L6 11 Z" fill="var(--series-3)"/></svg>이상 · 낮음</span>`,
+    has(r => r[2] != null) && `<span><svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--base)" stroke-width="2" stroke-dasharray="4 3"/></svg>기준선(같은 요일, 같은 시각의 중앙값)</span>`,
+    has(r => r[4] === "이상" && r[3] > 0) && `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 10 L1 10 Z" fill="var(--hot)"/></svg>평소보다 높음</span>`,
+    has(r => r[4] === "이상" && r[3] <= 0) && `<span><svg width="12" height="12" aria-hidden="true"><path d="M1 2 L11 2 L6 11 Z" fill="var(--cold)"/></svg>평소보다 낮음</span>`,
     has(r => r[4] === "공휴일(정상)") && `<span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--base)" stroke-width="2"/></svg>공휴일(정상)</span>`,
     has(r => r[6] === "이상" && !["이상", "공휴일(정상)"].includes(r[4])) && `<span><svg width="12" height="12" aria-hidden="true"><path d="M6 1 L11 6 L6 11 L1 6 Z" fill="none" stroke="var(--series-1)" stroke-width="1.5"/></svg>참고: 시각별 방식에서만 이상</span>`,
   ].filter(Boolean).join("");
@@ -344,8 +341,8 @@ function draw(again) {
   for (const r of rows) {
     if (r[1] == null) continue;
     const x = X(parseT(r[0]).getTime() + 18e5), y = Y(r[1]);
-    if (r[4] === "이상" && r[3] > 0) marks += `<path class="pop" d="M${x} ${y - 7} L${x + 5.5} ${y + 3} L${x - 5.5} ${y + 3} Z" fill="var(--series-2)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
-    else if (r[4] === "이상") marks += `<path class="pop" d="M${x - 5.5} ${y - 3} L${x + 5.5} ${y - 3} L${x} ${y + 7} Z" fill="var(--series-3)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
+    if (r[4] === "이상" && r[3] > 0) marks += `<path class="pop" d="M${x} ${y - 7} L${x + 5.5} ${y + 3} L${x - 5.5} ${y + 3} Z" fill="var(--hot)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
+    else if (r[4] === "이상") marks += `<path class="pop" d="M${x - 5.5} ${y - 3} L${x + 5.5} ${y - 3} L${x} ${y + 7} Z" fill="var(--cold)" stroke="var(--panel)" stroke-width="2" paint-order="stroke"/>`;
     else if (r[4] === "공휴일(정상)") marks += `<circle class="pop" cx="${x}" cy="${y}" r="4" fill="var(--panel)" stroke="var(--base)" stroke-width="2"/>`;
     else if (r[6] === "이상") marks += `<path class="pop" d="M${x} ${y - 5} L${x + 5} ${y} L${x} ${y + 5} L${x - 5} ${y} Z" fill="var(--panel)" stroke="var(--series-1)" stroke-width="1.5"/>`;
   }
@@ -405,7 +402,7 @@ function segTable() {
       const a = parseT(s["시작"]), b = parseT(s["끝"]);
       const span = s["시간 수"] > 1 ? `${a.getHours()}~${b.getHours()}시` : `${a.getHours()}시`;
       const icon = s["분류"] !== "이상" ? "○" : s["방향"] === "높음" ? "▲" : "▼";
-      const col = s["분류"] !== "이상" ? "var(--base)" : s["방향"] === "높음" ? "var(--series-2)" : "var(--series-3)";
+      const col = s["분류"] !== "이상" ? "var(--base)" : s["방향"] === "높음" ? "var(--hot)" : "var(--cold)";
       return `<tr><td>${dayLabel(s["시작"].slice(0, 10))}</td><td>${span}</td><td><span class="mark" style="color:${col}" aria-hidden="true">${icon}</span> ${esc(s["분류"])}${s["분류"] === "이상" ? ` · ${esc(s["방향"])}` : ""}</td>`
         + `<td class="num opt">${s["최대z"].toFixed(2)}</td><td><span class="tag">${esc(s["판정"])}</span></td><td class="reason">${esc(Tables.why(s["이유"]))}</td></tr>`;
     }).join("") + "</tbody>";

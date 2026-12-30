@@ -3,47 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>자료에 묻기 — Siriusnaut</title>
+<title>질문 모음, Siriusnaut</title>
 <meta name="description" content="전기, 집값, 동네, 주가, 날씨와 지금 붐비는 곳, 빈 충전기, 주차장이 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답과 그래프로 보여 줍니다.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="answer.css">
 <style>
   @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
-  .group { font-size: 1.0625rem; margin: 24px 0 0; }
-  .group { scroll-margin-top: 62px; }
-  /* 백 개 가까운 질문을 끝까지 밀지 않게, 분야로 바로 간다. 아래로 내려가도 위에 붙어 있다 */
-  .jumps { position: sticky; top: 0; z-index: 2; display: flex; gap: clamp(0px, 1vw - 4px, 4px); margin: -10px 0 0; background: var(--bg); border-bottom: 1px solid var(--line); }
-  .jumps:empty { min-height: 49px; }
-  .jumps a { display: flex; align-items: center; justify-content: center; min-height: 48px; min-width: 44px; padding: 0 clamp(5px, 7.1vw - 19.7px, 14px); color: var(--sub); text-decoration: none; white-space: nowrap; border-bottom: 3px solid transparent; margin-bottom: -1px; }
-  .jumps a[aria-current] { color: var(--ink); font-weight: 700; border-color: var(--accent); }
-  @media (max-width: 345px) { .jumps { margin-inline: -12px; } }
-  @media (hover: hover) { .jumps a:hover { color: var(--ink); } }
-  .kind { font-size: .9375rem; font-weight: 500; color: var(--sub); margin: 14px 0 0; }
+  .doc { min-height: 100vh; }
+  /* 백 개 가까운 질문을 끝까지 밀지 않게, 분야로 바로 간다. 첫 화면의 분야 선과 같은 모양이고, 내려가도 위에 붙어 있다 */
+  .jumps { position: sticky; top: 0; z-index: 2; display: flex; max-width: 620px; background: var(--bg); margin: 18px calc(-1 * var(--side)) 0; padding: 4px 8px 0; min-height: 60px; }
+  .jumps::before { content: ""; position: absolute; left: 0; right: 0; top: 17px; height: 1.5px; background: var(--rail); }
+  .jumps a { flex: 1; position: relative; min-height: 54px; padding-top: 24px; text-align: center; font-size: var(--note); color: var(--sub); text-decoration: none; white-space: nowrap; }
+  .jumps a::before { content: ""; position: absolute; left: 50%; top: 10px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 4px var(--bg); }
+  .jumps a[aria-current] { color: var(--ink); font-weight: 600; }
+  .jumps a[aria-current]::before { top: 6px; width: 15px; height: 15px; margin-left: -7.5px; background: var(--c); }
+  @media (min-width: 1000px) { .jumps { margin-inline: 0; padding: 4px 0 0; } }
   #chips:empty { min-height: 100vh; }  /* 스크립트가 채우기 전에도 자리를 잡아 아래가 밀리지 않게 */
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
-  .chips button { font: inherit; font-size: var(--note); line-height: 1.4; text-align: left; color: var(--accent); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 13px; min-height: 44px; cursor: pointer; }
-  .chips button:hover { border-color: var(--accent); }
-  #answers > article { margin: 0 0 18px; }
-  #answers > article > h2 { position: relative; z-index: 1; font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; color: var(--sub); }
-  main > article { margin-top: 32px; }
-  main > article > details { margin-top: 12px; }
+  .group { font-size: 1.75rem; letter-spacing: -.02em; margin: 34px 0 0; scroll-margin-top: 70px; }
+  .kind { font-size: var(--note); font-weight: 400; color: var(--sub); margin: 18px 0 6px; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 0 28px; }
+  .chips button { border-top: 1px solid var(--line); padding: 11px 0; min-height: 46px; line-height: 1.4; }
+  @media (hover: hover) { .jumps a:hover { color: var(--ink); } .chips button:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
+  .panel { margin-top: 48px; }
 </style>
 </head>
 <body>
-<header class="brand"><div><a href="../"><b>Siriusnaut</b></a>
-  <nav aria-label="화면"><a href="../" aria-current="page">묻기</a><a href="dashboard.html">매일 보고</a><a href="./">요금 진단</a></nav></div></header>
-<section class="top"><div>
-  <h1>자료에 묻기</h1>
-  <p>궁금한 것을 적거나 아래 질문을 눌러 보세요. 공공데이터로 직접 계산해서 답합니다.</p>
-  <form id="form">
-    <input id="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 어제 오후 3시 수요는?">
-    <button type="submit">묻기</button>
+<header class="top">
+  <a class="home" href="../" aria-label="Siriusnaut 첫 화면"><i></i></a>
+  <form class="ask" id="form" role="search">
+    <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 내일 비 와?">
+    <button type="submit" aria-label="묻기"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg></button>
   </form>
-</div></section>
-<main>
+  <nav class="links" aria-label="다른 화면"><a href="dashboard.html">매일 보고</a><a href="./">요금 진단</a></nav>
+</header>
+<main class="doc">
   <div id="answers" aria-live="polite"></div>
+  <h1>질문 모음</h1>
+  <p>누르면 바로 답이 나옵니다. 위의 칸에 직접 적어도 됩니다. 공공데이터로 계산해서 답하고, 자료에 없는 것은 없다고 말합니다.</p>
   <nav class="jumps" id="jumps" aria-label="질문 분야"></nav>
   <div id="chips"></div>
 
@@ -70,13 +69,13 @@ function submit(q) {
   history.replaceState(null, "", "?q=" + encodeURIComponent(q));
   $("q").value = "";
   const el = document.createElement("article");
-  el.className = "panel";
-  el.innerHTML = `<h2>${esc(q)}</h2><div></div>`;
+  el.className = "answer";
+  el.innerHTML = `<h2>${esc(q)}</h2><div class="a"></div>`;
   $("answers").prepend(el);
   Motion.fly(el.firstElementChild, $("q"));
-  Motion.push([...$("answers").children, ...$("answers").parentElement.children].filter(x => x !== el && x.id !== "answers"), el.offsetHeight + 18);
-  Ask.show(el.lastElementChild, q, submit);
-  $("form").scrollIntoView({ block: "start", behavior: Motion.scroll() });
+  Motion.push([...$("answers").children, ...$("answers").parentElement.children].filter(x => x !== el && x.id !== "answers"), el.offsetHeight + 26);
+  Ask.show(el.lastElementChild, q, submit).then(t => { if (t) el.style.setProperty("--c", `var(--${t.split("/")[0]})`); });  // 밑칠과 그래프는 그 분야의 색으로
+  scrollTo({ top: 0, behavior: Motion.scroll() });
 }
 const cover = d => { if (d) $("cover").innerHTML = d["기간"].map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join(""); };
 $("form").addEventListener("submit", e => { e.preventDefault(); submit($("q").value); });
@@ -87,11 +86,11 @@ $("chips").innerHTML = Object.entries(Ask.ASKS).map(([t, subs]) => [t, Object.en
   .map(([t, subs]) => `<h2 class="group" id="${t}">${t}</h2>${subs.map(([k, qs]) => `<h3 class="kind">${k}</h3><div class="chips">${qs.map(q => `<button type="button">${esc(q)}</button>`).join("")}</div>`).join("")}`).join("");
 $("chips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") submit(e.target.textContent); });
 Motion.enter(document.querySelectorAll(".chips"));
-const heads = [...document.querySelectorAll(".group")], links = heads.map(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.id; return a; });
+const heads = [...document.querySelectorAll(".group")], links = heads.map(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.id; a.style.setProperty("--c", `var(--${h.id})`); return a; });
 $("jumps").append(...links);
 // 주소는 물은 말(?q=)을 담는 자리라 바꾸지 않고, 화면만 옮긴다
 $("jumps").addEventListener("click", e => { const h = e.target.closest("a") && $(e.target.textContent); if (h) { e.preventDefault(); h.scrollIntoView({ block: "start", behavior: Motion.scroll() }); } });
-/* 지금 보는 분야에 밑줄을 긋는다. 질문이 끝난 아래에서는 마지막 분야다 */
+/* 지금 보는 분야에 큰 점을 둔다. 질문이 끝난 아래에서는 마지막 분야다 */
 let marking = 0;
 const mark = () => { marking = 0; const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4, at = end ? heads.length - 1 : Math.max(0, heads.findLastIndex(h => h.getBoundingClientRect().top < 90)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
 addEventListener("scroll", () => { marking ||= requestAnimationFrame(mark); }, { passive: true });
