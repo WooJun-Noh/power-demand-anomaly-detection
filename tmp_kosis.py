@@ -1,6 +1,6 @@
 import json
-from analyst.sources.base import http_get, service_key
-from facts.openapi import KOSIS
+from analyst.sources.base import service_key
+from facts.openapi import KOSIS, http_get
 from part5_money.realty_fetch import scrub
 key = service_key()
 for n in [955, 956, 957, 958, 959, 960, 961, 963, 964, 965, 969, 970, 971, 972, 973, 975, 976, 977, 978, 979, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990]:
