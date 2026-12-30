@@ -953,8 +953,9 @@ def year_ends(k, x, d, q):
     if not v or not re.search(TOP_LOW, q):
         return ""
     hi, on, lo, at = v
-    high = f"{hi:,}원({month_day(on)})"
-    low = f"{lo:,}원({month_day(at)})"
+    day = lambda t: ("" if t[:4] == d["날"][:4] else f"{t[:4]}년 ") + month_day(t)  # 한 해 전 12월 29일이 어제로 읽히지 않게  # noqa: E731
+    high = f"{hi:,}원({day(on)})"
+    low = f"{lo:,}원({day(at)})"
     if re.search(r"최저|신저|저점|바닥|낮|쌌", q) and not re.search(r"최고|신고|고점|천장|높|비쌌", q):
         return f"{k}의 지난 1년 최저가는 {low}입니다. " + ("지금이 그 값입니다. " if x[1] <= lo else f"지금은 그보다 {(x[1] / lo - 1) * 100:.1f}% 높습니다. ") + f"최고가는 {high}이었습니다. 날마다의 마지막 값(종가)으로 찾았습니다. "
     return f"{k}의 지난 1년 최고가는 {high}입니다. " + ("지금이 그 값입니다. " if x[1] >= hi else f"지금은 그보다 {(1 - x[1] / hi) * 100:.1f}% 낮습니다. ") + f"최저가는 {low}이었습니다. 날마다의 마지막 값(종가)으로 찾았습니다. "
