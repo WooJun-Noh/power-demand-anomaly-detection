@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정, Siriusnaut</title>
+<meta name="description" content="화면의 밝기와 글자 크기, 움직임, 처음 보일 분야를 고릅니다. 고른 것은 이 브라우저에만 저장합니다.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/core.woff2" as="font" type="font/woff2" crossorigin>
+<script src="prefs.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="base.css">
+<style>
+  @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+  :root { --wide: 820px; }
+  .doc { position: relative; min-height: 100vh; }
+  .part { container-type: inline-size; margin-top: 44px; scroll-margin-top: 20px; }
+  .part > h2 { font-size: 1.5rem; letter-spacing: -.02em; margin: 0 0 10px; }
+  .row { display: grid; gap: 10px 40px; border-top: 1px solid var(--line); padding: 16px 0 14px; }
+  .row h3 { font-size: 1.0625rem; font-weight: 500; margin: 0; letter-spacing: 0; }
+  .row .note { margin: 2px 0 0; max-width: 32em; }
+  .row > details, .row > .wide { grid-column: 1 / -1; }
+  /* 고르는 자리. 첫 화면의 분야처럼 선 위의 점을 옮긴다 */
+  .rail { position: relative; display: flex; width: calc(var(--n) * min(8rem, 100% / 3)); min-height: 52px; border: 0; padding: 0; margin: 0; }
+  .rail::before { content: ""; position: absolute; left: calc(50% / var(--n)); right: calc(50% / var(--n)); top: 12px; height: 1.5px; background: var(--rail); }
+  .rail label { flex: 1; position: relative; min-height: 52px; padding: 24px 2px 0; text-align: center; font-size: var(--note); line-height: 1.35; color: var(--sub); cursor: pointer; }
+  .rail label::before { content: ""; position: absolute; left: 50%; top: 9px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 4px var(--bg); }
+  .rail input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .rail label:has(:checked) { color: var(--ink); font-weight: 600; }
+  .rail:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 3px; }
+  .rail i { position: absolute; left: calc(50% / var(--n)); top: 5px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--bg); pointer-events: none; transform: translateX(var(--x, 0)); }
+  select { width: 100%; max-width: 18rem; min-height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 12px; }
+  .line { min-height: 48px; border: 1.5px solid var(--ink); border-radius: 6px; padding: 8px 18px; font-weight: 600; justify-self: start; }
+  .line:disabled { border-color: var(--rail); color: var(--sub); font-weight: 400; cursor: default; }
+  .row > details > summary { padding: 11px 0; width: max-content; }
+  .when td { white-space: normal; } .when td:nth-child(2) { white-space: nowrap; }
+  .toc { display: none; }
+  .doc h1 + p + .said { margin: 6px 0 -20px; min-height: 1.55em; }
+  @container (min-width: 38rem) { .row { grid-template-columns: minmax(0, 1fr) minmax(0, min(24rem, 48%)); align-items: center; } .rail, .row > select, .line { justify-self: end; } }
+  @media (min-width: 1000px) {
+    .toc { display: block; position: absolute; left: var(--side); top: 40px; bottom: 80px; width: 13rem; }
+    .toc div { position: sticky; top: 24px; }
+    .toc div::before { content: ""; position: absolute; left: 5.5px; top: 20px; bottom: 20px; width: 1.5px; background: var(--rail); }
+    .toc a { display: block; position: relative; padding-left: 28px; line-height: 40px; text-decoration: none; }
+    .toc a::before { content: ""; position: absolute; left: 2.5px; top: 16.5px; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 4px var(--bg); }
+    .toc a[aria-current] { font-weight: 600; } .toc a[aria-current]::before { left: -1px; top: 13px; width: 14px; height: 14px; background: var(--ink); }
+    .toc a:hover { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .rail i { transition: transform .32s var(--out); } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="../" aria-label="Siriusnaut 첫 화면"><i></i></a>
+  <form class="ask" id="form" action="ask.html" method="get" role="search">
+    <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 내일 비 와?">
+    <button type="submit" aria-label="묻기"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg></button>
+  </form>
+  <nav class="links" aria-label="다른 화면"><a href="dashboard.html">매일 보고</a><a href="./">요금 진단</a><a class="gear" href="settings.html" aria-label="설정" title="설정" aria-current="page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.1 3.9L8.4 1.9L11.6 1.9L11.9 3.9L13.0 4.4L14.6 3.1L16.9 5.4L15.6 7.0L16.1 8.1L18.1 8.4L18.1 11.6L16.1 11.9L15.6 13.0L16.9 14.6L14.6 16.9L13.0 15.6L11.9 16.1L11.6 18.1L8.4 18.1L8.1 16.1L7.0 15.6L5.4 16.9L3.1 14.6L4.4 13.0L3.9 11.9L1.9 11.6L1.9 8.4L3.9 8.1L4.4 7.0L3.1 5.4L5.4 3.1L7.0 4.4z"/><circle cx="10" cy="10" r="2.6"/></svg></a></nav>
+</header>
+<main class="doc">
+  <nav class="toc" aria-label="설정 목록"><div id="toc"></div></nav>
+  <h1>설정</h1>
+  <p>고르면 바로 바뀝니다. 고른 것은 이 브라우저에만 저장하고 밖으로 보내지 않습니다.</p>
+  <p class="note said" id="said" role="status"></p>
+
+  <section class="part" id="look" aria-labelledby="h-look">
+    <h2 id="h-look">화면</h2>
+    <div class="row" data-pick="theme"><div><h3>밝기</h3><p class="note">「기기대로」는 휴대폰이나 컴퓨터의 밝은 화면, 어두운 화면 설정을 따라갑니다.</p></div></div>
+    <div class="row" data-pick="size"><div><h3>글자 크기</h3><p class="note">그래프와 지도의 글자도 함께 커집니다.</p></div></div>
+    <div class="row" data-pick="motion"><div><h3>움직임</h3><p class="note">줄이면 화면이 미끄러지거나 그래프가 그려지는 움직임이 없어지고, 처음에 나오는 로고도 나오지 않습니다.</p></div></div>
+    <div class="row" data-pick="pace"><div><h3>지도가 넘어가는 빠르기</h3><p class="note">집값 지도처럼 해마다의 모습을 이어서 볼 때의 빠르기입니다.</p></div></div>
+  </section>
+
+  <section class="part" id="start" aria-labelledby="h-start">
+    <h2 id="h-start">첫 화면</h2>
+    <div class="row" data-pick="intro"><div><h3>처음에 나오는 로고</h3><p class="note">사이트를 열 때마다 질문 하나와 로고가 3.6초 동안 나옵니다.</p></div></div>
+    <div class="row"><div><h3 id="h-open">처음 보일 분야</h3><p class="note">첫 화면을 열면 여기서 고른 것부터 보입니다.</p></div><select id="open" aria-labelledby="h-open"></select></div>
+  </section>
+
+  <section class="part" id="about" aria-labelledby="h-about">
+    <h2 id="h-about">자료와 정보</h2>
+    <div class="row"><div class="wide"><h3>자료가 언제 것인지</h3><p class="note" id="fresh">자료를 불러오는 중입니다.</p></div>
+      <details><summary>분야마다 보기</summary><div class="scroll"><table class="when"><thead><tr><th>자료</th><th>언제까지</th><th>출처</th></tr></thead><tbody id="when"></tbody></table></div></details></div>
+    <div class="row"><div class="wide"><h3>이 브라우저에 남는 것</h3><p class="note">여기서 고른 것과, 로고와 함께 나온 질문의 분야가 남습니다. 적으신 질문은 저장하지 않습니다. 답하지 못했을 때 「이 질문 보내기」를 누르신 경우에만 질문 글과 날짜를 받아 두었다가 90일이 지나면 지웁니다.</p></div></div>
+    <div class="row"><div><h3>처음 설정으로 되돌리기</h3><p class="note">위에서 고른 것을 모두 지웁니다.</p></div><button class="line" id="clear" type="button">설정 지우기</button></div>
+    <div class="row"><div class="wide"><h3>Siriusnaut에 대해</h3><p class="note">전기, 집값, 날씨, 동네처럼 생활에 가까운 것을 물으면 공공데이터로 계산해서 답하는 사이트입니다. 자료에 없는 것은 없다고 답합니다. 전력수요와 도매가격, 태양광, 초미세먼지, 아파트값 예상은 직접 만든 모델로 내고, 얼마나 맞았는지도 <a href="../#예상/맞힌 기록">첫 화면</a>에 적습니다. 코드와 자료는 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">저장소</a>에서 볼 수 있습니다.</p></div></div>
+  </section>
+</main>
+<script src="motion.js"></script>
+<script src="table.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

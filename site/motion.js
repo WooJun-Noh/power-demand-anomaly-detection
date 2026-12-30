@@ -1,10 +1,10 @@
 "use strict";
-/* 네 화면이 함께 쓰는 움직임. 기기에서 움직임을 줄인 사람에게는 아무것도 하지 않는다.
+/* 네 화면이 함께 쓰는 움직임. 기기나 설정에서 움직임을 줄인 사람에게는 아무것도 하지 않는다.
    글과 값은 처음부터 맞는 채로 화면에 있고, 보이는 순간에 한 번만 움직인다. 그래서 여기서 무엇이 잘못돼도 내용은 남는다. */
 const Motion = (() => {
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
+window.Prefs ||= { get: () => 1, on() { }, scale: 1, dark: matchMedia("(prefers-color-scheme: dark)").matches, calm: matchMedia("(prefers-reduced-motion: reduce)").matches };  // 옛 화면이 남아 prefs.js 없이 열린 때
 const OUT = "cubic-bezier(.2, .75, .25, 1)";
-const on = () => !calm.matches && !!Element.prototype.animate && "IntersectionObserver" in window;
+const on = () => !Prefs.calm && !!Element.prototype.animate && "IntersectionObserver" in window;
 const go = (el, frames, ms, delay = 0, ease = OUT) => el.animate(frames, { duration: ms, delay, easing: ease, fill: "backwards" });
 
 /* 보이면 바로, 아직 아래에 있거나 접혀 있으면 보이는 순간에 한 번 f를 부른다. 함께 보인 것에는 차례(i)를 준다 */

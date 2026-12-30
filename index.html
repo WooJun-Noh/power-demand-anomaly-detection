@@ -7,6 +7,7 @@
 <meta name="description" content="전기, 집값, 동네, 생활, 주가, 날씨가 궁금할 때 물어보세요. 공공데이터로 직접 계산해서 답합니다. 오늘 전력 사용량과 예측, 도매가격, 인천 아파트값, 주가지수도 한눈에 볼 수 있습니다.">
 <link rel="icon" href="site/icon.svg" type="image/svg+xml">
 <link rel="preload" href="site/fonts/core.woff2" as="font" type="font/woff2" crossorigin>
+<script src="site/prefs.js"></script>
 <link rel="stylesheet" href="site/fonts/fonts.css">
 <link rel="stylesheet" href="site/base.css">
 <link rel="stylesheet" href="site/answer.css">
@@ -17,7 +18,7 @@
 try {
   const net = navigator.connection || {}, how = (performance.getEntriesByType("navigation")[0] || {}).type;
   const opened = how === "reload" || how !== "back_forward" && !document.referrer.startsWith(location.origin + "/");
-  if (opened && !matchMedia("(prefers-reduced-motion: reduce)").matches && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
+  if (opened && Prefs.get("intro") && !Prefs.calm && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
     document.documentElement.classList.add("intro");
     history.scrollRestoration = "manual";  // 새로 고친 때 보던 자리로 내려가면 로고가 옮겨 갈 머리가 화면에 없다
     setTimeout(() => window.introOn || document.documentElement.classList.remove("intro"), 2500);
@@ -32,7 +33,7 @@ try {
     <input id="q" name="q" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="질문" placeholder="예: 연수구 집값 어때?">
     <button type="submit" aria-label="묻기"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg></button>
   </form>
-  <nav class="links" aria-label="다른 화면"><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a></nav>
+  <nav class="links" aria-label="다른 화면"><a href="site/dashboard.html">매일 보고</a><a href="site/">요금 진단</a><a class="gear" href="site/settings.html" aria-label="설정" title="설정"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.1 3.9L8.4 1.9L11.6 1.9L11.9 3.9L13.0 4.4L14.6 3.1L16.9 5.4L15.6 7.0L16.1 8.1L18.1 8.4L18.1 11.6L16.1 11.9L15.6 13.0L16.9 14.6L14.6 16.9L13.0 15.6L11.9 16.1L11.6 18.1L8.4 18.1L8.1 16.1L7.0 15.6L5.4 16.9L3.1 14.6L4.4 13.0L3.9 11.9L1.9 11.6L1.9 8.4L3.9 8.1L4.4 7.0L3.1 5.4L5.4 3.1L7.0 4.4z"/><circle cx="10" cy="10" r="2.6"/></svg></a></nav>
 </header>
 <div class="wrap">
   <nav class="nav" aria-label="분야">
@@ -182,7 +183,7 @@ const cell = (v, digits) => v == null ? "–" : num(v, digits);
 const hours = (lines, digits) => `<table><thead><tr><th>시각</th>${lines.map(l => `<th>${esc(l.이름)}</th>`).join("")}</tr></thead><tbody>${Array.from({ length: 24 }, (_, h) => `<tr><td>${h}시</td>${lines.map(l => `<td>${cell(l.값[h], digits)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 /* 0~23시 꺾은선. lines: [{이름, 값[24], 색, 점선}] */
 function chart(box, lines, unit, digits) {
-  const W = Math.max(270, Math.min(680, box.clientWidth)), H = W < 560 ? 200 : 250, L = 42, R = 8, T = 10, B = 24;
+  const W = Math.max(270, Math.min(680, box.clientWidth / Prefs.scale)), H = W < 560 ? 200 : 250, L = 42, R = 8, T = 10, B = 24;
   const all = lines.flatMap(l => l.값).filter(v => v != null), pad = (Math.max(...all) - Math.min(...all)) * .08 || 1;
   const lo = Math.min(...all) - pad, hi = Math.max(...all) + pad;
   const x = h => L + h / 23 * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
@@ -987,7 +988,8 @@ function menu(d) {
 }
 let width = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
 addEventListener("resize", () => { if (innerWidth === width) return; width = innerWidth; dots(); fit(); if (got) { show(true); if (View.wide.matches) menu({ ...got, 지금: live }); } });
-View.dark.addEventListener("change", () => got && show(true));
+/* 설정이 바뀌었을 때(기기가 밤 화면으로 바뀐 때도). 색과 글자 크기를 새로 재어 그린다 */
+Prefs.on(() => { dots(); fit(); if (got) show(true); });
 
 /* 질문 칸의 보기. 물어볼 수 있는 말을 몇 개 적어 보이고 멈춘다. 칸을 누르면 바로 그친다 */
 let hinting = 0;
@@ -1007,10 +1009,11 @@ async function hint(topics) {
 $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금한 것을 적어 보세요"; });
 
 const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slice(1)).split("/"); } catch { } return TREE[a[0]] ? [a[0], TREE[a[0]][a[1]] ? a[1] : undefined] : null; };
+const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a] && TREE[a][b] && [a, b]; };  // 설정에서 고른, 처음 보일 갈래
 addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
 const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => got && View.lands(where()) && show()); };
-go(...(here() || ["전기"]));
+go(...(here() || first() || ["전기"]));
 requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
 setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금/붐비는 곳", "집값/매매", "날씨/예보", "동네/인구"]); }, 1600);
