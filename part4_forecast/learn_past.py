@@ -29,7 +29,7 @@ from analyst import store as collected  # noqa: E402
 FIRST, END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일(learn.WINDOW)
 WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오차
 PATH = Path(__file__).with_name("learn_demand.csv")
-PRICE_FIRST, PRICE_END = pd.Timestamp("2026-08-30"), pd.Timestamp("2026-12-27")  # 120일
+PRICE_FIRST, PRICE_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일
 PRICE_PATH = Path(__file__).with_name("learn_price.csv")
 TEMP_FIRST, TEMP_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일
 TEMP_PATH = Path(__file__).with_name("learn_temp.csv")

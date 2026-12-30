@@ -57,10 +57,22 @@ class Predict(unittest.TestCase):
     def test_nuclear_gap_is_filled(self):
         z = gen_mix.make_table(self.g, self.near.loc[[self.day]], self.near, 1)
         p = np.tile([20000.0, 20000, 15000, 4000, 1000], (24, 1))
-        out = gen_mix.finish(p, p, z)
+        out = gen_mix.finish(p, p, p, z)
         self.assertAlmostEqual(out[gen_mix.KINDS].sum(axis=1).iloc[0], 60000, 3)
         self.assertEqual(out["원자력"].nunique(), 1)
         self.assertTrue(gen_mix.burned(out).between(0, 100).all())
+
+    def test_alike_days(self):
+        """닮은 날 모델은 힌트가 빈 날에도 답을 내고, 배우는 날에 없는 날의 답은 쓰지 않는다."""
+        x = gen_mix.make_table(self.g, self.near, self.near, 1)["2025-01-01":"2026-06-10"]
+        past, y = gen_mix.ready(x, self.g, self.day - pd.Timedelta(days=1))
+        z = x[x.index.normalize() == self.day].copy()
+        got = gen_mix._part((gen_mix.NEAR, past, y, z))
+        self.assertEqual(got.shape, (24, len(gen_mix.KINDS)))
+        self.assertLess(abs(got.sum(axis=1).mean() / self.g.loc[f"{self.day:%Y-%m-%d}", gen_mix.KINDS].sum(axis=1).mean() - 1), .1)
+        z["햇빛 차이"] = np.nan
+        self.assertTrue(np.isfinite(gen_mix._part((gen_mix.NEAR, past.assign(**{"햇빛 차이": 0.0}), y, z))).all())
+        self.assertEqual(set(pd.read_csv(gen_mix.WEIGHTS, index_col=0).index) - set(gen_mix.alike.MODEL), {g for g, _ in gen_mix.GROUPS})
 
     def test_broken_days_are_left_out(self):
         self.assertTrue(self.g["2025-12-20":"2025-12-29"].isna().all(axis=None))

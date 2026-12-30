@@ -35,25 +35,29 @@ def group(name: str) -> str:
     return next(g for g, words in GROUPS if re.search(words, name))
 
 
-def by_day(t: pd.DataFrame) -> tuple:
-    """시각마다의 표 → 하루 한 줄의 (힌트, 수요 24칸, 나눈 크기, 힌트마다의 묶음). 하루 내내 같은 힌트는 한 칸, 나머지는 두 시간 평균 열두 칸."""
-    x = neural.prepare(t, degrees=True)
-    day, hour = t.index.normalize(), t.index.hour
-    cube = lambda s: s.groupby([day, hour]).first().unstack().reindex(columns=range(24))  # noqa: E731
+def spread(x: pd.DataFrame, name_group) -> tuple:
+    """시각마다의 힌트 표 → 하루 한 줄의 표와 칸마다의 묶음. 하루 내내 같은 힌트는 한 칸, 나머지는 두 시간 평균 열두 칸."""
+    day, hour = x.index.normalize(), x.index.hour
     parts, groups = [], []
     for c in x:
-        if re.match(r"시각 \d", c):
-            continue  # 하루를 한 줄로 보므로 시각은 힌트가 아니다
-        w = cube(x[c])
+        w = x[c].astype(float).groupby([day, hour]).first().unstack().reindex(columns=range(24))
         if (w.std(axis=1).fillna(0) < 1e-9).mean() > .99:
             w = w[[0]].set_axis([c], axis=1)
         else:
             w = pd.DataFrame(w.to_numpy().reshape(len(w), 12, 2).mean(axis=2), w.index, [f"{c}_{h}" for h in range(0, 24, 2)])
         w = w.loc[:, w.nunique() > 1]
         parts.append(w)
-        groups += [group(c)] * w.shape[1]
+        groups += [name_group(c)] * w.shape[1]
+    return pd.concat(parts, axis=1), np.array(groups)
+
+
+def by_day(t: pd.DataFrame) -> tuple:
+    """시각마다의 표 → 하루 한 줄의 (힌트, 수요 24칸, 나눈 크기, 힌트마다의 묶음)."""
+    x = neural.prepare(t, degrees=True)
+    x, groups = spread(x.drop(columns=[c for c in x if re.match(r"시각 \d", c)]), group)  # 하루를 한 줄로 보므로 시각은 힌트가 아니다
+    day = t.index.normalize()
     unit = t[neural.UNIT].groupby(day).first()
-    return pd.concat(parts, axis=1), cube(t["수요"]).div(unit, axis=0), unit, np.array(groups)
+    return x, t["수요"].groupby([day, t.index.hour]).first().unstack().reindex(columns=range(24)).div(unit, axis=0), unit, groups
 
 
 def load(day) -> pd.Series:
@@ -70,9 +74,17 @@ def _scaled(x: pd.DataFrame, known) -> np.ndarray:
     return np.clip(((x - k.mean()) / k.std(ddof=0).replace(0, 1)).to_numpy(), -CLIP, CLIP)
 
 
+def answer(z: np.ndarray, y: np.ndarray, now: np.ndarray, groups, w: pd.Series) -> np.ndarray:
+    """z(지난 날들의 맞춘 힌트)와 y(그날의 답)로 배워 now의 답을 낸다. 커널 회귀라 식을 한 번 풀면 끝난다."""
+    from scipy.linalg import cho_factor, cho_solve
+    each = w[groups].to_numpy()
+    size, model = (each ** 2).sum(), w[MODEL[:2]].tolist()
+    z, now = z * each, now * each
+    return _near(now, z, *model, size) @ cho_solve(cho_factor(_near(z, z, *model, size) + w[MODEL[2]] * np.eye(len(z))), y)
+
+
 def predict_days(t: pd.DataFrame, days, step: int = 1) -> pd.Series:
     """days를 step일씩 묶어, 묶음마다 그 앞의 날로만 배워 예측한다. 힌트가 빈 날은 답이 없다."""
-    from scipy.linalg import cho_factor, cho_solve
     from threadpoolctl import threadpool_limits
     x, y, unit, groups = by_day(t)
     full = x.notna().all(axis=1)
@@ -83,14 +95,9 @@ def predict_days(t: pd.DataFrame, days, step: int = 1) -> pd.Series:
             known = full & (x.index < days[i]) & y.notna().all(axis=1)
             if not now.any():
                 continue
-            w = load(days[i])
-            each = w[groups].to_numpy()
-            size, model = (each ** 2).sum(), w[MODEL[:2]].tolist()
-            z = _scaled(x, known) * each
-            a, b = z[known], z[now]
-            middle, spread = y[known].mean(), y[known].std().mean()
-            answer = cho_solve(cho_factor(_near(a, a, *model, size) + w[MODEL[2]] * np.eye(len(a))), ((y[known] - middle) / spread).to_numpy())
-            got = _near(b, a, *model, size) @ answer * spread + middle.to_numpy()
+            z = _scaled(x, known)
+            middle, size = y[known].mean(), y[known].std().mean()
+            got = answer(z[known], ((y[known] - middle) / size).to_numpy(), z[now], groups, load(days[i])) * size + middle.to_numpy()
             out.append(pd.DataFrame(got, x.index[now], range(24)).mul(unit[now], axis=0).stack())
     s = pd.concat(out)
     return s.set_axis(pd.DatetimeIndex(s.index.get_level_values(0) + pd.to_timedelta(s.index.get_level_values(1), unit="h")))
@@ -114,13 +121,16 @@ def _left_out(job) -> float:
     return float(np.abs(inverse @ y / np.diag(inverse)[:, None]).mean())
 
 
-def tune(t: pd.DataFrame, pool, steps=(2, 2, 1.5, 1.5, 1.25, 1.25)) -> pd.Series:
-    """무게마다 키워 보고 줄여 본다. 나아진 것을 모두 합친 것과 가장 나은 하나 가운데 좋은 쪽으로 옮긴다."""
+def tune(t: pd.DataFrame, pool) -> pd.Series:
     x, y, _, groups = by_day(t)
     known = x.notna().all(axis=1) & y.notna().all(axis=1)
-    z, y = _scaled(x, known)[known], y[known]
-    y = ((y - y.mean()) / y.std().mean()).to_numpy()
-    w = pd.Series({**{g: 1. for g, _ in GROUPS}, MODEL[0]: 1., MODEL[1]: .3, MODEL[2]: .01})
+    y = y[known]
+    return weigh(_scaled(x, known)[known], ((y - y.mean()) / y.std().mean()).to_numpy(), groups, pool)
+
+
+def weigh(z, y, groups, pool, noise=.01, steps=(2, 2, 1.5, 1.5, 1.25, 1.25)) -> pd.Series:
+    """무게마다 키워 보고 줄여 본다. 나아진 것을 모두 합친 것과 가장 나은 하나 가운데 좋은 쪽으로 옮긴다."""
+    w = pd.Series({**{g: 1. for g in dict.fromkeys(groups)}, MODEL[0]: 1., MODEL[1]: .3, MODEL[2]: noise})
     best = first = _left_out((w, z, y, groups))
     for step in steps:
         tries = [(k, m) for k in w.index for m in (step, 1 / step)]
