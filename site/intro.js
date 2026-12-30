@@ -1,13 +1,11 @@
 "use strict";
-/* 사이트를 열 때마다 보이는 첫 장면. 처음 온 브라우저에서는 3.5초쯤, 그다음부터는 빠르게 돌아 2.3초쯤이다. 영상 파일 없이 logo.svg의 조각을 움직인다.
+/* 사이트를 열 때마다 보이는 첫 장면. 늘 3.6초쯤이다. 영상 파일 없이 logo.svg의 조각을 움직인다.
    낫표가 열리고 그 사이에 질문이 적히면, 글이 별 하나로 모이고 낫표가 닫혀 표지가 된다. 이름이 이어진 뒤 머리의 로고 자리로 옮겨 가고, 어둠은 별 속으로 줄어든다.
    덮을지는 index.html의 머리에서 정한다(html.intro). 누르거나 굴리면 바로 넘어가고, 느린 기기에서는 그만둔다 */
 (async () => {
   const root = document.documentElement;
   if (!root.classList.contains("intro")) return;
   window.introOn = true;
-  let pace = 1;
-  try { if (localStorage.siriusnautIntro) pace = 1.7; localStorage.siriusnautIntro = "1"; } catch { }
   const quit = () => root.classList.remove("intro");
   /* 낫표 사이에 적힐 질문. 분야를 먼저 고르고(바로 앞에 나온 분야는 빼고) 그 안에서 하나를 고른다.
      모두 첫 화면의 예시 질문(answer.js의 ASKS)이라 넣으면 바로 답이 나온다. 휴대폰에서 글자가 작아지지 않게 13자까지만 쓴다(tests/test_ask_page.py) */
@@ -93,7 +91,7 @@
     before = now;
     if (++n > 3 && n < 14 && d > 90) slow++;
     if (t === READ && hold > 0) hold -= d;  // 다 적힌 질문을 읽을 틈
-    else t = t < READ ? Math.min(READ, t + Math.min(d, 50) * pace) : t + Math.min(d, 50) * pace;
+    else t = t < READ ? Math.min(READ, t + Math.min(d, 50)) : t + Math.min(d, 50);
     if (slow > 4 || t >= END) return end();
     paint(t);
     requestAnimationFrame(tick);
