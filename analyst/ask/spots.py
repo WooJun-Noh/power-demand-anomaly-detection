@@ -339,6 +339,12 @@ def reply(question, data, today):
             return {"됨": False, "답": f"그때 {k}의 햇빛이 난 시간은 자료가 없습니다. {SNOW_FROM}부터 답할 수 있습니다."}
         if re.search(r"일조|햇[빛볕]", rest):
             text = f"{when} {k}에 햇빛이 난 시간은 하루 {value(d, '일조'):.1f}시간{'꼴' if n > 1 else ''}입니다. {temps(d, name, '').strip()}"
+        if not wet and n >= 28 and re.search(r"추[워운웠울]|춥|더[워운웠울]|덥", rest) and not re.search(r"일조|햇[빛볕]|날|언제", rest):  # 「대관령 겨울에 많이 추워?」. 그 값만으로는 추운 편인지 알 수 없다
+            every = at["기온"].groupby(level=1).mean().sort_values(ascending=bool(re.search(r"추[워운웠울]|춥", rest)))
+            cold, place = "추웠" if re.search(r"추[워운웠울]|춥", rest) else "더웠", int((every < value(d, "기온")).sum() if re.search(r"추[워운웠울]|춥", rest) else (every > value(d, "기온")).sum()) + 1
+            head, _, tail = text.partition("다. ")
+            beside = (f" 기상청 지점 {len(every)}곳 가운데 {'가장' if place == 1 else f'{place}번째로'} {cold}습니다." if many == 1 else "") + f" 전국 평균은 {every.mean():.1f}°C입니다."
+            text = f"{head}다.{beside} {tail}"
         by = d["기온"].groupby(level=0).mean()
         chart = {"꼴": "선", "제목": f"{k} 하루 평균기온", "단위": "°C", "x": [f"{t:%Y-%m-%d}" for t in by.index], "값": [{"이름": "기온", "y": [round(float(x), 1) for x in by]}]} if len(by) > 2 else None
     return _ok(lead + text + few, f"지역 날씨 {when}", 그래프=[chart] if chart else [], **more)

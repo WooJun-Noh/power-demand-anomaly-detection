@@ -5,6 +5,9 @@ ask는 질문 하나를 처음부터 끝까지 답하는 함수(web.reply)다.
 
 import re
 
+import pandas as pd
+
+from . import spots
 from .left import lead
 from .nearby import reply as nearby
 from .planner import PART
@@ -145,13 +148,70 @@ TWO = (rf"(?:오늘(?:은)?\s+)?{_CITY}(?:이|가|은|는)?\s+{_CITY}보다\s*(?
        rf"(?:오늘(?:은)?\s+)?{_CITY}(?:이랑|랑|하고|과|와)\s*{_CITY}\s*(?:중에?서?\s*)?(?:어디|어느\s*(?:쪽|곳))(?:이|가)?\s*(?:(?:더|많이)\s*)*{_FEEL}")
 
 
+APART = (rf"(?:오늘(?:은)?\s+)?{_CITY}(?:이|가|은|는)?\s+{_CITY}보다\s*(?:몇\s*도(?:나|쯤|정도)?|얼마나)\s*(?:(?:더|많이)\s*)*(추[워운울]|춥|더[워운울]|덥|따뜻|따듯|낮|높)\S*(?:\s*\S{{1,3}})?\s*[?.!]*|"  # 「서울이 부산보다 몇 도 추워?」
+         rf"(?:오늘(?:은)?\s+)?{_CITY}(?:이랑|랑|하고|과|와)\s*{_CITY}\s*(?:의\s*)?(?:기온|온도|날씨)?\s*(?:차이|차)(?:가|는)?\s*(?:몇\s*도|얼마)?\S*(?:\s*(?:나|돼|되|있)\S*)?\s*[?.!]*")
+
+
+ANY = r"(?:오늘(?:은)?\s+)?([가-힣]{2,5}?)(?:이|가|은|는)\s+([가-힣]{2,5}?)보다\s*(?:몇\s*도(?:나|쯤|정도)?|얼마나)\s*(?:(?:더|많이)\s*)*(추[워운울]|춥|더[워운울]|덥|따뜻|따듯)\S*\s*[?.!]*"  # 대관령처럼 AT에 없는 지점
+
+
 def today_sky(q):
     """「서울 추워?」 「부산 날씨」. 때를 말하지 않고 지금 일로 물으면 어제 잰 값이 아니라 오늘의 예상으로 답한다."""
     if m := re.fullmatch(TWO, q):
         return f"오늘 {m[1] or m[4]}{'이랑' if (ord((m[1] or m[4])[-1]) - 0xAC00) % 28 else '랑'} {m[2] or m[5]} 중에 어디가 더 {m[3] or m[6]}"
+    if (m := re.fullmatch(ANY, q)) and not re.search(r"요즘|요새|올해|작년|지난|어제|그제|오늘|내일|모레|평소|평년|예년|이번|다음|겨울|여름|아침|저녁|예상", m[1] + m[2]):
+        return f"오늘 {m[1]}{'이랑' if (ord(m[1][-1]) - 0xAC00) % 28 else '랑'} {m[2]} 중에 어디가 더 {'추워' if re.match('추|춥', m[3]) else '더워' if re.match('더|덥', m[3]) else '따뜻해'}"
+    if (m := re.fullmatch(APART, q)) and re.search(r"도|기온|온도|날씨|[추더]|춥|덥|따", q[len(m[1] or m[4]):]):
+        a, b = m[1] or m[4], m[2] or m[5]
+        return f"오늘 {a}{'이랑' if (ord(a[-1]) - 0xAC00) % 28 else '랑'} {b} 중에 어디가 더 {'추워' if not m[3] or re.match(r'추|춥|낮', m[3]) else '더워' if re.match(r'더|덥', m[3]) else '따뜻해'}"
     if not re.fullmatch(TODAY, q) or re.search(rf"{WHEN}|{ASKED}|어제|그제|지난|저번|이번|다음|올해|올\s*겨울|올\s*여름|작년|최근|요즘|요새|지금|현재|평소|평년|보다|중에|이랑|하고|앞으로|뒤|후|연말|연시|연휴|명절|설날|추석|내년|모든|겨울|여름|봄|가을|날(?!씨)|(?<!어)때|제일|가장|어디|어느|언제|왜|지역|전기|밤|새벽|아침|낮|저녁|오전|오후", re.sub(r"많이\s*(?=추|춥|더|덥)", "", q)):  # 「대전 많이 추워?」의 「많이」는 어디가 많은지를 묻는 말이 아니다
         return q
     return "오늘 " + re.sub(r"(날씨(?:가|는)?)\s*좋아", r"\1 어때", q)
+
+
+TONIGHT = r"(오늘|내일)\s*밤(?:에는|에|엔|은|의)?\s*(?=.*(?:최저|영하|몇\s*도\S*\s*(?:떨어|내려|야|까지)|추[워운울]|춥))"
+
+
+def tonight(q, data, today, ask):
+    """「오늘 밤에 부산 몇 도까지 떨어져」. 밤만 따로 낸 최저기온은 없다. 하루의 최저는 대개 새벽에 나오므로 그날의 값만 말하면 지나간 새벽을 답하게 된다. 그날과 이튿날의 최저를 함께 말한다."""
+    m = re.search(TONIGHT, q)
+    if not m or not len(data.sky) or re.search(r"전기|전력|수요(?!일)|보다|비교|눈|(?<![가-힣])비|바람", q):
+        return None
+    said, rest = spots.find(re.sub(TONIGHT, " ", q), spots.names(data))
+    if len(said) > 1 or re.search(spots.WHERE, rest):
+        return None
+    d = data.sky[data.sky.index.isin(said[0][1], level=1)] if said else data.sky
+    low = d["최저"].groupby(level=0).mean()
+    a = pd.Timestamp(today) + pd.Timedelta(days=int(m[1] == "내일"))
+    b = a + pd.Timedelta(days=1)
+    if a not in low.index or b not in low.index:
+        return None
+    place = spots.label(*said[0]) if said else "전국"
+    r = ask(f"{'내일' if m[1] == '오늘' else '모레'} {said[0][0] if said else ''} 최저기온은?")
+    if not r["됨"]:
+        return None
+    front = "밤만 따로 낸 최저기온은 없어 앞뒤 이틀의 최저기온으로 답합니다. "
+    text = f"{place} 최저기온은 {a:%Y-%m-%d} {low[a]:.1f}°C, {b:%Y-%m-%d} {low[b]:.1f}°C쯤으로 예상합니다."
+    text = re.sub(r"\d{4}-\d\d-\d\d", lambda x: {0: "오늘", 1: "내일", 2: "모레"}[(pd.Timestamp(x[0]) - pd.Timestamp(today)).days], text)
+    more = "하루 가운데 가장 추운 때는 대개 해 뜰 무렵이라, 밤사이 최저기온은 이튿날 값에 가깝다고 보시면 됩니다. 다만 낮부터 추워지는 날에는 이튿날 최저가 그날 늦은 밤에 나올 수 있습니다."
+    return r | {"답": front + text + " " + more, "알림": front.strip(), "한줄": text, "본문": re.split(r"(?<=다\.) ", more)}
+
+
+CSAT = {2024: (11, 14), 2025: (11, 13), 2026: (11, 19), 2027: (11, 18)}  # 수능을 본 날. 한국교육과정평가원 시행 계획(2028학년도 수능까지 발표됨)
+
+
+def exam(q, today):
+    """「작년 수능 날 추웠어?」의 수능을 날짜로. 해를 말하지 않으면 가장 최근의 수능."""
+    m = re.search(r"(?:(20\d\d)년\s*|(작년|지난해|올해|금년|재작년|지난)\s*)?(?:대학\s*)?(?:수능(?:\s*시험)?|수학\s*능력\s*시험)\s*(?:보는\s*날|보던\s*날|당일|날|때|한파)?(?=에|은|는|이|도|\s|$|[?.!])", q)
+    if not m or re.search(r"수능\S*\s*(?:끝|본|보고|준비|공부|치)|점수|등급|성적|학원|최저\s*등급|며칠\s*(?:남|이야)|언제", q):
+        return q
+    past = [y for y, (mo, d) in CSAT.items() if today.replace(year=y, month=mo, day=1).replace(day=d) <= today]
+    year = int(m[1]) if m[1] else today.year - {"작년": 1, "지난해": 1, "재작년": 2, "올해": 0, "금년": 0}[m[2]] if m[2] and m[2] != "지난" else max(past)
+    if year not in CSAT:
+        return q
+    tail = "추웠어?" if "한파" in m[0] else ""
+    rest = f"{q[:m.start()]}{year}년 {CSAT[year][0]}월 {CSAT[year][1]}일{q[m.end():]}"
+    return re.sub(r"\s*(?:있었|왔었|왔)\S*\s*[?.!]*$", f"에 {tail}", rest) if tail else rest
 
 
 HOMEWORK = (r"(?<![가-힣])(?:(?:학교|회사|방학)\s*)?(?:숙제|과제|발표|리포트|레포트|보고서|수행\s*평가|논문|조별\s*과제)(?:\s*자료)?\s*(?:로|용으로|용|때문에|를|을|에)?"
@@ -321,9 +381,9 @@ def times(q, ask):
 
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
-    if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q:
+    if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q:
         return ask(bare)
-    if r := times(q, ask) or nearby(q, data, ask) or coast(q, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or commute(q, ask) or that_day(q, today, ask):
+    if r := times(q, ask) or nearby(q, data, ask) or coast(q, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or commute(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r
