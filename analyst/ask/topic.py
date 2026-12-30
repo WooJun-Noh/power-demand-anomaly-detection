@@ -2,7 +2,7 @@
 
 1. 사는 사람이나 가게를 엮어야 하는 질문(경쟁이 덜한 곳, 은퇴하고 살 곳)을 mix.py의 계산으로 보낸다.
 2. 자료에 없는 말을 가까운 자료로 바꾸어 다시 묻고(신혼부부 → 30대), 바꿨다고 밝힌다.
-3. 누가 살지를 말하고 동네를 찾는 말(「아이 키우기 좋은 동네」)은 people.py, 동네를 통째로 묻는 말(「송도 살기 좋아?」)은 living.py, 출산 · 혼인은 births.py(구와 시, 군은 births_town.py), 대학은 college.py, 오피스텔 · 빌라 월세는 rooms.py, 기름값은 oil.py, 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py, 회사의 배당과 실적은 company.py, 구와 시의 예산은 budget.py, 실업률 · 월급 · 물가 같은 나라의 통계는 figures.py, 대출과 예금의 금리와 기준금리는 rates.py, 라면값 · 전기 요금처럼 품목마다의 물가는 prices.py가 답한다.
+3. 공휴일과 요일은 days.py, 누가 살지를 말하고 동네를 찾는 말(「아이 키우기 좋은 동네」)은 people.py, 동네를 통째로 묻는 말(「송도 살기 좋아?」)은 living.py, 출산 · 혼인은 births.py(구와 시, 군은 births_town.py), 대학은 college.py, 오피스텔 · 빌라 월세는 rooms.py, 기름값은 oil.py, 미세먼지 · 범죄 · 응급실 · 전기차 대수 · 환율 · 회사 주가는 facts.py, 회사의 배당과 실적은 company.py, 구와 시의 예산은 budget.py, 실업률 · 월급 · 물가 같은 나라의 통계는 figures.py, 대출과 예금의 금리와 기준금리는 rates.py, 라면값 · 전기 요금처럼 품목마다의 물가는 prices.py가 답한다.
 4. 자료가 아예 없는 것은 무엇이 없는지와, 대신 물어볼 만한 것을 말한다. 예로 든 질문은 실제로 답이 나와야 한다(tests/test_topic.py).
 
 맞는 질문이 아니면 None을 돌려준다.
@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import air, births, births_town, budget, clear, college, company, dust_days, facts, figures, fog, fuel, gen_ahead, living, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, wind
+from . import air, births, births_town, budget, clear, college, company, days, dust_days, facts, figures, fog, fuel, gen_ahead, living, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, wind
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
 from .money import _no
@@ -28,6 +28,7 @@ ME = (r"(?:(?:내년|올해|내후년|다음\s*달)(?:에)?\s*|곧\s*|이제\s*)
       r"(?:너무\s*)?걱정(?:이야|이에요|입니다|돼|되는데)[,.]?\s*|궁금(?:해|한데|합니다)[,.]?\s*|(?:카페|가게|식당|미용실|장사)?\s*(?:창업|개업)?하려고\s*하는데[,.]?\s*|"
       r"[가-힣]+(?:\s+가게|를|을)?\s*(?:차리려는데|차리려고(?:\s*하는데|\s*해)?|열려는데|열려고\s*하는데)(?:요)?[,.]?\s+(?=[^?]*(?:제일|가장)[^?]*(?:많|적)[^?]*(?:동네|동|곳|구|데|어디))|"
       r"^[가-힣]+(?:\s+가게|를|을)?\s*(?:차리려는데|차리려고(?:\s*하는데|\s*해)?|열려는데|열려고\s*하는데)(?:요)?[,.]?\s+(?=[^?]*몇\s*(?:개|곳|군데))|"
+      r"^(?:제가\s*|저는\s*)?[가-힣]+(?:\s+가게)?\s*(?:(?:운영|창업|개업|장사)?하|차리|열)(?:려는데|려고\s*(?:하는데|해서?)|는데)(?:요)?[,.]?\s+(?=(?:(?!전기|전력|도매)[^?])*(?:(?<![집땅금가])값|물가|(?<!도매)가격|금리|이자))|"
       r"집에\s*(?:가는데|가려는데|갈\s*때|가는\s*길에?|갈\s*건데)(?:요)?[,.]?\s+(?=[^?]*(?:비|눈|우산(?!동)|추|춥|더|덥|날씨|기온))|"
       r"(?:에|로|으로)?\s*(?:놀러|여행|출장|나들이)\s*(?:을|를)?\s*(?:가는데|갈\s*건데|갈\s*거야|왔는데|가려는데|가려고\s*(?:하는데|해))(?:요)?[,.]?\s+")
 PLACE = r"지역|동네|곳|시군구|어디|(?:어느|어떤|무슨)\s*(?:구|시|군|동)|(?:[한는은른란]\s*|인\s+)[구시군동](?=[은는이가을의\s?.!]|$)|데(?=\s|[?.!]|$)"
@@ -363,7 +364,7 @@ def reply(question, data, today, now, again):
     for pat, to, say in WORTH:
         if re.search(pat, bare) and (r := facts.reply(re.sub(pat, to, bare), data, today)):
             return r | {"답": say + r["답"]}
-    r = (people.reply(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
+    r = (days.reply(bare, today) or people.reply(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

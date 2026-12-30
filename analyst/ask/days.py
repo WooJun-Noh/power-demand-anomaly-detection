@@ -1,0 +1,115 @@
+"""「설날 언제야?」 「추석까지 며칠 남았어?」 「다음 공휴일 언제야?」 「내년 공휴일 알려줘」 「오늘 무슨 요일이야?」에 답한다. 달력만 보고 답하고, 받는 자료가 없다.
+
+날과 전기 · 날씨를 함께 물은 것은 넘긴다(통째로 맞는 말만 받는다). 공휴일은 holidays 꾸러미의 한국 달력이고, 대체공휴일이 들어 있다. 갑자기 정해지는 임시공휴일은 없을 수 있다.
+"""
+
+import re
+from datetime import timedelta
+
+import holidays
+
+from .money import _table
+from .words import HOLIDAY, holiday
+
+ASKS = ["설날 언제야?", "다음 공휴일 언제야?", "내년 공휴일 알려줘"]
+YEAR = r"(?:(?P<해>올해|금년|이번|내년|다음\s*해|내후년|작년|지난해|20\d\d\s*년)(?:\s*(?:의|에|에는))?\s*)?(?:(?P<달>(?:다음|이번|이)\s*달|(?:1[0-2]|[1-9])\s*월)\s*(?:에\s*)?)?(?:다음\s*|돌아오는\s*|다가오는\s*)?"
+NAMES = HOLIDAY | {r"제헌절": "제헌절", r"노동절|근로자의\s*날": "노동절"}
+NAME = "|".join(f"(?:{p})" for p in NAMES)
+TAIL = r"\s*(?:당일|날|연휴)?\s*(?:은|는|이|가|까지)?\s*"
+END = r"(?:\s*(?:이었\S*|였\S*|이야|야|인가|인가요|이지|지|죠|이죠|이에요|예요|인지|입니까|이냐|냐|이니|니|더라|이더라|알려\S*|좀|궁금\S*|요|있\S*|남\S*|쉬\S*|놀\S*|돼|되\S*))*\s*[?.!~]*"
+WHEN = r"(?:언제(?:부터)?(?:\s*(?:언제까지|까지))?|몇\s*월\s*며칠|며칠(?:날|이나|부터(?:\s*며칠까지)?)?|몇\s*일|무슨\s*요일|얼마나|날짜|쉬는\s*날|공휴일|빨간\s*날|쉬)"
+ONE = re.compile(rf"{YEAR}(?P<이름>{NAME}){TAIL}(?P<말>{WHEN}){END}")
+NEXT = re.compile(rf"(?:다음|다가오는|돌아오는|가장\s*가까운|제일\s*가까운)\s*(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|까지)?\s*{WHEN}?{END}")
+LIST = re.compile(rf"{YEAR}(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|을)?\s*(?:언제|며칠(?:이나)?|몇\s*일|몇\s*번|목록|날짜|얼마나|총\s*며칠|알려\S*|뭐\S*){END}")
+TODAY = re.compile(rf"(?P<날>오늘|내일|모레|어제|그제|그저께|글피)\s*(?:은|는|이|가)?\s*(?:며칠|몇\s*일|몇\s*월\s*며칠|무슨\s*요일|날짜|공휴일|쉬는\s*날|빨간\s*날){END}")
+W = "월화수목금토일"
+CALL = {"설날": "설날", "추석": "추석", "기독탄신일": "크리스마스", "부처님오신날": "부처님 오신 날", "신정연휴": "새해 첫날"}
+
+
+def said(d, year=True):
+    return f"{f'{d.year}년 ' if year else ''}{d.month}월 {d.day}일({W[d.weekday()]})"
+
+
+def left(d, today):
+    n = (d - today).days
+    return "오늘입니다. " if not n else f"오늘부터 {n:,}일 남았습니다. " if n > 0 else f"{-n:,}일 지났습니다. "
+
+
+def calendar(year):
+    """그해의 공휴일 [(날, 이름)]. 토 · 일요일과 겹친 것도 넣는다."""
+    cal = holidays.country_holidays("KR", years=year, language="ko")
+    out = []
+    for d, n in sorted(cal.items()):
+        n = re.split(r"[;,]", n)[0].strip()
+        n = {"신정연휴": "새해 첫날", "기독탄신일": "크리스마스", "부처님오신날": "부처님 오신 날"}.get(n, n)
+        out.append((d, n))
+    return out
+
+
+def out(text, read, lines=()):
+    return {"됨": True, "답": " ".join(text.split()), "읽은 뜻": read, "메모": ["출처: 한국 공휴일 달력(대체공휴일 포함). 새로 정해지는 임시공휴일은 없을 수 있습니다."], "줄": list(lines), "그래프": [], "예시": ASKS}
+
+
+def year_of(w, today):
+    if not w:
+        return None
+    if m := re.match(r"20\d\d", w):
+        return int(m[0])
+    return today.year + {"올해": 0, "금년": 0, "이번": 0, "내년": 1, "내후년": 2, "작년": -1, "지난해": -1}.get(w, 1)
+
+
+def reply(q, today):
+    q = " ".join(q.split())
+    if m := TODAY.fullmatch(q):
+        d = today + timedelta(days={"오늘": 0, "내일": 1, "모레": 2, "글피": 3, "어제": -1}.get(m["날"], -2))
+        name = next((n for a, n in calendar(d.year) if a == d), "")
+        past = d < today
+        text = f"{m['날']}{'은' if (ord(m['날'][-1]) - 0xAC00) % 28 else '는'} {said(d)}{'이었습니다' if past else '입니다'}. "
+        return out(text + (f"공휴일({name})입니다. " if name else "공휴일이 아닙니다. " if re.search(r"공휴일|쉬는|빨간", q) else ""), "날짜")
+    if NEXT.fullmatch(q):
+        rows = [(d, n) for y in (today.year, today.year + 1) for d, n in calendar(y) if d > today]
+        week = [r for r in rows if r[0].weekday() < 5]
+        d, n = rows[0]
+        text = f"다음 공휴일은 {said(d)} {n}입니다. {left(d, today)}"
+        text += f"평일에 쉬는 다음 공휴일은 {said(week[0][0])} {week[0][1]}입니다. " if week[0] != rows[0] else f"그다음은 {said(rows[1][0])} {rows[1][1]}입니다. "
+        return out(text, "다음 공휴일", _table(["날", "공휴일"], [(said(a), b) for a, b in rows[:12]]))
+    if m := ONE.fullmatch(q):
+        name = next(v for p, v in NAMES.items() if re.fullmatch(p, m["이름"].strip()) or re.search(p, m["이름"] + " "))
+        year = year_of(m["해"], today)
+        s = holiday(name, year or today.year)
+        if not year and s and s[1] < today:
+            s = holiday(name, today.year + 1)
+        if not s:
+            return None
+        a, b = s
+        d = a + (b - a) / 2
+        call = CALL.get(name, name)
+        text = f"{d.year}년 {call}{'은' if (ord(call[-1]) - 0xAC00) % 28 else '는'} {said(d, False)}{'이었습니다. ' if d < today else f'입니다. {left(d, today)}'}"
+        if a != b:
+            spare = [x for x, n in calendar(d.year) if "대체" in n and a <= x <= b + timedelta(days=3)]
+            was = "이었습니다. " if b < today else "입니다. "
+            text += f"연휴는 {said(a, False)}부터 {said(b, False)}까지" + (f"이고, {', '.join(said(x, False) for x in spare)}은 대체공휴일{was}" if spare else was)
+        elif spare := [x for x, n in calendar(d.year) if "대체" in n and d < x <= d + timedelta(days=4)]:
+            text += f"주말과 겹쳐 {said(spare[0], False)}에 대신 {'쉬었습니다' if d < today else '쉽니다'}. "
+        return out(text, f"{d.year}년 {call}")
+    if m := LIST.fullmatch(q):
+        year = year_of(m["해"], today) or today.year + (today.month == 12)
+        if m["달"]:
+            mon = int(n[0]) if (n := re.match(r"\d+", m["달"])) else today.month if not m["달"].startswith("다음") else today.month % 12 + 1
+            year = year_of(m["해"], today) or today.year + (mon < today.month)
+            rows = [r for r in calendar(year) if r[0].month == mon]
+            on = [r for r in rows if r[0].weekday() < 5]
+            if not rows:
+                return out(f"{year}년 {mon}월에는 공휴일이 없습니다. ", f"{year}년 {mon}월 공휴일")
+            return out(f"{year}년 {mon}월에 토요일과 일요일이 아닌 공휴일은 {f'{len(on)}일입니다' if on else '없습니다'}. {', '.join(f'{said(a, False)} {b}' for a, b in rows)}이 있습니다. ", f"{year}년 {mon}월 공휴일", _table(["날", "공휴일"], [(said(a, False), b) for a, b in rows]))
+        rows = calendar(year)
+        if not rows:
+            return None
+        on = [r for r in rows if r[0].weekday() < 5]
+        text = f"{year}년에 토요일과 일요일이 아닌 공휴일은 {len(on)}일입니다. "
+        near = [r for r in on if r[0] > today]
+        text += f"가장 가까운 것은 {said(near[0][0], False)} {near[0][1]}입니다. " if near else ""
+        big = [(n, holiday(n, year)) for n in ("설날", "추석")]
+        text += " ".join(f"{n} 연휴는 {said(s[0], False)}부터 {said(s[1], False)}까지입니다." for n, s in big if s) + " "
+        return out(text, f"{year}년 공휴일", _table(["날", "공휴일"], [(said(a, False), b) for a, b in rows]))
+    return None

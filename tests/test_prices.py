@@ -51,7 +51,7 @@ class PricesTest(unittest.TestCase):
         self.assertTrue(got.startswith("전기 요금이 한 달 사이 1% 넘게 오른 가장 최근 때는 2020년 1월로, 22.0% 올랐습니다."), got)
 
     def test_what_is_missing_is_said_first(self):
-        for q, said in (("라면 한 봉지 얼마야?", "몇 원인지는 자료에 없어"), ("서울 김밥 가격 올랐어?", "지역마다 나눈 값은"), ("계란값 내년에 오를까?", "앞날의 물가는 예상하지 않아"), ("사과값 왜 이렇게 비싸?", "왜 그런지는"), ("마라탕값 5년 전보다 올랐어?", "마라탕값은 2025년부터 조사한 품목이라")):
+        for q, said in (("라면 한 봉지 얼마야?", "몇 원인지는 자료에 없어"), ("서울 김밥 가격 올랐어?", "시도마다의 값은"), ("계란값 내년에 오를까?", "앞날의 물가는 예상하지 않아"), ("사과값 왜 이렇게 비싸?", "왜 그런지는"), ("마라탕값 5년 전보다 올랐어?", "마라탕값은 2025년부터 조사한 품목이라")):
             got = self.ask(q)["답"]
             self.assertTrue(got.startswith(said), f"{q}: {got}")
             self.assertTrue(easy.NOTICE.search(got.split(". ")[0] + "."), q)  # 화면이 알림으로 가른다

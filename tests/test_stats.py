@@ -49,11 +49,11 @@ class StatsTest(unittest.TestCase):
     def test_a_failure_keeps_the_rest_and_hides_the_key(self):
         key = "ABCDEF1234567890"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"ECOS_KEY": key, "KOSIS_KEY": key}), mock.patch.object(stats, "rates", side_effect=OSError(f"https://ecos/{key}/json")), \
-                mock.patch.object(stats, "prices", return_value={"값": {"라면": 1}}), mock.patch.object(stats, "births", return_value={"값": {}}), contextlib.redirect_stdout(io.StringIO()) as said:
+                mock.patch.object(stats, "prices", return_value={"값": {"라면": 1}}), mock.patch.object(stats, "births", return_value={"값": {}}), mock.patch.object(stats, "price_towns", return_value={"값": {}}), contextlib.redirect_stdout(io.StringIO()) as said:
             old, new = Path(tmp) / "old", Path(tmp) / "new"
             old.mkdir()
             self.assertEqual(stats.main(["--old", str(old), "--out", str(new)]), 1)
-            self.assertEqual(sorted(p.name for p in new.iterdir()), ["births_town.json", "prices.json"])
+            self.assertEqual(sorted(p.name for p in new.iterdir()), ["births_town.json", "prices.json", "prices_towns.json"])
             today = json.loads((new / "prices.json").read_text(encoding="utf-8"))["본 날"]
             self.assertEqual(date.fromisoformat(today).isoformat(), today)
         self.assertIn("::warning::rates", said.getvalue())
