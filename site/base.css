@@ -18,6 +18,8 @@
   --series-3: #9a9a9a; --base: #8d8d8d; --hot: #f58d4c; --cold: #74a6ee; --hol: #a0a0a0;
 }
 @media (max-width: 359px) { :root { --side: 16px; } }
+/* 설정한 동네의 이름과 바꾸는 자리. 첫 화면의 큰 값 위와 답의 맨 위에 둔다 */
+.town { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; font-size: var(--note); } .town b { font-weight: 600; } .town a { display: inline-flex; align-items: center; min-height: 44px; color: var(--sub); }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased;
@@ -52,7 +54,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .ask input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
 .ask button { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; display: grid; place-items: center; }
 .ask svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
-@media (max-width: 359px) { .home i { height: 26px; } .links { gap: 13px; } }
+@media (max-width: 379px) { .home i { height: 26px; } .links { gap: 13px; } }
 @media (min-width: 1000px) {
   :root { --side: 32px; }
   .top { grid-template-columns: calc(19rem - 32px) minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }

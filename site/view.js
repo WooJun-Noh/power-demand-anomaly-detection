@@ -162,26 +162,29 @@ function cuts(m) {
 const PLAY = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1l12 7-12 7z" fill="currentColor"/></svg>', STOP = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1h4v14H1zM9 1h4v14H9z" fill="currentColor"/></svg>';
 function mapView(el, m, color, g) {
   stop();
-  let at = m.at ?? m.f.length - 1, near = !!m.zoom, low = false, box = near ? NEAR : FULL;
+  const home = Prefs.home, mine = home ? g.시군구.indexOf(home.name) : -1;  // 설정한 동네. 수도권이면 수도권부터 보인다
+  if (picked == null && mine >= 0) picked = mine;
+  let at = m.at ?? m.f.length - 1, near = !!m.zoom || !m.sky && mine >= 0 && ["서울", "인천", "경기"].includes(home.side), low = false, box = near ? NEAR : FULL;
   const C = cuts(m), K = m.kind === "temp" ? TEMP() : m.kind === "both" ? BOTH() : ramp(color, C.length + 1), hue = v => v == null ? "var(--soft)" : K[C.filter(c => v >= c).length];
   const many = m.f.length > 1, names = g.시군구, part = C.every(Number.isInteger) ? 0 : 1, vals = () => m.f[at][1];
   const stamp = (f, i) => m.years ? (m.f.length <= 8 ? f[0] : i % 5 === 0 ? "’" + f[0].slice(2) : "") : f[0].endsWith("낮") ? "" : f[0].split("/")[1].split("(")[0] + "일";
   el.innerHTML = `<div class="mapbox"><div class="mapcol"><div class="map" style="--r:${box[2] / box[3]}"><svg class="base" viewBox="${box.join(" ")}" role="img" aria-label="시군구 지도. ${esc(m.n)}. 값은 옆의 목록에 있습니다"><g class="land">${g.길.map((d, i) => `<path data-i="${i}" d="${d}"/>`).join("")}</g><g>${g.시도.map(d => `<path class="sd" d="${d}"/>`).join("")}</g><path class="pick" d=""/></svg><svg class="pins" aria-hidden="true"></svg><div class="tip"></div></div></div>
-    <div class="aside">${m.zoom ? "" : '<div class="zoom" role="group" aria-label="지도 범위"><button type="button" aria-pressed="true">전국</button><button type="button" aria-pressed="false">수도권</button></div>'}<p class="unit">${esc(m.unit || m.n)}${m.u ? `, ${m.u}` : ""}${m.f[m.f.length - 1][1].some(z => z == null) ? ". 옅은 회색은 자료 없음" : ""}</p>
+    <div class="aside">${m.zoom ? "" : `<div class="zoom" role="group" aria-label="지도 범위"><button type="button" aria-pressed="${!near}">전국</button><button type="button" aria-pressed="${near}">수도권</button></div>`}<p class="unit">${esc(m.unit || m.n)}${m.u ? `, ${m.u}` : ""}${m.f[m.f.length - 1][1].some(z => z == null) ? ". 옅은 회색은 자료 없음" : ""}</p>
     <div class="scale">${K.map((k, i) => `<span style="--k:${k}"><i>${i ? say(C[i - 1], { ...m, dd: part }, true) : ""}</i></span>`).join("")}</div>
     ${many ? `<div class="time"><button type="button" class="play"></button><div class="stops">${m.f.map((f, i) => `<button type="button" aria-label="${f[0]}" aria-pressed="false">${stamp(f, i)}</button>`).join("")}<i class="run"></i></div></div><div class="when"><p></p><div class="pace" role="group" aria-label="넘어가는 속도">${["느리게", "보통", "빠르게"].map((t, i) => `<button type="button" aria-pressed="${i === pace}">${t}</button>`).join("")}</div></div>` : ""}<div class="rank"></div></div></div>`;
   const one = q => el.querySelector(q), svg = one("svg"), land = [...svg.querySelectorAll(".land path")], map = one(".map"), pins = one(".pins"), tip = one(".tip"), pick = one(".pick"), rank = one(".rank");
   /* 지도 위의 이름표. 가장 높고 낮은 곳과 큰 도시를 겹치지 않을 만큼만 적는다 */
   const pin = () => {
-    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, short = i => names[i].split(" ").pop();
+    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, short = i => i < 0 ? "" : names[i].split(" ").pop();
     let t = "";
     const put = (i, nm) => {
       if (i < 0 || v[i] == null) return;
-      const s = say(v[i], m, true), w = Math.max(nm.length * 13, s.length * 8.5) / 2 + 4, X = (g.자리[i][0] - box[0]) / box[2] * W, Y = (g.자리[i][1] - box[1]) / box[3] * H;
+      const s = say(v[i], m, true), w = Math.max(nm.length * 13, s.length * 8.5) / 2 + 4, X = (g.자리[i][0] - box[0]) / box[2] * W, Y = (g.자리[i][1] - box[1]) / box[3] * H - (i === mine && !near ? 18 : 0);  // 작은 동네는 테두리가 글자에 겹치므로 위로 올린다
       if (X < w || X > W - w || Y < 18 || Y > H - 20 || used.some(u => Math.abs(u[0] - X) < u[2] + w && Math.abs(u[1] - Y) < 34)) return;
       used.push([X, Y, w]);
       t += `<text x="${X}" y="${Y - 3}">${nm}</text><text class="b" x="${X}" y="${Y + 13}">${s}</text>`;
     };
+    put(mine, short(mine));
     if (near || !m.sky) { const o = ranked(v); for (const [, i] of [...o.slice(0, 2), ...o.slice(-2)]) put(i, short(i)); }
     if (near) for (const n of NEARBY) { const i = names.indexOf(n); if (i >= 0) put(i, short(i)); }
     else for (const [c, n] of Object.entries(CITY)) put(names.indexOf(n), !m.sky && n.endsWith("구") ? `${c} ${n.split(" ").pop()}` : c);
@@ -262,7 +265,7 @@ function barView(el, m) {
   const v = m.r.flatMap(r => [r[1], r[2] ?? 0]), lo = Math.min(0, ...v), hi = Math.max(0, ...v), neg = lo < 0, s = (hi - lo || 1) * (neg ? 1.36 : innerWidth < 360 ? 1.6 : wide.matches ? 1.2 : 1.44), z = neg ? -lo / s : 0;
   const row = ([n, a, c, note]) => {
     const past = c != null && c >= a && (c - a) / s < .16;  // 견줄 줄이 값의 글과 겹치면 글을 그 뒤로 민다
-    return `<div><span>${esc(n)}${note && m.sign ? `<small>${esc(note)}</small>` : ""}</span><i class="${a < 0 ? "neg" : ""}" style="--x:${(a < 0 ? z + a / s : z) * 100}%;--w:${Math.max(.3, Math.abs(a) / s * 100)}%;${c != null ? `--m:${(z + c / s) * 100}%;` : ""}">${c != null ? "<u></u>" : ""}<b${past ? ` style="left:calc(${(z + c / s) * 100}% + 10px)"` : ""}>${note && !m.sign ? esc(note) : say(a, m)}</b></i></div>`;
+    return `<div${Prefs.home && n === Prefs.home.side ? ' class="me"' : ""}><span>${esc(n)}${note && m.sign ? `<small>${esc(note)}</small>` : ""}</span><i class="${a < 0 ? "neg" : ""}" style="--x:${(a < 0 ? z + a / s : z) * 100}%;--w:${Math.max(.3, Math.abs(a) / s * 100)}%;${c != null ? `--m:${(z + c / s) * 100}%;` : ""}">${c != null ? "<u></u>" : ""}<b${past ? ` style="left:calc(${(z + c / s) * 100}% + 10px)"` : ""}>${note && !m.sign ? esc(note) : say(a, m)}</b></i></div>`;
   };
   el.innerHTML = `${m.cmp ? `<div class="keys"><span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M0 0h20v8H0z" fill="var(--c)"/></svg>${esc(m.unit || m.n)}</span><span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M10 0v8" stroke="var(--ink)" stroke-width="2"/></svg>${esc(m.cmp)}</span></div>` : `<p class="unit">${esc(m.unit || m.n)}</p>`}<div class="bars">${m.r.map(row).join("")}</div>`;
 }
@@ -319,7 +322,7 @@ const MODES = {
   "집값/대출": d => [d.대출 && bars("값의 절반을 빌리면", "만 원", d.대출.시도.map(r => [r[0], Math.round(r[2] / 1e4)]), { unit: "84㎡ 아파트값의 절반을 30년 동안 갚을 때 한 달에", dd: 0 }), d.대출 && bars("빌린 돈마다", "만 원", d.대출["빌린 돈"].map(r => [`${r[0]}억 원`, Math.round(r[2] / 1e4)]), { unit: "30년 동안 갚을 때 한 달에", dd: 0, card: /^3억 원을/ })],
   "집값/청약": d => { const c = d.청약; if (!c) return []; const price = c.값.filter(r => r[7] && /^8[45]/.test(r[6])).sort((a, b) => b[7] - a[7]).slice(0, 12);
     return [bars("시도마다", "건", c.시도.map(r => [r[0], r[1]]), { unit: "접수하고 있거나 곧 접수할 청약", dd: 0 }), bars("분양가", "억 원", price.map(r => [r[0].replace(/\(.*?\)/g, ""), r[7] / 1e4]), { unit: "84㎡ 안팎에서 가장 비싼 층의 분양가", dd: 1 })]; },
-  "집값/앞으로": d => d["집값 예상"] ? Object.keys(d["집값 예상"].시도).map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `) })) : [],
+  "집값/앞으로": d => d["집값 예상"] ? Object.keys(d["집값 예상"].시도).sort((a, b) => Prefs.home ? (b === Prefs.home.side) - (a === Prefs.home.side) : 0).map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `) })) : [],
   "경제/주가지수": (d, s) => s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
   "경제/회사 주가": d => [d.종목 && bars("1년 사이 주가", "%", d.종목.종목.filter(r => r[3] != null).map(r => [r[0], r[3], null, `${nf(r[1])}원`]), { sign: 1 }), d.회사 && bars("영업이익", "조 원", d.회사.이익.map(r => [r[0], r[1] / 1e4, r[2] == null ? null : r[2] / 1e4]), { unit: `${d.회사.올해}년 ${d.회사.때}`, cmp: "한 해 전", card: /영업이익이 가장 많은/ })],
   "경제/환율": (d, s) => s && s.환율 ? [["1달러", "달러", /^환율/], ["100엔", "엔", /엔/], ["1유로", "유로", /유로/], ["1위안", "위안", /위안/]].filter(r => s.환율[r[1]]).map(([n, k, card]) => line(n, "원", [[n, s.환율[k]]], { x: "month", lab: s.환율.달, card })) : [],

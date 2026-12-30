@@ -1,4 +1,5 @@
 """snapshots/ — 가짜 응답으로 시험."""
+import io
 import json
 import shutil
 import subprocess
@@ -6,6 +7,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from snapshots import run, sources, store
 from snapshots.sources import FREE, NotApproved, Source, pages, parse, rows_of, seoul
@@ -33,6 +35,23 @@ class Fetch(unittest.TestCase):
         with self.assertRaises(RuntimeError):  # 둘째 쪽이 비면 반쪽을 남기지 않는다
             pages("x", {}, "k", 2, lambda u: json.dumps(
                 {"totalCount": 3, "items": {"item": [{"p": 1}] if "pageNo=1&" in u else []}}))
+
+    def test_blocked_server_gives_up_at_once(self):
+        """포털이 막은 서버에서는 한 번만 두드리고 포털 자료를 모두 건너뛴다. 다른 곳(서울시)은 그대로 받는다"""
+        self.addCleanup(sources.reached.cache_clear)
+        for shut in (True, False):
+            sources.reached.cache_clear()
+            with mock.patch("http.client.HTTPSConnection.connect", side_effect=TimeoutError if shut else None) as knock, \
+                    mock.patch("urllib.request.urlopen", lambda url, timeout: io.BytesIO(b"ok")):
+                self.assertEqual(sources.get(sources.SEOUL + "/x"), "ok")
+                self.assertEqual(knock.call_count, 0)
+                for _ in range(5):
+                    if shut:
+                        with self.assertRaisesRegex(RuntimeError, "닿지 않는"):
+                            sources.get(sources.PORTAL + "x?serviceKey=k")
+                    else:
+                        self.assertEqual(sources.get(sources.PORTAL + "x"), "ok")
+                self.assertEqual(knock.call_count, 3 if shut else 1)
 
     def test_no_data_code_is_empty(self):
         self.assertEqual(pages("x", {}, "k", 2, lambda u: '{"header":{"resultCode":"03"}}'), [])
