@@ -6,6 +6,9 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
 
 from analyst.ask import air, dust_days as ask, live
 from facts import dust_days as make
@@ -217,6 +220,18 @@ class Answer(unittest.TestCase):
         self.assertIn("전기", r["답"])
         for q in ("미세먼지 심한 날 나들이", "미세먼지 때문에 석탄 발전 줄여?", "지난주 수요랑 미세먼지 관계"):
             self.assertIsNone(ask.power(q, self.d), q)
+
+    def test_rain(self):
+        """비가 온 날과 다음 날. 사흘 가운데 하루 비가 오고, 비 온 날은 10, 다음 날은 15, 전날은 20인 자료."""
+        days = pd.date_range("2025-01-01", periods=150)
+        block = {"시작": "2025-01-01", "곳": {k: [(10, 15, 20)[n % 3] for n in range(150)] for k in ("인천", "서울")}}
+        d = SimpleNamespace(live=SimpleNamespace(get=lambda p: {"확정": block}), weather=pd.DataFrame({"비온곳": [90 if n % 3 == 0 else 0 for n in range(150)], "곳": 97}, index=days))
+        for q in ("비 오면 미세먼지 줄어?", "비 온 다음날 미세먼지 줄어?", "비 오고 나면 공기 깨끗해?"):
+            r = ask.rain(q, d)
+            self.assertIn("비가 온 날은 오지 않은 날보다 초미세먼지가 43% 적었습니다.", r["답"], q)
+            self.assertIn("비 오기 전날보다 25% 적었습니다(20.0㎍/㎥에서 15.0㎍/㎥)", r["답"], q)
+        for q in ("내일 비 와? 미세먼지는?", "비 오는 날 전기 더 써?", "내일 비 오면 미세먼지 줄어?", "미세먼지 심한 날 며칠"):
+            self.assertIsNone(ask.rain(q, d), q)
 
 
 if __name__ == "__main__":

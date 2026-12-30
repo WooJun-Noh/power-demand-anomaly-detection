@@ -44,6 +44,14 @@ class AroundTest(unittest.TestCase):
                         ("인천 역세권 동네 어디?", "2곳이 지하철역에서 1km 안에")):
             self.assertIn(want, self.ask(q)["답"], q)
 
+    def test_around_a_station(self):
+        """「강남역 버스 정류장 몇 개야」처럼 역 이름으로 물으면 그 역이 있는 동으로 답한다."""
+        for q in ("젊은역 버스 정류장 몇 개야", "젊은역 근처 버스정류장"):
+            self.assertIn("젊은역이 있는 젊은동으로 답합니다. 인천 연수구 젊은동에는 버스 정류장이 40곳", self.ask(q)["답"], q)
+        self.assertIn("공원이 2곳", self.ask("젊은역 주변 공원 있어?")["답"])
+        for q in ("없는역 근처 정류장 몇 개야", "젊은역 근처 카페"):
+            self.assertIsNone(around.by_station(q, self.data), q)
+
     def test_leaves_other_questions(self):
         for q in ("강남역 근처 아파트 얼마야?", "지하철 요금 얼마야?", "초등학생 몇 명이야?", "공원 지금 붐벼?", "전국 초등학교 수", "약국 지금 문 연 데", "인천대학교 취업률"):
             self.assertIsNone(self.ask(q), q)

@@ -200,8 +200,12 @@ function mapView(el, m, color, g) {
       rank.innerHTML = `<h3>${md(dayOf(m.f[at][2]))} 하루의 최저와 최고, 비나 눈이 올 확률</h3><div class="week">${D.map(([c, [l, h, r]]) => `<div><span>${c}</span><span class="lo">${nf(l, 1).replace("-", "−")}°</span><i style="--a:${(l - a) / s * 100}%;--b:${(b - h) / s * 100}%;--w:${s / Math.max(.1, h - l) * 100}%;--p:${h - l >= s ? 0 : (l - a) / (s - (h - l)) * 100}%"></i><span>${nf(h, 1).replace("-", "−")}°</span><span class="r">${r < 5 ? "<5%" : r >= 95 ? "95%+" : `${Math.round(r / 5) * 5}%`}</span></div>`).join("")}</div>`;
       return;
     }
-    const o = ranked(vals()), me = picked != null && vals()[picked] != null ? o.findIndex(z => z[1] === picked) + 1 : 0;
-    rank.innerHTML = `${me ? `<p class="mine"><span>${names[picked]}<small>${o.length}곳 가운데 ${me}번째</small></span><b>${say(vals()[picked], m)}</b></p>` : ""}<div class="sw" role="group" aria-label="차례"><button type="button" aria-pressed="${!low}">높은 곳</button><button type="button" aria-pressed="${low}">낮은 곳</button></div><ol>${(low ? o.slice(-8).reverse() : o.slice(0, 8)).map(([v, i], k) => `<li><button type="button" data-i="${i}" aria-pressed="${i === picked}"><span>${low ? o.length - k : k + 1}</span><span>${names[i]}</span><b>${say(v, m)}</b></button></li>`).join("")}</ol>`;
+    // 시 전체의 값뿐이라 구마다 같은 값을 넣은 시는 순위에 한 번만, 시 이름으로 적는다
+    const V = vals(), town = i => (/^(\S+ \S+시) \S+구$/.exec(names[i]) || [])[1], alike = {};
+    names.forEach((_, i) => { const c = town(i); if (c) alike[c] = c in alike && alike[c] !== V[i] ? NaN : V[i]; });
+    const whole = i => { const c = town(i); return c && V[i] != null && alike[c] === V[i] ? c : null; };
+    const o = ranked(V), once = o.filter(([, i], k) => !whole(i) || o.findIndex(z => whole(z[1]) === whole(i)) === k), me = picked != null && vals()[picked] != null ? o.findIndex(z => z[1] === picked) + 1 : 0;
+    rank.innerHTML = `${me ? `<p class="mine"><span>${names[picked]}<small>${o.length}곳 가운데 ${me}번째</small></span><b>${say(vals()[picked], m)}</b></p>` : ""}<div class="sw" role="group" aria-label="차례"><button type="button" aria-pressed="${!low}">높은 곳</button><button type="button" aria-pressed="${low}">낮은 곳</button></div><ol>${(low ? once.slice(-8).reverse() : once.slice(0, 8)).map(([v, i], k) => `<li><button type="button" data-i="${i}" aria-pressed="${i === picked}"><span>${low ? once.length - k : k + 1}</span><span>${whole(i) || names[i]}</span><b>${say(v, m)}</b></button></li>`).join("")}</ol>`;
   };
   const stops = many ? [...el.querySelectorAll(".stops button")] : [];
   const paint = () => {
@@ -363,6 +367,7 @@ const MODES = {
   "동네/역과 학교": (d, s) => s && s.둘레 ? [map("지하철역", "%", s.둘레.지하철역, { unit: "지하철역에서 1km 안에 사는 사람", dd: 0, cuts: [1, 20, 40, 60, 80] }), map("초등학교", "%", s.둘레.초등학교, { unit: "초등학교에서 500m 안에 사는 사람", dd: 0, card: /^초등학교에서/ }), map("소아과", "%", s.둘레.소아과, { unit: "소아과에서 1km 안에 사는 사람", dd: 0, card: /^소아과에서/ })] : [],
   "동네/병원과 안전": (d, s) => [s && s.응급실 && map("가장 가까운 응급실까지", "km", s.응급실.값)],
   "동네/밤과 휴일": (d, s) => [s && s["일요일 약국"] && map("일요일에 여는 약국", "곳", s["일요일 약국"], { unit: "주민 10만 명에 일요일에 여는 약국", dd: 0, cuts: [4, 7, 10, 13, 16] })],
+  "동네/축제와 장날": (d, s) => [s && s.축제 && map("지난 한 해의 축제", "개", s.축제, { unit: "지난 한 해 동안 열린 축제", dd: 0, cuts: [1, 3, 5, 8, 12] })],
   "동네/예산": (d, s) => s && s.예산 ? [["자립", "재정자립도", "%", { card: /^재정자립도가 가장 높은/ }], ["복지", "복지에 쓰는 몫", "%", { head: "예산에서 복지의 몫이 가장 큰 곳", low: "작은" }], ["한 사람", "한 사람에 예산", "만 원", { head: "주민 한 사람에 돌아가는 예산이 가장 많은 곳", low: "적은" }]].map(([k, n, u, more]) => map(n, u, s.예산.값[k], more)) : [],
   "지금/붐비는 곳": d => { const s = d.지금 && d.지금.서울; return s ? [bars("사람이 많은 곳", "명", s["붐비는 곳"].map(r => [r[0].replaceAll("·", ", "), r[2]]).sort((a, b) => b[1] - a[1]), { unit: "지금 있는 사람" }), s.흐름.length > 2 && bars("앞으로 몇 시간", "곳", s.흐름.slice(0, 9).map(r => [r[0] ? `${+r[0].slice(11, 13)}시` : "지금", r[1]]), { unit: "붐비는 곳의 수, 지금 다음은 예상", card: /^서울 주요 장소/ })] : []; },
   "지금/차와 자전거": d => { const { 충전기: c, 주차장: p, 자전거: k } = d.지금 || {}; return [c && bars("빈 충전기", "대", sent(c.시도)), p && bars("주차장 빈자리", "자리", sent(p.시도), { card: /주차장/ }), k && bars("남은 자전거", "대", sent(k.도시), { card: /자전거/ })]; },
@@ -381,7 +386,7 @@ function since(first, n) { const [, y, k] = /(\d+)년 (\d+)월/.exec(first); ret
 /* 기온의 색 구간. 겨울에는 영하를, 여름에는 더위를 나눠 보이게 그때의 폭에 맞춘다 */
 function heat(v) { const a = v.filter(x => x != null), mid = 3 * Math.round((Math.min(...a) + Math.max(...a)) / 6), step = Math.max(3, Math.ceil((Math.max(...a) - Math.min(...a)) / 7)); return [-2.5, -1.5, -.5, .5, 1.5, 2.5].map(k => Math.round(mid + k * step)); }
 
-const LANDS = new Set(["전기/전기차", "집값/매매", "집값/전월세", "경제/기름값", "날씨/예보", "날씨/미세먼지", "동네/인구", "동네/가게와 일자리", "동네/역과 학교", "동네/병원과 안전", "동네/밤과 휴일", "동네/예산"]);  // 지도의 땅(map.json)을 받아야 하는 갈래
+const LANDS = new Set(["전기/전기차", "집값/매매", "집값/전월세", "경제/기름값", "날씨/예보", "날씨/미세먼지", "동네/인구", "동네/가게와 일자리", "동네/역과 학교", "동네/병원과 안전", "동네/밤과 휴일", "동네/축제와 장날", "동네/예산"]);  // 지도의 땅(map.json)을 받아야 하는 갈래
 const modes = (path, d, s, g) => (MODES[path](d, s, g) || []).filter(m => m && (m.k !== "map" || g && g.시군구.length === m.f[0][1].length));
 /* 지도의 보는 법에 맞는 카드가 없을 때, 값이 가장 높은 곳을 큰 값으로 삼는다 */
 function top(m, g) {

@@ -38,7 +38,7 @@ NOT = r"지금|현재|실시간|붐|한산|혼잡|충전|주차|도서관|열람
 
 def turn(q, town):
     """(바꾼 질문, 구까지만 넣은 질문, 앞세울 말). 바꿀 것이 없으면 None."""
-    if town is None or not re.search(ABOUT, q) or re.search(NOT, q):
+    if town is None or not re.search(ABOUT, q) or re.search(NOT, q) or re.search(r"[가-힣]역\s*(?:근처|주변|인근|부근|앞|쪽)?(?:에|에는)?\s*(?:약국|소아)", q):  # 역 둘레의 약국은 around.by_station이 역이 있는 행정동으로 센다
         return None
     names = list(NAME.finditer(q))
     if not names:

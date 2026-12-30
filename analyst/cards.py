@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import store
-from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, facts, figures, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind
+from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, facts, figures, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -462,6 +462,19 @@ def after_hours(root, town):
     return {"날": day, "합": [sum(r[i] for r in rows) for i in range(1, 6)], "시도": rows, "달빛": moon}
 
 
+def outings(d, today):
+    """이번 주말과 앞으로 두 달의 축제, 다가오는 장날에 장이 서는 곳."""
+    sat = today + timedelta(days=5 - today.weekday()) if today.weekday() < 6 else today - timedelta(days=1)
+    on = lambda a, b: sorted((r for r in d["축제"] if r[1] <= str(b) and r[2] >= str(a)), key=lambda r: (r[2], r[1]))  # noqa: E731
+    one = lambda r: [r[0], ask_visit.short(r[1], r[2]), r[3]]  # noqa: E731
+    fair = [r for r in d["시장"] if r[3]]
+    day = next(today + timedelta(days=n) for n in range(3) if (today + timedelta(days=n)).day != 31)
+    open_ = sorted((r for r in fair if str(day.day % 10) in r[3]), key=lambda r: -r[4])
+    later = sorted((r for r in d["축제"] if str(today) < r[1] <= str(today + timedelta(days=60))), key=lambda r: r[1])
+    return {"날": d["날"], "주말": {"날": ask_visit.short(str(sat), str(sat + timedelta(days=1))), "값": [one(r) for r in on(sat, sat + timedelta(days=1))[:30]], "수": len(on(sat, sat + timedelta(days=1)))},
+            "앞": [one(r) for r in later[:30]], "앞 수": len(later), "장날": {"날": day.isoformat(), "수": len(open_), "끝자리": ask_visit.ends("".join(sorted({str(day.day % 10), str((day.day + 5) % 10)}))), "값": [[r[0], r[1], r[4]] for r in open_[:30]], "모두": len(fair)}}
+
+
 def build(root, now):
     """{이름: 값}. 파일이 없거나 하나가 깨져도 나머지는 낸다. 없는 것은 None이고, 화면은 그 카드를 빼고 보인다."""
     def read(name):
@@ -486,7 +499,7 @@ def build(root, now):
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
             "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
             "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
-            "장바구니": safe("장바구니", groceries, read(ask_basket.SHEET)), "금": safe("금", nugget, read(ask_gold.SHEET)), "청약": safe("청약", lambda d: homes_open(d, now.date()), read(ask_apply.SHEET)), "밤과 휴일": safe("밤과 휴일", lambda t: after_hours(root, t), town), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
+            "장바구니": safe("장바구니", groceries, read(ask_basket.SHEET)), "금": safe("금", nugget, read(ask_gold.SHEET)), "청약": safe("청약", lambda d: homes_open(d, now.date()), read(ask_apply.SHEET)), "밤과 휴일": safe("밤과 휴일", lambda t: after_hours(root, t), town), "축제와 장날": safe("축제와 장날", lambda d: outings(d, now.date()), read(ask_visit.SHEET)), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "맞춘 동네": safe("맞춘 동네", lambda t: ask_people.card(t, SimpleNamespace(get=read), read("dashboard/nation.json") or {}), town),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),

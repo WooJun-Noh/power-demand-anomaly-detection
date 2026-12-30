@@ -2073,6 +2073,26 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertIn("6월 3일이 그 첫날이라, 앞서 더 비쌌던 날이 있었을 수 있습니다", oil.peak("휘발유 제일 비쌌던 날", s, oil.KINDS[0], TODAY)["답"])
             self.assertNotIn("첫날이라", oil.peak("휘발유 제일 쌌던 날", s, oil.KINDS[0], TODAY)["답"])
 
+    def test_today_by_its_date(self):
+        """「12월 31일에 대전 눈 와?」를 그날 물으면 지난 날로 읽어 그저께 날씨를 말하던 것."""
+        t = date(2026, 12, 31)
+        for q, want in (("12월 31일에 대전 눈 와?", "오늘 대전 눈 와?"), ("12월 31일 서울 추워?", "오늘 서울 추워?"), ("12월 31일에 눈 왔어?", None), ("12월 31일 작년보다 추워?", None), ("1월 1일에 눈 와?", None), ("12월 31일 전기 얼마나 써?", None), ("12월 30일부터 12월 31일까지 비 와?", None)):
+            self.assertEqual(words.today_said(q, t), want or q)
+
+    def test_house_that_is_not_a_flat(self):
+        """「빌라 매매 얼마」에 아파트 값을 말하면서 빌라 값이 없다고 하지 않던 것."""
+        asked = []
+        ask = lambda q: asked.append(q) or {"됨": True, "답": "값입니다.", "알림": ""}  # noqa: E731
+        for q, want in (("아파트 말고 빌라 매매 얼마야 인천", "아파트 매매 얼마야 인천"), ("부평구 단독주택 얼마야", "부평구 아파트 얼마야"), ("인천 다세대주택 실거래가", "인천 아파트 실거래가")):
+            self.assertTrue(aside.villa(q, ask)["답"].startswith("빌라나 단독주택이 팔린 값은 자료에 없어"), q)
+            self.assertEqual(asked[-1], want)
+        for q in ("인천 빌라 월세 얼마", "인천 빌라 얼마야", "인천 빌라 전세 매매 비율", "빌라 많은 동네 어디야", "인천 아파트 매매"):
+            self.assertIsNone(aside.villa(q, ask), q)
+
+    def test_how_much_less_on_a_holiday(self):
+        for q in ("작년 설 연휴에 전기 얼마나 줄었어", "작년 설날에 전기 많이 줄어?", "작년 설 연휴 전기 사용량 얼마나 줄어"):
+            self.assertIn("일주일 전 같은 요일보다 전기를 평균", self.answer(q)["답"], q)
+
 
 if __name__ == "__main__":
     unittest.main()

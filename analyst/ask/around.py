@@ -196,8 +196,10 @@ def one(town, level, rows, items, q):
             text += f"{head}{MISS.get(name, name + ' 자료가 없어')} {'' if head else where + '에 '}몇 곳인지 답하지 못합니다. "
             continue
         mine, them = per(town, rows, cols), per(town, base[1], cols) if base else None
+        if not total:
+            text += f"{head}{_ga(name if name != '초중고' else '초등학교와 중학교, 고등학교')} 없습니다. "
         parts = f"({', '.join(f'{c} {town.total(rows, [c]):,.0f}곳' for c in cols)})" if len(cols) > 1 else ""
-        text += f"{head}{_ga(name if name != '초중고' else '초등학교와 중학교, 고등학교가 모두')[: None if name != '초중고' else -1]} {total:,.0f}곳{parts} 있습니다. "
+        text += "" if not total else f"{head}{_ga(name if name != '초중고' else '초등학교와 중학교, 고등학교가 모두')[: None if name != '초중고' else -1]} {total:,.0f}곳{parts} 있습니다. "
         if base and total:
             r = mine / them if them else 1
             text += f"주민 1만 명에 {mine:.1f}곳꼴로, {base[0] if base[0] == "전국" else base[0] + " 전체"}({them:.1f}곳)" + ("와 비슷합니다. " if abs(r - 1) < .1 else f"보다 {'많' if r > 1 else '적'}습니다. ")
@@ -396,9 +398,37 @@ def line(q, data):
     return {"됨": True, "답": text.strip(), "읽은 뜻": f"{label} {call} 역".strip(), "메모": memo_, "줄": _table(["역", "있는 곳", "지나는 노선"], [(f"{n}역", where(k), ", ".join(ls)) for n, ls, k in got]), "그래프": [], "예시": asks}
 
 
+STOP = r"(?<![가-힣])(?P<역>[가-힣\d]{1,8}?)역(?:\s*(?:근처|주변|인근|부근|앞|쪽|둘레))?(?:에서|에는|에|의|은|는)?(?=\s)"
+
+
+def by_station(q, data):
+    """「강남역 버스 정류장 몇 개야」 「부평역 근처 초등학교」를 그 역이 있는 동으로 바꾸어 답한다. 역 이름이 없거나 물은 것이 없으면 None."""
+    m = re.search(STOP, q)
+    if not m or data.town is None or data.live is None or not things(q[:m.start()] + " " + q[m.end():]) or not attach(data):
+        return None
+    rest = data.town.find(re.sub(WORD, " ", f"{q[:m.start()]} {q[m.end():]}"))[1]
+    if re.search(NOT, rest) or [w for w in unread(rest) if not FILLER.fullmatch(w)]:
+        return None
+    hit = [(n, k) for n, _, k in data.town.near["역"] if n in (m["역"], m["역"] + "역")]
+    where = lambda k: re.sub(r"^\S+?(?=\|)", lambda x: SHORT.get(x[0], x[0][:2]), k).replace("|", " ")  # noqa: E731
+    at = sorted({where(k) for _, k in hit})
+    at = [a for a in at if a.split()[0] in q] or at
+    if len(at) > 1:
+        return _no(f"{m['역']}역은 {', '.join(at)}에 있습니다. 도시 이름을 함께 적어 주세요.")
+    if not at:
+        return None
+    key = _key(next(k for _, k in hit if where(k) == at[0]))
+    rows = frozenset(i for i, r in data.town.t.iterrows() if r["동"] and (r["시도"], "" if r["시도"] == "세종" else _bare(r["시군구"]), _bare(r["동"])) == key)
+    if not rows:
+        return None
+    r, at = one(data.town, "동", rows, things(q[:m.start()] + " " + q[m.end():]), q), data.town.label("동", rows)
+    front = f"{m['역']}역이 있는 {at.split()[-1]}으로 답합니다. "
+    return r | {"답": front + r["답"], "예시": ["인천에서 지하철역 가까운 동네는?", "강남역 몇 호선이야?", "부평구에 소아과 몇 곳 있어?"]}
+
+
 def reply(question, data):
     q = question.strip()
-    if r := line(q, data):
+    if r := line(q, data) or by_station(q, data):
         return r
     town = data.town
     if town is None or data.live is None or not re.search(WORD, q) or re.search(LONE, q):

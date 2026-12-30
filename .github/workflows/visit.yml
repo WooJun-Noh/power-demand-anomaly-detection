@@ -1,0 +1,72 @@
+# 축제 일정 · 전통시장의 장날 · 도서관과 박물관이 여는 시간을 받아 data 브랜치 ask/visit.json · ask/culture.json에 낸다(facts/visit.py).
+# 포털의 전국 표준데이터 넷이고 열쇠가 들지 않는다. 이레에 한 번이면 넉넉하다. 포털에 안 닿는 실행 기계가 있어 다섯 번까지 기계를 바꾼다.
+
+name: visit
+
+on:
+  schedule:
+    - cron: "50 19 * * 1"  # 화 04:50 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: visit
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: { try: [1, 2, 3, 4, 5] }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이미 했는지, 포털에 닿는지 확인
+        id: go
+        env:
+          TRY: ${{ matrix.try }}
+        run: |
+          git fetch -q --depth 1 origin data
+          if [ "$TRY" != 1 ] && git show FETCH_HEAD:ask/visit.json 2>/dev/null | grep -q "\"날\":\"$(TZ=Asia/Seoul date +%F)\""; then exit 0; fi
+          mkdir -p old
+          for f in facts visit culture; do git show "FETCH_HEAD:ask/$f.json" > "old/$f.json" 2>/dev/null || rm -f "old/$f.json"; done
+          if python3 -c "from places import portal; raise SystemExit(not portal.reachable())"; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$TRY" = 5 ]; then echo "::error::실행기 모두 포털에 닿지 않음"; exit 1; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.go.outputs.go == 'true'
+        with: { python-version: "3.12" }
+
+      - if: steps.go.outputs.go == 'true'
+        run: pip install -q pandas holidays scipy
+
+      - name: 받아서 줄이기
+        if: steps.go.outputs.go == 'true'
+        run: mkdir -p new && python -m facts.visit --spots old/facts.json --old old --out new || echo "bad=1" >> "$GITHUB_ENV"
+
+      - name: data 브랜치에 올리기
+        if: steps.go.outputs.go == 'true'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          cp ../new/*.json ask/ && git add ask
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "visit: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
+
+      - name: 못 받은 것이 있으면 알린다
+        if: steps.go.outputs.go == 'true' && env.bad == '1'
+        run: echo "::error::네 자료 가운데 받지 못한 것이 있어 옛것을 그대로 둠" && exit 1
