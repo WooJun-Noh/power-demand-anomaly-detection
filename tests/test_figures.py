@@ -132,7 +132,7 @@ class FiguresTest(unittest.TestCase):
         self.assertFalse(figures.reply("실업률 얼마야?", SimpleNamespace(live={}, town=None), TODAY)["됨"])
 
     def test_every_topic_is_fetched(self):
-        self.assertLessEqual({k for _, k in figures.TOPICS}, set(fetch.WANT))
+        self.assertLessEqual({k for _, k in figures.TOPICS} - {"학생"} | set(figures.SCHOOL), set(fetch.WANT))  # 「학생」은 초 · 중 · 고를 더해 만든다
         self.assertLessEqual({k for _, k in figures.TOPICS}, set(figures.ABOUT))
 
     def test_one_keeps_only_whole_country_and_sides(self):
