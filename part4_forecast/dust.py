@@ -11,6 +11,7 @@ data 브랜치 dust_forecast/<만든 날>.csv에 고치지 않고 남기고, 질
     python part4_forecast/dust.py --store store [--date 2026-12-30]
     python part4_forecast/dust.py --grab 2023-01 2025-12 --out 폴더     # 지난 예보 받기(한 달에 25초쯤)
     python part4_forecast/dust.py --build 폴더 --real 폴더              # 배울 표(dust_past.csv.gz). real에는 확정자료를 air_<해>로 둔다
+    python part4_forecast/dust.py --tune                                # 닮은 날 모델의 무게(dust_alike.csv)를 다시 정한다(1분 안)
     python part4_forecast/dust.py --check                               # 점수와 폭을 다시 구한다(1분쯤)
 """
 
@@ -36,6 +37,10 @@ PLACES = {"서울": (37.55, 127), "인천": (37.45, 126.6), "경기": (37.4, 127
           "전남": (34.9, 126.9), "광주": (35.15, 126.9), "경북": (36.3, 128.8), "대구": (35.87, 128.6), "경남": (35.3, 128.3), "부산": (35.15, 129.05), "울산": (35.55, 129.3), "제주": (33.4, 126.55)}
 UPWIND = {"북경": ((37, 41), (114, 119)), "상해": ((30, 35), (116, 121)), "서해": ((34, 39), (121, 125))}
 BEFORE = ["먼지", "안정", "비", "바람"]  # 같은 예보로 본 그 전날의 값도 함께 본다
+REGIONS = {"서북": ["서울", "인천", "경기"], "강원": ["강원"], "충청": ["충북", "충남", "세종", "대전"], "호남": ["전북", "전남", "광주"], "영남": ["경북", "대구", "경남", "부산", "울산"], "제주": ["제주"]}
+ALIKE, SHARE = HERE / "dust_alike.csv", .3  # 닮은 날 모델(alike.py의 셈)의 무게와 몫
+SAME = [*UPWIND, "s", "c", "s2", "c2", "쉬는날"]  # 어느 곳이나 같은 힌트
+GROUPS = [("황사", "황사"), ("바깥", "|".join(UPWIND)), ("먼지", "먼지"), ("때", "^[sc]2?$"), ("쉬는날", "쉬는날"), ("안정", "안정"), ("날씨", "기온|습도|비"), ("바람", "")]
 BAD = 35.5  # 반올림해 36부터 「나쁨」
 
 
@@ -111,8 +116,44 @@ def full(t):
     return out.assign(**{s: (place == s).astype(float) for s in PLACES}).astype(float)
 
 
+def day_rows(f):
+    """full()의 표 → (며칠 뒤, 날짜)마다 한 줄. 곳마다의 힌트는 여섯 지역의 평균으로 줄인다. 칸마다의 묶음도 함께."""
+    import re
+    parts, groups = [], []
+    for c in f.columns.drop([*PLACES, "ahead"]):
+        w = f[c].unstack("곳")
+        w = w[["서울"]].set_axis([c], axis=1) if c in SAME else pd.DataFrame({f"{c} {k}": w[v].mean(axis=1) for k, v in REGIONS.items()})
+        parts.append(w)
+        groups += [("전날 " if c.startswith("전날") else "") + next(g for g, words in GROUPS if re.search(words, c))] * w.shape[1]
+    return pd.concat(parts, axis=1), np.array(groups)
+
+
+def day_targets(past):
+    """→ (17곳의 로그 농도를 맞춘 답, 평균, 크기). 한 곳이라도 빈 날은 뺀다."""
+    y = np.log1p(past["실제"].unstack("곳")[list(PLACES)]).dropna()
+    return (y - y.mean()) / y.std().mean(), y.mean().to_numpy(), y.std().mean()
+
+
+def years(past):
+    return "·".join(map(str, sorted(set(past.index.get_level_values("날짜").year))))
+
+
+def alike_days(past, rows, ahead):
+    """조건이 닮은 지난 날들로 17곳을 한꺼번에 맞힌 값(로그). rows의 ahead일 뒤만."""
+    import alike
+    both, groups = day_rows(pd.concat([full(past), full(rows)], keys=[0, 1], names=["앞뒤"]))
+    new, a = both.index.get_level_values("앞뒤") == 1, both.index.get_level_values("며칠 뒤")
+    y, middle, size = day_targets(past)
+    known = ~new & (np.abs(a - ahead) <= 1) & both.index.droplevel("앞뒤").isin(y.index)
+    now = new & (a == ahead)
+    known, now = (pd.Series(v, both.index) for v in (known, now))
+    z = alike._scaled(both, known)
+    got = alike.answer(z[known], y.loc[both.index[known].droplevel("앞뒤")].to_numpy(), z[now], groups, pd.read_csv(ALIKE, index_col="이름")[years(past)]) * size + middle
+    return pd.DataFrame(got, both.index[now].droplevel("앞뒤"), pd.Index(list(PLACES), name="곳")).stack().reorder_levels(["곳", "며칠 뒤", "날짜"])
+
+
 def fit_predict(past, rows, ahead):
-    """past(실제가 있는 표)로 배워 rows의 ahead일 뒤를 예측한다. 하루 앞뒤의 예보도 함께 배운다. 나무 모델과 신경망 넷의 평균."""
+    """past(실제가 있는 표)로 배워 rows의 ahead일 뒤를 예측한다. 하루 앞뒤의 예보도 함께 배운다. 나무 모델과 신경망 넷의 평균에 닮은 날 모델을 섞는다."""
     import warnings
 
     from sklearn.ensemble import HistGradientBoostingRegressor
@@ -130,7 +171,8 @@ def fit_predict(past, rows, ahead):
         scale = StandardScaler().fit(x)
         see = lambda v: np.clip(scale.transform(v), -3.5, 3.5)  # noqa: E731
         net = [MLPRegressor(hidden_layer_sizes=(64, 32), alpha=1, learning_rate_init=2e-3, max_iter=25, batch_size=256, random_state=r).fit(see(x), y).predict(see(z.to_numpy())) for r in range(4)]
-    return pd.Series(np.maximum(np.expm1((tree + np.mean(net, axis=0)) / 2), 1), z.index)
+        near = alike_days(past, rows, ahead).reindex(z.index)
+    return pd.Series(np.maximum(np.expm1((tree + np.mean(net, axis=0)) / 2 * (1 - SHARE) + near * SHARE), 1), z.index)
 
 
 def load_past():
@@ -188,6 +230,20 @@ def build(folder, real):
     t.dropna(subset=["실제"]).round(2).reset_index().to_csv(PAST, index=False, compression={"method": "gzip", "mtime": 0})
 
 
+def tune():
+    """무게를 배우는 해마다 따로 정한다. 겹치지 않게 내일의 예보만 본다."""
+    import alike
+    t, out = load_past(), {}
+    year, ahead = t.index.get_level_values("날짜").year, t.index.get_level_values("며칠 뒤")
+    x, groups = day_rows(full(t))
+    with ProcessPoolExecutor() as pool:
+        for use in ([2024], [2023], [2023, 2024], [2023, 2024, 2025]):
+            y = day_targets(t[year.isin(use) & (ahead == 2)])[0]
+            known = pd.Series(x.index.isin(y.index), x.index)
+            out["·".join(map(str, use))] = alike.weigh(alike._scaled(x, known)[known], y.loc[x.index[known]].to_numpy(), groups, pool, .1)
+    pd.DataFrame(out).round(4).to_csv(ALIKE, index_label="이름", encoding="utf-8")
+
+
 def check():
     """2023 · 2024년은 서로 다른 해로 배워 맞히고(고른 기간), 2025년은 그 두 해로 배워 맞힌다."""
     t = load_past()
@@ -235,11 +291,14 @@ def main():
     ap.add_argument("--build", help="--grab으로 받은 폴더")
     ap.add_argument("--real", help="확정자료를 둔 폴더")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--tune", action="store_true")
     args = ap.parse_args()
     if args.grab:
         return grab(*args.grab, args.out)
     if args.build:
         return build(args.build, args.real)
+    if args.tune:
+        return tune()
     if args.check:
         check()
         return

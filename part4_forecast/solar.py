@@ -4,10 +4,12 @@
 - 미국 GFS와 미국 GEFS(31개 예보의 평균): 전날 15시(KST)에 시작한 것
 - 유럽 ECMWF(중기예보센터): 전날 9시(KST)에 시작한 것(2024-03부터 있다. CC BY 4.0이라 화면에 출처를 적는다)
 어느 곳의 햇빛이 발전량과 함께 움직이는지로 태양광이 많은 곳을 자료에서 찾고(FIT), 나무 모델과 신경망이 햇빛을 발전량으로 바꾸는 법을 배운다.
+그 둘의 평균에, 조건이 닮은 지난 날들로 하루를 한꺼번에 맞히는 모델(alike.py의 셈)을 반 섞는다(2027-01-01 예측부터).
 설비가 해마다 늘므로 발전량은 최근 60일에 많이 나온 날의 크기로 나눠서 배운다. 실제 발전량은 그제까지만 쓴다.
 
     python part4_forecast/solar.py --store store [--date 2026-12-30]        # --date는 예측할 날(기본: 내일)
     python part4_forecast/solar.py --tune 폴더                              # 받아 둔 지난 예보로 FIT · WEATHER를 다시 만든다
+    python part4_forecast/solar.py --tune-alike                             # 닮은 날 모델의 무게(solar_alike.csv)를 다시 정한다(1분 안)
     python part4_forecast/solar.py --check                                  # 지난날로 다시 잰다(1분)
     python part4_forecast/solar.py --check-far 폴더                         # 모레부터 엿새 뒤까지를 다시 잰다(1분, 받아 둔 며칠 뒤 예보로)
 
@@ -42,6 +44,10 @@ SCALE = 500  # 햇빛(W/m²)을 1 안팎으로
 LATEST = 2  # 예측할 날의 이틀 전까지의 발전량을 쓴다(전날 밤에 만들므로)
 WAYS = ["모델", "나무", "신경망", "햇빛 비례", "최근 이레 평균"]
 BASE = WAYS[3]
+ALIKE, SHARE = HERE / "solar_alike.csv", .5  # 닮은 날 모델의 무게와 몫
+EARLY, LATE = "2024년 6월까지", "2025년 6월까지"  # 무게를 정할 때 본 자료. 2025-07부터의 예측에는 뒤의 것을 쓴다
+UP = range(5, 20)  # 닮은 날 모델이 한꺼번에 내는 시각
+GROUPS = [("비례", "비례"), ("도시", "^도시"), ("지역", "^곳"), ("많은 곳", "^많은"), ("습도", "이슬"), ("기온", "기온"), ("때", "^해$|^[sc]$"), ("지난", "")]
 INSIDE = .9
 
 
@@ -251,8 +257,66 @@ def inputs(t):
     return x.join(t[LEFT].div(t["크기"], axis=0))
 
 
+def day_rows(x: pd.DataFrame) -> tuple:
+    """inputs()의 시각마다의 줄 → 하루 한 줄(6~17시의 두 시간 평균)과 칸마다의 묶음."""
+    import re
+    day, hour, parts, groups = x.index.normalize(), x.index.hour, [], []
+    name = lambda c: next(g for g, words in GROUPS if re.search(words, c))  # noqa: E731
+    for c in x.columns.drop("시각"):
+        w = x[c].groupby([day, hour]).first().unstack().reindex(columns=range(6, 18))
+        w = w.fillna(0).mask(w.isna().all(axis=1))
+        if (w.std(axis=1).fillna(0) < 1e-9).mean() > .99:
+            w = w[[8]].set_axis([c], axis=1)
+        else:
+            w = pd.DataFrame(w.to_numpy().reshape(len(w), 6, 2).mean(axis=2), w.index, [f"{c}_{h}" for h in range(6, 18, 2)])
+        w = w.loc[:, w.nunique() > 1]
+        parts.append(w)
+        groups += [name(c)] * w.shape[1]
+    out = pd.concat(parts, axis=1)
+    turn = 2 * np.pi * out.index.dayofyear.to_numpy() / 365.25
+    return out.assign(s=np.sin(turn), c=np.cos(turn)), np.array([*groups, "때", "때"])
+
+
+def day_targets(y: pd.Series) -> tuple:
+    """크기로 나눈 발전량 → (하루 한 줄로 맞춘 답, 평균, 크기). 한 시각이라도 빈 날은 버린다."""
+    y = y.groupby([y.index.normalize(), y.index.hour]).first().unstack().reindex(columns=UP).fillna(0)
+    return (y - y.mean()) / y.std().mean(), y.mean().to_numpy(), y.std().mean()
+
+
+def alike_days(old: pd.DataFrame, new: pd.DataFrame) -> np.ndarray:
+    """닮은 날 모델: old의 날들로 배워 new의 시각마다 낸 발전량(크기로 나눈 것). 힌트가 빈 날은 빈 값."""
+    import alike
+    x, groups = day_rows(inputs(pd.concat([old, new])))
+    full, known, now = x.notna().all(axis=1), x.index.isin(old.index.normalize()), x.index.isin(new.index.normalize())
+    y, middle, size = day_targets(old["정답"] / old["크기"])
+    known, now = full & known & ~now, full & now
+    out = pd.DataFrame(np.nan, new.index.normalize().unique(), UP)
+    if now.any():
+        z = alike._scaled(x, known)
+        w = pd.read_csv(ALIKE, index_col="이름")[LATE if new.index[0] >= pd.Timestamp("2025-07-01") else EARLY]
+        out.loc[x.index[now]] = alike.answer(z[known], y.loc[x.index[known]].to_numpy(), z[now], groups, w) * size + middle
+    return out.reindex(columns=range(24)).to_numpy()[out.index.get_indexer(new.index.normalize()), new.index.hour]
+
+
+def tune_alike() -> None:
+    import alike
+    t, out = make_table(load_real(), load_weather()), {}
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        for name, end in ((EARLY, "2024-07-01"), (LATE, "2025-07-01")):
+            old = whole_days(t[t.index < end])
+            x, groups = day_rows(inputs(old))
+            full = x.notna().all(axis=1)
+            out[name] = alike.weigh(alike._scaled(x, full)[full], day_targets(old["정답"] / old["크기"])[0][full].to_numpy(), groups, pool, .1)
+    pd.DataFrame(out).round(4).to_csv(ALIKE, index_label="이름", encoding="utf-8")
+
+
+def whole_days(t: pd.DataFrame) -> pd.DataFrame:
+    """발전량이나 크기가 빈 시각이 하나도 없는 날만."""
+    return t[t[["정답", "크기"]].notna().all(axis=1).groupby(t.index.normalize()).transform("all")]
+
+
 def predict(t: pd.DataFrame, first, end=None) -> pd.DataFrame:
-    """first 앞 자료로만 배워 first부터 end 앞까지(기본 하루) 예측한다. 열: WAYS."""
+    """first 앞 자료로만 배워 first부터 end 앞까지(기본 하루) 예측한다. 열: WAYS · 닮은 날 · 네 주."""
     import warnings
 
     from sklearn.ensemble import HistGradientBoostingRegressor
@@ -278,8 +342,11 @@ def predict(t: pd.DataFrame, first, end=None) -> pd.DataFrame:
                        for s in range(3)], axis=0)
     size = new["크기"]
     out = pd.DataFrame({"나무": np.maximum(tree, 0) * size, "신경망": np.maximum(net, 0) * size, BASE: new["비례"], "최근 이레 평균": new["이레"]}, index=new.index)
-    out["모델"] = (out["나무"] + out["신경망"]) / 2
-    return out[WAYS].join(new["네 주"])
+    with threadpool_limits(1, "blas"):
+        out["닮은 날"] = np.maximum(alike_days(whole_days(t[t.index < first]), new), 0) * size
+    both = (out["나무"] + out["신경망"]) / 2
+    out["모델"] = (SHARE * out["닮은 날"] + (1 - SHARE) * both).fillna(both)
+    return out[[*WAYS, "닮은 날"]].join(new["네 주"])
 
 
 def totals(guess, real):
@@ -540,11 +607,14 @@ def main():
     ap.add_argument("--date", help="예측할 날(기본: 내일, KST)")
     ap.add_argument("--score", action="store_true", help="새로 만들지 않고 채점만")
     ap.add_argument("--tune", type=Path)
+    ap.add_argument("--tune-alike", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--check-far", type=Path)
     a = ap.parse_args()
     if a.tune:
         tune(a.tune)
+    if a.tune_alike:
+        tune_alike()
     if a.check:
         check()
     if a.check_far:
