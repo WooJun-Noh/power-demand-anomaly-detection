@@ -110,6 +110,8 @@ def reply(q, data, today, now):
         text = coming(data, ahead[0], days)
         return _ok(front + text, f"{ahead[0]} 전력 여유", _chart(days), _table(days)) if text else _no("전기를 얼마나 쓸지는 엿새 뒤까지만 예측합니다. 그날의 예측은 아직 없습니다.")
     seen = {d: r for d, r in days.items() if not ps or str(ps[0][0]) <= d <= str(ps[0][1])}
+    high = re.search(r"(?:제일|가장)\s*(?:높|많|넉넉|여유)|최고|최대", q)
+    front += "가장 높았던 때는 자료가 없어, 가장 낮았던 때로 답합니다. 날마다 가장 빠듯했던 때의 값만 모으고 있습니다. " if high else ""
     low = re.search(r"(?:제일|가장|최저|최소)|언제|낮았|적었|빠듯|적(?:이|은|도)?\s*(?:있|없)", q)
     if ps and not (ps[0] == (today, today) and not low):
         if not seen:

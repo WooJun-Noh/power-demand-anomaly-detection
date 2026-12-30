@@ -250,6 +250,8 @@ def peak(q, s, kind, today):
     full = lambda x: f"{x[:4]}년 {md(x)}"  # noqa: E731
     text = (f"{_ga(kind)} 가장 {'쌌던' if low else '비쌌던'} 날은 {full(d)}입니다. 전국 평균이 1리터에 {won(v[d])}이었습니다. 가장 {'비쌌던' if low else '쌌던'} 날은 {full(e)}({won(v[e])})입니다. "
             f"{full(min(v))}부터 {full(max(v))}까지의 값에서 골랐습니다." + ("" if first <= "2021-01-07" else " 그 앞의 값은 날마다 조금씩 채우고 있습니다."))
+    if d == min(v) and not re.search(r"-01-0[1-7]$", d):  # 자료의 첫날이 가장 비쌌다면 그 앞이 더 비쌌을 수 있다
+        text += f" {md(d)}이 그 첫날이라, 앞서 더 {'쌌던' if low else '비쌌던'} 날이 있었을 수 있습니다."
     return _out(text, f"{_ga(kind)} 가장 {'쌌던' if low else '비쌌던'} 날", [], [line(s, [kind], min(v))])
 
 

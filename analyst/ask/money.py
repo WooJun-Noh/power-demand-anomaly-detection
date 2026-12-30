@@ -1174,7 +1174,7 @@ def _deals(p, kind, r):
     if p.get("안"):
         return _out(f"{name(p)}에서는 최근 1년 사이 아파트가 {p[key]:,}건 팔렸습니다. 구별로는 " + ", ".join(f"{name(x).split()[-1]} {x[key]:,}건" for x in ds) + "입니다.", f"{name(p)} 아파트 거래 수", _gu_table(r | {"구": ds}),
                     [_bar("거래가 많은 구부터, 1년 거래", "건", [(name(x).split()[-1], x[key]) for x in ds])], "집")
-    text = f"{name(p)}에서는 최근 1년 사이 아파트가 {p[key]:,}건 팔렸습니다. {r['지역']}의 {kind} {len(ds)}곳 가운데 "
+    text = f"{name(p)}에서는 최근 1년 사이 아파트가 {p[key]:,}건 팔렸습니다. {r['지역']}의 {gu_word(r) if kind == '구' else kind} {len(ds)}곳 가운데 "
     text += "가장 많습니다." if p is ds[0] else f"{ds.index(p) + 1}번째로 많습니다. 가장 많은 곳은 {name(ds[0])}({ds[0][key]:,}건)입니다."
     return _out(text, f"{name(p)} 아파트 거래 수", _gu_table(r) if kind == "구" else _dong_table(ds),
                 [_bar(f"거래가 많은 {kind}부터, 1년 거래", "건", [(name(x).split()[-1], x[key]) for x in ds[:12]])], "집")
@@ -1470,7 +1470,7 @@ def _stock(q, m, today=None):
         return a
     if not ("코스피" in q and "코스닥" in q) and (a := back_then(name, x, q, today or now_kst().date())):
         return a
-    if re.search(r"언제|날|며칠|최고|최저|고점|저점|바닥|꼭대기|천장", q) and re.search(f"{HIGH}|{LOW}", q):
+    if re.search(r"언제|날|며칠|때|적|최고|최저|고점|저점|바닥|꼭대기|천장", q) and re.search(f"{HIGH}|{LOW}", q):
         return peak(name, x, not re.search(HIGH, q), (today or now_kst().date()).year if re.search(r"올해|금년", q) else None)
     if re.search(r"언제|날|며칠|때|달|역대", q) and re.search(BIG, q) and not ahead and not ("코스피" in q and "코스닥" in q):
         return big_move(name, x, bool(re.search(FELL, q)))
