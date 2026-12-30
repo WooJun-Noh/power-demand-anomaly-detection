@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import store
-from .ask import air, births, births_town, budget, college, company, data as ask_data, facts, figures, homes_ahead, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind
+from .ask import air, around as ask_around, bill, births, births_town, budget, college, company, data as ask_data, facts, figures, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -374,6 +374,38 @@ def firms(d, prices):
     return {"날": prices["날"], "배당 해": d["해"], "배당": pay, "올해": d["올해"], "때": company.SPAN.get(part), "이익": rows[:12], "곳": len(rows), "손실": sum(r[1] < 0 for r in rows)}
 
 
+def bills(today):
+    """이번 달에 전기를 얼마나 쓰면 요금이 얼마인지(주택용 저압). 값은 질문의 답(ask/bill.py)과 같은 계산이다. 히터는 1,500W를 하루 세 시간씩 서른 날."""
+    month, summer, winter = bill.season("", today)
+    pay = lambda k, kind=bill.LOW: bill.cost(k, summer, winter, kind)  # noqa: E731
+    more = 1500 * 3 * 30 // 1000
+    return {"달": month, "값": [[k, pay(k)["청구"], pay(k, bill.HIGH)["청구"], pay(k)["단계"]] for k in (100, 200, 300, 400, 500, 600, 800)], "구간": list(bill.STEP[summer]), "단계": bill.tiers(bill.LOW, summer),
+            "히터": [more, pay(300 + more)["청구"] - pay(300)["청구"]], "여름 구간": list(bill.STEP[True]), "지남": bool(bill.stale(today))}
+
+
+def mortgage(d, nation):
+    """시도마다 84㎡ 안팎 아파트를 사며 값의 절반을 서른 해 동안 갚을 때와, 빌린 돈마다 한 달에 갚는 돈(원). 값은 질문의 답(ask/loan.py)과 같은 계산이다."""
+    r, _ = loan.rate("", d)
+    pay = lambda v, y=30, up=0: round(loan.each_month(v, r + up, y * 12))  # noqa: E731
+    rows = [[k, v[0] * 10_000, pay(v[0] * 5_000)] for k in nation if isinstance(nation[k], dict) and nation[k].get("구") and (v := living.price(nation, (k, None, None), "시도"))]
+    return {"때": rates.month(max(d["달"]["주택담보대출"])), "금리": r, "시도": sorted(rows, key=lambda x: -x[1]), "빌린 돈": [[n, pay(n * 1e8, 20), pay(n * 1e8), pay(n * 1e8, 40)] for n in (1, 2, 3, 4, 5)], "1%p": pay(3e8, up=1) - pay(3e8)}
+
+
+def near(town, sheet):
+    """지하철역 · 초등학교 · 소아과 가까이에 사는 사람의 비율(%)과 공원 수를 시도마다. 값은 질문의 답(ask/around.py)과 같다. {이름: [전국 수, 전국 값, [[시도, 수, 값]]]}."""
+    if not ask_around.attach(SimpleNamespace(town=town, live=SimpleNamespace(get=lambda _: sheet))):
+        return None
+    t, out = town.t, {}
+    sides = [(k, x.index) for k, x in t.groupby("시도")]
+    for name, far, km in (("지하철역", ask_around.RAIL, 1.0), ("초등학교", ask_around.GRADE, .5), ("소아과", ask_around.KID, 1.0)):
+        rows = [[k, int(t.loc[i, name].sum()), round(float(v), 1)] for k, i in sides if (v := ask_around.close(town, i, far, km)) is not None]
+        out[name] = [int(t[name].sum()), round(float(ask_around.close(town, t.index, far, km)), 1), sorted(rows, key=lambda r: (-r[2], -r[1]))]
+    d = t[t["공원"].notna()]  # 자료를 낸 시군구만
+    each = lambda x: round(float(x["공원"].sum() / x["인구"].sum() * 1e4), 1)  # noqa: E731
+    out["공원"] = [int(d["공원"].sum()), each(d), sorted(([k, int(x["공원"].sum()), each(x)] for k, x in d.groupby("시도") if x["인구"].sum()), key=lambda r: -r[2])]
+    return out
+
+
 def build(root, now):
     """{이름: 값}. 파일이 없거나 하나가 깨져도 나머지는 낸다. 없는 것은 None이고, 화면은 그 카드를 빼고 보인다."""
     def read(name):
@@ -397,7 +429,7 @@ def build(root, now):
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
             "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
-            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
+            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "맞춘 동네": safe("맞춘 동네", lambda t: ask_people.card(t, SimpleNamespace(get=read), read("dashboard/nation.json") or {}), town),
             "생활": {"기름값": safe("기름값", fuel_price, read(oil.SHEET), town), "환율": safe("환율", lambda c: money(c, more), opened.get("환율")),
                    "출생": safe("출생", born, people), "혼인": safe("혼인", lambda d: born(d, "혼인"), people), "출산율": safe("출산율", rate, people), "출생 예상": safe("출생 예상", coming, read(births.AHEAD)),

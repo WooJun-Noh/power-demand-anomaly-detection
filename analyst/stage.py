@@ -11,6 +11,7 @@ import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import holidays
 import pandas as pd
@@ -18,7 +19,7 @@ import pandas as pd
 from part4_forecast import spots_sky, week_top
 
 from . import store
-from .ask import births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, rates, sun
+from .ask import around, births as ask_births, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, rates, sun
 from .cards import FUELS
 from .sources.base import now_kst
 
@@ -229,6 +230,15 @@ def rooms(town, names, spots_, opened):
     return {"날": opened["날"], "수": len(main), "값": [None if n not in far.index else round(far[n], 1) for n in names], "자리": [[h[0], round(h[4], 3), round(h[5], 3)] for h in main]}
 
 
+def near(town, names, sheet):
+    """시군구마다 지하철역에서 1km, 초등학교에서 500m, 소아과에서 1km 안에 있는 동네에 사는 사람의 비율(%)."""
+    if not around.attach(SimpleNamespace(town=town, live=SimpleNamespace(get=lambda _: sheet))):
+        return None
+    rows = town.t.assign(이름=(town.t["시도"] + " " + town.t["시군구"].fillna("")).str.strip()).groupby("이름").groups
+    share = lambda n, far, km: None if n not in rows or (v := around.close(town, rows[n], far, km)) is None else round(float(v))  # noqa: E731
+    return {k: [share(n, far, km) for n in names] for k, far, km in (("지하철역", around.RAIL, 1.0), ("초등학교", around.GRADE, .5), ("소아과", around.KID, 1.0))}
+
+
 def births(d, s):
     """태어난 아기: 1981년부터 달마다 지난 열두 달을 더한 수(백 명)와, 앞으로 열두 달의 예상. 지난 예측은 [끝난 달, 예상(%), 실제(%)]."""
     v = pd.Series(d["출생아"]["전국"]).sort_index()
@@ -330,7 +340,7 @@ def build(root, now):
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names)}),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
-                  "가게": safe("가게", lambda: places(town, names)), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
+                  "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
 
 
 def main(argv=None):
