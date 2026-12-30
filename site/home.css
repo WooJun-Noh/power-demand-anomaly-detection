@@ -112,7 +112,6 @@
 .q { border-top: 1px solid var(--line); } .q > summary { padding: 13px 0; font-size: 1.0625rem; font-weight: 500; line-height: 1.45; text-decoration: none; } .q[open] > summary { font-weight: 600; } .q > .a { padding-bottom: 18px; }
 .more-q, .asks > a { display: block; font-size: var(--note); padding: 11px 0; } .more-q { min-height: 44px; }
 #asks:empty { min-height: 260px; }
-.from { border-top: 1px solid var(--line); padding: 18px var(--side) 40px; font-size: var(--small); color: var(--sub); } .from p { max-width: 62em; }
 
 @media (min-width: 1000px) {
   .wrap { display: grid; grid-template-columns: var(--menu) minmax(0, 1fr); } .nav > .fields, .nav > .subs { display: none; } .nav { padding: 0; }
@@ -127,7 +126,7 @@
   .side .car { position: absolute; left: 0; top: 0; width: 13px; height: 13px; margin-left: -.5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--bg); z-index: 1; }
   .page { padding: 10px 40px 56px; } .page > * { max-width: 1260px; } .head .d { font-size: 1.125rem; } .big { font-size: 5.25rem; } .big.mid { font-size: 3.5rem; } .stage { margin-top: 14px; min-height: 320px; }
   .bars { max-width: 860px; }
-  .low { margin-top: 40px; } .more { margin: 0; } .from { padding: 18px 40px 40px calc(var(--menu) + 40px); }
+  .low { margin-top: 40px; } .more { margin: 0; } .from { padding-left: calc(var(--menu) + 40px); }
 }
 /* 자리가 넉넉할 때만 나란히 둔다. 폭이 아니라 글자 크기에 견준 폭(rem)으로 정해, 글자를 키우거나 화면 배율이 커도 칸이 비좁아지지 않는다 */
 @container page (min-width: 36rem) { .more { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } .more > :not(.fact) { grid-column: 1 / -1; } }
