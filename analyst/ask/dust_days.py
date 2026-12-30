@@ -240,6 +240,7 @@ def per_day(line, a, b, today):
 
 
 def finish(text, title, lines, a, b, credit, sheet=(), charts=()):
+    charts = [c for c in charts if any(y for v in c["값"] for y in v["y"])]  # 「나쁨」인 날이 하나도 없으면 0만 늘어선 그림이 된다
     r = _ok(" ".join(text.split()), title, credit, list(sheet), list(charts), ASKS)
     if a <= date(2025, 12, 31) and credit != SETTLED:
         r["메모"].append(f"2025년까지의 값은 {SETTLED}입니다." if credit != SEOUL or a < date(2025, 1, 1) else "2025년 값도 같은 자료에서 가져왔습니다.")
