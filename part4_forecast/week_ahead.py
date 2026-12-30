@@ -8,7 +8,8 @@
 
 2026-12-30부터는 나무 모델에, 세 시간마다의 햇빛과 습도까지 배운 신경망 둘(sun_hints.py)을 섞는다. 나무의 몫은 내일 30%, 모레 40%, 그 뒤 50%다.
 2026-12-31부터는 그 두 신경망이 전국 108곳의 햇빛(sun_hints.WIDE)도 본다. 전날 밤 태양광 예측이 받아 둔 것(solar_forecast/far_weather.csv)을 쓴다.
-그것을 못 받은 날에는 도시의 햇빛만으로, 습도와 햇빛도 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
+같은 날부터 이렇게 섞은 것과 닮은 날을 찾는 모델(alike.py)을 다시 반씩 섞는다. 무게는 하루 뒤를 예측하며 정한 것을 그대로 쓴다.
+전국의 햇빛을 못 받은 날에는 도시의 햇빛만으로, 습도와 햇빛도 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
 
 끝으로 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
 
@@ -23,7 +24,7 @@ data 브랜치 forecast/week/ 에 남긴다.
 
     python part4_forecast/week_ahead.py --store store [--date 2026-12-26]
     python part4_forecast/week_ahead.py --store store --again 12    # 또는 21
-    python part4_forecast/week_ahead.py --check later.csv    # 점수와 폭을 다시 구함, 약 50분
+    python part4_forecast/week_ahead.py --check later.csv    # 점수와 폭을 다시 구함, 약 50분(닮은 날 모델도 석 달마다 배워 조금 불리하게 나온다)
 """
 
 import argparse
@@ -49,6 +50,7 @@ from analyst import store as collected  # noqa: E402
 
 DAYS = range(2, 8)
 TREE = {1: 0, 2: .3, 3: .4}  # 새 방법에서 나무 모델의 몫. 가까운 날일수록 신경망이 낫다. 적지 않은 날은 절반
+NEAR = .5  # 새 방법에서 닮은 날을 찾는 모델(alike.py)의 몫. 나머지를 나무와 신경망이 나눈다
 CITY = "도시의 햇빛만"
 AGAIN = {12: range(1, 2), 21: range(1, 7)}  # 다시 내는 때 → 내일부터 며칠 치를 내나
 WAYS = {"새 방법": learn_ways.WIDE_NETS, CITY: learn_ways.SUN_NETS, "전 방법": ["신경망"]}  # 나무와 섞는 신경망
@@ -81,7 +83,8 @@ def make_table(x: pd.Series, own: pd.DataFrame, near: pd.DataFrame, ahead: int) 
 def shares(way: str, ahead: int) -> dict:
     """ahead일 뒤를 낼 때 섞는 모델마다의 몫."""
     tree = .5 if way == "전 방법" else TREE.get(ahead, .5)
-    return {"나무": tree} | {net: (1 - tree) / len(WAYS[way]) for net in WAYS[way]}
+    near = NEAR if way == "새 방법" else 0
+    return {"나무": tree * (1 - near)} | {net: (1 - tree) * (1 - near) / len(WAYS[way]) for net in WAYS[way]} | ({learn_ways.ALIKE: near} if near else {})
 
 
 def mix(jobs: list, ways: list, days: list) -> list:

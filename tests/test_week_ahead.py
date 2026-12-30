@@ -52,7 +52,8 @@ class TableTest(unittest.TestCase):
         for way in week_ahead.WAYS:
             for a in week_ahead.DAYS:
                 self.assertAlmostEqual(sum(week_ahead.shares(way, a).values()), 1)
-        self.assertEqual([week_ahead.shares("새 방법", a)["나무"] for a in (2, 3, 4)], [.3, .4, .5])
+        self.assertEqual([week_ahead.shares("새 방법", a)["나무"] for a in (2, 3, 4)], [.15, .2, .25])
+        self.assertEqual([week_ahead.shares(week_ahead.CITY, a)["나무"] for a in (2, 3, 4)], [.3, .4, .5])
         self.assertEqual(week_ahead.shares("전 방법", 2)["나무"], .5)
 
     def test_falls_back_without_sun(self):
