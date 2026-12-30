@@ -142,6 +142,24 @@ class Ours(unittest.TestCase):
             self.assertIn("40㎍/㎥", ready.build_now(here, T, more)["답"][q]["답"])
             self.assertNotIn("㎍/㎥", ready.build_now(here, T)["답"][q]["답"])
 
+    def test_answers_without_the_live_values(self):
+        """「오늘 미세먼지 마스크 써야 돼?」가 에어코리아의 값을 받지 못한 때에 거절되던 것. AI의 예측으로 답한다."""
+        lost = {k: v for k, v in self.SHEET.items() if k != "air.json"}
+        text = say("오늘 서울 미세먼지 마스크 써야 돼?", files=lost)
+        self.assertTrue(text.startswith("미세먼지 지금 값을 받지 못해 AI의 예측으로 답합니다."), text)
+        self.assertIn("오늘 서울 40㎍/㎥(24~61, 「나쁨」일 가능성 63%)입니다. 「나쁨」에 드는 값이라", text)
+        self.assertIn("인천 전체의 값입니다", say("오늘 부평구 마스크 써야 돼?", files=lost))
+        self.assertIn("「나쁨」 단계까지는 가지 않을 것으로 봅니다", say("내일 인천 미세먼지 마스크 써야 돼?", files=lost))
+        self.assertIn("40㎍/㎥", say("내일 서울 미세먼지 어때?", files={air.OURS: lost[air.OURS]}))
+        for q in ("지금 서울 미세먼지 어때?", "오늘 까치동 미세먼지 어때?", "1월 9일 미세먼지"):
+            self.assertFalse(ask(q, files=lost)["됨"], q)
+        quiet = self.SHEET | {"air.json": self.SHEET["air.json"] | {"예보": {}}}
+        self.assertTrue(say("내일 서울 미세먼지 어때?", files=quiet).startswith("미세먼지 예보를 받지 못해 AI의 예측으로"))
+
+    def test_this_weekend(self):
+        """「이번 주말」의 「이번 주」만 지워져 「말」을 찾지 못했다고 하던 것."""
+        self.assertNotIn("「말」", say("이번 주말 미세먼지 어때?", files=self.SHEET))
+
     def test_old_sheet_is_not_used(self):
         self.assertNotIn("AI", say("내일 인천 미세먼지 어때?", files=self.SHEET | {air.OURS: self.SHEET[air.OURS] | {"만든 날": "2026-12-27"}}))
 

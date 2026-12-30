@@ -87,6 +87,12 @@ class PeopleTest(unittest.TestCase):
         self.assertIsNone(living.reply("인천에서 살기 좋은 동네", self.data))
         self.assertIsNone(topic.places("부모님 모시고 가기 좋은 곳", self.data))
 
+    def test_place_to_move_into(self):
+        r = self.ask("신혼인데 인천에서 전세 4억 이하로 갈만한 데")
+        self.assertIn("말씀하신 조건에 더해", r["답"])
+        self.assertNotIn("답에 넣지 못했습니다", r["답"])
+        self.assertFalse(people.wanted("아이랑 주말에 갈만한 데"))
+
     def test_who(self):
         for q, want in (("혼자 사시는 어머니", ["부모님"]), ("대학생 혼자", ["대학생"]), ("중학생 딸", ["학생"]), ("노인 많은 동네 혼자", ["혼자"]), ("신혼부부 아이 낳고", ["아이", "신혼"]), ("60대인데", ["부모님"]), ("고양이", ["동물"])):
             self.assertEqual(people.who(q), want, q)
