@@ -2,7 +2,8 @@
 
 요금표는 한국전력 사이버지점의 「전기요금표(주택용전력)」(2023년 11월 9일 시행)를 그대로 옮겼다. 셈하는 차례와 끝수 처리는
 한전이 함께 올린 「사용량별 요금표」(저압, 1~1,000kWh)의 모든 줄과 같은 값이 나오는지 확인했다(tests/test_home_bill.py에 몇 줄).
-복지 · 대가족 할인과 TV 수신료, 아파트 공용 전기는 넣지 않는다. 가게와 공장의 요금표는 따로 있어 답하지 않는다.
+복지 · 대가족 할인과 TV 수신료, 아파트 공용 전기는 넣지 않는다. 가게와 공장은 어느 시간이 비싼지만 답한다(bands).
+「전기장판 하루 종일 틀면 얼마 나와?」처럼 소비전력을 모르면 흔한 값(TYPICAL)으로 셈하고, 그렇게 보았다고 먼저 밝힌다.
 """
 
 import math
@@ -27,6 +28,93 @@ BILL = r"전기\s*(?:요금|세|료|값|비)|전깃?세|누진(?:세|제|요금)
 USED = r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(?:kwh|㎾h|킬로와트(?:시)?|키로와트|킬로|키로)(?![a-z])"
 NOT = r"도매|SMP|smp|예측|전망|올[랐라]|오를|오르|인상|내[렸릴려]|인하|왜|언제|역사|가장\s*비쌌|\d+\s*년\s*전|작년|물가|공장|산업용|일반용|농사|상가|가게|매장|식당|사무실|건물|빌딩|학교|교육용|전기차|충전|태양광|발전소|한전\s*(?:주가|적자|실적)"
 APPLIANCE = r"에어컨|히터|난로|온풍기|전기\s*장판|드라이기|건조기|냉장고|컴퓨터|PC|선풍기|제습기|가습기|인덕션|세탁기|공기\s*청정기|TV|텔레비전|전기\s*매트|보일러|전자레인지|오븐|게임기|모니터"
+
+
+# 소비전력을 적지 않았을 때 쓰는 값: (질문의 말, 부르는 이름, W, 하루에 켜는 시간). 제품마다 달라 답에서 늘 밝힌다.
+# 에어컨과 냉장고, 건조기처럼 스스로 껐다 켜거나 한 번에 쓰는 양이 다른 것은 넣지 않는다
+TYPICAL = [(r"전기\s*(?:장판|매트|요(?!금))|온열\s*매트", "전기장판", 200, 8), (r"온풍기", "온풍기", 1500, 5), (r"(?:전기\s*)?(?:히터|난로|스토브)", "전기히터", 1500, 5), (r"선풍기", "선풍기", 50, 8),
+           (r"(?:헤어\s*)?드라이(?:기|어)", "드라이기", 1500, 1 / 6), (r"TV|텔레비전|티비|티브이", "TV", 150, 5), (r"컴퓨터|PC|피시", "컴퓨터", 200, 5), (r"공기\s*청정기", "공기청정기", 50, 24)]
+RUN = r"틀[면고어었]|틀어|켜[면고놓]|켜(?=\s|[?.!]|$)|켤|켠|돌리[면고]|돌려|쓰면|사용하면|써도"
+
+# 산업용전력(을) 고압A 선택Ⅱ의 1kWh 값(2026년 4월 16일부터). part3_tool/bill.py의 표와 같아야 한다(tests/test_home_bill.py)
+BANDS = {"겨울": (123.0, 164.0, 204.6), "봄·가을": (116.0, 133.4, 150.9), "여름": (116.0, 163.8, 229.0)}  # 가장 싼 시간, 중간, 가장 비싼 시간
+WORK = r"공장|산업용|일반용|상가|건물|빌딩|회사|사무실|가게|매장|식당|업체|사업장|계절\s*[·,]?\s*시간대별|최대\s*부하\s*시간|경부하\s*시간"
+WORK_CREDIT = "한국전력 전기요금표(산업용전력(을) 고압A 선택Ⅱ, 2026년 4월 16일 개편). 단가는 그 표를 옮긴 글에서 가져왔습니다"
+
+
+SAVE = r"(?:전기\s*(?:요금|세|료)?|전깃세|누진세)(?:를|을|는|은)?\s*(?:많이\s*|좀\s*)?(?:아끼|아낄|줄이|줄일|절약|덜\s*(?:내|나오))\S*\s*(?:수\s*있는\s*)?(?:방법|법|비법|비결|팁|려면|어떻게)|(?:전기|전깃?세)\S*\s*절약\s*(?:방법|법|팁|어떻게)|(?:전기|전깃?세)\S*\s*(?:어떻게\s*(?:아끼|아껴|줄이|줄여)|(?:아끼|줄이|절약하)려면)"
+
+
+ANYTIME = "보통의 주택용 요금제는 언제 써도 1kWh의 값이 같아, 밤이나 주말에 쓴다고 싸지지 않습니다. "
+CHORE = r"세탁기|건조기|식기\s*세척기|식세기|빨래|설거지|청소기|다리미"
+
+
+def when(q, today):
+    """「전기세 아끼려면 몇 시에 세탁기 돌려」. 집에서 내는 요금은 시간과 상관이 없으므로 그 말부터 한다. 물은 것이 아니면 None."""
+    alone = re.fullmatch(r"(?:집|가정용|주택용|우리\s*집)?\s*(?:(?:주말|밤|새벽|낮|심야|평일)(?:에|에는|엔)?\s*)?(?:(?:집|가정)\s*)?전기\s*(?:요금|세|료)(?:은|는|이|가)?\s*(?:(?:주말|밤|새벽|낮|심야|평일)(?:에|에는|엔)?\s*)?(?:(?:제일|가장|더|언제|몇\s*시(?:에|가)?|좀)\s*)*(?:싸|싼가|저렴\S*|비싸|비싼가|비싼\s*(?:시간|때)|싼\s*때)(?:요|지|니|나|나요|대)?(?:대)?(?:은|는)?(?:\s*(?:언제|몇\s*시)\S*)?\s*[?.!]*", q.strip())  # 「전기요금 언제 싸?」
+    if not alone and not re.search(rf"{CHORE}|{APPLIANCE}", q, re.I) or not re.search(BILL, q) or not re.search(r"몇\s*시|언제|(?<![가-힣])밤|새벽|심야|시간|때|낮|주말|평일", q) or not re.search(r"싸|싼|비싼|저렴|아끼|아낄|절약|줄|덜|돌려|이득|나을|나아", q) or re.search(NOT.replace("|왜|언제", ""), q):
+        return None
+    mon, summer, winter = season(q, today)
+    a, c = STEP[summer]
+    text = (f"{ANYTIME}값은 시간이 아니라 한 달에 쓴 양으로 정해집니다. {mon}월에는 {a}kWh와 {c}kWh를 넘을 때 비싸집니다. "
+            "한국전력과 시간대별 요금제로 따로 계약한 집이라면 고지서에서 요금제 이름을 확인해 보세요. ")
+    return out(text + stale(today), "집 전기요금이 시간에 따라 다른지", table(summer, winter), [_bar(f"{mon}월 사용량마다의 전기요금(주택용 저압)", "원", ladder(summer, winter, LOW))], [ASKS[2], ASKS[0], "내일 도매가격 제일 싼 시간은?"])
+
+
+def save(q, today):
+    """「전기 아끼는 법 알려줘」. 요금표에서 셈할 수 있는 두 가지(누진 단계, 소비전력이 큰 제품)만 말한다."""
+    mon, summer, winter = season(q, today)
+    a, c = STEP[summer]
+    pay = lambda k: cost(k, summer, winter)["청구"]  # noqa: E731
+    over = c + 50
+    less = pay(300) - pay(300 - 45)  # 1,500W를 하루 한 시간 덜 켠 한 달치
+    text = (f"전기요금은 누진 단계를 넘을 때 크게 뜁니다. {mon}월에 {over}kWh를 쓰면 {pay(over):,}원이고, {c}kWh로 줄이면 {pay(c):,}원으로 {pay(over) - pay(c):,}원 덜 냅니다. "
+            f"단계는 {a}kWh와 {c}kWh에서 바뀝니다. "
+            f"히터나 온풍기처럼 열을 내는 제품이 전기를 많이 씁니다. 1,500W 히터를 하루 한 시간씩 덜 켜면, 한 달에 300kWh 쓰는 집에서 {less:,}원쯤 줄어듭니다. "
+            f"{ANYTIME}이번 달 사용량을 적어 주시면 다음 단계까지 얼마나 남았는지 계산합니다. ")
+    return out(text + "주택용 저압 요금표로 계산했습니다. " + stale(today), f"{mon}월 집 전기요금을 줄이는 법", table(summer, winter), [_bar(f"{mon}월 사용량마다의 전기요금(주택용 저압)", "원", ladder(summer, winter, LOW, over))], ASKS[:1] + ASKS[2:])
+
+
+def against(q):
+    """「전기장판이랑 히터 중에 뭐가 전기 더 먹어?」. 같은 시간 켰을 때 쓰는 전기. 물은 것이 아니면 None."""
+    got = [t for t in TYPICAL if re.search(t[0], q, re.I)]
+    if len(got) < 2 or not re.search(r"뭐가|무엇이|어느|어떤|비교|보다|중에|차이|누가", q) or not re.search(r"전기|요금|전력|싸|싼", re.sub(r"전기\s*(?:장판|매트|요(?!금)|히터|난로|스토브)", "", q)):
+        return None
+    got = sorted(got, key=lambda t: -t[2])
+    top, end = got[0], got[-1]
+    names = lambda t: f"{t[1]} {t[2]:,}W"  # noqa: E731
+    text = (f"소비전력을 {', '.join(names(t) for t in got)}로 보고 답합니다. 같은 시간 켜면 {top[1]}{'이' if (ord(top[1][-1]) - 0xAC00) % 28 and '가' <= top[1][-1] <= '힣' else '가'} 전기를 {'가장' if len(got) > 2 else '더'} 많이 씁니다. "
+            f"{end[1]}의 {top[2] / end[2]:.1f}배입니다. 한 시간에 " + ", ".join(f"{t[1]} {t[2] / 1000:g}kWh" for t in got) + "입니다. "
+            "소비전력은 제품마다 달라, 뒷면에 적힌 값을 넣어 물어보시면 전기요금이 얼마나 늘어나는지 계산합니다. ") if top[2] > end[2] else ""
+    return out(text, "제품끼리 비교한 전기 사용량", _table(["제품", "소비전력", "한 시간에 쓰는 전기"], [(t[1], f"{t[2]:,}W", f"{t[2] / 1000:g}kWh") for t in got]), [_bar("한 시간 켰을 때 쓰는 전기", "kWh", [(t[1], t[2] / 1000) for t in got])], [ASKS[3], ASKS[0]]) if text else None
+
+
+def bands(q, today):
+    """「공장 전기 몇 시가 제일 비싸?」. 시간대마다 값이 다른 요금제에서 비싼 시간과 싼 시간. 물은 것이 아니면 None."""
+    if not re.search(WORK, q) or not re.search(r"전기|전력|요금|부하", q) or not re.search(r"몇\s*시|언제|시간", q) or not re.search(r"비싸|비싼|비쌀|싸|싼|쌀|저렴|최대\s*부하|경부하|아끼|아낄|절약", q):
+        return None
+    if re.search(r"도매|SMP|smp|집|주가|월세|임대|매매|상가\s*(?:값|가격)|예측|내일|어제|작년|주유|기름|충전|누진", q):
+        return None
+    mon = season(q, today)[0]
+    name = "겨울" if mon in (11, 12, 1, 2) else "여름" if mon in (6, 7, 8) else "봄·가을"
+    low, mid, high = BANDS[name]
+    hot = ("오전 9시~낮 12시와 오후 4~7시" if name == "겨울" else "오후 3~9시")
+    other = "3월부터 10월까지는 오후 3~9시가 가장 비쌉니다." if name == "겨울" else "11월부터 2월까지는 오전 9시~낮 12시와 오후 4~7시가 가장 비쌉니다."
+    cheap = re.search(r"싸(?!지\s*않)|싼|쌀|저렴|경부하|아끼|아낄|절약", re.sub(r"비[싸싼쌀]\S*", "", q))
+    text = (f"{mon}월에는 밤 10시~아침 8시에 전기요금이 가장 쌉니다. 1kWh에 {low:.1f}원이고, 평일에 가장 비싼 {hot}에는 {high:.1f}원입니다. " if cheap else
+            f"{mon}월 평일에는 {hot}에 전기요금이 가장 비쌉니다. 1kWh에 {high:.1f}원이고, 가장 싼 밤 10시~아침 8시에는 {low:.1f}원입니다. ")
+    text += (f"나머지 시간은 {mid:.1f}원입니다. {other} 토요일에는 비싼 시간에도 중간 값을 받고, 일요일과 공휴일에는 하루 내내 가장 싼 값을 받습니다. "
+             + ("3~5월과 9~10월의 주말과 공휴일에는 오전 11시~오후 2시에 쓴 전기를 반값으로 계산합니다. " if name == "봄·가을" else "")
+             + "계약전력 300kW 이상인 공장이 쓰는 산업용(을)의 값입니다. 작은 가게와 공장이 많이 쓰는 일반용(갑)Ⅰ과 산업용(갑)Ⅰ은 시간에 따라 값이 달라지지 않습니다. "
+             + "사용량 파일이 있으면 「내 전기요금 진단」 화면에서 얼마나 아낄 수 있는지 볼 수 있습니다. ")
+    if re.search(r"가게|매장|식당|상가|사무실|일반용", q) and not re.search(r"공장|산업용", q):  # 가게에는 산업용 요금표부터 내밀지 않는다
+        text = ("작은 가게가 많이 쓰는 일반용(갑)Ⅰ 요금제는 언제 써도 1kWh의 값이 같습니다. 시간대별 요금제를 쓰는 큰 건물이라면 시간마다 다릅니다. 비싼 시간과 싼 시간의 차이는 산업용 요금표로 보여 드립니다. "
+                + text.replace("작은 가게와 공장이 많이 쓰는 일반용(갑)Ⅰ과 산업용(갑)Ⅰ은 시간에 따라 값이 달라지지 않습니다. ", ""))
+    top = [9, 10, 11, 16, 17, 18] if name == "겨울" else range(15, 21)
+    price = [(f"{h}시", low if h >= 22 or h < 8 else high if h in top else mid) for h in range(24)]
+    rows = [(s, *(f"{v:.1f}원" for v in BANDS[s])) for s in BANDS]
+    return {"됨": True, "답": " ".join(text.split()), "읽은 뜻": f"{mon}월 평일의 시간대별 산업용 전기요금", "메모": [f"출처: {WORK_CREDIT}"],
+            "줄": _table(["1kWh에", "밤 10시~아침 8시", "나머지 시간", "가장 비싼 시간"], rows), "그래프": [_bar(f"{mon}월 평일 시간대별 전기요금(산업용)", "원/kWh", price)], "예시": ["내일 도매가격 제일 싼 시간은?", *ASKS[:2]]}
 
 
 def cost(kwh, summer=False, winter=False, kind=LOW):
@@ -82,9 +170,16 @@ def stale(today):
 
 
 def reply(q, today):
+    if r := bands(q, today) or against(q):
+        return r
+    if r := when(q, today):
+        return r
+    if re.search(SAVE, q) and not re.search(NOT, q):
+        return save(q, today)
     low = q.lower()
     used = re.search(USED, low)
-    if re.search(NOT, q) or not (re.search(BILL, q) or used and re.search(r"요금|얼마|전기", q) or re.search(r"\d\s*(?:w|와트)(?!h)", low) and re.search(r"요금|전기", q)):
+    thing = next((t for t in TYPICAL if re.search(t[0], q, re.I)), None) if re.search(r"얼마|요금|전기세|전깃세|전기\s*(?:많이|값)", q) and (re.search(BILL, q) or re.search(RUN, q)) else None
+    if re.search(NOT, q) or not (thing or re.search(BILL, q) or used and re.search(r"요금|얼마|전기", q) or re.search(r"\d\s*(?:w|와트)(?!h)", low) and re.search(r"요금|전기", q)):
         return None
     mon, summer, winter = season(q, today)
     kind = HIGH if re.search(r"고압", q) else LOW
@@ -92,11 +187,18 @@ def reply(q, today):
     watt = re.search(r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(kw|킬로와트|w|와트)(?!h|시)", low)
     hour = re.search(r"(?:하루(?:에|종일)?\s*)?(\d+(?:\.\d+)?)\s*시간", q)
     all_day = re.search(r"하루\s*종일|24시간|계속", q)
+    minute = re.search(r"(?:(\d+)\s*시간\s*)?(\d+)\s*분", q)
+    assumed = ""
+    if thing and not watt and not used:
+        _, called, usual, long = thing
+        said = all_day or hour or minute
+        assumed = f"{called}의 소비전력을 {usual:,}W로{'' if said else ' 보고, 하루 ' + (f'{long * 60:.0f}분' if long < 1 else f'{long:g}시간') + ' 켠다고'} 보고 답합니다. ".replace(" 보고, 하루", ", 하루")
     pay = re.search(r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(만\s*(?:(\d)\s*천)?|천)?\s*원", q)
     kept = re.search(r"(\d+)\s*일(?:\s*(?:동안|간|만|씩))?", q)
-    if watt:
-        w = float(watt[1].replace(",", "")) * (1000 if watt[2] in ("kw", "킬로와트") else 1)
-        h = 24 if all_day else float(hour[1]) if hour else None
+    if watt or assumed:
+        w = float(watt[1].replace(",", "")) * (1000 if watt[2] in ("kw", "킬로와트") else 1) if watt else thing[2]
+        h = 24 if all_day else int(minute[1] or 0) + int(minute[2]) / 60 if minute else float(hour[1]) if hour else thing[3] if assumed else None
+        span = f"{h * 60:.0f}분" if h and h < 1 else f"{int(h)}시간 {round(h % 1 * 60)}분" if h and minute and h % 1 else f"{h:g}시간" if h else ""
         if h is None or not 0 < h <= 24 or not 1 <= w <= 20_000:
             return _no("하루에 몇 시간 켜는지 함께 적어 주시면 한 달 전기요금이 얼마나 늘어나는지 계산합니다.") | {"예시": ASKS[::-1]}
         days = min(max(int(kept[1]), 1), 31) if kept else 30
@@ -105,12 +207,13 @@ def reply(q, today):
         at = [float(used[1].replace(",", ""))] if used and "w" in low[used.start():used.end()] else [150, 300, 450]
         more = [cost(a + k, summer, winter, kind)["청구"] - cost(a, summer, winter, kind)["청구"] for a in at]
         mid = more[len(more) // 2]
-        text = f"{w:,.0f}W를 하루 {h:g}시간씩 {days}일 켜면 {k:,.0f}kWh를 쓰고, 전기요금은 {mid:,}원쯤 늘어납니다. 다른 전기를 한 달에 {at[len(at) // 2]:,g}kWh 쓰는 집에서 {mon}월에 켰을 때의 값입니다. "
+        text = f"{assumed}{w:,.0f}W를 하루 {span}씩 {days}일 켜면 {k:,.0f}kWh를 쓰고, 전기요금은 {mid:,}원쯤 늘어납니다. 다른 전기를 한 달에 {at[len(at) // 2]:,g}kWh 쓰는 집에서 {mon}월에 켰을 때의 값입니다. "
         if len(at) > 1:
             text += f"많이 쓰는 집일수록 비싼 단계의 요금이 붙어, {at[0]}kWh를 쓰는 집이면 {more[0]:,}원, {at[2]}kWh를 쓰는 집이면 {more[2]:,}원쯤입니다. "
         text += "표시된 소비전력을 쉬지 않고 쓴다고 보았습니다. 에어컨과 냉장고처럼 스스로 껐다 켜는 것은 이보다 적게 나옵니다. " if re.search(r"에어컨|냉장고|냉난방|제습기|장판|매트", q) else "표시된 소비전력을 쉬지 않고 쓴다고 보았습니다. "
+        text += "소비전력은 제품마다 달라, 뒷면에 적힌 값을 넣어 물어보시면 그 값으로 계산합니다. " if assumed else ""
         rows = [(f"{a:,g}kWh", f"{cost(a, summer, winter, kind)['청구']:,}원", f"{cost(a + k, summer, winter, kind)['청구']:,}원", f"{m:,}원") for a, m in zip(at, more)]
-        return out(text + f"{name} 요금표로 계산했습니다. " + stale(today), f"{w:,.0f}W를 하루 {h:g}시간 켤 때 늘어나는 전기요금", _table(["원래 쓰던 양", "켜기 전", "켠 뒤", "늘어난 돈"], rows))
+        return out(text + f"{name} 요금표로 계산했습니다. " + stale(today), f"{w:,.0f}W를 하루 {span} 켤 때 늘어나는 전기요금", _table(["원래 쓰던 양", "켜기 전", "켠 뒤", "늘어난 돈"], rows))
     if used:
         k = float(used[1].replace(",", ""))
         if not 0 < k <= 10_000:

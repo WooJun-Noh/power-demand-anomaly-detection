@@ -896,9 +896,9 @@ def won(q, sheet, market, today, fresh=None):
 
 # ── 회사마다의 주가 ──
 
-BIG = r"삼성전자|삼전|(?:SK\s*)?하이닉스|현대차|네이버|카카오|LG\S*|포스코|셀트리온|한국전력|한전"
+BIG = r"삼성전자|삼전|하닉|(?:SK\s*)?하이닉스|현대차|네이버|카카오|LG\S*|포스코|셀트리온|한국전력|한전"
 STOCK = r"주가(?!\s*지수)|주식|종목|수익률|시가\s*총액|시총|상장"
-NICK = {"삼전": "삼성전자", "하이닉스": "SK하이닉스", "네이버": "NAVER", "한전": "한국전력", "카뱅": "카카오뱅크", "포스코": "POSCO홀딩스", "현대자동차": "현대차", "기아차": "기아", "엘지전자": "LG전자", "엘지에너지솔루션": "LG에너지솔루션", "에스케이하이닉스": "SK하이닉스", "한국전력공사": "한국전력"}
+NICK = {"삼전": "삼성전자", "하닉": "SK하이닉스", "현차": "현대차", "엔솔": "LG에너지솔루션", "엘지엔솔": "LG에너지솔루션", "LG엔솔": "LG에너지솔루션", "두산에너빌": "두산에너빌리티", "한화에어로": "한화에어로스페이스", "삼바": "삼성바이오로직스", "하이닉스": "SK하이닉스", "네이버": "NAVER", "한전": "한국전력", "카뱅": "카카오뱅크", "포스코": "POSCO홀딩스", "현대자동차": "현대차", "기아차": "기아", "엘지전자": "LG전자", "엘지에너지솔루션": "LG에너지솔루션", "에스케이하이닉스": "SK하이닉스", "한국전력공사": "한국전력"}
 STOCK_ASKS = ["삼성전자랑 SK하이닉스 중에 1년 수익률이 더 높은 건?", "한국전력 주가 어때?", "코스피 요즘 어때?"]
 NO_TIP = "배당은 넣지 않은 값이고, 앞으로 오를지는 이 자료로 알 수 없습니다."
 
@@ -971,6 +971,7 @@ def stock(q, d, power=None):
         front = f"날마다의 주가는 모아 두지 않아, 가장 높거나 낮았던 때가 아니라 {word} 사이의 변화로 답합니다. "
     past = re.search(r"오를까|내릴까|사도|살까|사야|팔까|팔아야|전망|추천|유망|될까|좋을까", q)
     front = ("앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else "") + front
+    cause = "주가가 왜 움직였는지는 알 수 없어 얼마나 움직였는지로만 답합니다. " if re.search(r"(?<![가-힣])왜(?=\s|이)|이유|까닭", q) else ""
     date, credit = f"{d['날']} 종가", d["출처"]
     blank = "주식 수가 크게 바뀌었거나 그때 상장하지 않아 비교하지 못합니다"
     if not names:
@@ -1014,7 +1015,7 @@ def stock(q, d, power=None):
         text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + text.replace(f" {date}는 {x[1]:,}원입니다.", "")
     else:
         text += f"시가총액은 {cap}. "
-    return out(front + (first + re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
+    return out(cause + front + (first + re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
 
 
 def beside_index(q, d, market):
