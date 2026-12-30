@@ -246,6 +246,8 @@ def grouped(question, st, f, span):
     s = (f"{span}에 {what} 평균적으로 가장 {ends[0][0]} {name}은 {ends[0][1][0]}({val(ends[0][1])})입니다. "
          f"가장 {ends[1][0]} {name}은 {ends[1][1][0]}({val(ends[1][1])})입니다.")
     full = {"요일": 7, "달": 12, "계절": 4}[name]
+    if name == "달" and re.search(r"월별|달마다|매달|매월|월마다", question) and not re.search(r"제일|가장|젤|최고|최대|최저|최소", question):  # 「월별로 정리해줘」는 어느 달이 가장 많은지를 물은 것이 아니다
+        s += " 달마다 보면 " + ", ".join(f"{r[0]} {val(r)}" for r in rows) + "입니다."
     return s + (f" 자료가 넉넉한 {name} {len(rows)}개만 비교했습니다." if len(rows) < full else "") + (" 공휴일도 포함한 평균입니다." if name == "요일" else "")
 
 

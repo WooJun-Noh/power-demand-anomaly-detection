@@ -29,6 +29,7 @@ from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
 from .topic import reply as topic_reply
 from .town import GWANGJU, Town, reply as town_reply
+from .by_day import reply as by_day_reply
 from .versus import reply as versus_reply
 from .hours import reply as hours_reply
 from .years import reply as years_reply
@@ -208,7 +209,7 @@ def _old_names(x):
 
 
 def _topic(question, data, today, now):
-    r = years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
+    r = years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or by_day_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
     if r is None or "한줄" in r:
         return r or _reply(question, data, today, now)
     return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
