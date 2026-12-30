@@ -4,6 +4,8 @@
 행은 응답의 칸 이름을 바꾸지 않고 그대로 둔다.
 """
 
+import functools
+import http.client
 import json
 import re
 import time
@@ -29,8 +31,26 @@ class NoKey(RuntimeError):
     """인증키가 저장소에 없음."""
 
 
+@functools.cache
+def reached(host=urllib.parse.urlsplit(PORTAL).netloc):
+    """이 서버에서 포털에 연결(TLS까지)이 맺어지는지 실행마다 한 번만 본다(analyst/sources/base.py의 reachable과 같은 방법).
+    Actions 서버 가운데 포털이 막는 주소가 있는데, 자료마다 기다리면 한 회차가 28분을 끌어 지금 값이 멈춘다(2026-12-30)."""
+    for _ in range(3):
+        conn = http.client.HTTPSConnection(host, timeout=10)
+        try:
+            conn.connect()
+            return True
+        except OSError:
+            continue
+        finally:
+            conn.close()
+    return False
+
+
 def get(url, timeout=30, retries=2):
     """본문을 글로 돌려준다. 오류 문구에 주소(인증키가 들어 있음)를 넣지 않는다."""
+    if url.startswith(PORTAL) and not reached():
+        raise RuntimeError("포털에 닿지 않는 서버")
     last = "?"
     for attempt in range(retries):
         try:
