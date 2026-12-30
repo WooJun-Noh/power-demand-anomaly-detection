@@ -132,6 +132,10 @@ class Answer(unittest.TestCase):
         self.assertIn("하루 평균은 12월 26일 「좋음」(15㎍/㎥), 27일 「좋음」(15㎍/㎥)입니다", text)
         self.assertEqual(self.say("지난 주말에 애 데리고 나갔는데 미세먼지 괜찮았나"), self.say("지난 주말 미세먼지 어땠어?"))
 
+    def test_no_picture_of_zeros(self):
+        self.assertEqual(self.reply("지난 주말 미세먼지 어땠어?")["그래프"], [])
+        self.assertTrue(self.reply("이번 달 미세먼지 나쁨인 날 며칠")["그래프"])
+
     def test_how_many_bad_days(self):
         self.assertIn("가장 많았던 시도는 서울(2일)입니다. 그다음은 경기(1일), 인천(1일)입니다. 하루도 없었던 시도는 14곳", self.say("이번 달 미세먼지 나쁨인 날 며칠"))
         self.assertTrue(self.say("이번 달 서울 미세먼지 나쁨인 날 며칠이야?").startswith("12월 1~29일 서울에서 초미세먼지가 「나쁨」인 날은 2일(12월 23일, 24일)입니다."))
