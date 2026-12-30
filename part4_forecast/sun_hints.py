@@ -31,6 +31,9 @@ HINTS = ["햇빛 시각", "햇빛 이은", "햇빛 이은 - 어제", "햇빛 이
 RICH, PARTS = "많은 곳", ["곳00", "곳01", "곳10", "곳11", "곳20", "곳21"]
 WIDE_COLUMNS = [f"{n}_{h:02d}" for n in (RICH, *PARTS) for h in range(3, 21, 3)]
 WIDE = ["많은 곳 이은", "많은 곳 시각", "많은 곳 이은 - 어제", "많은 곳 이은 - 지난주", "많은 곳 하루 - 어제", *(f"{n} 이은" for n in PARTS)]
+# 여름 휴가철. 달력만 보면 되지만, 수요가 줄어드는 때가 해마다 두세 주뿐이라 모델이 혼자 알아채지 못했다(README의 「여름 휴가철」)
+VACATION = ["휴가철", "휴가철 앞뒤", "휴가 한가운데", "지난주 휴가철"]
+WIDE += VACATION
 WIDE_OLD = Path(__file__).resolve().parents[1] / "analyst" / "history" / "solar_weather_2022.csv"
 SULTRY = 68  # 불쾌지수가 이보다 높은 만큼을 냉방 힌트로 준다
 HOURS = range(0, 24, 3)
@@ -109,6 +112,15 @@ def _hourly(t: pd.DataFrame, index: pd.DatetimeIndex):
     return np.where(row >= 0, t.to_numpy()[row, index.hour], np.nan)
 
 
+def vacation(index: pd.DatetimeIndex) -> pd.DataFrame:
+    """8월 2일을 꼭대기로 앞뒤 열엿새 동안 낮아지는 세모. 지난주 것도 주어, 지난주와 견준 힌트가 휴가 때문에 낮은 것인지 알게 한다."""
+    day = index.normalize()
+    from_peak = np.asarray((day - pd.DatetimeIndex([pd.Timestamp(y, 8, 2) for y in day.year])).days)
+    hill = lambda n: np.clip(1 - abs(n) / 16, 0, 1)  # noqa: E731
+    return pd.DataFrame({"휴가철": hill(from_peak), "휴가철 앞뒤": np.where(abs(from_peak) <= 16, from_peak / 16, 0),
+                         "휴가 한가운데": ((from_peak >= -5) & (from_peak <= 7)) * 1., "지난주 휴가철": hill(from_peak - 7)}, index=index)
+
+
 def wide_hints(index: pd.DatetimeIndex, wide: pd.DataFrame, near: pd.DataFrame | None = None, ahead: int = 1) -> pd.DataFrame:
     """시각마다의 WIDE. wide는 WIDE_COLUMNS가 있는 하루 한 줄의 표(날짜가 이어져 있어야 한다). near와 ahead는 hints()와 같다."""
     def parts(t, name):
@@ -119,7 +131,7 @@ def wide_hints(index: pd.DatetimeIndex, wide: pd.DataFrame, near: pd.DataFrame |
     past = lambda t, days: t.shift(days).reindex(wide.index)  # noqa: E731
     out = {"많은 곳 이은": smooth, "많은 곳 시각": step, "많은 곳 이은 - 어제": smooth - past(old, ahead), "많은 곳 이은 - 지난주": smooth - past(old, 7)}
     out = {k: _hourly(t, index) for k, t in out.items()} | {"많은 곳 하루 - 어제": (noon - past(old_noon, ahead)).reindex(index.normalize()).to_numpy()}
-    return pd.DataFrame(out | {f"{n} 이은": _hourly(parts(wide, n)[1], index) for n in PARTS}, index=index)[WIDE]
+    return pd.DataFrame(out | {f"{n} 이은": _hourly(parts(wide, n)[1], index) for n in PARTS}, index=index).join(vacation(index))[WIDE]
 
 
 def _shapes(gfs: pd.DataFrame) -> dict:

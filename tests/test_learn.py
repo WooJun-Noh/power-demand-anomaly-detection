@@ -212,6 +212,16 @@ class Learn(unittest.TestCase):
         self.assertEqual(learn.step(s, learn.start("가"), "2026-11-10")["지금"], "나")
         self.assertEqual(learn.step(s, learn.start("가") | {"그만둠": ["나"]}, "2026-11-10")["지금"], "가")
 
+    def test_vacation(self):
+        """휴가철은 8월 2일을 꼭대기로 앞뒤 열엿새이고, 해마다 같으며, 다른 철에는 모두 0이다."""
+        import sun_hints
+        v = sun_hints.vacation(pd.to_datetime(["2026-08-02 13:00", "2026-07-25", "2026-08-09", "2027-08-02", "2026-12-31", "2026-07-17", "2026-08-25"], format="mixed"))
+        self.assertEqual(list(v), sun_hints.VACATION)
+        self.assertEqual(v["휴가철"].tolist(), [1, .5, 1 - 7 / 16, 1, 0, 0, 0])
+        self.assertEqual(v["지난주 휴가철"].tolist(), [1 - 7 / 16, 1 / 16, 1, 1 - 7 / 16, 0, 0, 0])
+        self.assertEqual(v["휴가 한가운데"].tolist(), [1, 0, 1, 1, 0, 0, 0])
+        self.assertEqual(v.iloc[4].tolist(), [0, 0, 0, 0])
+
     def test_wide_hints(self):
         """전국의 햇빛을 시각마다 펴고, 며칠 뒤를 볼 때 「어제」 자리에는 그때 아는 마지막 날의 예보를 쓴다."""
         import sun_hints
