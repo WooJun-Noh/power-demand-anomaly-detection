@@ -230,8 +230,12 @@ def _month(question, data, today, m):
 def reply(question, data, today):
     """두 기간의 발전원을 견주거나 해마다의 발전원을 묻는 질문이면 답 dict, 아니면 None(발전원 하나의 기간 하나는 planner가 답한다)."""
     attach(question, data)
-    if not data.gen_full or not re.search(NAMES, question) or re.search(NOT_POWER, question):
+    if not re.search(NAMES, question) or re.search(NOT_POWER, question):
         return None
+    if not data.gen_full:  # 「이번 주랑 지난주 비교」는 쌓인 자료로 넉넉하다. 지난 자료를 앞서 받았는지에 따라 답이 달라지지 않게 똑같이 비교한다
+        plan = RulePlanner().plan(question, data, today)
+        r = _two(question, plan, data, today) if plan["답할_수_있음"] else None
+        return r if r and r["됨"] else None
     if m := re.search(MOST, question):
         return _most(question, data, today, m)
     if (m := re.search(MONTH, question)) and not re.search(r"시간|몇\s*시|보다|비교|요일|며칠", question):

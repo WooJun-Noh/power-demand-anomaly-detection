@@ -22,6 +22,15 @@ class FuelTest(unittest.TestCase):
         self.assertIn("가장 크게 달라진 발전원은 석탄", self.answer("작년과 올해 발전원 비교")["한줄"])
         self.assertRegex(self.answer("작년 봄 태양광이 작년 여름보다 많아?")["한줄"], r"에는 평균 [\d,]+MW로 [\d.]+% (많|적)습니다")  # 철이 다르면 늘었다고 하지 않는다
 
+    def test_two_recent_weeks_without_the_old_files(self):
+        """지난 자료를 앞서 받지 않았으면 「이번 주랑 지난주 비교」에 두 값만 늘어놓던 것."""
+        d = full()
+        a = fuel.reply("원전 비중 12월 10일이랑 12월 11일 비교", d, TODAY)
+        with mock.patch.object(fuel, "attach"):
+            b = fuel.reply("원전 비중 12월 10일이랑 12월 11일 비교", full(), TODAY)
+        self.assertTrue(b and b["답"].startswith("원자력 비중은"), b)
+        self.assertTrue(a["답"].startswith("원자력 비중은"), a)
+
     def test_years_and_peak(self):
         self.assertIn("2024년 평균 1,261MW에서 2026년", self.answer("태양광 해마다 늘고 있어?")["한줄"])
         self.assertIn("2월 17일 12시", self.answer("올해 원전이 가장 적었던 때는?")["한줄"])

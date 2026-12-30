@@ -731,7 +731,7 @@ const stamped = t => { const d = t.slice(0, 10), now = kst(new Date()); return `
 /* 아래 넷과 airCards의 값은 now 브랜치의 ready.json(analyst/ask/live.py의 board) */
 function crowdCards({ 서울: s }) {
   if (s) {
-    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계), most = top.reduce((a, r) => r[2] > a[2] ? r : a);  // 단계는 평소와 비교한 것이라 사람이 더 많은 곳이 따로 있을 수 있다
+    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계), most = (s["사람 많은 곳"] || top).reduce((a, r) => r[2] > a[2] ? r : a);  // 단계는 평소와 비교한 것이라 사람이 더 많은 곳이 따로 있을 수 있다
     card({ title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `평소와 비교해 「${top[0][1]}」이고, 약 ${num(top[0][2])}명이 있습니다. ${most[2] > top[0][2] ? `사람 수는 ${most[0]}에 더 많습니다(${num(most[2])}명).` : `그다음은 ${top[1][0]}, ${top[2][0]}입니다.`}`,
       notes: [`${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], top.map(r => [r[0], r[1], `${num(r[2])}명`])) });
     card({ title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: n.붐빔 + n["약간 붐빔"] ? `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.` : "지금 붐비는 곳은 없습니다.",
@@ -764,7 +764,7 @@ function gateCards({ 출국장: g }) {
 }
 function deskCards({ 도서관: b, 민원실: o }) {
   if (b) card({ title: "도서관 열람실에 남은 자리", big: `${num(b.빈)}자리`, line: `남은 자리를 실시간으로 알려 주는 도서관 ${num(b.곳)}곳의 ${num(b.전체)}자리 가운데 비어 있는 자리입니다.`,
-    notes: ["아래는 남은 자리가 많은 도서관입니다. 문 여는 시간은 자료에 없습니다.", `${stamped(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
+    notes: ["아래는 남은 자리가 많은 도서관입니다. 여는 시간은 「노원중앙도서관 몇 시까지 해?」처럼 물어보세요.", `${stamped(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
   const busy = o ? o.곳.filter(r => r[1]) : [], none = o ? o.곳.filter(r => !r[1]).map(r => r[0]) : [];  // 0명이 줄줄이 이어지지 않게 이름만 모아 적는다
   if (o) card({ title: "민원실에서 기다리는 사람", big: o.곳[0][1] ? `${o.곳[0][0]} ${num(o.곳[0][1])}명` : "없습니다", line: o.곳[0][1] ? `대기 인원을 알려 주는 시청과 구청 ${o.곳.length}곳 가운데 가장 많습니다.` : `대기 인원을 알려 주는 시청과 구청 ${o.곳.length}곳 모두 기다리는 사람이 없습니다.`,
     notes: ["번호표를 뽑고 기다리는 사람 수입니다.", none.length && busy.length ? `${none.join(", ")}에는 지금 기다리는 사람이 없습니다.` : "", `${stamped(o.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 민원실 이용 현황 실시간 정보`], body: table(["곳", "기다리는 사람"], (busy.length ? busy : o.곳).map(r => [r[0], `${num(r[1])}명`])) });
@@ -1112,12 +1112,12 @@ const pen = document.createElement("canvas").getContext("2d");
 function fits(text) {  // 칸보다 길어 끝이 잘리는 질문은 보기로 쓰지 않는다
   const q = $("q"), s = getComputedStyle(q);
   pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-  return pen.measureText(`예: ${text}`).width < q.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 4;
+  return pen.measureText(`예: ${text}`).width < q.offsetWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 8;  // clientWidth는 입력 칸에서 여백을 이미 뺀 값이라 쓰지 않는다
 }
 async function hint(topics) {
   const me = ++hinting, q = $("q"), nap = ms => new Promise(r => setTimeout(r, ms));
   for (const t of topics) {
-    const [a, b] = t.split("/"), all = TREE[a][b], text = [all[t === "전기/사용량" ? 1 : 0], ...all].find(fits);
+    const [a, b] = t.split("/"), all = TREE[a][b], text = [all[t === "전기/사용량" ? 1 : 0], ...all, ...Object.values(TREE[a]).flat()].find(fits);  // 이 갈래의 질문이 모두 길면 같은 분야의 것을 적는다
     if (!text) continue;
     if (!Motion.on()) { q.placeholder = `예: ${text}`; return; }
     for (let i = 1; i <= text.length; i++) {

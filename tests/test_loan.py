@@ -30,6 +30,15 @@ class LoanTest(unittest.TestCase):
             r = self.ask(q)
             self.assertTrue(r["됨"] and r["답"].startswith(said), f"{q}: {r['답']}")
 
+    def test_when_the_rate_changes(self):
+        """「금리 내려가면 월 얼마 덜 내」에 기준금리로 답하던 것."""
+        for q, said in (("금리 내려가면 월 얼마 덜 내", "1억 원을 빌렸다면 금리가 1%p 내릴 때 한 달에 5만 9,000원쯤 덜 냅니다. "), ("3억 대출인데 금리 오르면 한 달에 얼마 더 내?", "3억 원을 빌렸다면 금리가 1%p 오를 때 한 달에 18만 8,000원쯤 더 냅니다. "),
+                        ("전세대출 2억인데 금리 0.5% 오르면 이자 얼마나 늘어", "2억 원을 빌렸다면 금리가 0.5%p 오를 때 한 달에 8만 3,000원쯤 더 냅니다. ")):
+            r = self.ask(q)
+            self.assertTrue(r["됨"] and r["답"].startswith(said), f"{q}: {r['답']}")
+        for q in ("금리 내리면 집값 올라?", "금리 언제 내려가", "금리 내리면 예금 이자 얼마나 줄어", "금리 얼마나 올랐어"):
+            self.assertIsNone(self.ask(q), q)
+
     def test_what_was_assumed_is_said(self):
         got = self.ask("5억 집 사면 한 달에 얼마 갚아?")["답"]
         for w in ("집값의 절반으로 두었습니다", "기간은 30년으로 두었습니다", "사라는 권유가 아닙니다", "2026년 11월 은행 주택담보대출 금리 평균(5.00%)으로"):

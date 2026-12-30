@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2197,6 +2197,42 @@ class HourAndHabitTest(unittest.TestCase):
         r = lambda q, inside: prices.one(q, S, "배추", "배추값", 1, None, None, "", inside)["답"]  # noqa: E731
         self.assertTrue(r("올해 배추값 언제 제일 비쌌어", 2026).startswith("2026년에 배추값이 가장 비쌌던 달은 2026년 11월, 가장 쌌던 달은 2026년 2월입니다."))
         self.assertIn("가장 비쌌던 때는 2025년 3월", r("배추값 언제 제일 비쌌어", None))
+
+    def test_hourly_pay_in_words(self):
+        """「시급 만원 넘었지?」를 거절하고, 「주휴수당 포함 월급」에 직장인 평균 월급으로 답하던 것."""
+        d = date(2026, 12, 31)
+        for q, v in (("시급 만원 넘었지?", 10000), ("시급 만 오천원이면", 15000), ("시급 만2천원이면", 12000), ("시급 12,500원", 12500), ("최저임금 9천원 넘은 게 언제", 9000), ("시급 1만 3000원", 13000), ("시급 얼마야", None), ("최저임금 10년 전", None)):
+            self.assertEqual(figures.paid(q), v, q)
+        for q, said in (("시급 만원 넘었지?", "최저임금은 2025년(10,030원)부터 10,000원을 넘었습니다. "), ("최저임금 만오천원 넘어?", "최저임금은 2027년(10,700원)까지도 15,000원을 넘지 않습니다. "), ("시급 12000원이면 월급 얼마", "시급 12,000원으로 일주일에 40시간 일하면 한 달 월급은 2,508,000원입니다. "),
+                        ("주휴수당 포함 월급 얼마야", "최저임금으로 일주일에 40시간 일하면 주휴수당을 넣은 월급은 2,156,880원입니다. "), ("주휴수당 포함 시급", "주휴수당까지 넣은 시급은 12,384원입니다. "), ("알바 시급 얼마", "2026년 최저임금은 한 시간에 10,320원입니다. ")):
+            self.assertRegex(q, figures.WAGE)
+            self.assertTrue(figures.wage(q, d)["답"].startswith(said), f"{q}: {figures.wage(q, d)['답']}")
+        self.assertNotRegex("시급한 문제가 뭐야", figures.WAGE)
+
+    def test_samsung_alone_is_the_electronics_company(self):
+        """「하이닉스랑 삼성 누가 더 올랐냐」에 하이닉스만 답하던 것."""
+        firms = {k: [] for k in ("삼성전자", "SK하이닉스", "삼성SDI", "삼성전기", "LG전자")}
+        for q, want in (("하이닉스랑 삼성 올해 누가 더 올랐냐", ["SK하이닉스", "삼성전자"]), ("삼성 SDI 주가", ["삼성SDI"]), ("삼성 전기 주가", ["삼성전기"]), ("삼성 주가", ["삼성전자"]), ("삼성동 집값", []), ("삼성전자 주가", ["삼성전자"])):
+            self.assertEqual(facts.named(q, firms), want, q)
+        self.assertIsNone(re.search(facts.BIG, "삼성역 근처 카페"))
+
+    def test_riding_outside(self):
+        """「오토바이 타기에 바람 괜찮아 오늘?」을 모르는 말이라 거절하던 것."""
+        said = lambda q: aside.outing(q, lambda x: {"됨": True, "답": x, "알림": ""})  # noqa: E731
+        for q, want in (("오토바이 타기에 바람 괜찮아 오늘?", "오늘 바람 세?"), ("내일 자전거 타기에 바람 세?", "내일 바람 세?"), ("오늘 킥보드 타기에 추워?", "오늘 추워?"), ("산책하기 좋아 내일?", "내일 날씨 어때?")):
+            self.assertTrue(said(q)["답"].endswith(want), f"{q}: {said(q)['답']}")
+        self.assertIsNone(said("오토바이 얼마야"))
+
+    def test_shares_and_longer_days(self):
+        """「삼성전자 100주 있으면 얼마야」에 값을 곱하지 않고, 「해가 언제부터 길어져」를 거절하던 것. 낮의 길이는 적는 값과 차이가 맞아야 한다."""
+        d = {"날": "2026-12-29", "출처": "금융위원회", "종목": {"삼성전자": ["005930", 181100, 10588000, 1.1, -33.5, 51.5, 130.7]}}
+        for q, said in (("삼성전자 100주 있으면 얼마야", "삼성전자 100주는 1,811만 원입니다. "), ("삼성 1000주 얼마", "삼성전자 1,000주는 1억 8,110만 원입니다. "), ("삼성전자 2주 얼마", "삼성전자 2주는 362,200원입니다. "), ("삼성전자 3주 전보다 얼마나 올랐어", "삼성전자는 1년 사이")):
+            self.assertTrue(facts.stock(q, d)["답"].startswith(said), f"{q}: {facts.stock(q, d)['답']}")
+        said = lambda q: aside.turned(q, lambda x: {"됨": True, "답": x, "알림": ""})["답"]  # noqa: E731
+        self.assertTrue(said("해가 언제부터 길어져").endswith("낮이 가장 짧은 날은 언제야?"))
+        self.assertEqual(said("원자력이랑 태양광 누가 더 만들어"), "원자력이랑 태양광 뭐가 더 만들어")
+        got = sun.reply("일주일 전보다 낮 길어졌어", date(2026, 12, 31), None)["답"]
+        self.assertIn("9시간 34분에서 9시간 37분으로 3분 길어졌습니다", got)
 
 
 if __name__ == "__main__":

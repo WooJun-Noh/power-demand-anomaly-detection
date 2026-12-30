@@ -200,7 +200,7 @@ def groups(rows):
     return sorted(out.values(), key=lambda x: -x[3])
 
 
-HOURS = " 문 여는 시간은 자료에 없습니다."
+HOURS = " 여는 시간은 「성남 도서관 몇 시까지 해?」처럼 물어보세요."
 
 
 def library(q, files, now):
@@ -233,7 +233,7 @@ def library(q, files, now):
             text = f"{title}({a.full(z)}) 열람실에는 " + (f"지금 {free:,}자리가 남아 있습니다{stamp}. 전체는 {total:,}자리입니다." if free else f"지금 남은 자리가 없습니다{stamp}. 전체는 {total:,}자리입니다.")
             if len(rooms) > 1:
                 text += " " + ", ".join(f"{r[0]}에 {r[2]:,}자리" for r in sorted(rooms, key=lambda r: -r[2])[:3]) + "가 남았습니다."
-            return _ok(lead(left) + front + night(now) + text + HOURS, f"{title}의 남은 자리", READ_BY, _table(["열람실", "남은 자리", "전체"], [(r[0], f"{r[2]:,}", f"{r[1]:,}") for r in rooms]),
+            return _ok(lead(left) + front + night(now) + text + f" 여는 시간은 「{title} 몇 시까지 해?」라고 물어보세요.", f"{title}의 남은 자리", READ_BY, _table(["열람실", "남은 자리", "전체"], [(r[0], f"{r[2]:,}", f"{r[1]:,}") for r in rooms]),
                        [_bar("열람실마다 남은 자리", "자리", [(r[0], r[2]) for r in rooms[:8]])] if len(rooms) > 1 else [], LIVE_ASKS)
     if a.lost:
         return lost_no(a)

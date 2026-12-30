@@ -136,9 +136,9 @@ def shifted(q, today):
     old = today - timedelta(days=n)
     (a, b), (c, d) = times(old, *known[name]), times(today, *known[name])
     min_ = lambda v: "거의 그대로입니다" if abs(v) < .5 else f"{abs(round(v))}분 {'늦어졌습니다' if v > 0 else '빨라졌습니다'}"  # noqa: E731
-    long = (d - c) - (b - a)
+    long = round(d - c) - round(b - a)  # 적는 시각과 길이가 분 단위라 차이도 그 값으로 낸다(「44분에서 47분으로 2분」이라 하던 것)
     to = lambda t: clock(t) + ("으로" if clock(t).endswith("분") else "로")  # noqa: E731
-    rise, down = f"해 뜨는 때는 {clock(a)}에서 {to(c)} {min_(c - a)}. ", f"해 지는 때는 {clock(b)}에서 {to(d)} {min_(d - b)}. "
+    rise, down = f"해 뜨는 때는 {clock(a)}에서 {to(c)} {min_(round(c) - round(a))}. ", f"해 지는 때는 {clock(b)}에서 {to(d)} {min_(round(d) - round(b))}. "
     size = f"낮의 길이는 {span(b - a)}에서 {span(d - c)}으로 " + ("거의 그대로입니다. " if abs(long) < .5 else f"{abs(round(long))}분 {'길어졌습니다' if long > 0 else '짧아졌습니다'}. ")
     parts = [size, rise, down] if re.search(LENGTH + r"|길어|짧아", q) and not re.search(rf"{UP}|{DOWN}", q) else [down, rise, size] if re.search(DOWN, q) and not re.search(UP, q) else [rise, down, size]
     text = f"{front}{word} 사이에 {name}에서 " + parts[0] + "".join(parts[1:])

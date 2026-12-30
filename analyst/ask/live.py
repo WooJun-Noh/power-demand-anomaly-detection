@@ -535,6 +535,7 @@ def board(files, now):
         top = sorted(rows, key=lambda p: (-LEVEL.index(p[1]), -p[3]))[:8]
         out["서울"] = {"때": max(p[4] for p in rows), "곳": len(rows), "단계": [[x, sum(p[1] == x for p in rows)] for x in reversed(LEVEL)],
                      "붐비는 곳": [[p[0], p[1], mid(p)] for p in top],
+                     "사람 많은 곳": [[p[0], p[1], mid(p)] for p in sorted(rows, key=mid, reverse=True)[:8]],  # 단계는 평소와 견준 것이라 붐비는 곳과 다르다
                      "흐름": [["", busy(p[1] for p in rows)]] + [[t, busy(v)] for t, v in sorted(ahead.items()) if len(v) > .9 * len(rows)]}
     st, names = files.get("ev/state.json"), files.get("ev/places.json")
     if st and names and now - datetime.fromisoformat(st["때"]).replace(tzinfo=None) < timedelta(hours=3):
