@@ -1891,6 +1891,29 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("일교차", web.reply("서울 낮밤 기온 차이", d, date(2026, 12, 26))["답"])
         self.assertIn("원자력 발전량은", web.reply("원전 밤에도 똑같이 돌아가?", d, date(2026, 12, 26))["답"])
 
+    def test_new_province_dong_names(self):
+        """경남이 들어오며 「소주」 「회원」 「반지하」 「이동」이 동 이름으로, 「마산」이 김포로 읽히던 것."""
+        def row(name, key, more=None):
+            return {key: name, "1년(%)": 1.0, "㎡당(만원)": 300, "84㎡(만원)": 25000, "1년 거래": 300} | (more or {})
+        n = {"경기": {"구": [row("김포시", "구")], "동": [row("마산동", "동", {"구": "김포시"})]},
+             "경남": {"구": [row(g, "구") for g in ("창원 마산합포구", "창원 마산회원구", "창원 진해구", "양산시")],
+                    "동": [row(d, "동", {"구": g}) for d, g in (("소주동", "양산시"), ("명동", "양산시"), ("회원동", "창원 마산회원구"), ("반지동", "창원 진해구"), ("이동", "창원 진해구"))]}}
+        for q in ("소주 마시기 좋은 동네 집값", "아파트 회원 집값", "반지하 전세 얼마야", "집값 이동 어디로", "명동 아파트 얼마야", "마산 집값"):
+            for r in n.values():
+                self.assertNotEqual(money.place(q, r)[0], "동", q)
+        for q, d in (("소주동 집값", "소주동"), ("진해 이동 집값", "이동"), ("양산 명동 집값", "명동")):
+            self.assertEqual(money.place(q, n["경남"])[1]["동"], d, q)
+        self.assertEqual(money.place("김포 마산동 집값", n["경기"])[1]["동"], "마산동")
+        self.assertIn("마산", money.names(n))
+        self.assertNotIn("소주", money.names(n))
+
+    def test_year_of_the_low(self):
+        """「삼성전자 1년 최저가」의 날이 지난해 12월 29일인데 해를 말하지 않아 어제로 읽히던 것."""
+        d = {"날": "2026-12-29", "1년": {"삼성전자": [362500, "2026-06-18", 119500, "2025-12-29"]}}
+        got = facts.year_ends("삼성전자", [0, 181100], d, "삼성전자 1년 최저가")
+        self.assertIn("119,500원(2025년 12월 29일)", got)
+        self.assertIn("362,500원(6월 18일)", got)
+
 
 if __name__ == "__main__":
     unittest.main()
