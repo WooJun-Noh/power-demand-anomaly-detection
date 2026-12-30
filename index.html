@@ -13,13 +13,15 @@
 <link rel="stylesheet" href="site/home.css">
 <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
 <script>
-/* 처음 온 사람에게만 첫 장면(intro.js)을 보인다. 화면이 먼저 비치지 않게 여기서 덮고, 못 받으면 바로 걷는다 */
+/* 사이트를 열 때마다(새로 고침도) 첫 장면(intro.js)을 보인다. 사이트 안의 다른 화면에서 오거나 뒤로 가기로 돌아온 때는 아니다. 화면이 먼저 비치지 않게 여기서 덮고, 못 받으면 바로 걷는다 */
 try {
-  const net = navigator.connection || {};
-  if (!localStorage.siriusnautIntro && !location.hash && !matchMedia("(prefers-reduced-motion: reduce)").matches && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
+  const net = navigator.connection || {}, how = (performance.getEntriesByType("navigation")[0] || {}).type;
+  const opened = how === "reload" || how !== "back_forward" && !document.referrer.startsWith(location.origin + "/");
+  if (opened && !matchMedia("(prefers-reduced-motion: reduce)").matches && !net.saveData && !/2g/.test(net.effectiveType || "") && document.documentElement.animate) {
     document.documentElement.classList.add("intro");
+    history.scrollRestoration = "manual";  // 새로 고친 때 보던 자리로 내려가면 로고가 옮겨 갈 머리가 화면에 없다
     setTimeout(() => window.introOn || document.documentElement.classList.remove("intro"), 2500);
-  }
+  } else history.scrollRestoration = "auto";
 } catch { }
 </script>
 </head>

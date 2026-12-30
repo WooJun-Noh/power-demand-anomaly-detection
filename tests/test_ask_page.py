@@ -78,6 +78,14 @@ class PageTest(unittest.TestCase):
             self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날난]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|금리|이자|라면값|전기 요금 오른|많이 오른 먹거리|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고|땅값|전세가율이 가장 높은 시도|맞벌이|나라 빚|화재|의사가|바람 세|체감온도는|갚|지하철역|초등학교|공원|소아과|(?:키우기|살기|모시기) 좋은 동네", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_rates · test_prices · test_births_town · test_company · test_wind · test_people · test_loan · test_around에서 본다
 
     @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_opening_questions_are_ready_and_short(self):
+        """첫 장면의 질문은 넣으면 바로 답이 나오고, 휴대폰에서 로고 사이에 들어갈 만큼 짧아야 한다."""
+        words = json.loads(re.sub(r",\s*\]$", "]", re.search(r"const WORDS = (\[.*?\n  \]);", (ROOT / "site" / "intro.js").read_text(encoding="utf-8"), re.S)[1]))
+        shown = {q for subs in ready.QUESTIONS.values() for qs in subs.values() for q in qs}
+        for q in (q for qs in words for q in qs):
+            self.assertIn(q, shown)
+            self.assertLessEqual(len(q), 13, q)
+
     def test_answer_knows_its_tab(self):
         """직접 물은 답의 출처와 첫 문장으로 갈래를 고른다. 첫 화면의 갈래 이름과 같아야 하고, 전기와 날씨를 엮은 것만 전기로 간다."""
         js = (ROOT / "site" / "answer.js").read_text(encoding="utf-8")
