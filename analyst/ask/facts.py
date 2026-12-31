@@ -782,11 +782,13 @@ def won(q, sheet, market, today, fresh=None):
             return a
         if than := re.search(r"(작년|지난해|전년|(?:1|일)\s*년\s*전|지난\s*달|저번\s*달|(?:한|1)\s*달\s*전)\s*(?:이맘때|이때|같은\s*(?:달|때))?\s*(?:보다|대비|에\s*비해|이랑|하고|과|와)", q):
             s = won_months(fresh, coin, more)
-            t = this - (1 if "달" in than[1] else 12)
+            t = this - 1 if "달" in than[1] else s.index[-1] - 12  # 이번 달 값이 아직 없는 1월 1일에 「작년보다」를 열한 달 전과 비교하지 않는다
             if t in s.index and s.index[-1] > t:
                 a = won_now("환율", fresh["날"], s, coin, unit, today)
                 gap = s.iloc[-1] - s[t]
-                rest = a["답"] if t.month != 12 else re.sub(r"지난해 마지막 날\([\d,.]+원\)보다는 .*?습니다\. ", "", a["답"])  # 같은 비교를 두 번 말하지 않는다
+                if re.search(CHEAP, q) and (b := won_level(fresh["날"], s, coin, unit)):  # 「지금 사도 돼? 작년보다 싸?」. 둘 다 답한다
+                    a = b
+                rest = a["답"] if t.month != 12 else re.sub(r"(?:지난해|\d{4}년) 마지막 날\([\d,.]+원\)보다는 .*?습니다\. ", "", a["답"])  # 같은 비교를 두 번 말하지 않는다
                 return a | {"답": f"{coin} 환율은 {t.year}년 {t.month}월 마지막 날({s[t]:,.1f}원)보다 {abs(gap):,.1f}원({abs(gap / s[t]) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다. " + rest}
         q = re.sub(r"(?:지난|저번)\s*주\s*(?:보다|대비|에\s*비해)", "이번주", q)
         if re.search(r"(?:지난|저번)\s*주(?!말)", q) and not re.search(r"\d|년|월|왜", q):  # 「지난주 달러 올랐어?」. 그 앞 주의 마지막 날과 비교한다
@@ -917,7 +919,9 @@ def won(q, sheet, market, today, fresh=None):
 BIG = r"삼성전자|삼전|(?<![가-힣])삼성(?!동|역|서비스|병원|페이|카드|헬스|라이온즈|노트북|폰)|하닉|(?:SK\s*)?하이닉스|현대차|네이버|카카오|LG\S*|포스코|셀트리온|한국전력|한전"
 STOCK = r"주가(?!\s*지수)|주식|종목|급등\s*주|급락\s*주|(?:오른|떨어진|내린)\s*(?:회사|기업)|수익률|시가\s*총액|시총|상장"
 SAMSUNG = r"전자|SDI|SDS|바이오로직스|생명|화재|물산|중공업|전기(?=\s*(?:주가|주식|배당|실적|영업|시총|시가))|증권|카드|E&A"  # 띄어 쓴 이름
-NICK = {"삼전": "삼성전자", "삼성": "삼성전자", "하닉": "SK하이닉스", "현차": "현대차", "엔솔": "LG에너지솔루션", "엘지엔솔": "LG에너지솔루션", "LG엔솔": "LG에너지솔루션", "두산에너빌": "두산에너빌리티", "한화에어로": "한화에어로스페이스", "삼바": "삼성바이오로직스", "하이닉스": "SK하이닉스", "네이버": "NAVER", "한전": "한국전력", "카뱅": "카카오뱅크", "포스코": "POSCO홀딩스", "현대자동차": "현대차", "기아차": "기아", "엘지전자": "LG전자", "엘지에너지솔루션": "LG에너지솔루션", "에스케이하이닉스": "SK하이닉스", "한국전력공사": "한국전력"}
+NICK = {"삼전": "삼성전자", "삼성": "삼성전자", "하닉": "SK하이닉스", "현차": "현대차", "엔솔": "LG에너지솔루션", "엘지엔솔": "LG에너지솔루션", "LG엔솔": "LG에너지솔루션", "두산에너빌": "두산에너빌리티", "한화에어로": "한화에어로스페이스", "삼바": "삼성바이오로직스", "하이닉스": "SK하이닉스", "네이버": "NAVER", "한전": "한국전력", "카뱅": "카카오뱅크", "포스코": "POSCO홀딩스", "현대자동차": "현대차", "기아차": "기아", "엘지전자": "LG전자", "엘지에너지솔루션": "LG에너지솔루션", "에스케이하이닉스": "SK하이닉스", "한국전력공사": "한국전력",
+        "LS일렉트릭": "LS ELECTRIC", "LS일렉": "LS ELECTRIC", "LS전기": "LS ELECTRIC", "엘에스일렉트릭": "LS ELECTRIC", "SM": "에스엠", "SM엔터": "에스엠", "SM엔터테인먼트": "에스엠", "에스엠엔터테인먼트": "에스엠", "JYP": "JYP Ent.", "JYP엔터": "JYP Ent.", "JYP엔터테인먼트": "JYP Ent.", "YG": "와이지엔터테인먼트", "YG엔터": "와이지엔터테인먼트", "YG엔터테인먼트": "와이지엔터테인먼트"}
+SPACE = r"\s*"
 STOCK_ASKS = ["삼성전자랑 SK하이닉스 중에 1년 수익률이 더 높은 건?", "한국전력 주가 어때?", "코스피 요즘 어때?"]
 NO_TIP = "배당은 넣지 않은 값이고, 앞으로 오를지는 이 자료로 알 수 없습니다."
 
@@ -925,14 +929,32 @@ NO_TIP = "배당은 넣지 않은 값이고, 앞으로 오를지는 이 자료�
 def named(q, stocks):
     """질문이 말한 종목들. 낱말에서 조사를 뗀 것이 이름과 똑같을 때만."""
     q = re.sub(r"(?i)\bSK\s+(?=하이닉스)", "SK", re.sub(rf"(?i)(?<![가-힣])삼성\s+(?={SAMSUNG})", "삼성", q))
-    got, up = [], {k.upper(): k for k in stocks}
+    for k in sorted((k for k in stocks if " " in k), key=len, reverse=True):  # 「LS ELECTRIC」을 LS로, 「CJ ENM」을 CJ로 읽지 않게 이름의 띄어쓰기를 먼저 붙인다
+        q = re.sub(rf"(?i)(?<![가-힣A-Z&]){SPACE.join(map(re.escape, k.rstrip('.').split()))}[.]?(?=(?:주가|주식|{PART})*(?:[\s,?!/·]|$))", lambda _, k=k: k.replace(" ", ""), q)
+    got, up = [], {n.upper(): k for k in stocks for n in (k, k.replace(" ", ""))}
     for w in re.findall(r"[^\s,?!/·]+", q):
         for n in range(len(w), 1, -1):
-            k = up.get(NICK.get(w[:n], w[:n]).upper())
+            k = up.get(NICK.get(w[:n].upper(), w[:n]).upper())
             if k and re.fullmatch(rf"(?:주가|주식|{PART})*[.]?", w[n:]):
                 got.append(k)
                 break
     return list(dict.fromkeys(got))
+
+
+def worth_a_look(q):
+    """회사 이름만 대고 값을 물었을 수 있는 말인지. 주가 자료를 받기 전에 본다."""
+    return bool(re.search(r"올랐|오른|올라|떨어|내렸|내린|얼마|어때|뛰었|빠졌", q)) and not re.search(rf"{STOCK}|주가|요금|사용|수요|발전|채용|취업|연봉|월급|매출|영업|이익|실적|배당|집값|전세|아파트|날씨", q)
+
+
+def as_share(q, stocks, sure=False):
+    """「삼성전기 1년 새 얼마나 올랐어?」처럼 주가라고 하지 않고 회사의 값을 물은 말에 「주가」를 더한다. sure가 아니면 이름에 전기가 든 회사만(그냥 두면 전기 사용량으로 읽는다)."""
+    if not worth_a_look(q):
+        return q
+    for k in (names := named(q, stocks)):
+        if k.endswith("전기") if not sure else len(k) > 3 or not re.search(r"어때", q):
+            w = next((w for w in re.findall(r"[^\s,?!/·]+", q) if named(w, stocks) == [k]), None)
+            return q.replace(w, f"{k} 주가", 1) if w and len(names) == 1 else f"주가 {q}"
+    return q
 
 
 def josa(name, a, b):

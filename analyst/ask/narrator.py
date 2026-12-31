@@ -104,9 +104,10 @@ def sentence(st, f, lines):
             return (f"{span}에 평소와 달랐는지는 아직 알 수 없습니다. 앞뒤 4주에서 같은 요일 자료가 3주치는 있어야 비교할 수 있는데 "
                     "아직 모자랍니다." + week)
         usual = f.get("평소보다(%)")
-        if not f["이상 시간"] and usual is not None and re.search(r"많|적|더|덜|늘|줄", f.get("물은 말", "")):
+        if not f["이상 시간"] and usual is not None and re.search(r"많|적|더|덜|늘|줄|비교", f.get("물은 말", "")):
             how = "평소와 비슷하게" if abs(usual) < 1 else f"평소보다 평균 {abs(usual):.1f}% {'많이' if usual > 0 else '적게'}"
-            s = (f"{span}에는 {how} 썼습니다. 앞뒤 4주의 같은 요일, 같은 시각과 비교했습니다. 이상하다고 할 만큼(2.5표준편차 넘게) 벗어난 시간은 없었습니다.")
+            much = f"{span} 전국에서 쓴 전기는 평균 {_mw(f['평균'])}입니다. " if "얼마나" in f["물은 말"] and "평균" in f else ""  # 「얼마나 썼어? 평소보다 많아?」
+            s = (f"{much}{span}에는 {how} 썼습니다. 앞뒤 4주의 같은 요일, 같은 시각과 비교했습니다. 이상하다고 할 만큼(2.5표준편차 넘게) 벗어난 시간은 없었습니다.")
         elif not f["이상 시간"]:
             s = (f"{span}에는 평소와 다르게 쓴 시간이 없었습니다. 앞뒤 4주의 같은 요일, 같은 시각과 비교해 "
                  "2.5표준편차 넘게 벗어난 때를 찾아본 결과입니다(공휴일 제외).")

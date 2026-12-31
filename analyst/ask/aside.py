@@ -8,6 +8,7 @@ import re
 import pandas as pd
 
 from . import hours, spots
+from .facts import STOCKS, as_share, worth_a_look
 from .left import lead
 from .nearby import drop_side, reply as nearby
 from .planner import PART
@@ -332,6 +333,9 @@ TURN = [
     (r"(?<![가-힣])(?:연말|연휴|명절|방학)(?:에는|에|엔|이라)?\s+(?![^?]*지금)(?=[^?]*(?:안\s*붐비|덜\s*붐비|한산|한적|붐비는|사람\s*(?:적|없|많)은)\S*\s*(?:데|곳))", "지금 ", "서울시가 몇 시간 뒤까지만 예상해서 지금 값으로 답합니다. "),
     (r"^(?P<앞>[^?]*?)(?:캠핑|등산|나들이|소풍|피크닉|산책|골프|낚시|운동|세차|빨래|드라이브|자전거\s*타)\s*(?:을|를)?\s*(?:가기|하기|나가기|치기|널기|기)?\s*(?:좋은|괜찮은|딱인)\s*날씨(?:야|인가|인가요|일까|예요|이에요|입니까|니)?\s*[?.!]*$", r"\g<앞>날씨 어때?", "하기에 좋은지 고르실 수 있게 날씨로 답합니다. "),  # 「캠핑 가기 좋은 날씨야?」
     (r"^((?:오늘|요즘|지금|현재|최근)?\s*)유가(?:는|가)?\s*(?=(?:얼마|어때|알려|올랐|내렸|떨어졌)\S*\s*[?.!]*$)", r"\1기름값 ", "사 오는 원유의 값은 자료에 없어 주유소의 기름값으로 답합니다. "),
+    (rf"^(?P<곳>{PLACE})\s*하늘(?:은|이|도)?\s*(?P<날>오늘|내일|모레|글피|(?:이번\s*)?주말)(?:은|에|에는)?\s*(?:어때\S*|어떨\S*|맑\S*|흐\S*)?\s*[?.!]*$", lambda m: f"{m['날']} {m['곳']} 하늘 어때?", ""),
+    (rf"^(?P<날>오늘|내일|모레|글피|(?:이번\s*)?주말)\s*하늘(?:은|이|도)?\s*(?P<곳>{PLACE})(?:은|는)?\s*(?:어때\S*|어떨\S*)?\s*[?.!]*$", lambda m: f"{m['날']} {m['곳']} 하늘 어때?", ""),
+    (r"(?:이른\s*|늦은\s*)?(?:점심|오전|오후|낮|아침|저녁)(?:에|때|시간에)?\s*(?:나들이|산책|등산|낚시|소풍|피크닉|캠핑|골프|자전거|라이딩)\S*\s*(?:가려는데|가는데|갈\s*건데|하려는데|타려는데|치려는데|가려고\s*하는데)\S*\s+(?=.*바람)", "", "시각마다의 바람은 예상하지 않아 그날 가장 센 바람으로 답합니다. "),
 ]
 
 
@@ -649,9 +653,17 @@ def long_sky(q, today, ask):
     return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
 
 
+def share(q, data, sure=False):
+    """「삼성전기 얼마야?」를 주가로 읽는다. 상장된 회사인지는 주가 자료의 이름으로 본다."""
+    if data.live is None or not worth_a_look(q) or not (sure or re.search(r"[가-힣]전기(?![가-힣]*차)", q)):
+        return q
+    d = data.live.get(STOCKS)
+    return as_share(q, d["종목"], sure) if d else q
+
+
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
-    if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
+    if (bare := share(q, data)) != q or (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)
     if r := recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
@@ -666,6 +678,8 @@ def answer(q, data, ask, plain, today):
     if m and r["됨"] and re.search(SKY, m["뒤"]) and not re.search(SKY, m["말"]) and not re.search(r"기상청|예보", r.get("출처", "")) and (sky := alone(q, data, ask)):  # 「할머니 혼자 사시는데 제천 많이 춥나요」는 혼자 사는 집의 통계를 물은 것이 아니다
         return sky
     lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
+    if not r["됨"] and (bare := share(q, data, True)) != q and (a := ask(bare))["됨"]:
+        return a
     if not m or r["됨"] and not any(w in m["말"] for w in lost):
         return r if r["됨"] else heating(q, ask) or cooling(q, ask) or r
     return alone(q, data, ask) or (None if r["됨"] else heating(q, ask) or cooling(q, ask)) or r

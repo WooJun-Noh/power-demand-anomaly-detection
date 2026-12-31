@@ -313,6 +313,35 @@ def rank(town, level, rows, item, q, front):
     return {"됨": True, "답": text.strip(), "읽은 뜻": f"{where}에서 {_ga(name)} {('먼' if away else '가까운') if dist else '적은' if few else '많은'} {unit}", "메모": memo(town, [CREDIT[far] if dist else CREDIT[cols[0]]]), "줄": lines, "그래프": [chart]}
 
 
+LIVES = r"(?:사는|거주하는)\s*(?:사람|주민|인구|국민|비율|비중)|주민|인구\s*(?:비율|비중)"
+SHARE = r"비율|비중|퍼센트|프로(?=[?.!\s]|$|나|야)|%|몇\s*명"
+
+
+def share(town, spots, item, front):
+    """「서울에서 역세권에 사는 사람 몇 퍼센트?」. 가까이 사는 주민의 비율을 말하고, 전국이나 시도와 견준다."""
+    _, name, _, far, near = item
+    whole = town.t.index
+    every = {k: v for k, x in town.t.groupby("시도") if (v := close(town, x.index, far, near)) is not None}
+    all_ = close(town, whole, far, near)
+    rows = [(town.label(*s), close(town, s[1], far, near), s) for s in spots]
+    if all_ is None or any(v is None for _, v, _ in rows):
+        return _no(f"말씀하신 곳의 {name} 거리 자료가 없어 답하지 못합니다.")
+    order = sorted(every, key=lambda k: -every[k])
+    say = lambda v: f"{v:.1f}%"  # noqa: E731
+    head, none = f"{name}에서 {km(near)} 안에 있는 동네에 사는 주민은 ", [k for k in order if every[k] == 0]
+    if not rows:
+        text = f"{head}전국의 {say(all_)}입니다. 시도 가운데 가장 높은 곳은 {', '.join(f'{k}({say(every[k])})' for k in order[:3])} 순입니다. " + (f"{', '.join(none)}에는 그런 동네가 없습니다. " if none else f"가장 낮은 곳은 {order[-1]}({say(every[order[-1]])})입니다. ")
+    else:
+        text = (head + ", ".join(f"{k}의 {say(v)}" for k, v, _ in rows) + "입니다. " if any(v for _, v, _ in rows) else f"{', '.join(k for k, *_ in rows)}에는 {name}에서 {km(near)} 안에 있는 동네가 없습니다. ") + f"전국은 {say(all_)}입니다. "
+        if len(rows) == 1 and rows[0][2][0] == "시도" and (here := next((k for k in every if every[k] == rows[0][1]), None)):
+            at = order.index(here)
+            text += "" if here in none else f"시도 {len(order)}곳 가운데 {f'{at + 1}번째로' if at else '가장'} 높습니다. "
+    text += f"동네 한가운데에서 {name}까지 곧게 잰 거리로, 동 하나를 통째로 안이나 밖으로 셌습니다. {NOTE.get(name, '')}".strip()
+    return {"됨": True, "답": front + text, "읽은 뜻": f"{', '.join(k for k, *_ in rows) or '전국'}에서 {name} {km(near)} 안에 사는 주민의 비율", "메모": memo(town, [CREDIT[far]]),
+            "줄": _table(["곳", f"{name} {km(near)} 안에 사는 주민"], [*((k, say(v)) for k, v, _ in rows), ("전국", say(all_)), *((k, say(every[k])) for k in order)]),
+            "그래프": [_bar(f"{name} {km(near)} 안에 사는 주민의 비율", "%", [(k, round(every[k], 1)) for k in order])], "예시": ["인천에서 지하철역 가까운 동네는?", "역세권에 사는 사람 비율은?"]}
+
+
 def mixed(question, data):
     """「전세 3억 이하이고 지하철역 가까운 동네」. 조건을 묶는 답(match.py)이 월세나 집값만 보는 답보다 먼저 받게 한다."""
     if data.town is None or not re.search(WORD, plain(question)) or not attach(data):
@@ -435,10 +464,11 @@ def reply(question, data):
         return None
     if not attach(data):  # 여기서 자료를 청해 두면 조건을 묶는 답(match.py)도 쓴다
         return None
-    if not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|{MANY}|{FEW}|멀|먼|없|알려|어때|목록|뭐|무슨|이름", q):
+    live = re.search(LIVES, q) and (re.search(SHARE, q) or re.search(r"사는\s*(?:사람|주민|인구)(?:은|는|수)?\s*[?.!]*$", q)) and not re.search(r"청년|노인|어르신|아이|어린이|청소년|여자|남자|여성|남성|외국인|1인|혼자|\d\s*[세대]", q)
+    if not live and not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|{MANY}|{FEW}|멀|먼|없|알려|어때|목록|뭐|무슨|이름", q):
         return None
     items = things(q)
-    said = re.sub(WORD, " ", q)
+    said = re.sub(rf"{LIVES}|{SHARE}|{CLOSE}|사[는람]", " ", re.sub(WORD, " ", q)) if live else re.sub(WORD, " ", q)
     places, rest = town.find(said)
     if re.search(NOT, q if isinstance(places, str) else rest):  # 곳 이름을 뺀 나머지에서 본다. 「노인동」의 노인은 사람이 아니다
         return None
@@ -456,10 +486,12 @@ def reply(question, data):
     left = [w for w in unread(rest) if not FILLER.fullmatch(w)]
     if any(re.search(r"[가-힣]역$|대$", w) for w in left) or len(left) > 1:
         return None
-    if not spots and not nation and re.search(COUNT, q) and not re.search(WHERE, q):  # 「초등학교 몇 개야」는 나라 통계(figures.py)가 답한다
+    if not live and not spots and not nation and re.search(COUNT, q) and not re.search(WHERE, q):  # 「초등학교 몇 개야」는 나라 통계(figures.py)가 답한다
         return None
     asks = ["인천에서 지하철역 가까운 동네는?", "송도에 초등학교 몇 개 있어?", "공원 많은 동네는?", "부평구에 소아과 몇 곳 있어?"]
     front = lead(left)
+    if live and len(items) == 1 and items[0][3] and not re.search(WHERE, q):
+        return share(town, spots, items[0], front)
     ranks = re.search(rf"{MANY}|{FEW}|가까|가깝|먼|멀|없는|역세권|초품아", q) and re.search(WHERE, q) and not re.search(r"(?:제일|가장)\s*가까운\s*(?:지하철|전철|역|초등|소아|약국|공원|버스|정류장)", q)
     if len(spots) > 1:
         rows = [(town.label(*s), s) for s in spots[:5]]

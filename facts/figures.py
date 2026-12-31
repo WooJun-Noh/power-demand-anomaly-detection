@@ -64,7 +64,8 @@ def one(key, name, get=None):
     unit, whole, side, times = WANT[name]
     more = {"get": get} if get else {}
     fix = lambda v: round(v * times, 4) if times != 1 else v  # noqa: E731
-    tidy = lambda s, n: {t: int(x) if (x := fix(v)) == int(x) else x for t, v in sorted(s.items())[-n:]}  # noqa: E731
+    drop = lambda s: {t: v for t, v in s.items() if v or name != "주택보급률"}  # 조사하지 않은 해(2005~2009년, 세종은 2014년까지)가 0으로 온다  # noqa: E731
+    tidy = lambda s, n: {t: int(x) if (x := fix(v)) == int(x) else x for t, v in sorted(drop(s).items())[-n:]}  # noqa: E731
     got = kosis(key, whole, KEEP, **more)
     whole = got.get("전국") or next(iter(got.values()))
     out = {"단위": unit, "전국": tidy(chain(whole) if name in MONTHLY_RATE else whole, KEEP)}

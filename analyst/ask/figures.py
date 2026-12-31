@@ -174,6 +174,9 @@ def move(key, a, b, unit, high):
     return "" if pct == "0.0" else f"{pct}% {word[0] if up else word[1]}"
 
 
+TURN = r"(?:제일|가장|최대로?)\s*(?:많이|크게|가파르게|빨리)?\s*(?:(?P<위>오른|올랐던|늘어?난|늘었던|높아진|뛴)|내린|내렸던|떨어진|떨어졌던|준|줄어든|줄었던|낮아진)\s*(?:해|때|년도|시기)(?=[는은가이\s?.!]|$)"
+
+
 def back(t, n):
     return f"{int(t[:4]) - n}{t[4:]}"
 
@@ -436,12 +439,17 @@ def basic(d, key, side, year, month, n, q, front, today):
             elif old in s:
                 m = move(key, v, s[old], unit, high)
                 text += f"{k}년 전({when(old, kind)})에는 {was(v_(s[old]))}. " + (f"그사이 {m}. " if n and m else "")
+        yearly_ = same_month(s)  # 달마다 있는 값은 어느 달과 비교할지 정해지지 않아 넣지 않는다
+        steps = {k: (s[k] - s[b]) if unit in ("%", "세", "시간", "권", "지수") else (s[k] / s[b] - 1) for k in yearly_ if s.get(b := back(k, 1))} if len(s) < 2 * len(yearly_) else {}
+        if (turn := re.search(TURN, q)) and len(steps) > 2 and (pick := (max if turn["위"] else min)(steps, key=steps.get)) and (steps[pick] > 0) == bool(turn["위"]) and (m := move(key, s[pick], s[back(pick, 1)], unit, high)):  # 「월급 제일 많이 오른 해」에 지금 값만 말하던 것
+            word = "오른" if m.endswith("올랐습니다") else "내린" if m.endswith("내렸습니다") else "늘어난" if turn["위"] else "줄어든"
+            text = f"{i(full)} 가장 많이 {word} 해는 {pick[:4]}년입니다. {when(back(pick, 1), kind)}({v_(s[back(pick, 1)])})보다 {m}({v_(s[pick])}). {min(s)[:4]}년부터의 자료에서 찾았습니다. " + text
         if len(s) >= 8:
             lo, hi = min(s, key=s.get), max(s, key=s.get)
             words = ("낮", "높") if high and unit not in ("만원", "㎡") else ("적", "많") if unit != "㎡" else ("좁", "넓")
             tail = {"낮": "낮았던", "높": "높았던", "적": "적었던", "많": "많았던", "좁": "좁았던", "넓": "넓었던"}
             ends = f"{min(s)[:4]}년부터 보면 가장 {tail[words[1]]} 때는 {when(hi, kind)}({v_(s[hi])}), 가장 {tail[words[0]]} 때는 {when(lo, kind)}({v_(s[lo])})입니다. "
-            if re.search(r"언제|(?:어느|무슨|[한은던])\s*해(?=[는가\s?]|$)|역대|최고|최저", q):
+            if re.search(r"언제|(?:어느|무슨|[한은던])\s*해(?=[는가\s?]|$)|(?:높|낮|많|적|넓|좁)[았었]던\s*(?:때|시기|달)|역대|최고|최저", q):
                 w, at = (words[0], lo) if re.search(LOW + "|적었|낮았", q) else (words[1], hi)
                 text = f"{i(full)} 가장 {tail[w]} 때는 {when(at, kind)}로 {was(v_(s[at]))}. ".replace("년로", "년으로") + f"{min(s)[:4]}년부터의 자료에서 찾았습니다. " + text
             elif t in (hi, lo):
@@ -650,6 +658,9 @@ def reply(q, data, today):
         d = d | {"학생": together([d[k] for k in SCHOOL])}
     if not d or key not in d:
         return _no(WAIT)
+    if key == "주택보급률":  # 조사하지 않은 해가 0으로 들어 있는 자료가 있다. 그대로 쓰면 「가장 낮았던 때는 2005년(0.0%)」이 된다
+        some = lambda s: {t: v for t, v in s.items() if v}  # noqa: E731
+        d = d | {key: d[key] | {"전국": some(d[key]["전국"])} | ({"시도": {k: some(s) for k, s in d[key]["시도"].items()}} if "시도" in d[key] else {})}
     front = ""
     if "지진" in key and re.search(r"났어|났나|났지|났는데|방금|지금|오늘|어제|흔들", q) and not re.search(r"몇|얼마|많이|자주|올해|작년|20\d\d", q):
         front = "방금 난 지진은 이 자료로 알 수 없으니 기상청 날씨누리에서 확인해 주세요. 한 해 동안의 횟수로 답합니다. "
@@ -698,7 +709,7 @@ def reply(q, data, today):
     if key in PRICE and len(years) < 2:
         return prices(d, key, year, n, q, front, month)
     place = re.search(WHERE + r"|[시도군구](?=[은는이가\s?]|$)|(?<=[은한른]\s)동(?=[은는이가\s?]|$)", q)
-    if place and not names and re.search(TOP + r"|(?:많|높|적|낮|넓|좁|잘|못)\S*\s*(?:사는\s*)?(?:시도|도시|지역|곳|동네|데)|시도\s*별|지역\s*별|어디", q) and not re.search(r"언제|(?:어느|무슨)\s*해", q):
+    if place and not names and re.search(TOP + r"|(?:많|높|적|낮|넓|좁|잘|못)\S*\s*(?:사는\s*)?(?:시도|도시|지역|곳|동네|데)|시도\s*별|지역\s*별|어디", q) and not re.search(rf"언제|(?:어느|무슨)\s*해|{TURN}", q):
         if "시도" in x:
             return ranking(d, key, q, year, data.town, front)
         front += f"{eun(ABOUT[key][1])} 시도로 나눈 값이 없어 전국으로 답합니다. "

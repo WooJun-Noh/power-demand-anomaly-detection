@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, usual, versus, web, words, years
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, usual, versus, web, words, years
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2679,6 +2679,59 @@ class HourAndHabitTest(unittest.TestCase):
         got = oil.peak("작년 휘발유 제일 비쌌던 때", s, oil.KINDS[0], date(2027, 1, 1))["답"]
         self.assertTrue(got.startswith("2026년 6월 3일 앞의 값은 아직 다 받지 못해 그 뒤의 값으로 답합니다. "), got)
         self.assertIn("2026년 6월 10일", got)
+
+    def test_company_names_with_a_space(self):
+        """「LS ELECTRIC 주가」에 LS의 주가로, 「삼성전기 1년 새 얼마나 올랐어」에 전국의 전기 사용량으로 답하던 것."""
+        names = ["LS", "LS ELECTRIC", "CJ", "CJ ENM", "CJ제일제당", "CJ제일제당 우", "NHN", "NHN KCP", "JYP Ent.", "신세계", "신세계 I&C", "삼성전기", "제룡전기", "메타랩스", "타이거일렉", "하나마이크론", "알테오젠", "태양", "삼성전자"]
+        stocks = {k: ["KOSPI", 1000 + i, 5000, 1.0, 2.0, 3.0, 4.0, 5.0] for i, k in enumerate(names)}
+        for q, want in (("LS ELECTRIC 주가", ["LS ELECTRIC"]), ("ls electric은 얼마", ["LS ELECTRIC"]), ("LS일렉트릭 주가", ["LS ELECTRIC"]), ("LS 주가", ["LS"]), ("CJ ENM이랑 CJ 주가", ["CJ ENM", "CJ"]), ("CJ제일제당 우 주가", ["CJ제일제당 우"]), ("CJ제일제당 우리 회사 주가", ["CJ제일제당"]),
+                        ("NHN KCP 주가", ["NHN KCP"]), ("JYP Ent. 주가", ["JYP Ent."]), ("jyp 주가", ["JYP Ent."]), ("신세계 I&C 주가", ["신세계 I&C"]), ("신세계 주가", ["신세계"])):
+            self.assertEqual(facts.named(q, stocks), want, q)
+        for q, want in (("삼성전기 1년 새 얼마나 올랐어", "삼성전기 주가 1년 새 얼마나 올랐어"), ("삼성전기랑 제룡전기 중에 뭐가 더 올랐어", "주가 삼성전기랑 제룡전기 중에 뭐가 더 올랐어"), ("삼성전기 요금 얼마", "삼성전기 요금 얼마"), ("삼성전자 얼마야", "삼성전자 얼마야"), ("전기 얼마나 올랐어", "전기 얼마나 올랐어")):
+            self.assertEqual(facts.as_share(q, stocks), want)
+        self.assertEqual(facts.as_share("알테오젠 얼마야", stocks, True), "알테오젠 주가 얼마야")
+        self.assertEqual(facts.as_share("태양 어때", stocks, True), "태양 어때")
+        live = SimpleNamespace(live={facts.STOCKS: {"종목": stocks, "날": "2026-12-29"}})
+        for q in ("메타랩스 주가", "타이거일렉 주가", "하나마이크론 주가"):
+            self.assertIsNone(etf.reply(q, live, date(2027, 1, 1)), q)
+
+    def test_sky_said_before_the_day(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        for q, want in (("서울 하늘 내일", "내일 서울 하늘 어때?"), ("부산 하늘 내일 어때", "내일 부산 하늘 어때?"), ("내일 하늘 부산", "내일 부산 하늘 어때?"), ("오늘 점심에 나들이 가려는데 여수 바람 세?", "오늘 여수 바람 세?")):
+            self.assertTrue(aside.turned(q, ask)["됨"], q)
+            self.assertEqual(seen[-1], want)
+
+    def test_first_sun_that_already_rose(self):
+        got = sun.reply("새해 첫 해 어디서 제일 먼저 떴어", date(2027, 1, 1))["답"]
+        self.assertIn("해가 가장 먼저 뜬 곳은 독도입니다(오전 7시 26분)", got)
+        self.assertIn("먼저 뜨는 곳은", sun.reply("내일 해 어디서 제일 먼저 떠", date(2027, 1, 1))["답"])
+
+    def test_deposit_and_price_from_different_homes(self):
+        """84㎡의 전세가 매매보다 비싸게 나오면서 전세가율은 60%대인 구가 있다. 까닭을 함께 말한다."""
+        self.assertIn("전세가 매매보다 높습니다. 팔린 집과 전세로 나온 집이 서로 달라", money.apart({"84㎡(만원)": 30000, money.LEASE: 33000, "전세가율(%)": 65.0}))
+        self.assertIn("전세가 매매의 40%입니다", money.apart({"84㎡(만원)": 50000, money.LEASE: 20000, "전세가율(%)": 66.0}))
+        for p in ({"84㎡(만원)": 50000, money.LEASE: 33000, "전세가율(%)": 65.0}, {"84㎡(만원)": 50000, money.LEASE: None, "전세가율(%)": 65.0}, {}):
+            self.assertEqual(money.apart(p), "")
+
+    def test_how_much_and_against_the_usual(self):
+        """「어제 전기 얼마나 썼어? 평소보다 많아?」에 앞의 물음을 빼놓던 것."""
+        f = {"이상 시간": 0, "공휴일(정상) 시간": 0, "전체 시간": 24, "평소보다(%)": 2.3, "평균": 72132}
+        st = {"종류": "이상", "시작": "2026-12-31", "끝": "2026-12-31"}
+        got = narrator.sentence(st, f | {"물은 말": "어제 전기 얼마나 썼어 평소보다 많아"}, [""])
+        self.assertIn("평균 72,132MW입니다.", got)
+        self.assertIn("평소보다 평균 2.3% 많이", got)
+        self.assertNotIn("72,132", narrator.sentence(st, f | {"물은 말": "어제 전기 평소보다 많이 썼어"}, [""]))
+
+    def test_won_against_last_year_on_new_years_day(self):
+        """1월 1일의 「작년보다」가 열한 달 전과 비교하고, 「사도 돼?」에는 답하지 않던 것."""
+        fresh = {"달": {str(m): {"엔": 900.0 + i} for i, m in enumerate(pd.period_range("2019-01", "2026-11", freq="M"))}, "날": {"2026-12-30": {"엔": 820.0}, "2026-12-31": {"엔": 822.0}}}
+        got = facts.won("엔화 지금 사도 돼? 작년보다 싸?", {}, None, date(2027, 1, 1), fresh)["답"]
+        self.assertTrue(got.startswith("엔 환율은 2025년 12월 마지막 날("), got)
+        self.assertIn("엔화는 지금 싼 편입니다.", got)
 
     def test_rates_this_year_and_pump_price(self):
         self.assertTrue(bill.ahead("올해 전기요금 오를까", date(2027, 1, 1))["답"].startswith("3월까지는 전기요금이 그대로입니다"))

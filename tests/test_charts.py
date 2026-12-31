@@ -117,6 +117,7 @@ class 답(unittest.TestCase):
         self.assertTrue(all(0 < v < 101 for v in x[3:]))
         self.assertEqual(self.out["길게"]["쪼갠회사"][:2], [100.0, "2020-01-02"])
         self.assertIsNone(self.out["종목"]["새회사"][7])
+        self.assertTrue(self.out["비교한 날"]["5년"].startswith("2021-12"), self.out["비교한 날"])
         self.assertIn("새회사", self.out["하루"]["변화"])
 
     def test_하루부터_짧은_차례로_답한다(self):

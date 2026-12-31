@@ -8,7 +8,7 @@ import re
 from datetime import date
 
 from .closed import us as us_open
-from .facts import won_big
+from .facts import STOCKS, named, won_big
 from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, last_year, moved, peak, runs, since, together, week)
 
 ETFS, US = "dashboard/etf.json", "dashboard/us.json"
@@ -474,6 +474,8 @@ def rows_of(sides):
 def reply(q, data, today):
     if data.live is None:
         return None
+    if re.search(rf"(?:{FIRMS}|{SURE}|니케이|에이스)[가-힣]|[가-힣](?:{FIRMS}|니케이)", q) and not re.search(FUND, q) and (d := data.live.get(STOCKS)):  # 메타랩스, 타이거일렉, 하나마이크론, 컴퍼니케이는 상장된 회사의 이름이다
+        q = " ".join(w for w in q.split() if not named(w, d["종목"]))
     fund, sure, wall_ = re.search(FUND, q), re.search(SURE, q), re.search(WALL, q)
     ours = [k for k, pat in INDEX.items() if re.search(pat, q)]
     away = next((k for k in ABROAD if re.search(rf"(?i)(?<![A-Z]){k}(?![A-Z])", q)), None)

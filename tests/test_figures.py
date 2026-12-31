@@ -7,6 +7,7 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from analyst import cards, stage
 from analyst.ask import figures
@@ -62,6 +63,25 @@ class FiguresTest(unittest.TestCase):
         got = self.ask("물가 제일 많이 오른 해는?")["답"]  # 해마다 2씩 오르므로 첫해의 오름폭이 가장 크다
         self.assertTrue(got.startswith("한 해 전체로 소비자물가가 가장 많이 오른 해는 2015년(+2.0%)입니다. 그다음은 2016년(+2.0%), 2017년(+1.9%)입니다."), got)
         self.assertIn("가장 적게 오른 해는 2025년", self.ask("물가 제일 적게 오른 해는?")["답"])  # 다 차지 않은 2026년은 넣지 않는다
+
+    def test_years_not_surveyed_are_not_zero(self):
+        """주택보급률의 조사하지 않은 해가 0으로 들어와 「가장 낮았던 때는 2005년(0.0%)」이라고 답하던 것."""
+        s = sheet()
+        s["지표"]["주택보급률"] = {"단위": "%", "때": "년", "전국": dict.fromkeys(map(str, range(2005, 2010)), 0) | {str(y): 100.5 + (y - 2010) / 4 for y in range(2010, 2024)}, "시도": {k: {"2005": 0, "2023": 95 + n} for n, k in enumerate(SIDES)}}
+        got = figures.reply("주택보급률 제일 낮았던 때", SimpleNamespace(live={figures.SHEET: s}, town=None), TODAY)["답"]
+        self.assertNotIn("2005", got)
+        self.assertIn("가장 낮았던 때는 2010년으로 100.5%", got)
+        rows = {fetch.WANT["주택보급률"][1]: {"전국": {"2005": 0.0, "2010": 100.5}}, fetch.WANT["주택보급률"][2]: {"서울": {"2005": 0.0, "2010": 94.4}}}
+        with mock.patch.object(fetch, "kosis", lambda key, number, many: rows[number]):
+            one = fetch.one("열쇠", "주택보급률")
+        self.assertEqual((one["전국"], one["시도"]), ({"2010": 100.5}, {"서울": {"2010": 94.4}}))
+
+    def test_year_of_the_biggest_change(self):
+        """「월급 제일 많이 오른 해」에 지금 값만, 「1인 가구 제일 많이 늘어난 해」에 시도의 순위를 답하던 것."""
+        for q, said in (("월급 제일 많이 오른 해", "월급 평균이 가장 많이 오른 해는 2015년입니다. 2014년 8월(294만 원)보다 0.3% 올랐습니다(295만 원)."), ("교통사고 사망자 제일 많이 줄어든 해", "교통사고 사망자가 가장 많이 줄어든 해는 2019년입니다. 2018년(3,781명)보다 11.4% 줄었습니다(3,349명)."),
+                        ("혼자 사는 집 비율 가장 많이 오른 해", "해는 2017년입니다."), ("실업률 제일 낮았던 때", "실업률이 가장 낮았던 때는 2026년 11월로 2.0%였습니다.")):
+            self.assertIn(said, self.ask(q)["답"], q)
+        self.assertNotIn("오른 해는", self.ask("실업률 가장 많이 오른 때")["답"])  # 달마다 있는 값은 어느 달과 비교할지 정해지지 않는다
 
     def test_says_when_it_answers_wider(self):
         self.assertTrue(self.ask("혼자 사는 사람이 가장 많은 동은?")["답"].startswith("시와 군, 구까지 나눈 값은 없어 시도로 답합니다"))

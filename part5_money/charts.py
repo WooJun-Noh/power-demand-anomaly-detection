@@ -262,7 +262,7 @@ def mend_stocks(out, d):
             ends[name] = [hi, on, lo, off]
     out["올해"] = new
     out["하루"], out["길게"], out["1년"] = {"앞 거래일": str(days[-2].date()), "변화": day}, long, ends
-    out["비교한 날"]["5년"] = str(at[3].date())
+    out["비교한 날"]["5년"] = str(at[-1].date())
     return out
 
 
