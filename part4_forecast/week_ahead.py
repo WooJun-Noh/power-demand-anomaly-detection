@@ -11,7 +11,10 @@
 같은 날부터 이렇게 섞은 것과 닮은 날을 찾는 모델(alike.py)을 다시 반씩 섞는다. 무게는 하루 뒤를 예측하며 정한 것을 그대로 쓴다.
 전국의 햇빛을 못 받은 날에는 도시의 햇빛만으로, 습도와 햇빛도 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
 
-끝으로 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
+그다음 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
+
+2027-01-01부터는 끝으로 미리 학습된 공개 모델(pretrained.py)의 답을 10% 섞는다. 자정과 밤 9시에만 섞고, 못 받으면 섞지 않는다.
+환경 변수 BIG_PYTHON에 그 모델을 깔아 둔 파이썬의 자리를 적어 준다.
 
 낮 12시와 밤 9시가 지나면 그때까지의 오늘 수요를 넣어 다시 낸다(--again). 낮에는 자정에 받은 날씨로 내일만, 밤에는 오늘 15시에
 시작한 새 예보로 엿새를 모두 낸다. 오늘 남은 시간은 고친 예측(update_today.py)으로 채운다. 낮에 모레부터는 다시 내도 나아진다고 볼 수 없었다.
@@ -20,6 +23,7 @@ data 브랜치 forecast/week/ 에 남긴다.
 - <만든 날>.csv: 내일부터 엿새의 시간별 예측. 한 번 만들면 고치지 않는다
 - ../weather/<만든 날>.csv: 그때 본 내일부터 엿새의 날씨 예보(fetch_gfs와 sun_hints의 칸). 기온 예상(outlook.py)이 읽는다
 - again/<만든 날>_12.csv · _21.csv: 낮과 밤에 다시 낸 것. 화면은 가장 새것을 쓴다(week_top.py)
+- big/<만든 날>.csv · big/<만든 날>_21.csv: 미리 학습된 모델만의 답
 - scores.csv · again/scores.csv: 하루가 다 지난 예측의 채점
 
     python part4_forecast/week_ahead.py --store store [--date 2026-12-26]
@@ -42,6 +46,7 @@ import holiday_hints  # noqa: E402
 import learn_ways  # noqa: E402
 import live  # noqa: E402
 import neural  # noqa: E402
+import pretrained  # noqa: E402
 import sun_hints  # noqa: E402
 import train  # noqa: E402
 import update_today  # noqa: E402
@@ -52,6 +57,8 @@ DAYS = range(2, 8)
 TREE = {1: 0, 2: .3, 3: .4}  # 새 방법에서 나무 모델의 몫. 가까운 날일수록 신경망이 낫다. 적지 않은 날은 절반
 NEAR = .5  # 새 방법에서 닮은 날을 찾는 모델(alike.py)의 몫. 나머지를 나무와 신경망이 나눈다
 CITY = "도시의 햇빛만"
+BIG, BIG_LONG = .1, 2048  # 미리 학습된 모델의 몫과 그 모델이 보는 지난 시간
+BIG_HINTS = ["예보 기온", "예보 하루 평균 기온", "예보 일사", "햇빛 이은", "이슬점", "많은 곳 이은", "공휴일", "휴일 종류", "이어 쉰 날수", "이어 쉴 날수", "명절까지 날수", "휴가철", "요일"]
 AGAIN = {12: range(1, 2), 21: range(1, 7)}  # 다시 내는 때 → 내일부터 며칠 치를 내나
 WAYS = {"새 방법": learn_ways.WIDE_NETS, CITY: learn_ways.SUN_NETS, "전 방법": ["신경망"]}  # 나무와 섞는 신경망
 FIXED_BY = {"새 방법": learn_ways.WIDE_LAST, CITY: learn_ways.SUN_LAST, "전 방법": learn_ways.NET_LAST}  # 방법 → 무엇의 요즘 오차로 고치나
@@ -95,10 +102,24 @@ def mix(jobs: list, ways: list, days: list) -> list:
     return [sum(g * share for (n, _, share), g in zip(parts, got) if n == k) for k in range(len(jobs))]
 
 
-def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: dict | None = None) -> tuple:
-    """(day의 자정에 본 다음 날부터 엿새의 예측, 쓴 방법). weather는 며칠 뒤마다의 예보, more는 방법마다의 요즘 빗나간 비율(learn_ways.level)."""
+def big_frame(x: pd.Series, tables: list, day: pd.Timestamp) -> pd.DataFrame:
+    """미리 학습된 모델에 보여 줄 표: 시각마다의 수요(day부터는 빈 칸)와 BIG_HINTS. tables는 며칠 뒤마다의 표이고, 저마다 마지막 날이 예측할 날이다."""
+    hints = pd.concat([tables[0][day - pd.Timedelta(hours=BIG_LONG):], *(t.iloc[-24:] for t in tables[1:])])[BIG_HINTS]
+    return hints.astype(float).assign(수요=x[x.index < day].reindex(hints.index))
+
+
+def ask_big(path: Path):
+    """미리 학습된 모델에게 묻고 답을 path에 남기는 함수. 그 모델을 깔아 둔 파이썬이 없으면 None."""
+    python = os.environ.get("BIG_PYTHON")
+    return (lambda frame: pretrained.outside(python, frame, "수요", path)) if python else None
+
+
+def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: dict | None = None, ask=None) -> tuple:
+    """(day의 자정에 본 다음 날부터 엿새의 예측, 쓴 방법). weather는 며칠 뒤마다의 예보, more는 방법마다의 요즘 빗나간 비율(learn_ways.level).
+
+    ask는 big_frame()의 표를 받아 미리 학습된 모델의 답을 주는 함수. 없거나 답이 없으면 섞지 않는다."""
     x = live.fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
-    jobs = []
+    jobs, tables = [], []
     for a in weather:
         target = day + pd.Timedelta(days=a - 1)
         longer = x.reindex(pd.date_range(x.index[0], target + pd.Timedelta(hours=23), freq="h"))
@@ -109,11 +130,16 @@ def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, m
         missing = [c for c in base if c != "수요" and rows[c].isna().any()]
         if missing:
             raise SystemExit(f"{target:%Y-%m-%d} 예측 못 함 — 빈 힌트: {', '.join(missing)}")
+        tables.append(table)
         jobs.append((table[:day - pd.Timedelta(hours=1)].dropna(subset=base), rows))
     full = lambda hints: all(set(hints) <= set(rows) and rows[hints].notna().all(axis=None) for _, rows in jobs)  # noqa: E731
     way = "전 방법" if not full(sun_hints.HINTS) else "새 방법" if full(sun_hints.WIDE) else CITY  # 예보를 하루라도 못 받았으면 그것 없이 낸다
     out = pd.concat(mix(jobs, [way] * len(jobs), list(weather)))
-    return pd.DataFrame({"모델": (out * (1 + (more or {}).get(way, 0))).round(0).astype(int)}), way
+    out = out * (1 + (more or {}).get(way, 0))
+    big = ask(big_frame(x, tables, day)) if ask and set(BIG_HINTS) <= set(tables[0]) else None
+    if big is not None:
+        out, way = (1 - BIG) * out + BIG * big.reindex(out.index).fillna(out), way + " · 큰 모델 있음"
+    return pd.DataFrame({"모델": out.round(0).astype(int)}), way
 
 
 def level(store: Path, day: pd.Timestamp, x: pd.Series) -> dict:
@@ -177,10 +203,10 @@ def again(store: Path, day: pd.Timestamp, hour: int, recent: pd.Series) -> str:
     x = pd.concat([x[:day - pd.Timedelta(hours=1)], today])
     tomorrow = day + pd.Timedelta(days=1)
     more = level(store, tomorrow, x)
-    week, way = predict(x, gfs[:day], weather, tomorrow, more)
+    week, way = predict(x, gfs[:day], weather, tomorrow, more, ask_big(folder / "week" / "big" / path.name) if hour >= 21 else None)
     path.parent.mkdir(parents=True, exist_ok=True)
     week.to_csv(path, index_label="시각", encoding="utf-8-sig")
-    return f"다시 예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more[way]:+.2%}"
+    return f"다시 예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more.get(way.split(' · ')[0], 0):+.2%}"
 
 
 def score(folder: Path, actual: pd.Series) -> pd.DataFrame:
@@ -273,9 +299,9 @@ def main():
     if not path.exists():
         x, gfs = live.known(recent, args.store / "forecast" / "gfs.csv")
         more = level(args.store, day, x)
-        week, way = predict(x, gfs, weather, day, more)
+        week, way = predict(x, gfs, weather, day, more, ask_big(folder / "big" / path.name))
         week.to_csv(path, index_label="시각", encoding="utf-8-sig")
-        print(f"예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more[way]:+.2%}")
+        print(f"예측함: {path.name} · {way} · 요즘 빗나간 만큼 {more.get(way.split(' · ')[0], 0):+.2%}")
     s = score(folder, recent)
     if len(s):
         s.to_csv(folder / "scores.csv", index=False, encoding="utf-8-sig")
