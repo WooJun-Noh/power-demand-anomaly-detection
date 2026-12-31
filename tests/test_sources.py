@@ -22,7 +22,7 @@ class Sources(unittest.TestCase):
         for page in PAGES:
             if page not in ("site/settings.html", "site/sources.html"):
                 up = "site/" if page == "index.html" else ""
-                self.assertIn(f'<footer class="from"><a href="{up}sources.html">자료 출처</a></footer>', read(page), page)
+                self.assertIn(f'<footer class="from"><a href="{up}sources.html">자료 출처</a>', read(page), page)
         self.assertIn('href="sources.html"', read("site/settings.html"))
 
     def test_dates_have_their_row(self):

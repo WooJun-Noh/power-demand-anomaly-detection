@@ -321,6 +321,13 @@ jobs:
         continue-on-error: true
         run: python -m analyst.ask.pack --collected store --out store/ask/pack.json
 
+      # 「만약에」 화면(site/whatif.html)과 그 말에 답하는 analyst/ask/whatif.py가 읽는 자료. 아래 미리 답하기도 이것을 읽으므로 그 앞에 둔다
+      - name: 만약에 화면 자료
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python -m analyst.whatif --collected store --out store/ask/whatif.json
+
       # 자주 묻는 질문의 답. 첫 화면이 계산 도구를 받지 않고 바로 보여 준다. 없거나 날이 지난 것이면 화면이 직접 셈한다
       - name: 자주 묻는 질문 미리 답하기
         if: always() && steps.collect.outcome != 'skipped'
