@@ -3,7 +3,7 @@ import json
 import unittest
 from datetime import datetime
 
-from analyst.ask import live
+from analyst.ask import live, spare
 
 T = datetime(2026, 12, 28, 10, 20)  # 월요일
 AT = "2026-12-28T10:05:00+09:00"
@@ -53,6 +53,15 @@ class Parking(unittest.TestCase):
         self.assertIn("154자리", say("인천공항 1터미널 주차장 자리 있어?"))
         self.assertNotIn("154자리", say("인천공항 2터미널 주차장 자리 있어?"))
 
+    def test_says_when_the_source_is_down(self):
+        """자료를 주는 서버가 며칠 멈췄는데 「잠시 뒤에 다시」라고만 하던 것."""
+        files = {k: v for k, v in FILES.items() if k != "parking.json"}
+        for q in ("수원에 빈 주차장 있어?", "인천공항 주차장 자리 있어?"):
+            r = spare.reply(q, files, T)
+            self.assertFalse(r["됨"])
+            self.assertIn("한국교통안전공단의 서버에서 값이 들어오지 않고", r["답"])
+            self.assertFalse(any("주차" in x for x in r["예시"]))
+
     def test_asks_back(self):
         self.assertIn("이름이 같은 곳이 여럿", say("중구 주차장 빈자리"))
         self.assertIn("동네 이름을 넣어", say("근처 주차장 자리 있어?"))
@@ -61,7 +70,7 @@ class Parking(unittest.TestCase):
     def test_not_in_the_data(self):
         self.assertIn("요금 자료는 없습니다", say("수원 주차 요금 얼마야?"))
         self.assertIn("지금 값만", say("내일 수원 주차장 자리 있을까?"))
-        self.assertIn("받지 못했습니다", say("수원 주차장 자리 있어?", now=datetime(2026, 12, 28, 15)))
+        self.assertIn("값이 들어오지 않고", say("수원 주차장 자리 있어?", now=datetime(2026, 12, 28, 15)))
 
 
 class Library(unittest.TestCase):

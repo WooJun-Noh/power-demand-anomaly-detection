@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from analyst.ask import live, ready, web
+from analyst.ask import easy, live, ready, web
 
 T = datetime(2026, 12, 27, 15, 50)
 WHEN = "2026-12-27 15:35"
@@ -177,7 +177,7 @@ class Page(unittest.TestCase):
         b = out["지금"]
         self.assertEqual(b["서울"]["단계"], [["붐빔", 2], ["약간 붐빔", 1], ["보통", 1], ["여유", 2]])
         self.assertEqual(b["충전기"]["합"], [7, 5, 1])
-        self.assertEqual(ready.build_now("없는 폴더", T), {"만든 시각": "2026-12-27 15:50", "답": {}, "지금": {}})
+        self.assertEqual(ready.build_now("없는 폴더", T), {"만든 시각": "2026-12-27 15:50", "답": {}, "못 함": [*easy.LIVE_ASKS, "태풍 와?", "꽃가루 심해?"], "지금": {}})
 
     def test_base_is_the_same_as_the_page(self):
         js = (Path(__file__).parent.parent / "site" / "worker.js").read_text(encoding="utf-8")

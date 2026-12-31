@@ -127,6 +127,12 @@ class Answer(unittest.TestCase):
     def ask(self, q):
         return gen_ahead.reply(q, self.data, date(2026, 12, 29))
 
+    def test_every_weekend_is_not_the_next_one(self):
+        """「주말에 원자력 비중 높아져?」는 늘 그런지를 묻는 말이다. 최근 4주를 비교하는 fuel_hours.py에 넘긴다."""
+        for q in ("주말에 원자력 비중 높아져?", "주말에 석탄 비중 평일보다 낮아?"):
+            self.assertIsNone(self.ask(q), q)
+        self.assertIsNotNone(self.ask("주말에 석탄 발전 많이 할까?"))
+
     def test_answers(self):
         for q, want in (("오늘 전기 언제 쓰면 깨끗해?", "오전 11시부터 오후 2시까지로 예상합니다. 이때 석탄과 가스의 비중은 51%"), ("전기 언제 쓰는 게 친환경이야?", "가장 높을 오후 6시부터 오후 9시까지는 64%"),
                         ("내일 화력발전 비중은?", "내일 전기의 59%쯤"), ("내일 가스 발전 많이 할까?", "오후 7시쯤 25,000MW로 가장 많고, 낮 12시쯤 15,000MW"), ("탄소 적은 시간대는?", "오전 11시부터"), ("오늘 화력 발전 비중", "오늘 전기의 59%쯤"), ("세탁기 언제 돌리면 친환경이야?", "오전 11시부터"), ("내일 원전 얼마나 돌릴까", "평균 20,100MW, 전체의"),

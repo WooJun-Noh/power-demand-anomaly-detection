@@ -77,8 +77,9 @@ const fresh = d => d && Date.now() - Date.parse(d["만든 시각"].replace(" ", 
 let live = null, liveAt = 0;
 const now = () => {
   if (!live || Date.now() - liveAt > 6e5) { liveAt = Date.now(); live = load(LIVE); }
-  return live.then(d => fresh(d) ? d : null);
+  return live.then(d => { const v = fresh(d) ? d : null; off = new Set((v && v["못 함"] || []).map(same)); return v; });
 };
+let off = new Set();  // 지금 값이 끊겨 답하지 못하는 질문
 
 const FIRST = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
 let worker = null, tries = 0, seq = 0, made = "", stage = 0, step = FIRST;
@@ -208,7 +209,7 @@ async function show(box, q, again, beside = []) {
   const slow = setTimeout(() => { box.innerHTML = waiting(); waits(); }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
   const [r, when] = await reply(q);
   clearTimeout(slow);
-  const more = (r["예시"] || []).filter(x => !r["됨"] || !beside.includes(x));
+  const more = (r["예시"] || []).filter(x => (!r["됨"] || !beside.includes(x)) && !off.has(same(x)));
   const next = more.length ? `<div class="next">${more.map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
   // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
   const turn = r["만약에"] ? `<p class="turn"><a href="${whatif}#${encodeURIComponent(r["만약에"])}">조건을 바꿔 보기</a></p>` : "";  // 다달이 갚는 돈의 답. # 뒤는 서버로 가지 않는다
@@ -351,10 +352,10 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
 let rz, wide = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
 addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(rz); rz = setTimeout(() => document.querySelectorAll(".a section").forEach(b => b.spec && b.clientWidth && draw(b, true)), 150); });
 /* 오늘은 자료가 없어 답하지 못하는 질문을 목록에서 뺀다. items: 질문이 첫 자식(또는 자신)의 글인 요소들 */
-const prune = items => ready.then(d => { if (d && d["날"] === today()) items.forEach(el => {
-  const r = d.at.get(same((el.firstElementChild || el).textContent));
-  if (r && !r["됨"]) el.remove();
-}); });
+const prune = items => Promise.all([ready, now()]).then(([d]) => items.forEach(el => {
+  const q = same((el.firstElementChild || el).textContent), r = d && d["날"] === today() && d.at.get(q);
+  if (r && !r["됨"] || off.has(q)) el.remove();
+}));
 
-return { ASKS, get ready() { return ready; }, renew() { ready = load(READY); }, now, prune, show, field, warm, onReady: f => watchers.push(f) };
+return { ASKS, get ready() { return ready; }, renew() { ready = load(READY); }, now, prune, off: q => off.has(same(q)), show, field, warm, onReady: f => watchers.push(f) };
 })();

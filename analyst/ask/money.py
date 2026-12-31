@@ -1475,7 +1475,21 @@ def back_then(name, x, q, today):
         hi, lo = max(part, key=part.get), min(part, key=part.get)
         text += f"달마다 마지막 날로 보면 {int(hi[5:])}월({part[hi]:,.2f})에 가장 높았고, {int(lo[5:])}월({part[lo]:,.2f})에 가장 낮았습니다. "
     text += f"지금({x['날']}) 종가는 {x['종가']:,.2f}입니다. 모두 종가이고, 배당은 넣지 않았습니다."
-    return _out(text, f"{when[:-1]} {name}", _table(["달", f"{name} 달 끝 값"], [(ym(k), f"{v:,.2f}") for k, v in sorted(s.items(), reverse=True) if k[:4] == str(y)]), [_line(f"{name} 달 끝 값", "", {name: s})], "주식")
+    return _out(text, f"{when[:-1]} {name}", _table(["달", f"{name} 달 끝 값"], [(ym(k), f"{v:,.2f}") for k, v in sorted(s.items(), reverse=True) if k[:4] == str(y)]), [_line(f"{name} 달 끝 값", "", {name: s})], "주식") | {"변화": gap, "길": f"{s[a]:,.2f}에서 {end} {ro(f'{s[b]:,.2f}')}"}
+
+
+def both_then(m, q, today):
+    """「코스닥이 코스피보다 작년에 더 올랐어?」 「2024년에 코스피랑 코스닥 중 뭐가 더 올랐어」. 그해(그달)의 두 변화를 비교한다. 때를 말하지 않았거나 값이 없으면 None."""
+    a, b = (back_then(k, m["지수"][k], q, today) for k in ("코스피", "코스닥"))
+    if not a or not b:
+        return None
+    x, y, when = a["변화"], b["변화"], a["읽은 뜻"].removesuffix(" 코스피")
+    up = "코스피가" if x > y else "코스닥이"
+    text = f"{when}에는 {up} {'더 올랐습니다' if max(x, y) > 0 else '덜 내렸습니다'}. " if abs(x - y) >= .05 else f"{when}에는 두 지수가 비슷하게 움직였습니다. "
+    text += "".join(f"{name} {r['길']} {moved(r['변화'])}. " for name, r in (("코스피는", a), ("코스닥은", b)))
+    now = {k: m["지수"][k] for k in ("코스피", "코스닥")}
+    text += f"가장 최근 종가({now['코스피']['날']})는 코스피 {now['코스피']['종가']:,.2f}, 코스닥 {now['코스닥']['종가']:,.2f}입니다. 모두 종가이고, 배당은 넣지 않았습니다."
+    return _out(text, f"{when} 코스피와 코스닥 비교", _table(["지수", "변화"], [(k, f"{v:+.1f}%") for k, v in (("코스피", x), ("코스닥", y))]), [_bar(f"{when} 지수 변화", "%", [("코스피", x), ("코스닥", y)])], "주식")
 
 
 YEAR_END = r"폐장|마지막\s*(?:거래일|종가|날)|(?:얼마|몇|어떻게)\S*\s*(?:에|로|으로)?\s*(?:끝났|끝나|마감|마쳤)|(?:끝났|마감했|마쳤)"
@@ -1637,13 +1651,15 @@ def _stock(q, m, today=None):
     if (one and not re.fullmatch(GENERAL, one[1])) or re.search(r"종목|미국|일본|중국|나스닥|S&P|비트코인|이더리움|코인", q):
         if re.search(r"비트코인|이더리움|코인", q):
             return _no("비트코인 같은 가상자산의 값은 모으지 않습니다. 코스피와 코스닥, 큰 회사의 주가, 환율은 물어보실 수 있습니다.") | {"예시": ["코스피 요즘 어때?", "삼성전자 주가 얼마야?", "오늘 환율 얼마야?"]}
-        return _no("주가지수는 코스피, 코스닥, 코스피 200만 있고, 회사 주가는 큰 회사 몇 곳만 있습니다. 무엇을 살지는 답하지 않습니다.")
+        return _no("업종이나 테마로 묶은 주가 자료는 없습니다. 「삼성전자 주가」 「KODEX 반도체」처럼 회사나 ETF의 이름을 적어 주세요. 무엇을 살지는 답하지 않습니다.")
     ahead = NOT_AHEAD if re.search(AHEAD, re.sub(r"이번\s*주(?=.*[았었랐렸])", " ", q)) else ""  # 「이번 주에 올랐어?」는 지난 일이다
     name = "코스닥" if "코스닥" in q and "코스피" not in q else "코스피"
     x = m["지수"][name]
     if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
         return a
     if not ("코스피" in q and "코스닥" in q) and (a := back_then(name, x, q, today or now_kst().date())):
+        return a
+    if "코스피" in q and "코스닥" in q and (a := both_then(m, q, today or now_kst().date())):
         return a
     if re.search(r"언제|날|며칠|때|적|최고|최저|고점|저점|바닥|꼭대기|천장", q) and re.search(f"{HIGH}|{LOW}", q):
         now = today or now_kst().date()
