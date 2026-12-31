@@ -1,0 +1,76 @@
+# 「오늘의 발견」이 훑는 집값의 긴 흐름을 한 달에 한 번 만든다(analyst/finds/homes.py). 결과는 data 브랜치 finds/homes.json에 낸다.
+# 달이 끝나고 30일이 지나면(거래 신고가 끝나면) 그 달까지로 새로 만든다. money가 그날의 실거래가를 받고 끝날 때마다 보고, 이미 만들었으면 바로 끝난다.
+# 새 시도가 들어온 때는 다음 달을 기다리지 않도록, 들어 있는 시도의 수도 함께 본다.
+
+name: finds-homes
+
+on:
+  workflow_run:
+    workflows: [money]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: finds-homes
+  cancel-in-progress: false
+
+jobs:
+  homes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이미 만들었는지 확인
+        id: have
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:dashboard/nation.json > nation.json
+          git show FETCH_HEAD:finds/homes.json > had.json 2>/dev/null || echo '{}' > had.json
+          TZ=Asia/Seoul python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          from datetime import date, timedelta
+          t = date.today()
+          end = t.replace(day=1) - timedelta(days=1)          # 지난달 마지막 날
+          if (t - end).days < 30:                              # realty.settled와 같은 기준
+              end = end.replace(day=1) - timedelta(days=1)
+          had, nation = json.load(open("had.json")), json.load(open("nation.json"))
+          sides = {k for k in had.get("곳", {}) if " " not in k}
+          whole = {k for k, v in nation.items() if isinstance(v, dict)}
+          if had.get("기준") == f"{end:%Y-%m}" and not (whole & {"경북", "전남", "전북", "충남", "충북", "강원", "제주"}) - sides:
+              print("done=true")
+          PY
+
+      - uses: actions/setup-python@v5
+        if: steps.have.outputs.done != 'true' || github.event_name == 'workflow_dispatch'
+        with: { python-version: "3.12" }
+
+      - name: 만들기
+        if: steps.have.outputs.done != 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          pip install -q pandas numpy
+          python -m analyst.finds.homes --work work --out homes.json --nation nation.json
+
+      - name: data 브랜치에 올리기
+        if: steps.have.outputs.done != 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          git worktree add -q store FETCH_HEAD
+          git -C store checkout -q -B data
+          mkdir -p store/finds && cp homes.json store/finds/homes.json
+          cd store
+          git add finds/homes.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "finds-homes: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

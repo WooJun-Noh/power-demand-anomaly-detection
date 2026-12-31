@@ -315,6 +315,13 @@ jobs:
         continue-on-error: true
         run: python -m analyst.stage --collected store --out store/dashboard
 
+      # 오늘의 발견. 받은 자료를 모두 훑어 평소와 다른 것을 찾는다(analyst/finds). 실패하면 앞 회차의 것이 남는다
+      - name: 오늘의 발견
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python -m analyst.finds.run --store store
+
       # 질문 화면(site/ask.html)이 받는 자료. 실패해도 수집은 그대로 두고, 화면은 앞 회차의 자료로 답한다
       - name: 질문 화면 자료
         if: always() && steps.collect.outcome != 'skipped'
