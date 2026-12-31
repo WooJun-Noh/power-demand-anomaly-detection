@@ -322,6 +322,12 @@ jobs:
         timeout-minutes: 3
         run: python -m analyst.finds.run --store store
 
+      # 「내 아침」 한 장(site/morning.html)이 읽는 전국의 재료. 동네는 화면에서 고르므로 여기서는 나누지 않는다
+      - name: 내 아침 재료
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        run: python -m analyst.morning --collected store --out store/dashboard
+
       # 질문 화면(site/ask.html)이 받는 자료. 실패해도 수집은 그대로 두고, 화면은 앞 회차의 자료로 답한다
       - name: 질문 화면 자료
         if: always() && steps.collect.outcome != 'skipped'
