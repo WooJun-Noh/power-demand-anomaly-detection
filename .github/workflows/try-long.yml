@@ -1,0 +1,18 @@
+name: try-long
+on:
+  push:
+    branches: [claude/project-thread-8ejtoq]
+    paths: [.github/workflows/try-long.yml, tmp_long.py]
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { try: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas
+      - env: { ECOS_KEY: "${{ secrets.ECOS_KEY }}", DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}" }
+        run: python tmp_long.py
