@@ -92,7 +92,7 @@ def make(m, i, today):
             "짧게": f"{m.name} {'지난주보다' if m.week else '하루 새'} {size} {words.CUT[k]}",
             "글": f"{words.when(back, today)}에는 {was}, {words.when(t, today)}에는 {now}입니다. {'앞선 석 달에는' if i >= 60 else '요즘에는'} {'한 주 사이' if m.week else '하루에'} 보통 {before}쯤 움직였습니다." + (f" {e}" if (e := extra and extra(t)) else ""),
             "지역": None, "그래프": {"단위": m.unit, "자리": m.digits, "이름": m.what, "때": [f"{a:%Y-%m-%d}" for a in x.index], "값": [round(float(a), m.digits) for a in x], "짚은": len(x) - 1, "그때": None, "앞": x.index.get_loc(back)},
-            "물음": m.ask, "출처": m.source, "소식": True}
+            "물음": m.ask.replace("어제", f"{t.month}월 {t.day}일"), "출처": m.source, "소식": True}
 
 
 def days(s):
@@ -163,7 +163,7 @@ def pick(ms, log, today):
     said, tabs, cand = {x["열쇠"] for x in log}, {x["갈래"] for x in mine}, []
     for m in ms:
         d = m.step
-        if len(d) and (today - d.index[-1].date()).days > (3 if m.gap > 1 else 2):  # 날마다 나오는 값이 이틀 넘게 묵었으면 어제의 일이 아니다. 주말에 쉬는 시장은 하루 더 본다
+        if len(d) and not 0 <= (today - d.index[-1].date()).days <= (3 if m.gap > 1 else 2):  # 도매가격은 내일 값이 먼저 나온다. 날마다 나오는 값이 이틀 넘게 묵었으면 어제의 일이 아니다. 주말에 쉬는 시장은 하루 더 본다
             continue
         if len(d) and d.index[-1] == m.x.dropna().index[-1] and (n := times(m, d, len(d) - 1)) >= BIG and f"소식|{m.key}" not in tired:
             cand.append((n * m.weight, m, len(d) - 1))
