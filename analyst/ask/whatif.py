@@ -9,7 +9,7 @@ import re
 
 from . import loan, rates
 from .living import choose, nicknamed, spot
-from .money import _bar, _no, _table, renamed
+from .money import HERE, HERE_NOTE, _bar, _no, _table, renamed
 from .rates import WAIT, pc
 from .town import eun
 
@@ -322,19 +322,27 @@ def _step(m):
     return -p if m["내림"] else p
 
 
+# 「전세랑 월세 중에 뭐가 나아?」 「월세가 전세보다 싸?」
+BETTER = r"(?:전세\S{0,3}\s*[^전?]{0,12}월세|월세\S{0,3}\s*[^월?]{0,12}전세).{0,16}?(?:나아|나을|나은|낫|유리|이득|이익|싸|저렴|덜\s*(?:들|내|나가))\S*(?:\s*(?:거야|건가|것|걸까)\S*)?\s*[?.!]*$"
+
+
 def ways(q, data, sheet):
     """사는 방법을 바꾸는 말. 「전세 대신 사면」 「월세 말고 전세로 살면」."""
     name = r"전세|월세|매매|자가|(?:집(?:을)?\s*|아파트(?:를)?\s*)?사는\s*(?:거|것)?"
     m = re.search(rf"(?P<a>{name})(?:로|으로)?{INSTEAD}(?:\S+\s+){{0,2}}?(?P<b>전세|월세|매매|자가|(?:집|아파트)?(?:을|를)?\s*(?:사(?=면|는\s*게|는\s*거|고)|산다면|매수|구입))", q)
-    if not m:
-        return None
     way = lambda t: "전세" if "전세" in t else "월세" if "월세" in t else "사기"  # noqa: E731
-    a, b = way(m["a"]), way(m["b"])
+    if m:
+        a, b = way(m["a"]), way(m["b"])
+    elif re.search(BETTER, q) and not re.search(r"매매|자가|사는|사면|살까|샀|사서|동네|지역|곳|(?:어느|무슨|어떤)\s*(?:구|동|시)(?![가-힣])", q):
+        a, b = "전세", "월세"
+    else:
+        return None
     if a == b:
         return None
     k = _known(q, data, sheet)
-    if not k.get("동네"):
-        return _no("동네를 함께 적어 주시면 전세와 월세, 살 때 한 달에 내는 돈을 나란히 계산합니다.") | {"예시": [f"송도에서 {'월세 대신 전세로 살면?' if a == '월세' else '전세 대신 집을 사면?'}", *ASKS[:2]], "만약에": link({"방법": a}, {"방법": b})}
+    said = bool(k.get("동네"))
+    if not said:  # 정해 둔 동네는 home.py가 이미 붙여 물었다. 그래도 없으면 다른 집값 답처럼 인천으로 둔다
+        k["동네"] = HERE
     base = {"동네": k["동네"], "방법": a} | {x: k[x] for x in ("내돈",) if x in k}
     ss, lead = fill(sheet, base, {"방법": b})
     x, y = ss
@@ -345,7 +353,7 @@ def ways(q, data, sheet):
     names = [{"사기": "살 때", "전세": "전세", "월세": "월세"}[w] for w in (a, b)]
     text = f"{at}에서 {'사는' if a == '사기' else a} 대신 {do[b]} {_diff(x, y)}. " + " ".join(_cost(s) for s in ss) + " "
     if "사기" in (a, b) and (buy := next(s for s in ss if s["방법"] == "사기"))["셈"]["원금"]:
-        text += f"살 때 내는 돈 가운데 {won(_man(buy['셈']['원금']))}은 빌린 돈이 줄어드는 원금이고, 이자와 월세는 내고 나면 없어지는 돈입니다. "
+        text += f"살 때 내는 돈 가운데 {won(_man(buy['셈']['모두']) - _man(buy['셈']['이자']))}은 빌린 돈이 줄어드는 원금이고, 이자와 월세는 내고 나면 없어지는 돈입니다. "
     if "월세" in (a, b):
         text += "월세는 40㎡가 넘는 오피스텔과 빌라의 값이라 아파트와 집이 다릅니다. "
     if left := [s for s in ss if s["셈"]["남음"] >= 1e7]:
@@ -353,7 +361,8 @@ def ways(q, data, sheet):
         r = sheet.d["금리"]["정기예금"]
         text += f"{_ro({'사기': '사는 것', '전세': '전세', '월세': '월세'}[s['방법']])} 하면 내 돈 {_ga(won(_man(s['셈']['남음'])))} 남아, 정기예금({pc(r)})에 두면 한 달 이자가 세금을 떼기 전 {won(_man(s['셈']['남음'] * r / 1200))}쯤입니다. "
     text += _given(sheet, ss, lead, base) + "집값이 오르거나 내리는 것은 셈에 넣지 않았습니다. " + END
-    return _answer(text, f"{at}에서 {names[0]}와 {names[1]}의 한 달에 내는 돈", _table(["항목", *names], _rows(x, y)), _chart(names, x, y), link(base, {"방법": b}), q)
+    r = _answer(text, f"{at}에서 {names[0]}와 {names[1]}의 한 달에 내는 돈", _table(["항목", *names], _rows(x, y)), _chart(names, x, y), link(base, {"방법": b}), q)
+    return r if said else r | {"답": HERE_NOTE + r["답"], "알림": HERE_NOTE + (r.get("알림") or "")}
 
 
 def _cost(s):
@@ -479,7 +488,11 @@ START = re.compile(r"대신|말고|보다|이사|옮기|금리|(?:집값|아파�
 def reply(question, data, today=None):
     """조건을 바꿔 묻는 말이 아니면 None."""
     q = re.sub(r"^\s*(?:만약에?|만일에?|혹시)\s*,?\s*", "", question.strip())
-    if not START.search(q) or data.town is None or data.live is None or re.search(NOT, q):
+    if data.town is None or data.live is None or re.search(NOT, q):
+        return None
+    if re.search(BETTER, q):
+        return (d := data.live.get(SHEET)) and ways(q, data, Sheet(d)) or None
+    if not START.search(q):
         return None
     if not re.search(r"면|때|몇|이사|얼마|차이|어때|비교", q):
         return None
