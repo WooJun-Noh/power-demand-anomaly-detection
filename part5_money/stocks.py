@@ -94,6 +94,8 @@ def build(key, get=http_get_json):
     (a, b), more = week_ends(days), {}
     try:  # 덤으로 내는 값이라, 못 받아도 나머지는 낸다
         more["주"] = {"시작": str((last - pd.Timedelta(days=last.weekday())).date()), "지난주 끝": str(a.date()), "그 앞 주 끝": str(b.date()), "변화": weekly(now, day(a, key, get), day(b, key, get))}
+        prev = day(days[-2], key, get)
+        more["하루"] = {"앞 거래일": str(days[-2].date()), "변화": {x["itmsNm"]: r for c, x in now.items() if (r := change(x, prev.get(c))) is not None}}
         since = last - pd.DateOffset(years=1)
         more["1년"] = {n: r for n in list(out)[:TOP] if (r := year_range(one(n, key, get, f"{since:%Y%m%d}")))}
     except Exception as e:  # noqa: BLE001

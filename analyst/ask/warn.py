@@ -54,6 +54,11 @@ def places(areas, most=6):
     return ", ".join(s[:most]).replace(", 등 ", " 등 ") + (f" 등 {len(s)}곳" if len(s) > most else "")
 
 
+def at_town(x, towns):
+    """특보 구역 이름 「강릉평지」가 물은 시군구에 드는지."""
+    return any(x.startswith(t) or t.startswith(re.sub(r"(?:평지|산지|북부|남부|동부|서부|중부|시|군|구)$", "", x)) for t in towns)
+
+
 def covers(area, sides, towns):
     """이 특보 구역이 물은 곳에 닿는지. 시군구를 물었는데 구역이 시도의 일부면 이름으로 맞춰 본다."""
     name, inside, cut = area
@@ -61,8 +66,7 @@ def covers(area, sides, towns):
         return False
     if not towns or not inside:
         return True
-    hit = any(x.startswith(t) or t.startswith(re.sub(r"(?:평지|산지|북부|남부|동부|서부|중부|시|군|구)$", "", x)) for t in towns for x in inside)
-    return hit != cut
+    return any(at_town(x, towns) for x in inside) != cut
 
 
 def spots(q, data):
@@ -94,7 +98,7 @@ def warnings(q, data, now, d):
     short = lambda areas: places(areas) if len(wet(areas)) < 4 else ", ".join(filter(None, [places([x for x in areas if x not in wet(areas)]), f"바다 {len(wet(areas))}곳"]))  # noqa: E731 — 긴 바다 이름은 표에만
     if on:
         if name:
-            text = at + f"{where}내려져 있는 특보는 {', '.join(r[0] for r, _ in on)}입니다. " + " ".join(f"{r[0]} 구역은 {places(a)}입니다." for r, a in on) + " "
+            text = at + f"{where}내려져 있는 특보는 {', '.join(r[0] for r, _ in on)}입니다. " + " ".join(f"{r[0]} 구역은 {places([[x[0], sorted(x[1], key=lambda n: not at_town(n, towns)), x[2]] for x in a])}입니다." for r, a in on) + " "
         else:
             text = at + f"지금 내려져 있는 {what}는 {', '.join(r[0] for r, _ in on)}입니다. " + " ".join(f"{r[0]}는 {short(a)}에 내려져 있습니다." for r, a in sorted(on, key=lambda x: sea(x[1]))) + " "
     else:
