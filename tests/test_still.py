@@ -12,6 +12,13 @@ PAGE = (ROOT / "index.html").read_text(encoding="utf-8")
 
 
 class StillTest(unittest.TestCase):
+    def test_answer_buttons_keep_their_shape(self):
+        """답 아래 「이어서 물을 것」(div.next)이 카드의 앞날 줄(p.next) 모양을 물려받아 좁은 두 칸으로 찌그러졌다(1월 1일). 이름만 적은 규칙이 다시 생기면 잡는다."""
+        self.assertIn('<div class="next">', (ROOT / "site" / "answer.js").read_text(encoding="utf-8"))
+        for name in ("base.css", "home.css", "finds.css"):
+            css = (ROOT / "site" / name).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"(?:^|[\s,>+~(}])\.next\b", css, re.M), name)
+
     def test_one_size_for_the_big_value(self):
         """갈래나 값의 길이에 따라 큰 값의 글자를 따로 줄이지 않는다"""
         css = "".join((ROOT / "site" / n).read_text(encoding="utf-8") for n in ("base.css", "home.css", "answer.css", "finds.css"))
