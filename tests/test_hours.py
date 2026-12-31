@@ -54,6 +54,19 @@ class HoursTest(unittest.TestCase):
             self.assertTrue(a["됨"], q)
             self.assertIn(want, a["답"], q)
 
+    def test_midnight_belongs_to_the_next_day(self):
+        """「오늘 밤 12시」를 물으면 하루 전체의 값으로 답하던 것. 이튿날 0시의 값이다."""
+        for q in ("오늘 밤 12시에 서울 몇 도야", "자정에 서울 몇 도야", "오늘 밤 12시에 몇 도야 서울"):
+            self.assertIn("내일 0시 서울 기온은 4.0°C쯤", self.say(q)["답"], q)
+        self.assertIn("오늘 19시 서울 기온은", self.say("오늘 저녁 7시 서울 몇 도")["답"])
+        self.assertIn("내일 22시 서울 기온은", self.say("내일 밤 10시 서울 몇 도")["답"])
+
+    def test_an_hour_stays_inside_the_day(self):
+        """세 시간 사이를 이은 값이 그날의 최저보다 낮게 나와, 최저 -6.7°C인 날의 23시를 -6.8°C라 하던 것."""
+        self.assertIn("23시 서울 기온은 -2.3°C", self.say("내일 밤 11시 서울 몇 도")["답"])
+        self.d.sky["최저"] = -1.0
+        self.assertIn("23시 서울 기온은 -1.0°C", self.say("내일 밤 11시 서울 몇 도")["답"])
+
     def test_below_zero_is_a_yes_or_no(self):
         for q, want in (("내일 저녁 서울 영하야?", "내일 저녁에 서울은 영하일 것으로"), ("내일 아침에 서울 영하로 떨어져?", "내일 아침에 서울은 영하로 내려가지 않을 것으로"), ("내일 등교할 때 부산 영하야?", "영하로 내려가지 않을 것으로"), ("모레 밤에 서울 영하야?", "영하일 것으로")):
             self.assertIn(want, self.say(q)["한줄"], q)

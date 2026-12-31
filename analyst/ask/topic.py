@@ -15,6 +15,7 @@ import pandas as pd
 from . import air, apply, around, basket, bill, births, births_town, budget, clear, closed, college, company, days, doors, dust_days, facts, figures, fog, fuel, gen_ahead, gold, living, loan, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, visit, warn, wind
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
+from .live import places as seoul_places
 from .money import _no
 from .town import KINDS, SHOP, ask_what, eun
 
@@ -261,8 +262,9 @@ def charger_town(q, data, again):
     return r if r["됨"] else None
 
 
-def crowded(q, data):
+def crowded(q, data, again):
     """서울 밖이 지금 붐비는지. 실시간 인구는 서울에만 있다."""
+    asked = q
     if not re.search(rf"{BUSY}|{CALM}", q) or not re.search(NOW, q) or re.search(rf"살아|사는|살고|거주|주민|인구|집값|전세|아파트|{CHARGE}|주차|출국|공항|도서관|열람실|자전거|따릉이|민원|주민\s*센터|전기|전력|도로|교통|버스|비행기|{SHOP}", q):
         return None
     if data.town is None or "서울" in q:
@@ -274,6 +276,12 @@ def crowded(q, data):
     t = data.town.t
     if any("서울" in set(t.loc[sorted(c[1]), "시도"]) for c in got[0]):
         return None
+    if re.search(r"(?:이랑|랑|하고|와|과|,|vs)\s", asked) and data.live is not None and (seen := data.live.get("seoul.json")):  # 「부평역이랑 강남역 어디가 더 붐벼」는 한쪽만 재는 곳이다
+        known, rest = seoul_places(asked, [p[0] for p in seen["곳"]])
+        other = max((k for k in data.town.at if k in rest), key=len, default="")
+        if len(known) == 1 and other and (r := again(f"지금 {known[0][0]} 붐벼?"))["됨"]:
+            front = f"{eun(other)} 실시간 인구를 재는 곳이 없어 {known[0][0]}만 답합니다. "
+            return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
     name = max((k for k in data.town.at if k in q), key=len, default="") or data.town.label(*got[0][0], short=True)  # 「송도」를 「송도1~5동」이라 하지 않는다
     return _no(f"{eun(name)} 지금 사람이 얼마나 모여 있는지 알 수 없습니다. 실시간 인구는 서울시가 재는 역과 시장, 공원, 관광지에만 있습니다. {name}의 빈 충전기와 주차장 빈자리, 사는 사람 수는 답할 수 있습니다.") | {"예시": [f"{name}에 빈 충전기 있어?", f"{name}에 사람 얼마나 살아?", "지금 서울에서 제일 한산한 곳은?"]}
 
@@ -378,7 +386,7 @@ def reply(question, data, today, now, again):
     for pat, to, say in WORTH:
         if re.search(pat, bare) and (r := facts.reply(re.sub(pat, to, bare), data, today)):
             return r | {"답": say + r["답"]}
-    r = (days.reply(bare, today) or closed.reply(bare, today) or warn.reply(q, data, now) or doors.reply(q, data, now) or visit.reply(q, data, now) or apply.reply(q, data, today) or gold.reply(bare, data, today) or basket.reply(q, data, today) or bill.reply(q, today) or loan.reply(q, data, today) or around.reply(q, data) or people.reply(q, data) or around.mixed(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.rain(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
+    r = (days.reply(bare, today) or closed.reply(bare, today) or warn.reply(q, data, now) or doors.reply(q, data, now) or visit.reply(q, data, now) or apply.reply(q, data, today) or gold.reply(bare, data, today) or basket.reply(q, data, today) or bill.reply(q, today) or loan.reply(q, data, today) or around.reply(q, data) or people.reply(q, data) or around.mixed(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.rain(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data, again) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

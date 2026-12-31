@@ -282,12 +282,12 @@ const map = (n, u, v, more = {}) => v && { n, k: "map", u, f: [["", v]], ...more
 const line = (n, u, s, more = {}) => s && s.length && s.every(r => r[1] && r[1].some(v => v != null)) && { n, k: "line", u, s, ...more };
 const bars = (n, u, r, more = {}) => r && r.length && { n, k: "bars", u, r, ...more };
 const two = (t, n) => { if (!t) return null; const k = Math.max(0, t.날.length - n); return { start: t.날[k], v: t.날.slice(k).flatMap((_, i) => t.값[k + i]) }; };  // 최근 며칠의 시간마다의 값
-/* 관측 지점의 값을 시군구로 옮긴다: 그 시군의 지점이 있으면 그 값, 없으면 가까운 세 지점의 거리 가중 평균. 섞기만 하면 강릉이 대관령 때문에 3도나 낮아진다 */
+/* 관측 지점의 값을 시군구로 옮긴다: 그 시군의 지점이 있으면 그 값, 없으면 사람이 사는 가운데(site/center.py)에서 가까운 세 지점의 거리 가중 평균. 섞기만 하면 강릉이 대관령 때문에 3도나 낮아진다 */
 function spread(points, v, g) {
   const [[a, b, c], [d, e, f]] = g.식, at = points.map(p => [a * p[1] + b * p[2] + c, d * p[1] + e * p[2] + f]).map((p, i) => [...p, v[i]]).filter(p => p[2] != null);
-  const bare = n => n.split(" ").pop().replace(/[시군]$/, ""), own = {};
+  const bare = n => n.split(" ").pop().replace(/[시군]$/, "").replace("울릉도", "울릉"), own = {};
   points.forEach((p, i) => { if (v[i] != null) own[CITY[p[0]] || bare(p[0])] = v[i]; });  // 큰 도시의 지점은 지도에서 그 도시의 이름을 적는 구에 넣는다(「광주」는 경기 광주시가 아니다)
-  return g.자리.map(([x, y], i) => {
+  return g.사람.map(([x, y], i) => {
     const has = own[g.시군구[i]] ?? own[bare(g.시군구[i])];
     if (has != null) return has;
     const near = at.map(p => [Math.hypot(p[0] - x, p[1] - y) + 4, p[2]]).sort((p, q) => p[0] - q[0]).slice(0, 3), w = near.reduce((s, p) => s + 1 / p[0] ** 2, 0);

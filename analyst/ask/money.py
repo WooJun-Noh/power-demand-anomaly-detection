@@ -1386,6 +1386,26 @@ def back_then(name, x, q, today):
     return _out(text, f"{when[:-1]} {name}", _table(["달", f"{name} 달 끝 값"], [(ym(k), f"{v:,.2f}") for k, v in sorted(s.items(), reverse=True) if k[:4] == str(y)]), [_line(f"{name} 달 끝 값", "", {name: s})], "주식")
 
 
+YEAR_END = r"폐장|마지막\s*(?:거래일|종가|날)|(?:얼마|몇|어떻게)\S*\s*(?:에|로|으로)?\s*(?:끝났|끝나|마감|마쳤)|(?:끝났|마감했|마쳤)"
+
+
+def year_end(name, x, q, today):
+    """「올해 마지막 날 코스피 얼마로 끝났어」. 주식시장은 12월 31일에 쉬므로 그 앞의 거래일이 마지막이다. 그날의 값이 아직 없으면 없다고 말하고 가진 마지막 종가를 준다."""
+    from .closed import no_trade
+    if not re.search(YEAR_END, q) or not re.search(r"올해|금년|한\s*해|폐장|12월\s*31일|연말", q) or re.search(r"작년|지난해|20\d\d|이번\s*주|지난\s*주|어제", q) or today.month < 12:
+        return None
+    end = date(today.year, 12, 31)
+    while no_trade(end):
+        end -= timedelta(days=1)
+    got, topic = date.fromisoformat(x["날"]), f"{name}{'은' if name == '코스닥' else '는'}"
+    year = f" 지난해 마지막 종가보다 {moved(x['올해(%)'])}." if x.get("올해(%)") is not None else ""
+    if got >= end:
+        return f"{topic} 올해 마지막 거래일인 {end}에 {x['종가']:,.2f}로 끝났습니다.{year} 12월 31일에는 주식시장이 쉽니다."
+    if today <= end:
+        return f"올해 주식시장은 {end}까지 열립니다. {topic} {x['날']}에 {x['종가']:,.2f}로 끝났습니다.{year} 자료는 영업일 기준으로 하루 늦게 들어옵니다."
+    return f"올해 마지막 거래일은 {end}이고, 그날의 {name} 종가는 아직 들어오지 않았습니다. 바로 앞의 값은 {x['날']}의 {x['종가']:,.2f}입니다.{year} 자료는 영업일 기준으로 하루 늦게 들어옵니다."
+
+
 def stock(q, m, today=None):
     """주가지수 답. 답에 넣지 못한 말이 있으면 맨 앞에서 밝힌다."""
     if a := pandemic(q, m):
@@ -1399,6 +1419,7 @@ def stock(q, m, today=None):
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"그[해달] 마지막 날", a["답"]))
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"^(?:코스[피닥][은는] )?\d{4}년(?: \d+월)?(?:부터 | 말보다 |의 값은 자료에 없어)", a["답"]))
+            and not (a["됨"] and "한 해 마지막 거래일" in a["읽은 뜻"] and re.match(rf"올해|금년|연말|한|해|12월|31일|날|{YEAR_END}|끝|마감|마지막|거래일", w))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
     return a
@@ -1488,6 +1509,8 @@ def _stock(q, m, today=None):
         return _out(ahead + text, f"{name}{'을' if name == '코스닥' else '를'} 사고팔 때와 들고 있을 때", _table(["방법", "한 해", "옮긴 횟수"],
                     [("사서 들고 있기", pct(hold["한 해(%)"]), hold["옮긴 횟수"])] + [(k, pct(v["한 해(%)"]), v["옮긴 횟수"]) for k, v in ru.items()]),
                     [_bar("한 해 수익률", "%", [("보유", hold["한 해(%)"])] + [(k[:4], v["한 해(%)"]) for k, v in ru.items()])], "주식")
+    if r := year_end(name, x, q, today or now_kst().date()):
+        return _out(r, f"{name}의 한 해 마지막 거래일", [], [], "주식")
     text = (f"{name}{'은' if name == '코스닥' else '는'} 한 달 사이 {moved(x['1달(%)'])}. {x['날']} 종가는 {x['종가']:,.2f}이고, 하루 전보다 {moved(x['하루(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. "
             f"지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     key, said = ("올해(%)", "올해") if re.search(r"올해|금년|연초", q) else ("1년(%)", "1년") if re.search(r"(?:작년|지난해)\s*(?:보다|대비|에\s*비)", q) else asked_span(q, x)
