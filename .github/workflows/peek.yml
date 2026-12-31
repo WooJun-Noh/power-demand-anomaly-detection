@@ -1,0 +1,25 @@
+name: peek
+on:
+  push:
+    branches: [claude/project-thread-vo3010]
+    paths: [.github/workflows/peek.yml]
+jobs:
+  peek:
+    runs-on: ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, ubuntu-22.04, ubuntu-24.04] } }
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas scipy holidays
+      - run: |
+          python - <<'P'
+          from facts.around import standard, edited
+          from places import portal
+          assert portal.reachable()
+          for pk in ("15013108", "15013111"):
+              d = standard(pk); d.to_csv(f"{pk}.csv", index=False); print(pk, len(d), edited(pk)); print(d.head(3).T.to_string())
+          P
+      - uses: actions/upload-artifact@v4
+        with: { name: "peek-${{ matrix.os }}", path: "1501*.csv", retention-days: 1 }
