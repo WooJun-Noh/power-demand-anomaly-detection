@@ -471,7 +471,8 @@ def colder(q, ps, w, today, place="전국"):
         a, b = ps[0] if ps and (ps[0][1] - ps[0][0]).days < 200 else (date(today.year, 1, 1) if re.search(r"올해|금년", q) else last - timedelta(days=13), last)
         if a.year < today.year:
             gap = today.year - a.year if b.year > a.year else 1  # 겨울은 두 해에 걸친다. 지난 어느 겨울이든 올겨울과 견준다
-            a, b = (d.replace(year=d.year + gap, day=min(d.day, 28) if d.month == 2 else d.day) for d in (a, b))
+            if a.replace(year=a.year + gap, day=min(a.day, 28)) <= last:  # 1월에 물은 올겨울 · 12월 · 이맘때는 지난 12월에 든 날들이라 올해로 옮기지 않는다
+                a, b = (d.replace(year=d.year + gap, day=min(d.day, 28) if d.month == 2 else d.day) for d in (a, b))
         one = w[str(a):str(b)]["기온"]
         before = {t: w["기온"].get(pd.Timestamp(_year_back(t.date()))) for t in one.index}
         one = one[[t for t in one.index if before[t] is not None]]
@@ -495,7 +496,7 @@ def colder(q, ps, w, today, place="전국"):
     if same and len(one) > 1:
         text += f" 두 해 모두 자료가 있는 {len(one)}일만 비교했습니다."
     elif trim:
-        text += f" 올해는 {last.month}월 {last.day}일까지의 자료만 있어, 두 해 모두 그날까지만 비교했습니다."
+        text += f" {'올해는' if last.year == today.year else f'{last.year}년은'} {last.month}월 {last.day}일까지의 자료만 있어, 두 해 모두 그날까지만 비교했습니다."
     elif not same and max(len(one), len(two)) > 1:
         text += f" 자료가 있는 {len(one)}일과 {len(two)}일의 평균입니다."
     return _ok(text, f"날씨 비교 {span(one)}, {span(two)}", ["추운 날 전기를 더 써?"], 메모=["출처: 기상청 종관기상관측(ASOS), 전국 97개 지점 평균"])

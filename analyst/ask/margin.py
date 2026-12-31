@@ -102,7 +102,7 @@ def reply(q, data, today, now):
         ps = _periods(q, today, today)
     except ValueError:
         return None
-    if ps and ps[0][1] < since or re.search(r"역대|작년|지난해|재작년|20(?:1\d|2[0-5])", q):
+    if ps and ps[0][1] < since or not ps and re.search(r"역대|작년|지난해|재작년|20(?:1\d|2[0-5])", q):
         return _no(f"예비율은 {first}부터 모으고 있어 그 전은 답하지 못합니다. 그 뒤로는 언제 가장 낮았는지 답할 수 있습니다.")
     front = WHOLE if re.search(r"우리\s*(?:집|동네|아파트)|저희", q) or any(re.search(p, q) for p in SIDO.values()) else ""
     ahead = [today + timedelta(days=n) for n, w in ((1, r"내일"), (2, r"모레"), (3, r"글피")) if re.search(w, q)] or [date(today.year + 1, 1, 1)] * bool(re.search(r"새해\s*첫\s*날|신정", q)) or [a for a, _ in ps if a > today]

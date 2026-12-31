@@ -271,7 +271,8 @@ def reply(q, kind, data, today):
         text += f" 33°C를 넘은 날은 {f'{k}일입니다' if (k := int((line >= 33).sum())) else '없습니다'}."
     if not here:
         k = whole.idxmin() if low else whole.idxmax()
-        text += " 전국은 관측 지점들의 평균입니다." + (f" 지점 하나로는 {short(k)}{at(k)}의 값이 가장 {'낮았' if low else '셌' if col == '바람' else '높았'}습니다." if how != "mean" else "")
+        dated = at(k) if on is None or on[k].year == today.year else at(k).replace(f", {on[k].month}월", f", {on[k].year}년 {on[k].month}월")
+        text += " 전국은 관측 지점들의 평균입니다." + (f" 지점 하나로는 {short(k)}{dated}의 값이 가장 {'낮았' if low else '셌' if col == '바람' else '높았'}습니다." if how != "mean" else "")
     m = line.resample("MS").mean().dropna()
     chart = _bars(f"{place} {name}(달마다 평균)", col, [(f"{x:%Y-%m}", v) for x, v in m.items()]) if len(m) > 2 else {"꼴": "선", "제목": f"{place} {name}", "단위": unit, "x": [f"{x:%Y-%m-%d}" for x in line.index], "값": [{"이름": "실제", "y": [round(float(v), 1) for v in line]}]} if n > 2 else None
     return _ok(text + few, title, col, today, chart)

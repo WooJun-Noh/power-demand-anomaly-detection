@@ -4,6 +4,7 @@
 맞는 질문이 아니면 None을 돌려주고, 그때는 전력 질문으로 읽는다.
 """
 
+import calendar
 import re
 from datetime import date, timedelta
 
@@ -1357,6 +1358,7 @@ def pandemic(q, m):
 
 def back_then(name, x, q, today):
     """「코스피 작년에 얼마나 올랐어?」 「코스피 작년 3월에 떨어졌어?」. 지난 해나 달의 변화를 달 끝 값으로 계산한다. 자료가 없거나 올해 전체를 물었으면 None."""
+    from .closed import no_trade
     s = x["달마다"]
     if re.search(rf"(?:작년|지난해|전년|20\d\d\s*년|월)\s*(?:보다|대비|에\s*비|이랑|하고|부터|까지|과|와)|언제|최고|최저|고점|저점|바닥|이맘때|\d\s*일|겨울|여름|봄(?![가-힣])|가을|규칙|사고\s*팔|샀|벌|{AHEAD}", q):
         return None
@@ -1377,7 +1379,10 @@ def back_then(name, x, q, today):
         return None
     gap = (s[b] / s[a] - 1) * 100
     ga = "이" if name == "코스닥" else "가"
-    text = f"{when} {name}{ga} {moved(gap)}. {before} {s[a]:,.2f}에서 {'그달' if ms else '그해'} 마지막 날 {ro(f'{s[b]:,.2f}')} 바뀌었습니다. "
+    end = "그달 마지막 날" if ms else "그해 마지막 날"
+    if x["날"][:7] == b and any(not no_trade(date.fromisoformat(x["날"]) + timedelta(days=n)) for n in range(1, calendar.monthrange(y, int(b[5:]))[1] - int(x["날"][8:]) + 1)):
+        end = x["날"]  # 그달의 마지막 거래일 값이 아직 안 들어왔다
+    text = f"{when} {name}{ga} {moved(gap)}. {before} {s[a]:,.2f}에서 {end} {ro(f'{s[b]:,.2f}')} 바뀌었습니다. "
     if not ms:
         part = {k: v for k, v in s.items() if k[:4] == str(y)}
         hi, lo = max(part, key=part.get), min(part, key=part.get)
@@ -1392,7 +1397,21 @@ YEAR_END = r"폐장|마지막\s*(?:거래일|종가|날)|(?:얼마|몇|어떻게
 def year_end(name, x, q, today):
     """「올해 마지막 날 코스피 얼마로 끝났어」. 주식시장은 12월 31일에 쉬므로 그 앞의 거래일이 마지막이다. 그날의 값이 아직 없으면 없다고 말하고 가진 마지막 종가를 준다."""
     from .closed import no_trade
-    if not re.search(YEAR_END, q) or not re.search(r"올해|금년|한\s*해|폐장|12월\s*31일|연말", q) or re.search(r"작년|지난해|20\d\d|이번\s*주|지난\s*주|어제", q) or today.month < 12:
+    if not re.search(YEAR_END, q) or not re.search(r"올해|금년|작년|지난해|한\s*해|폐장|12월\s*31일|연말", q) or re.search(r"20\d\d|이번\s*주|지난\s*주|어제|재작년|보다|대비|(?:작년|지난해)\S*\s*어떻게", q):  # 「작년 어떻게 끝났어」는 한 해의 변화를 묻는 말이다
+        return None
+    if re.search(r"작년|지난해", q) or today.month == 1 and not re.search(r"올해|금년", q):  # 「작년 마지막 날 코스피 얼마로 끝났어」
+        end, y = date(today.year - 1, 12, 31), today.year - 1
+        while no_trade(end):
+            end -= timedelta(days=1)
+        topic, got = f"{name}{'은' if name == '코스닥' else '는'}", x["달마다"].get(f"{y}-12")
+        late = x["날"] < f"{end}"
+        if got is None or late and x["날"][:4] != str(y):
+            return None
+        if late:
+            return f"지난해 마지막 거래일은 {end}이고, 그날의 {name} 종가는 아직 들어오지 않았습니다. 바로 앞의 값은 {x['날']}의 {x['종가']:,.2f}입니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다."
+        now = f" 가장 최근 종가는 {x['날']}의 {x['종가']:,.2f}이고, 그때보다 {moved((x['종가'] / got - 1) * 100)}." if x["날"] > f"{end}" else ""
+        return f"{topic} 지난해 마지막 거래일인 {end}에 {got:,.2f}로 끝났습니다.{now} 12월 31일에는 주식시장이 쉽니다."
+    if today.month < 12:
         return None
     end = date(today.year, 12, 31)
     while no_trade(end):
@@ -1417,12 +1436,26 @@ def stock(q, m, today=None):
             and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"처음|\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
             and not (a["됨"] and w in ("올해", "금년") and re.search(r"^코스[피닥][이가] 올해", a["답"]))
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
-            and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"그[해달] 마지막 날", a["답"]))
+            and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"에서 (?:그[해달] 마지막 날|20\d\d-\S+) ", a["답"]))
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"^(?:코스[피닥][은는] )?\d{4}년(?: \d+월)?(?:부터 | 말보다 |의 값은 자료에 없어)", a["답"]))
-            and not (a["됨"] and "한 해 마지막 거래일" in a["읽은 뜻"] and re.match(rf"올해|금년|연말|한|해|12월|31일|날|{YEAR_END}|끝|마감|마지막|거래일", w))
+            and not (a["됨"] and "한 해 마지막 거래일" in a["읽은 뜻"] and re.match(rf"올해|금년|작년|지난해|연말|한|해|12월|31일|날|{YEAR_END}|끝|마감|마지막|거래일", w))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
-    return a
+    return last_year(a, m["지수"]["코스피"]["날"], today or now_kst().date())
+
+
+def last_year(a, day, today):
+    """새해 첫 거래일의 값이 들어오기 전(1월 초). 자료의 「올해 들어」는 지난해의 것이므로 몇 년 것인지로 바꾸고 그렇게 말한다. day는 자료의 마지막 날."""
+    if int(day[:4]) >= today.year or not a or not a.get("됨"):
+        return a
+    said = re.search(r"올해 들어|올해 가장", a["답"])
+
+    def put(x):
+        if isinstance(x, str):
+            return re.sub(r"올해(?= 들어| 가장)|^올해$|(?<=\| )올해(?= \|)", f"{day[:4]}년", x)
+        return {k: put(v) for k, v in x.items()} if isinstance(x, dict) else [put(v) for v in x] if isinstance(x, (list, tuple)) else x
+    a = put(a)
+    return a | {"답": f"올해 거래된 값은 아직 자료에 없어 지난해로 답합니다. {a['답']}"} if said else a
 
 
 HIGH, LOW = r"최고|고점|꼭대기|천장|(?:제일|가장)\s*(?:높|비싸|비쌌)", r"최저|저점|바닥|(?:제일|가장)\s*(?:낮|싸|쌌)"
