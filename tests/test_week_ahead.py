@@ -77,12 +77,23 @@ class TableTest(unittest.TestCase):
             full = {a: dict.fromkeys(gfs, 10.0) for a in week_ahead.DAYS}
             week, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01, "전 방법": .02})
             self.assertEqual((len(week), way, week["모델"].iloc[0]), (144, "새 방법", 60600))
+            seen = []
+
+            def ask(frame):  # 미리 학습된 모델은 오늘부터의 수요를 보지 못하고, 답이 있는 시각만 10% 섞인다
+                seen.append(frame)
+                return pd.Series(50000.0, week.index[:24])
+            mixed, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01}, ask)
+            self.assertEqual((way, mixed["모델"].iloc[0], mixed["모델"].iloc[30]), ("새 방법 · 큰 모델 있음", 59540, week["모델"].iloc[30]))
+            frame = seen[0]
+            self.assertEqual((frame["수요"].last_valid_index(), len(frame[day:]), pd.infer_freq(frame.index)), (day - pd.Timedelta(hours=1), 168, "h"))
+            self.assertFalse(frame[day:].drop(columns="수요").isna().any(axis=None))
+            pd.testing.assert_frame_equal(week_ahead.predict(x, gfs, full, day, {"새 방법": .01}, lambda frame: None)[0], week)
             full[5] = dict.fromkeys(base + sun_hints.COLUMNS, 10.0)
             self.assertEqual(week_ahead.predict(x, gfs, full, day, {})[1], week_ahead.CITY)
             full[4] = dict.fromkeys(base, 10.0)
             week, way = week_ahead.predict(x, gfs, full, day, {"새 방법": .01, "전 방법": .02})
             self.assertEqual((way, week["모델"].iloc[0]), ("전 방법", 61200))
-        self.assertEqual(used, ["새 방법", week_ahead.CITY, "전 방법"])
+        self.assertEqual(used, ["새 방법", "새 방법", "새 방법", week_ahead.CITY, "전 방법"])
 
     def test_saved_sun_must_be_from_last_night(self):
         import sun_hints
@@ -105,7 +116,7 @@ class TableTest(unittest.TestCase):
         real = pd.Series(60000.0, index=pd.date_range("2026-12-01", day + pd.Timedelta(hours=11), freq="h"))
         got = {}
 
-        def predict(x, gfs, weather, tomorrow, more):
+        def predict(x, gfs, weather, tomorrow, more, ask):
             got.update(x=x, gfs=gfs, weather=weather, tomorrow=tomorrow)
             return pd.DataFrame({"모델": 1}, index=pd.date_range(tomorrow, periods=24, freq="h", name="시각")), "새 방법"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(week_ahead, "predict", predict), \

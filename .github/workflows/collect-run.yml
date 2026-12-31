@@ -121,6 +121,10 @@ jobs:
           DAY=$(TZ=Asia/Seoul date +%F)
           if [ -f "store/forecast/week/$DAY.csv" ] && [ -f "store/forecast/weather/$DAY.csv" ] || [ ! -f "store/forecast/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
           pip install -q scikit-learn eccodes
+          # 미리 학습된 공개 모델도 깔아 10% 섞는다. 2분 30초 안에 못 깔면 섞지 않고 낸다
+          big() { { [ -x /tmp/big/bin/python ] || python -m venv /tmp/big; } && /tmp/big/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu && /tmp/big/bin/pip install -q chronos-forecasting==3.0.0; }
+          export -f big
+          if timeout 150 bash -c big; then export BIG_PYTHON=/tmp/big/bin/python; else echo "::warning::미리 학습된 모델 없이 냄"; fi
           python part4_forecast/week_ahead.py --store store --date "$DAY"
 
       # 낮 12시와 밤 9시가 지난 첫 회차에 그때까지의 오늘 수요를 넣어 내일부터를 다시 예측한다(약 1~5분). 그 시각의 수요가 아직 없으면 다음 회차가 한다
@@ -134,6 +138,10 @@ jobs:
           if [ "$HOUR" -ge 21 ]; then AT=21; elif [ "$HOUR" -ge 12 ]; then AT=12; else echo "아직 아님"; exit 0; fi
           if [ -f "store/forecast/week/again/${DAY}_$AT.csv" ]; then echo "이미 있음: $DAY $AT시"; exit 0; fi
           pip install -q scikit-learn eccodes
+          # 미리 학습된 공개 모델도 밤 9시에만 깔아 10% 섞는다. 2분 30초 안에 못 깔면 섞지 않고 낸다
+          big() { { [ -x /tmp/big/bin/python ] || python -m venv /tmp/big; } && /tmp/big/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu && /tmp/big/bin/pip install -q chronos-forecasting==3.0.0; }
+          export -f big
+          if [ "$AT" = 21 ]; then if timeout 150 bash -c big; then export BIG_PYTHON=/tmp/big/bin/python; else echo "::warning::미리 학습된 모델 없이 냄"; fi; fi
           python part4_forecast/week_ahead.py --store store --date "$DAY" --again "$AT"
 
       # 같은 예보로 지점 97곳의 기온도 엿새 뒤까지 낸다(「내일 서울 추워?」의 답, 1분 안)

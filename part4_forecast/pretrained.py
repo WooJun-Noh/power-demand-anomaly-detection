@@ -1,4 +1,4 @@
-"""미리 학습된 공개 모델 Chronos-2(Amazon, Apache-2.0)로 앞날의 시간마다 값을 맞힌다. 가격(learn_ways.PRICE_BIG)과 발전원(gen_mix.mix_big) 예측에 섞는다.
+"""미리 학습된 공개 모델 Chronos-2(Amazon, Apache-2.0)로 앞날의 시간마다 값을 맞힌다. 가격(learn_ways.PRICE_BIG) · 발전원(gen_mix.mix_big) · 며칠 뒤 수요(week_ahead.BIG) 예측에 섞는다.
 
 세계 여러 분야의 시계열로 이미 학습된 모델이라, 우리 자료로 따로 가르치지 않는다. 가격은 지난 값 4,096시간만 보고 다음 24시간을 낸다.
 발전원은 넷을 함께, 날씨 예보와 쉬는 날도 알려 준다(--frame). 우리 모델과 배운 자료가 달라 틀리는 때가 달라서 섞으면 오차가 줄어든다(README의 가격 절).
@@ -12,6 +12,7 @@
 
 import argparse
 import hashlib
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -72,6 +73,19 @@ def split(t: pd.DataFrame, want: list) -> tuple:
 def fill(t: pd.DataFrame, want: list, folder: Path) -> pd.DataFrame:
     given, when = split(t, want)
     return pd.DataFrame(ask([given], len(when), folder)[0].T, when.rename("시각"), want)
+
+
+def outside(python: str, frame: pd.DataFrame, want: str, out: Path, seconds: int = 240) -> pd.Series | None:
+    """이 모델을 깔아 둔 다른 파이썬으로 frame의 want를 채워 out에 남긴다. 제때 못 하면 까닭을 적고 None."""
+    with tempfile.TemporaryDirectory() as folder:
+        table = Path(folder) / "frame.csv"
+        frame.to_csv(table, index_label="시각", encoding="utf-8")
+        try:
+            subprocess.run([python, __file__, "--frame", table, "--want", want, "--out", out], check=True, timeout=seconds)
+            return pd.read_csv(out, index_col="시각", parse_dates=True)[want]
+        except (OSError, subprocess.SubprocessError, KeyError, ValueError) as e:
+            print(f"::warning::미리 학습된 모델 없이 냄: {e!r}")
+            return None
 
 
 def predict(values: pd.Series, days, folder: Path) -> pd.Series:
