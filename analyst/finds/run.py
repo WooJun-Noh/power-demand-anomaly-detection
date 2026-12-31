@@ -73,7 +73,7 @@ def told(line, f, log, today):
 def make(line, f, today):
     title, text = words.write(line, f, today)
     return {"열쇠": f"{line.key}|{'위' if f.up else '아래'}", "묶음": line.group, "갈래": line.tab, "날": str(today), "때": words.when(line.x.index[f.at]), "때값": stamp(line.x.index[f.at]), "칸": f.back,
-            "제목": title, "글": text, "지역": line.place, "그래프": words.chart(line, f), "물음": line.ask, "출처": line.source}
+            "제목": title, "짧게": words.brief(line, f), "글": text, "지역": line.place, "그래프": words.chart(line, f), "물음": line.ask, "출처": line.source}
 
 
 def watch(lines, seen, now):
@@ -109,12 +109,14 @@ def check(log, lines, today):
         line = at.get(x["열쇠"].rsplit("|", 1)[0])
         if line is None:
             continue
-        x["물음"] = line.ask  # 이어 묻는 질문을 고치면 이미 말한 것도 새 질문으로 보인다
         days = [stamp(t) for t in line.x.index]
         if x["때값"] not in days:
             continue
         i = days.index(x["때값"])
         f = judge(line, i)
+        x["물음"] = line.ask  # 이어 묻는 질문이나 짧은 제목의 틀을 고치면 이미 말한 것도 새것으로 보인다
+        if f is not None:
+            x["짧게"] = words.brief(line, f)
         if f is None or ("위" if f.up else "아래") != x["열쇠"].rsplit("|", 1)[1]:
             x["거둠"] = str(today)
         else:

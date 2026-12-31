@@ -194,6 +194,13 @@ class Words(unittest.TestCase):
         self.assertIn("가장 많이 오른 것입니다", text)
         self.assertEqual((g["짚은"], g["그때"], g["값"][-1]), (len(g["값"]) - 1, None, 12))
 
+    def test_brief(self):
+        """휴대폰의 한 줄에 들어갈 제목. 무엇이 얼마나, 언제에 견준 것인지가 남아야 한다."""
+        x = line(np.r_[flat(100) - 95, 9, 13, 17], kind="변화", name="커피값", unit="%")
+        self.assertEqual(words.brief(x, run.judge(x)), "커피값 한 해 새 17% 상승")
+        x = line(np.r_[flat(100), 104, 108, 112], name="달러 환율", unit="원")
+        self.assertRegex(words.brief(x, run.judge(x)), r"^달러 환율 \d+년 이후 최고$")
+
     def test_day(self):
         (title, text), g = self.say(daily(np.r_[flat(20), 80, flat(380, 1), 80.5]))
         self.assertEqual(title, "12월 30일 전국 평균 최저기온이 1년 1개월 만에 가장 낮았습니다")
@@ -238,14 +245,14 @@ class Screen(unittest.TestCase):
         d = {"오늘": [f("가"), f("나")], "요즘": [f("다", "2026-12-29")], "동네": {"서울 성동구": [f("라"), f("가")], "서울": [f("마")], "전남광주": [f("바")]}}
 
         def show(d, home, today="2026-12-31"):
-            run = f'const MOST = 8, dayGap = d => (Date.parse(d) - Date.parse("{today}")) / 864e5, Prefs = {{ home: {json.dumps(home)} }};{code};const g = sort({json.dumps(d)});console.log(JSON.stringify([g.lead && g.lead.열쇠, g.fresh, g.rest.map(x => x.열쇠).join("")]))'
+            run = f'const MOST = 8, dayGap = d => (Date.parse(d) - Date.parse("{today}")) / 864e5, Prefs = {{ home: {json.dumps(home)} }};{code};const g = sort({json.dumps(d)});console.log(JSON.stringify([g.fresh, g.list.map(x => x.열쇠).join("")]))'
             return json.loads(subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
-        self.assertEqual(show(d, None), ["가", True, "나다"])
-        self.assertEqual(show(d, {"name": "서울 성동구", "side": "서울"}), ["가", True, "나라마다"])  # 내 동네의 것은 오늘의 것 다음에
-        self.assertEqual(show(d, {"name": "광주 북구", "side": "광주"}), ["가", True, "나바다"])
-        self.assertEqual(show(d, None, "2027-01-01"), ["가", False, "나다"])  # 자정이 지났는데 자료가 아직 어제 것이면 「오늘」이라 하지 않는다
-        self.assertEqual(show({"오늘": [], "요즘": [], "동네": {}}, None), [None, False, ""])
+        self.assertEqual(show(d, None), [True, "가나다"])
+        self.assertEqual(show(d, {"name": "서울 성동구", "side": "서울"}), [True, "가나라마다"])  # 내 동네의 것은 오늘의 것 다음에
+        self.assertEqual(show(d, {"name": "광주 북구", "side": "광주"}), [True, "가나바다"])
+        self.assertEqual(show(d, None, "2027-01-01"), [False, "가나다"])  # 자정이 지났는데 자료가 아직 어제 것이면 「오늘」이라 하지 않는다
+        self.assertEqual(show({"오늘": [], "요즘": [], "동네": {}}, None), [False, ""])
 
 
 if __name__ == "__main__":
