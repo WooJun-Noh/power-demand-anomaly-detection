@@ -74,6 +74,27 @@ class 흐름(unittest.TestCase):
         self.assertEqual(charts.part("005930"), ((((((48 * 7 + 48) * 7 + 53) * 7 + 57) * 7 + 51) * 7) + 48) % 64)
 
 
+class 순위(unittest.TestCase):
+    def test_줄과_하루에_오르내린_수(self):
+        now = pd.DataFrame([["1", "가", 100.0, 5e8, 2e10, "KOSPI"], ["2", "나", 200.0, 1e8, 0.0, "KOSDAQ"], ["3", "다", 300.0, 1e6, 5e3, "KONEX"]], columns=["코드", "이름", "종가", "주식수", "거래대금", "시장"])
+        got = {c: {"이름": n, "값": v, "하루": [1, up], "기간": {"1개월": [2.0, 1], "1년": [-3.0, 1]}} for c, n, v, up in (("1", "가", 100, 1.5), ("2", "나", 200, 0.0), ("3", "다", 300, 9.0))}
+        rows, day = charts.board("회사", now, ["1", "2", "3"], got)
+        self.assertEqual(rows, [["1", "가", 0, 100, 500, 200, 1.5, 2.0, None, -3.0, None], ["2", "나", 1, 200, 200, 0, 0.0, 2.0, None, -3.0, None]])  # 코넥스는 뺀다
+        self.assertEqual(day, [1, 0, 0])  # 거래가 없던 회사는 세지 않는다
+        self.assertIsNone(charts.board("회사", now.drop(columns="거래대금"), ["1"], got))
+
+    def test_조금이라도_거래되면_0이_아니다(self):
+        self.assertEqual([charts.amount(v) for v in (0, float("nan"), 5e3, 2.5e8, 1.234e10)], [0, 0, .01, 2.5, 123])
+
+    def test_ETF의_하루는_분배금을_뺀_기준가격과_비교한다(self):
+        d = pd.concat([firm("000001", "가 채권", grow(10000, 10000)), firm("000002", "나 채권", grow(10000, 10000))], ignore_index=True).assign(순자산=1e12)
+        last = (d["코드"] == "000001") & (d["날"] == DAYS[-1])
+        d.loc[last, ["종가", "대비"]] = [9700.0, 20.0]  # 분배금 320원을 나눠 준 날. 기준가격은 9,680원
+        got = charts.many(d, charts.funded)[1]
+        self.assertEqual((got["000001"]["하루"], got["000001"]["분배락"]), ([20, .21], 1))
+        self.assertNotIn("분배락", got["000002"])
+
+
 class 답(unittest.TestCase):
     def setUp(self):
         split = grow(10000, 20000)
@@ -113,10 +134,33 @@ class 답(unittest.TestCase):
         self.assertRegex(self.ask("쪼갠회사 올해 얼마나 올랐어?"), r"^쪼갠회사는 올해 들어 \d")
         self.assertIn("2026년 12월 29일의 20,000원", self.ask("쪼갠회사 역대 최고가 얼마야?"))
         self.assertIn("하루 사이 가장 많이 오른 종목은", self.ask("오늘 가장 많이 오른 종목"))
-        self.assertIn("올해 들어 가장 많이 떨어진 종목은 새회사", self.ask("올해 가장 많이 떨어진 종목"))
         self.assertIn("1년 사이 가장 많이 오른 종목은", self.ask("1년 동안 가장 많이 오른 종목"))
         for q in ("쪼갠회사 1년 최고가", "쪼갠회사 주가 어때?", "쪼갠회사 10주 얼마"):
             self.assertEqual(self.ask(q).count("종가는 20,000원"), 1, q)
+
+    def ranks(self, q, **more):
+        side = lambda k, cap, day, week, year, paid, five=None: ([k, 1000, cap, 1.0, 2.0, year, None, five, paid], day, week)  # noqa: E731
+        firms = {"큰회사": side("KOSPI", 900000, 1.5, 2, 10, 5000, 90), "가운데": side("KOSDAQ", 20000, 29.9, -3, 50, 300, 20), "내린회사": side("KOSPI", 3000, -8.0, 5, 400, 7000), "멈춘회사": side("KOSPI", 5000, 0, 0, 900, 0), "작은회사": side("KOSDAQ", 154, 30, 90, 990, 40), "코넥스회사": side("KONEX", 4000, 15, 80, 980, 1)}
+        d = {"날": "2026-12-29", "출처": "출처", "종목": {k: v[0] for k, v in firms.items()}, "하루": {"변화": {k: v[1] for k, v in firms.items()}}, "주": {"변화": {k: [v[2]] for k, v in firms.items()}}} | more
+        return facts.stock(q, d)
+
+    def test_순위는_화면과_같은_기준으로_줄_세운다(self):
+        for q, head in (("오늘 제일 많이 오른 주식", "하루 사이 가장 많이 오른 종목은 가운데입니다(+29.9%). 그다음은 큰회사(+1.5%), 내린회사(-8.0%)입니다."), ("많이 내린 종목", "하루 사이 가장 많이 떨어진 종목은 내린회사입니다(-8.0%)"), ("시가총액 순위", "시가총액이 가장 큰 회사는 큰회사입니다(90조 원). 그다음은 가운데(2.0조 원)"),
+                        ("거래대금 많은 종목", "12월 29일에 가장 많이 거래된 종목은 내린회사입니다(7,000억 원)"), ("이번 주 제일 많이 오른 종목", "이번 주 들어 가장 많이 오른 종목은 내린회사"), ("수익률 높은 종목", "1년 사이 가장 많이 오른 종목은 내린회사입니다(+400.0%)"), ("5년 동안 많이 오른 주식", "5년 사이 가장 많이 오른 종목은 큰회사"),
+                        ("시총 2위 안에서 많이 내린 종목", "하루 사이 가장 많이 떨어진 종목은"), ("급등주 뭐야", "하루 사이 가장 많이 오른 종목은 가운데"), ("10년 동안 가장 많이 오른 주식", "10년 사이의 변화는 줄 세워 두지 않아 5년 사이로 답합니다. 5년 사이"), ("2025년에 가장 많이 오른 주식", "2025년만 따로 줄 세워 두지 않아 1년 사이로"), ("12월 3일에 가장 많이 오른 주식", "12월 3일의 순위는 남겨 두지 않아")):
+            a = self.ranks(q)["답"]
+            self.assertTrue(a.startswith(head), (q, a))
+            self.assertNotRegex(a, "멈춘회사\\(\\+0|작은회사|코넥스회사", q)
+            self.assertIn("12월 29일", a)
+        self.assertIn("시가총액이 1,000억 원 이상이고 그날 거래된 3곳", self.ranks("오늘 제일 많이 오른 주식")["답"])
+        self.assertIn("사라는 뜻이 아닙니다", self.ranks("오늘 제일 많이 오른 주식")["답"])
+
+    def test_코스닥에서만_줄_세우고_지수를_물은_것과_가른다(self):
+        data = SimpleNamespace(live={facts.STOCKS: self.out}, town=None, money=None)
+        ask = lambda q: facts.reply(q, data, date(2026, 12, 31))  # noqa: E731
+        self.out["종목"]["새회사"][2] = 2000
+        self.assertRegex(ask("코스닥에서 제일 많이 오른 종목")["답"], "^코스닥에서 하루 사이 가장 많이 (?:오른|떨어진) 종목은 새회사")
+        self.assertIsNone(ask("코스피 제일 많이 오른 날"))
 
     def test_새해_첫_거래일_전의_올해는_지난해로_밝힌다(self):
         data = SimpleNamespace(live={facts.STOCKS: self.out}, town=None, money=None)
