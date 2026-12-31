@@ -1,0 +1,63 @@
+# 회사마다의 최근 기사(제목과 주소)와 공시를 모아 data 브랜치 ask/firm_news.json에 낸다(part5_money/articles.py, 질문 화면과 첫 화면이 읽음).
+# 기사는 GDELT 공개 자료에서 국내 언론사 것만 고른다. 지난번에 훑은 때부터 이어서 받아 한 번에 일이 분이면 끝난다. 처음이나 days를 적으면 그만큼 앞부터 받는다(하루에 30초쯤).
+# GitHub 예약은 자주 빠지므로 dart, money가 끝날 때도 이어서 돈다.
+
+name: firm-news
+
+on:
+  schedule:
+    - cron: "35 */2 * * *"
+  workflow_run:
+    workflows: [dart, money]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      days: { description: "기사를 며칠 앞부터 새로 훑을지. 비우면 이어서", default: "" }
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firm-news
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      DART_KEY: ${{ secrets.DART_KEY }}
+      DAYS: ${{ inputs.days }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas holidays
+
+      - name: 받아서 잇기
+        run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:dashboard/stocks.json > stocks.json
+          git show FETCH_HEAD:ask/dart.json > dart.json
+          git show FETCH_HEAD:ask/firm_news.json > old.json 2>/dev/null || rm -f old.json
+          python -m part5_money.articles --stocks stocks.json --dart dart.json --old old.json --out firm_news.json ${DAYS:+--days "$DAYS"}
+
+      - name: data 브랜치에 올리기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../firm_news.json ask/ && git add ask/firm_news.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "firm-news: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
