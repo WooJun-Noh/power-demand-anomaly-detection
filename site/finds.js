@@ -98,7 +98,7 @@ function rest() { held = true; clearTimeout(timer); face(); }
 function turn(i, first) {
   spot = i;
   box.querySelectorAll(".says > span").forEach((e, k) => { e.classList.toggle("on", k === i); e.setAttribute("aria-hidden", String(k !== i)); });
-  box.querySelectorAll(".list > li").forEach((li, k) => {
+  const all = box.querySelectorAll(".list > li"), change = () => all.forEach((li, k) => {
     const on = k === i && open(), el = li.lastElementChild;
     li.classList.toggle("on", on);
     li.firstElementChild.setAttribute("aria-expanded", String(on));
@@ -106,6 +106,7 @@ function turn(i, first) {
     if (!on) el.replaceChildren();
     else if (!el.firstChild) { fill(el, items[k]); if (!first) Motion.enter([el]); Motion.play(el.querySelector(".chart")); }
   });
+  first ? change() : Motion.glide(all, change);  // 앞의 것이 접히고 다음 것이 펼쳐지며 줄이 한꺼번에 튀지 않게
   const li = rail.matches && box.querySelector(".list > .on");  // 낮은 화면에서는 오른쪽 자리가 따로 밀리므로, 펼친 것이 보이게 민다
   if (li && !first) { const top = li.offsetTop, end = top + li.offsetHeight; box.scrollTo({ top: end > box.scrollTop + box.clientHeight || top < box.scrollTop ? Math.max(0, Math.min(top - 12, end - box.clientHeight + 24)) : box.scrollTop, behavior: Motion.scroll() }); }
 }

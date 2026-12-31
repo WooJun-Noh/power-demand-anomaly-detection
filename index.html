@@ -57,9 +57,8 @@ try {
     <div id="mine" aria-live="polite"></div>
     <div id="bad"></div>
     <div class="view" id="view">
-      <p class="town" id="town" hidden></p>
       <div class="head" id="head"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
-      <div class="modes" id="modes" role="group" aria-label="보는 법"></div>
+      <div class="tools"><div class="modes" id="modes" role="group" aria-label="보는 법"></div><p class="town" id="town" hidden></p></div>
       <div class="stage" id="stage"><span class="sk"></span></div>
       <div class="lead" id="lead"></div>
       <p class="status" id="status" role="status">자료를 불러오는 중입니다.</p>
@@ -642,7 +641,7 @@ function applyCards(c) {
 function alertCards({ 특보: w, 자외선: u }) {
   if (w) {
     const names = w.지금.map(r => r[0]), storm = w.태풍;
-    card({ title: "지금 내려진 기상특보", big: names.length ? names.join(", ") : "없음", line: names.length ? `${stamped(w.때)}에 나온 발표입니다. 내려진 곳은 「표로 보기」에 있습니다.` : `${stamped(w.때)}에 나온 발표입니다.`,
+    card({ title: "지금 내려진 기상특보", big: names.length > 1 ? `${names.length}가지` : names[0] || "없음", line: names.length ? `${names.length > 1 ? `${names.join(", ")}입니다. ` : ""}${stamped(w.때)}에 나온 발표입니다. 내려진 곳은 「표로 보기」에 있습니다.` : `${stamped(w.때)}에 나온 발표입니다.`,
       notes: ["출처: 기상청 기상특보"], body: names.length ? table(["특보", "내려진 곳"], w.지금) : "" });
     if (w.예비.length) card({ title: "미리 알린 특보", big: [...new Set(w.예비.map(r => r[0]))].join(", "), line: `${w.예비[0][1]}${w.예비.length > 1 ? "부터" : "에"} 내려질 수 있습니다.`, notes: ["출처: 기상청 기상특보"], body: table(["특보", "때", "곳"], w.예비) });
     if (storm) card({ title: "지금 있는 태풍", big: storm.length ? storm.map(r => r[0]).join(", ") : "없음", line: storm.length ? `${storm[0][0]}의 자리는 ${storm[0][1]}입니다.` : "기상청이 소식을 내고 있는 태풍이 없습니다.", notes: ["출처: 기상청 태풍정보"] });
@@ -890,7 +889,7 @@ function farCards(h, n) {
   }
   if (n) {
     const [all] = n.곳;
-    card({ ai: true, to: "동네/출생", title: `앞으로 열두 달 동안 태어날 아기, ${n.끝}까지`, big: `약 ${num(all[1])}명`, line: `지난 열두 달과 비교하면 ${sign(all[2])}입니다. 열에 아홉은 ±${num(n.폭, 1)}%p 안이라, 늘지 줄지도 틀릴 수 있습니다.`,
+    card({ ai: true, to: "동네/출생", title: `${n.끝}까지 태어날 아기`, big: `약 ${num(all[1])}명`, line: `앞으로 열두 달을 더한 수로, 지난 열두 달과 비교하면 ${sign(all[2])}입니다. 열에 아홉은 ±${num(n.폭, 1)}%p 안이라, 늘지 줄지도 틀릴 수 있습니다.`,
       notes: ["출처: 직접 만든 모델, 국가데이터처 인구동향조사"], body: table(["곳", "태어날 아기", "변화 예상"], n.곳.map(r => [r[0], `${num(r[1])}명`, sign(r[2])])) });
   }
 }
@@ -1012,6 +1011,7 @@ function show(again) {
   }
   $("modes").hidden = !wait && modes.length < 2;
   $("view").classList.toggle("hasmap", !!modes.length && modes[mode].k === "map");  // 큰 값의 폭이 달라지므로 먼저 정한다
+  level();
   face(again);
   $("stage").classList.toggle("none", !wait && !modes.length);
   $("stage").classList.toggle("still", !!again);
@@ -1043,35 +1043,55 @@ function own(path) {
   deck.prepend(...cards, ...(fold ? [b] : []));
   deck.classList.toggle("folded", !!fold && !whole);
 }
-const UNIT = /^(.*?[-−]?[\d,.~]+)(MWh|MW|°C|%p?|명|대|호|원|km|자리|곳|분|µg.*m³)$/;
-/* 보는 법에 맞는 카드를 큰 값으로 올린다. 카드가 따로 없는 것은 view.js가 적을 말을 낸다 */
+/* 큰 값을 적는 법. 숫자는 어느 갈래에서나 같은 크기(home.css의 .big)로 크게, 숫자에 붙은 이름과 단위는 작게 적는다. 「강남역」처럼 셀 것이 없는 이름은 그대로 크게 둔다.
+   값이 길다고 그 갈래만 글자를 줄이지 않는다. 한 줄에 안 들어가면 띄어 쓴 데서 줄을 바꾼다(우준 12/31 「탭마다 글자 크기가 다르게 뜨는 경우가 있어서 좀 난잡하게」) */
+const COUNT = /^([-−+]?\d[\d,.]*(?:~[-−]?\d[\d,.]*)?)((?:[kMG]Wh?|°C|%p?쯤?|명|대|호|km|자리|[곳군]데?|분|시간?|건|개|가지|번|배|일|년|월|달러|리터|[천만억조]*(?:\u00a0?원)?|µg.*m³),?)$/;
+function figure(t) {
+  const words = tie(t).split(" "), n = words.map(w => COUNT.exec(w));
+  if (!n.some(Boolean)) return esc(tie(t));
+  if (/^1(리터|달러|유로|위안)$/.test(words[0]) && n.slice(1).some(Boolean)) n[0] = null;  // 「1리터 1,803원」의 1은 값이 아니다
+  return words.map((w, i) => n[i] ? `<span>${n[i][1]}${n[i][2] ? `<small>${esc(n[i][2])}</small>` : ""}</span>` : `<small>${esc(w)}</small>`).join(" ").replace(/<\/small> <small>/g, " ");  // 작은 말끼리는 사이도 작게 띄운다
+}
+/* i번째 보는 법에서 큰 값으로 올릴 카드. 카드가 따로 없는 것은 view.js가 적을 말을 낸다 */
+function pick(i) {
+  const m = modes[i], all = [...deck.children].filter(s => s.card), my = all.find(x => x.card.at === i), other = !my && m && (m.head || m.top), rest = all.filter(x => !x.matches(".own"));
+  const s = my || (other ? null : m && m.card && rest.find(x => m.card.test(x.card.title)) || rest[0]);
+  return { s, c: other ? View.top(m, land) : s && s.card };
+}
+const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d">${tie(esc(c.line || ""))}</p>`;
+/* 보는 법을 바꿔도 큰 값과 고르는 단추가 제자리에 있게, 이 갈래에서 가장 높은 머리의 자리를 미리 잡아 둔다 */
+function level() {
+  const h = $("head"), v = $("view"), map = v.classList.contains("hasmap"), pen = h.cloneNode(false), w = {};
+  if (modes.length < 2) { h.style.cssText = ""; return; }
+  for (const m of modes) if (!((m.k === "map") in w)) { v.classList.toggle("hasmap", m.k === "map"); w[m.k === "map"] = h.clientWidth; }
+  v.classList.toggle("hasmap", map);
+  pen.removeAttribute("id");
+  pen.style.cssText = "position:absolute;visibility:hidden";
+  v.append(pen);
+  let t = 0, tall = 0;
+  const each = f => modes.forEach((m, i) => { const { c } = pick(i); if (!c) return; pen.style.width = `${w[m.k === "map"]}px`; pen.innerHTML = headed(c); f(); });
+  each(() => { t = Math.max(t, pen.firstChild.offsetHeight); });
+  pen.style.setProperty("--t", `${t}px`);
+  each(() => { tall = Math.max(tall, pen.offsetHeight); });
+  pen.remove();
+  h.style.cssText = `--t:${t}px;min-height:${tall}px`;
+}
+/* 보는 법에 맞는 카드를 큰 값으로 올린다 */
 function face(again) {
-  const m = modes[mode], all = [...deck.children].filter(s => s.card), was = lead;
-  for (const s of all) s.hidden = false;
+  const m = modes[mode], was = lead;
+  for (const s of deck.children) if (s.card) s.hidden = false;
   [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === mode)));
-  const my = all.find(x => x.card.at === mode), other = !my && m && (m.head || m.top), rest = all.filter(x => !x.matches(".own")), s = my || (other ? null : m && m.card && rest.find(x => m.card.test(x.card.title)) || rest[0]), c = other ? View.top(m, land) : s && s.card;
+  const { s, c } = pick(mode);
   if (s) s.hidden = true;
   if (again || c && was && c.title === was.title && c.big === was.big && c.line === was.line && $("head").querySelector(".big")) return;  // 같은 값이면 다시 움직이지 않는다
   lead = c;
   $("lead").textContent = "";
-  if (!c) { $("head").innerHTML = got ? `<p class="big mid">${esc(small)}</p>` : ""; return; }
-  const u = !/\d시 /.test(c.big) && UNIT.exec(tie(c.big)), text = u && c.big.length < 15 ? `${esc(u[1])}<small>${u[2]}</small>` : tie(esc(c.big));
-  $("head").innerHTML = `<p class="t">${named(c)}</p><p class="big${c.big.length > 9 ? " mid" : ""}">${text}</p><p class="d">${tie(esc(c.line || ""))}</p>`;
+  if (!c) { $("head").innerHTML = got ? `<p class="big">${esc(small)}</p>` : ""; return; }
+  $("head").innerHTML = headed(c);
   const more = s && details(c, !!m);
   if (more) $("lead").append(more);
-  fit();
   Motion.enter($("head").children, side);
   Motion.digits($("head").querySelector(".big"));
-}
-/* 큰 값이 한 줄에 들어갈 만큼만 글자를 줄인다 */
-function fit() {
-  const h = $("head").querySelector(".big");
-  if (!h) return;
-  h.style.fontSize = "";
-  h.style.whiteSpace = "nowrap";
-  let s = parseFloat(getComputedStyle(h).fontSize);
-  while (h.scrollWidth > h.clientWidth && s > 26) h.style.fontSize = `${s -= 1}px`;
-  if (h.scrollWidth > h.clientWidth) h.style.whiteSpace = "";
 }
 $("modes").addEventListener("click", e => {
   const i = [...$("modes").children].indexOf(e.target);
@@ -1107,9 +1127,9 @@ function menu(d) {
   }
 }
 let width = innerWidth;  // 휴대폰은 주소창이 접힐 때도 resize를 낸다. 폭이 바뀐 때만 다시 그린다
-addEventListener("resize", () => { if (innerWidth === width) return; width = innerWidth; dots(); fit(); if (got) { show(true); if (View.wide.matches) menu({ ...got, 지금: live }); } });
+addEventListener("resize", () => { if (innerWidth === width) return; width = innerWidth; dots(); if (got) { show(true); if (View.wide.matches) menu({ ...got, 지금: live }); } });
 /* 설정이 바뀌었을 때(기기가 밤 화면으로 바뀐 때도). 색과 글자 크기를 새로 재어 그린다 */
-Prefs.on(() => { dots(); fit(); if (got) { cards(); show(true); } });
+Prefs.on(() => { dots(); if (got) { cards(); show(true); } });
 
 /* 질문 칸의 보기. 물어볼 수 있는 말을 몇 개 적어 보이고 멈춘다. 칸을 누르면 바로 그친다 */
 let hinting = 0;
@@ -1143,7 +1163,7 @@ const ground = () => { land = undefined; get("site/map.json").then(g => { land =
 go(...(here() || first() || ["전기"]));
 if ((performance.getEntriesByType("navigation")[0] || {}).type === "back_forward") for (const q of (history.state || {}).asked || []) mine(q, true);
 requestAnimationFrame(() => document.body.classList.add("set"));
-document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
+document.fonts.ready.then(() => { dots(); if (got) level(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
 /* 「내 아침」(morning.html)으로 가는 한 줄. 동네를 정했으면 그 이름으로 부른다 */
 const toMorning = () => { const h = Prefs.home; $("morning").firstElementChild.textContent = h ? `${h.gu || h.side}의 아침 한 장 보기` : "우리 동네의 아침 한 장 보기"; };
 toMorning();
@@ -1161,7 +1181,7 @@ function load() {
     if (!got || got.갱신 !== d.갱신 || stale !== was || turned) due = true;
     [got, stale] = [d, was];
     if (due && !$("view").querySelector("#cards details[open], #lead details[open]")) { due = false; cards(); }  // 펼쳐 읽는 중이면 다음에 바꾼다
-  }).catch(e => { if (got) return; $("head").innerHTML = '<p class="big mid">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
+  }).catch(e => { if (got) return; $("head").innerHTML = '<p class="said">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
 }
 load();
 const renewAll = () => { load(); Finds.load(); Ask.renew(); if (LIVE(where())) renew(); };
