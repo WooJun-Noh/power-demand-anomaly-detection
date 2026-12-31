@@ -1,5 +1,5 @@
 #!/bin/bash
-# out/*.json을 data 브랜치의 dashboard/에 올린다. 한 실행에서 두 번 불러도 된다(지수와 주가를 집값보다 먼저 올린다).
+# out/*.json과 out/chart/*.json을 data 브랜치의 dashboard/에 올린다. 한 실행에서 두 번 불러도 된다(지수와 주가를 집값보다 먼저 올린다).
 set -e
 git fetch -q origin data
 if [ -d store ]; then git worktree remove --force store; fi
@@ -8,6 +8,7 @@ cd store
 git checkout -q -B data
 mkdir -p dashboard
 cp ../out/*.json dashboard/
+if [ -d ../out/chart ]; then mkdir -p dashboard/chart && cp ../out/chart/*.json dashboard/chart/; fi  # 기간마다의 그래프(charts.py)
 git add dashboard
 if git diff --cached --quiet; then exit 0; fi
 git config user.name "github-actions[bot]"

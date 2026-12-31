@@ -1,7 +1,7 @@
 "use strict";
 /* 첫 화면의 큰 그림. 고른 갈래의 자료를 눈금이 있는 그래프, 시군구 경계 지도, 막대 가운데 하나로 그린다.
    modes(갈래, d, s)가 보는 법의 목록을 내고 draw가 그린다. d는 today.json에 「지금」을 더한 것, s는 stage.json(그래프와 지도의 값), 지도의 땅은 map.json이다.
-   보는 법 하나는 { n: 이름, k: "line" | "map" | "bars", u: 단위, card: 큰 값으로 올릴 카드의 제목, top: 맞는 카드가 없을 때 대신 적을 { title, big, line }, ... } */
+   보는 법 하나는 { n: 이름, k: "line" | "map" | "bars" | "trend"(주식, trend.js), u: 단위, card: 큰 값으로 올릴 카드의 제목, top: 맞는 카드가 없을 때 대신 적을 { title, big, line }, ... } */
 const View = (() => {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -55,6 +55,10 @@ function axis(m, n, big) {
     const step = Math.max(1, Math.ceil(n / (big ? 8 : 4))), of = i => { const d = dayOf(m.start, i); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; };
     return { at: of, t: Array.from({ length: n }, (_, i) => i).filter(i => (n - 1 - i) % step === 0).map(i => [i, of(i)]) };
   }
+  if (m.x === "dates") {  // 거래일의 날짜. 석 달까지는 고르게 몇 개만, 더 길면 달이 바뀌는 곳에 적는다
+    const L = m.lab, on = s => `${+s.slice(5, 7)}월 ${+s.slice(8)}일`, step = Math.max(1, Math.round((n - 1) / (big ? 6 : 3))), turn = L.map((s, i) => [i, s]).filter(([i, s]) => i && s.slice(0, 7) !== L[i - 1].slice(0, 7)), far = turn.length > 6;
+    return { at: i => `${L[i].slice(0, 4)}년 ${on(L[i])}`, t: far ? turn.filter((_, k) => k % (big ? 2 : 3) === 0).map(([i, s]) => [i, `${s.slice(2, 4)}년 ${+s.slice(5, 7)}월`]) : L.map((s, i) => [i, on(s)]).filter(([i]) => (n - 1 - i) % step === 0) };
+  }
   if (m.x === "month") {
     const L = m.lab, ys = L.map((s, i) => [i, s]).filter(z => z[1].endsWith("-01")), step = Math.max(1, Math.ceil(ys.length / (big ? 10 : 5)));
     return { at: i => `${L[i].slice(0, 4)}년 ${+L[i].slice(5)}월`, t: L.length < 30 ? L.map((s, i) => [i, `${s.slice(2, 4)}년 ${+s.slice(5)}월`]).filter((_, i) => i % (big ? 4 : 8) === 0) : ys.filter((_, i) => (ys.length - 1 - i) % step === 0).map(([i, s]) => [i, s.slice(0, 4)]) };
@@ -90,6 +94,7 @@ function lineChart(el, m, color) {
   let g = "";
   for (const v of ax.v || []) if (v) g += `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="var(--soft)"/>`;
   for (const v of Y) g += `<line x1="${G}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 && lo < 0 ? "var(--edge)" : "var(--line)"}"/>`;
+  if (m.base != null) g += `<line x1="${G}" x2="${W - R}" y1="${y(m.base)}" y2="${y(m.base)}" stroke="var(--edge)" stroke-dasharray="2 4"/>`;  // 처음 값. 선이 이 위에 있으면 오른 것이다
   if (m.band) {
     const [a, b] = m.band, I = a.map((_, i) => i).filter(i => a[i] != null);
     if (I.length > 1) g += `<path class="draw" d="M${I.map(i => `${x(i).toFixed(1)} ${y(b[i]).toFixed(1)}`).join("L")}L${[...I].reverse().map(i => `${x(i).toFixed(1)} ${y(a[i]).toFixed(1)}`).join("L")}Z" fill="${mix(color, paper(), .84)}"/>`;
@@ -338,11 +343,11 @@ const MODES = {
   "집값/청약": d => { const c = d.청약; if (!c) return []; const price = c.값.filter(r => r[7] && /^8[45]/.test(r[6])).sort((a, b) => b[7] - a[7]).slice(0, 12);
     return [bars("시도마다", "건", c.시도.map(r => [r[0], r[1]]), { unit: "접수하고 있거나 곧 접수할 청약", dd: 0 }), bars("분양가", "억 원", price.map(r => [r[0].replace(/\(.*?\)/g, ""), r[7] / 1e4]), { unit: "84㎡ 안팎에서 가장 비싼 층의 분양가", dd: 1 })]; },
   "집값/앞으로": d => d["집값 예상"] ? Object.keys(d["집값 예상"].시도).sort((a, b) => Prefs.home ? (b === Prefs.home.side) - (a === Prefs.home.side) : 0).map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `) })) : [],
-  "경제/주가지수": (d, s) => s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
-  "경제/회사 주가": d => [d.종목 && bars("1년 사이 주가", "%", d.종목.종목.filter(r => r[3] != null).map(r => [r[0], r[3], null, `${nf(r[1])}원`]), { sign: 1 }), d.회사 && bars("영업이익", "조 원", d.회사.이익.map(r => [r[0], r[1] / 1e4, r[2] == null ? null : r[2] / 1e4]), { unit: `${d.회사.올해}년 ${d.회사.때}`, cmp: "한 해 전", card: /영업이익이 가장 많은/ })],
-  "경제/ETF": d => { const e = d.ETF; if (!e) return []; return [bars("1년 사이 값", "%", e.종목.filter(r => r[4] != null).map(r => [r[0], r[4], null, `${nf(r[1])}원`]), { sign: 1, unit: "순자산이 큰 열 ETF의 1년 사이 변화(분배금 빼고)" }), bars("순자산", "조 원", e.종목.map(r => [r[0], r[2] / 1e4]), { dd: 1 }),
+  "경제/주가지수": (d, s) => Trend.mode("경제/주가지수") ? [Trend.mode("경제/주가지수")] : s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
+  "경제/회사 주가": d => [Trend.mode("경제/회사 주가") || d.종목 && bars("1년 사이 주가", "%", d.종목.종목.filter(r => r[3] != null).map(r => [r[0], r[3], null, `${nf(r[1])}원`]), { sign: 1 }), d.회사 && bars("영업이익", "조 원", d.회사.이익.map(r => [r[0], r[1] / 1e4, r[2] == null ? null : r[2] / 1e4]), { unit: `${d.회사.올해}년 ${d.회사.때}`, cmp: "한 해 전", card: /영업이익이 가장 많은/ })],
+  "경제/ETF": d => { const e = d.ETF; if (!e) return []; return [Trend.mode("경제/ETF") || bars("1년 사이 값", "%", e.종목.filter(r => r[4] != null).map(r => [r[0], r[4], null, `${nf(r[1])}원`]), { sign: 1, unit: "순자산이 큰 열 ETF의 1년 사이 변화(분배금 빼고)" }), bars("순자산", "조 원", e.종목.map(r => [r[0], r[2] / 1e4]), { dd: 1 }),
     bars("많이 오르내린 것", "%", [...e.큰.위, ...e.큰.아래].map(r => [r[0], r[4]]), { sign: 1, unit: "순자산 1,000억 원이 넘는 ETF의 1년 사이 변화", card: /^ETF 가운데/ })]; },
-  "경제/미국 증시": (d, s) => s && s.미국 ? Object.entries(s.미국.값).map(([n, v]) => line(n.replace("필라델피아 ", ""), "", [[n, v]], { x: "month", lab: s.미국.달, card: new RegExp(`^${n.replace("&", "&(?:amp;)?")}`) })) : [],
+  "경제/미국 증시": (d, s) => Trend.mode("경제/미국 증시") ? [Trend.mode("경제/미국 증시")] : s && s.미국 ? Object.entries(s.미국.값).map(([n, v]) => line(n.replace("필라델피아 ", ""), "", [[n, v]], { x: "month", lab: s.미국.달, card: new RegExp(`^${n.replace("&", "&(?:amp;)?")}`) })) : [],
   "경제/환율": (d, s) => s && s.환율 ? [["1달러", "달러", /^환율/], ["100엔", "엔", /엔/], ["1유로", "유로", /유로/], ["1위안", "위안", /위안/]].filter(r => s.환율[r[1]]).map(([n, k, card]) => line(n, "원", [[n, s.환율[k]]], { x: "month", lab: s.환율.달, card })) : [],
   "경제/금": d => { const g = d.금; return g ? [line(`${g.첫.slice(0, 4)}년부터`, "만 원", [["금 한 돈", g.흐름]], { x: "month", lab: since(g.첫, g.흐름.length), zero: 1 }), line("최근 1년", "만 원", [["금 한 돈", g.날마다.map(r => r[1])]], { lab: g.날마다.map(r => md(dayOf(r[0]))) })] : []; },
   "경제/금리": (d, s) => {
@@ -409,7 +414,7 @@ function top(m, g) {
 function draw(el, m, big, g) {
   stop();
   const color = getComputedStyle(document.documentElement).getPropertyValue(`--${big}`).trim();
-  ({ line: lineChart, map: mapView, bars: barView })[m.k](el, m, color, g);
+  ({ line: lineChart, map: mapView, bars: barView, trend: Trend.draw })[m.k](el, m, color, g, lineChart);
 }
 return { MODES, modes, draw, stop, top, lands: p => LANDS.has(p), wide };
 })();
