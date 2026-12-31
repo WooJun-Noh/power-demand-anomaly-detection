@@ -1,6 +1,6 @@
-"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 등)를 받아 작은 표 다섯으로 낸다. 앞날 예측이 배우는 긴 값(long.json, facts/long.py)도 여기서 받는다. .github/workflows/stats.yml이 부른다.
+"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 · 1인 가구 등), 이사한 사람 수와 고용률을 받아 작은 표 일곱으로 낸다. 앞날 예측이 배우는 긴 값(long.json, facts/long.py)도 여기서 받는다. .github/workflows/stats.yml이 부른다.
 
-    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json · long.json
+    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json · moves.json · jobs_town.json · long.json
 
 열쇠는 ECOS_KEY와 KOSIS_KEY. 하나가 없거나 못 받으면 그 표만 지난번 것을 그대로 둔다.
 KOSIS 지표 서비스(facts/figures.py)와는 다른 곳이고 열쇠도 따로다. 품목과 시군구는 그쪽에 없다.
@@ -259,6 +259,7 @@ LIFE = {  # 이름: (표, 센 것, 비율). 「e-지방지표」의 시군구 �
     "어린이집": ("DT_1YL20951", "T001", "T10"), "의사": ("DT_1YL20981", "T001", "T10"), "병상": ("DT_1YL20971", "T001", "T10"),
     "자동차": ("DT_1YL20731", "T001", "T002"), "외국인": ("DT_1YL21271", "T001", "T10"), "빈집": ("DT_1YL202005", "T20", "T10"), "오래된 집": ("DT_1YL202004", "T20", "T10"),
     "초등 학급": ("DT_1YL15001", "T003", "T003"), "중등 학급": ("DT_1YL15001", "T004", "T004"),
+    "혼자 사는 집": ("DT_1YL21161", "T001", "T10"), "고령인구": ("DT_1YL20631", "T001", "T10"), "문화시설": ("DT_1YL20931", "T001", "T10"),
 }
 KEEP, WAY = 11, "시군구 지표 1"  # 남길 햇수, 담는 모양의 이름(바꾸면 다시 받는다)
 
@@ -296,6 +297,110 @@ def towns(key, old, get=fetch):
     return {"판": sorted({v["판"][0] for v in out.values()}), "값": out}
 
 
+MOVES, FLOWS, SHOWN = "DT_1B26001_A01", "DT_1B26003_A02", 6  # 시군구별 이동자수(달마다 하순에 지난달 것), 나간 곳과 들어간 곳을 짝지은 표(한 해에 한 번, 1월), 짝지은 곳 가운데 남길 수
+AREAS = {"11": "서울", "26": "부산", "27": "대구", "28": "인천", "29": "광주", "30": "대전", "31": "울산", "36": "세종", "41": "경기", "42": "강원", "51": "강원", "43": "충북", "44": "충남", "45": "전북", "52": "전북", "46": "전남", "47": "경북", "48": "경남", "50": "제주"}  # 주민등록의 지역 번호. KOSIS의 다른 표(SIDES)와 다르다
+
+
+def moves(key, old, get=fetch):
+    """{"달": "202611", "해": [2015, …], "값": {곳: {"해": [[들어온 사람], [나간 사람]], "열두 달": [들어온, 나간], "그 앞": [들어온, 나간], "인구": 명, "어디로": [[곳, 명], …], "어디서": …}}}.
+
+    시군구는 그 안에서 옮긴 사람을 빼고, 시도는 시도 안에서 옮긴 사람을 뺀다. 「전국」은 옮긴 사람 모두다. 「어디로」의 시도 이름은 시도끼리 옮긴 수로, 시도마다 열여섯 곳이 다 있다.
+    """
+    items = "T10+T31+T32+T40+T50"
+    newest = table(key, MOVES, get, objL1="00", itmId="T10", prdSe="M", newEstPrdCnt=1)[0]
+    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", ""), "이동 1"]
+    if old.get("판") == seen and old.get("값"):
+        return old
+    last = newest["PRD_DE"]
+    spans = [("M", shift(last, -11), last), ("M", shift(last, -23), shift(last, -12)), ("Y", str(int(last[:4]) - KEEP), last[:4])]
+    with ThreadPoolExecutor(3) as ex:
+        parts = list(ex.map(lambda s: table(key, MOVES, get, objL1="ALL", itmId=items, prdSe=s[0], startPrdDe=s[1], endPrdDe=s[2]), spans))
+    name = {}
+
+    def label(c, n):
+        side = AREAS.get(c[:2]) or (("광주" if c[2] in "23" else "전남") if c[:2] == "12" and len(c) == 5 else None)  # 전남광주통합특별시(2026년 7월)의 구와 시, 군은 옛 시도 이름으로 잇는다
+        return "전국" if c == "00" else side if len(c) == 2 or side == "세종" else f"{side} {n.replace(' ', '')}" if side else None
+
+    def flow(k, s, t):
+        """그때 (들어온 사람, 나간 사람). 그때 없던 곳은 표에 0으로 온다."""
+        a, b = (("T10",), ("T10",)) if k == "전국" else (("T31", "T40"), ("T32", "T50")) if " " in k else (("T40",), ("T50",))
+        a, b = (sum(s.get((i, t)) or 0 for i in x) for x in (a, b))
+        return (a, b) if a and b else (None, None)
+
+    sums = []
+    for rows in (parts[0] + parts[1], parts[2]):
+        at = {}
+        for r in rows:
+            if (k := label(r["C1"], r["C1_NM"])) and (len(r["C1"]) == 2 or k != "세종"):
+                s, i = at.setdefault(k, {}), (r["ITM_ID"], r["PRD_DE"])
+                s[i] = s.get(i, 0) + (num(r["DT"]) or 0)  # 번호가 바뀐 곳은 두 줄로 온다
+                name[r["C1"]] = k
+        sums.append(at)
+    monthly, yearly = sums
+    years, months = sorted({r["PRD_DE"] for r in parts[2]}), [shift(last, n) for n in range(-23, 1)]
+    whole = lambda k, y: any(f"{y}{m:02d}" not in months for m in range(1, 13)) or all(flow(k, monthly.get(k, {}), f"{y}{m:02d}")[0] for m in range(1, 13))  # noqa: E731
+    out = {}
+    for k, s in yearly.items():
+        v = [flow(k, s, y) if whole(k, y) else (None, None) for y in years]  # 그해 가운데 나뉘거나 합쳐진 곳은 몇 달 치뿐이라 뺀다
+        if any(a for a, _ in v[-2:]):
+            out[k] = {"해": [[a for a, _ in v], [b for _, b in v]]}
+    for word, part in (("열두 달", months[12:]), ("그 앞", months[:12])):
+        for k, s in monthly.items():
+            v = [flow(k, s, t) for t in part]
+            if all(x[0] for x in v):
+                out.setdefault(k, {})[word] = [sum(x[0] for x in v), sum(x[1] for x in v)]
+    for r in table(key, "DT_1YL20631", get, objL1="ALL", itmId="T002", prdSe="Y", newEstPrdCnt=1):
+        c, n = r["C1"], r["C1_NM"].strip()
+        c = c[2:] if c[:2] == "12" and len(c) > 2 else c
+        side = SIDES.get(c[:2])
+        k = "전국" if c == "00" else side if len(c) == 2 or side == "세종" else f"{side} {n}"
+        if k in out:
+            out[k]["인구"] = num(r["DT"])
+    live = {r["C1"] for r in parts[2] if r["PRD_DE"] == years[-1] and num(r["DT"])}
+    codes = [c for c in sorted(live) if c != "00" and name.get(c) in out]
+    chunks = [codes[n:n + 60] for n in range(0, len(codes), 60)]
+    with ThreadPoolExecutor(3) as ex:
+        pairs = [r for part in ex.map(lambda c: table(key, FLOWS, get, objL1="+".join(c), objL2="ALL", objL3="0", itmId="T70", prdSe="Y", startPrdDe=years[-1], endPrdDe=years[-1]), chunks) for r in part]
+    to, come = {}, {}
+    for r in pairs:
+        a, b, v = name.get(r["C1"]), name.get(r["C2"]), num(r["DT"])
+        if not v or not a or not b or a == b or "전국" in (a, b) or (" " in a) != (" " in b) and (" " in b and b.startswith(a + " ") or " " in a and a.startswith(b + " ")):
+            continue
+        to.setdefault(a, {}).setdefault(" " in b, {})[b] = v
+        come.setdefault(b, {}).setdefault(" " in a, {})[a] = v
+    best = lambda d, m=SHOWN: [[k, v] for k, v in sorted(d.items(), key=lambda x: -x[1])[:m]]  # noqa: E731
+    for k, v in out.items():
+        for word, d in (("어디로", to), ("어디서", come)):
+            if k in d:
+                v[word] = best(d[k].get(True, {})) + (best(d[k].get(False, {}), 16) if " " not in k else [])
+    sides, towns_ = [k for k in out if k in AREAS.values() and out[k]["해"][0][-1]], [k for k in out if " " in k and out[k].get("해")]
+    a, b = sum(out[k]["해"][0][-1] for k in sides), sum(out[k]["해"][1][-1] for k in sides)
+    if len(sides) < 15 or len(sides) == 17 and a != b or not 220 < len(towns_) < 235 or not 5e5 < a < 5e6 or sum("열두 달" in v for v in out.values()) < 230:
+        raise ValueError(f"이동: 시도 {len(sides)}곳, 시군구 {len(towns_)}곳, 들어온 사람 {a:,} · 나간 사람 {b:,}")
+    return {"판": seen, "달": last, "해": years, "값": out}
+
+
+JOBS_TOWN = "DT_1ES3A03_A01S"  # 시군구/연령별 취업자 및 고용률. 한 해에 두 번(4월과 10월에 물은 것이 8월과 2월에 나온다)
+
+
+def jobs_town(key, old, get=fetch):
+    """{"반": "상반기", "해": […], "값": {"인천 부평구": [[고용률], [취업자, 천 명]]}}. 철에 따라 달라 해마다 같은 반기끼리만 담는다. 인천은 옛 구."""
+    newest = table(key, JOBS_TOWN, get, objL1="1101", objL2="000", itmId="T12", prdSe="S", newEstPrdCnt=1)[0]
+    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", ""), "일자리 1"]
+    if old.get("판") == seen and old.get("값"):
+        return old
+    half, at = newest["PRD_DE"][4:], {}
+    for r in table(key, JOBS_TOWN, get, objL1="ALL", objL2="000", itmId="T00+T12", prdSe="S", newEstPrdCnt=22):
+        side = SIDES.get(r["C1"][:2])
+        if side and side != "세종" and r["PRD_DE"][4:] == half:
+            at.setdefault(f"{'대구' if '군위' in r['C1_NM'] else side} {r['C1_NM'].split()[-1]}", {})[r["ITM_ID"], r["PRD_DE"][:4]] = num(r["DT"])
+    years = sorted({y for s in at.values() for _, y in s})
+    out = {k: [[s.get((i, y)) for y in years] for i in ("T12", "T00")] for k, s in at.items() if s.get(("T12", years[-1])) is not None}
+    if not 215 < len(out) < 235 or not all(30 < v[0][-1] < 95 for v in out.values()):
+        raise ValueError(f"고용률이 있는 시군구가 {len(out)}곳이거나 값이 이상함")
+    return {"판": seen, "반": {"01": "상반기", "02": "하반기"}[half], "해": years, "값": out}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--old", type=Path, required=True)
@@ -305,17 +410,23 @@ def main(argv=None):
     a.out.mkdir(parents=True, exist_ok=True)
     today, bad = now_kst().date(), []
     load = lambda n: json.loads(f.read_text(encoding="utf-8")) if (f := a.old / f"{n}.json").exists() else {}  # noqa: E731
-    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old)),
+    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old)), "moves": (kosis, lambda old: moves(kosis, old)), "jobs_town": (kosis, lambda old: jobs_town(kosis, old)),
             "long": (bank and kosis, lambda old: long.make(bank, kosis, old, today, ecos, table, num, fetch, PRICES))}
+    away = False  # KOSIS에 닿지 않는 기계(표마다 끝까지 기다리면 제한 시간을 넘긴다)
     for name, (key, make) in jobs.items():
         old = load(name)
         if not key or old.get("본 날") == today.isoformat():
             print(name, "건너뜀", "(열쇠 없음)" if not key else "(오늘 이미 봄)", flush=True)
             continue
+        if away and name != "rates":
+            bad.append(name)
+            print(f"::warning::{name}: 앞의 표가 끊겨 건너뜀", flush=True)
+            continue
         try:
             new = make(old) | {"본 날": today.isoformat()}
         except Exception as e:  # noqa: BLE001 — 하나가 실패해도 나머지는 낸다
             bad.append(name)
+            away = away or name != "rates" and isinstance(e, OSError)
             text = f"::warning::{name}: {type(e).__name__} {e}"[:400]
             for k in filter(None, (bank, kosis)):
                 text = scrub(text, k)

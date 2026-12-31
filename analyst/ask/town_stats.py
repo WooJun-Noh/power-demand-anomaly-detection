@@ -1,8 +1,8 @@
-"""「빈집 많은 곳 어디야」 「부평구 어린이집 몇 개야」 「안산 외국인 몇 명」에 구와 시, 군의 값으로 답한다. 어린이집 · 의사 · 병상 · 자동차 · 외국인 · 빈집 · 오래된 집 · 한 반 학생 수.
+"""「빈집 많은 곳 어디야」 「부평구 어린이집 몇 개야」 「안산 외국인 몇 명」에 구와 시, 군의 값으로 답한다. 어린이집 · 의사 · 병상 · 자동차 · 외국인 · 빈집 · 오래된 집 · 한 반 학생 수 · 혼자 사는 집 · 65세 이상 · 문화시설.
 
 숫자는 facts/stats.py가 KOSIS의 「e-지방지표」 시군구 표에서 받아 낸 ask/town_stats.json에서만 가져온다. 물을 때 받는다(live.Missing). 한 해에 한 번 새 값이 나온다.
 인천의 중구와 동구, 서구는 2026년 7월에 나뉘었지만 그 전의 값은 옛 구의 것이다(births_town.spots). 학원은 상가 자료로 동까지 답하므로(town.py) 여기 두지 않는다.
-시도와 전국의 의사 · 외국인, 전국의 자동차는 figures.py가 답한다. 맞는 질문이 아니면 None을 돌려준다.
+시도와 전국의 의사 · 외국인 · 1인 가구 · 고령인구, 전국의 자동차는 figures.py가 답한다. 맞는 질문이 아니면 None을 돌려준다.
 """
 
 import re
@@ -27,6 +27,9 @@ KINDS = [  # (이름, 질문의 말, 부르는 말, 단위, 비율의 앞뒤, �
     ("빈집", r"빈\s*집|미거주\s*주택|비어\s*있는\s*집", "빈집", "채", ("전체 집의 ", "%"), "11월 1일에 사람이 살지 않던 집이라, 이사하느라 비었거나 새로 지어 아직 들어오지 않은 집도 들어 있습니다."),
     ("오래된 집", r"노후\s*(?:된\s*)?(?:주택|아파트|건물|주거)|(?:오래된|낡은|오래\s*된|(?:지은\s*지\s*)?30년\s*(?:이상|넘은|넘는|된)(?:\s*된)?)\s*(?:집|주택|아파트|건물)", "지은 지 30년이 넘은 집", "채", ("전체 집의 ", "%"), "아파트와 단독주택, 빌라를 모두 센 것입니다."),
     ("학급", r"한\s*반(?:에|의|당)?\s*(?:학생|인원|몇|평균|애|아이|정원)|(?:학교|초등\S*|중학\S*|학생)\s*한\s*반|(?:학급|반)\s*당\s*(?:학생|인원|몇)|과밀\s*학(?:급|교)|콩나물\s*(?:교실|시루\s*(?:교실|학교))|학급\s*(?:인원|학생)", "초등학교 한 반의 학생", "명", ("", ""), ""),
+    ("혼자 사는 집", r"(?:1인|일인|나\s*홀로)\s*(?:가구|세대)|혼자\s*(?:서\s*)?사는\s*(?:사람|집|가구|인구|세대|비율)(?:들)?|독신\s*가구", "혼자 사는 집", "가구", ("전체 집의 ", "%"), "주민등록이 아니라 실제로 사는 곳으로 셌고, 기숙사와 요양원에 사는 사람은 들어 있지 않습니다."),
+    ("고령인구", r"65\s*세\s*(?:이상|넘)\S*(?:\s*(?:인구|주민|사람|노인|어르신))?|고령\s*(?:인구|화|자)(?:\s*(?:비율|비중|율|률))?|(?:노인|어르신)\s*(?:인구)?\s*(?:비율|비중)|초고령\s*(?:사회)?", "65세 이상 주민", "명", ("전체 주민의 ", "%"), ""),
+    ("문화시설", r"문화\s*(?:기반\s*)?시설|문화\s*공간", "문화시설", "곳", ("주민 10만 명에 ", "곳꼴"), "공공도서관과 박물관, 미술관, 문예회관, 문화원처럼 나라가 해마다 세는 시설입니다. 영화관은 들어 있지 않습니다."),
 ]
 NOT = r"집값|아파트값|시세|매매|전세|월세|분양|청약|전기(?!\s*자동차)|전력|주가|연봉|월급|파업|시간|몇\s*시|언제\s*(?:열|닫|문)|여는|지금|평점|추천|신청|정책|지원|방법|되려면|되는\s*법|살기|키우기|좋은|사려|사기|살\s*수|재건축|리모델링"
 RATE = r"비율|비중|률(?![가-힣])|대비|당(?=\s)|(?:천|만|한)\s*(?:명|사람)\s*(?:당|에)|인구에\s*비"
@@ -34,7 +37,7 @@ LOW = r"적은|적어|적게|적나|부족|낮|꼴찌|꼴등|최저|하위|덜|�
 SHOPS = r"카페|편의점|식당|치킨|학원|미용실|인구|일자리|노인|젊은|아파트값"  # 다른 조건을 함께 말한 것(「의사 많고 카페 많은 동네」)은 match.py가 답한다
 KNOWN = (r"(?:우리\s*나라|대한민국|전국|한국|전체)(?:에는|에서|에|의|은|는)?|병원|명\S*|(?<![가-힣])(?:총|다|요즘|지금|현재|작년|지난해|재작년|올해|최근|예전|그럼|진짜|혹시)|몇\s*(?:개|곳|채|명|대|군데|퍼센트|프로)?\S*|얼마\S*|[가-힣]*\s*수(?=[가는를은도\s?.!]|$)\S*|비율\S*|비중\S*|평균\S*|"
          r"초등\S*|중학\S*|학교\S*|학생\S*|아이\S*|정도\S*|있\S*|되\S*|돼\S*|알려\S*|궁금\S*|늘\S*|줄\S*|많\S*|적\S*|보다|비해|\d+\s*년\s*(?:전|사이|동안|새)?\S*|년\S*|사는|살\S*|(?<![가-힣])(?:은|는|이|가|을|를|에|의|에는|들|도)(?![가-힣])|통계|추이|변화\S*|어때\S*|어떻게|왜|얼마나")
-OWN = ("의사", "외국인")  # 시도와 전국은 figures.py의 값이 있고 세는 법이 다르다
+OWN = ("의사", "외국인", "혼자 사는 집", "고령인구")  # 시도와 전국은 figures.py의 값이 있고 세는 법이 다르다
 
 
 def show(v, unit):
@@ -61,6 +64,7 @@ def ranking(q, x, n, y, side, unit, front):
     if len(pick) < 2:
         return None
     low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, q)), words[1] == "%"
+    whole = words[0].split()[1].removesuffix("의") if share else ""  # 집 · 주민
     j = 1 if rate and not single else 0
     cut = lambda k: k.split(" ", 1)[1] if side else k  # noqa: E731
     fit = lambda m, v: f"{v:.1f}{one}" if single else per(kind, v, ("", words[1])) if m else show(v, one)  # noqa: E731
@@ -77,8 +81,8 @@ def ranking(q, x, n, y, side, unit, front):
         text = (f"{where}{f'{name}의 비율이 가장 {high}' if share else f'{against}{i(name)} 가장 {much}'}은 {what}{josa} {top(1)}입니다. 그다음은 {rest(1, 5)}입니다. "
                 f"{side + ' 전체는' if side else '전국은'} {per(kind, base, words)}입니다. 수로는 {top(0)}{i(one)[-1]} 가장 {much}습니다. ")
     else:
-        text = f"{where}{i(name)} 가장 {much}은 {what}{josa} {top(0)}입니다. 그다음은 {rest(0, 5)}입니다. {'집이' if share else '어린이가' if kind == '어린이집' else '사람이'} 많은 곳일수록 많게 나오는 수입니다. "
-        text += f"전체 집 가운데의 비율은 {top(1)}{_ga(order[1][0][0])[-1]} 가장 {high}고, 그다음은 {rest(1, 3)}입니다. " if share else f"{against}{'많은' if not low else '적은'} 곳은 {top(1)}이고, 그다음은 {rest(1, 3)}입니다. {words[0]}몇 {words[1][0]}인지로 비교했습니다. "
+        text = f"{where}{i(name)} 가장 {much}은 {what}{josa} {top(0)}입니다. 그다음은 {rest(0, 5)}입니다. {i(whole) if share else '어린이가' if kind == '어린이집' else '사람이'} 많은 곳일수록 많게 나오는 수입니다. "
+        text += f"전체 {whole} 가운데의 비율은 {top(1)}{_ga(order[1][0][0])[-1]} 가장 {high}고, 그다음은 {rest(1, 3)}입니다. " if share else f"{against}{'많은' if not low else '적은'} 곳은 {top(1)}이고, 그다음은 {rest(1, 3)}입니다. {words[0]}몇 {words[1][0]}인지로 비교했습니다. "
     if any(k.endswith(("인천 서구", "인천 중구", "인천 동구")) or side == "인천" for k, _ in order[j][:5]):
         text += "인천은 2026년 7월에 구가 나뉘기 전의 이름입니다. "
     names = [k for k, _ in order[j]]
@@ -114,7 +118,7 @@ def one_place(x, k, n, ys, far, front):
             text += f"{lead}{than}습니다. "
     if n and v[n - 1]:
         gap = v[n] - v[n - 1]
-        text += f"{ys[n - 1]}년({fit(v[n - 1])})" + ((f"보다 {abs(gap):.1f}명 {'늘' if gap > 0 else '줄'}었습니다. " if abs(gap) >= .05 else "과 비슷합니다. ") if single else f"보다 {move(v[n], v[n - 1])}. ".replace("보다 거의 같습니다", "과 거의 같습니다"))
+        text += f"{ys[n - 1]}년({fit(v[n - 1])})" + ((f"보다 {abs(gap):.1f}명 {'늘' if gap > 0 else '줄'}었습니다. " if abs(gap) >= .05 else "과 비슷합니다. ") if single else f"보다 {move(v[n], v[n - 1])}. ".replace("보다 거의 같습니다", "과 같습니다" if v[n] == v[n - 1] else "과 거의 같습니다"))
     b = max(n - far, 0)
     if b < n - 1 and v[b]:
         text += f"{n - b}년 전({ys[b]}년)에는 {fit(v[b])}{f', {per(kind, r[b], words)}' if not single and r[b] is not None else ''}{'였' if words[1] == '%' else '이었'}습니다. "
@@ -133,7 +137,7 @@ def versus(x, ks, n, ys, front):
     text = f"{ys[n]}년 {eun(name)} {i(rows[0][0])} {'가장' if len(rows) > 2 else '더'} 많습니다. {', '.join(f'{k} {fit(v)}' for k, v, _ in rows)}입니다. "
     if not single:
         by = sorted((r for r in rows if r[2] is not None), key=lambda r: -r[2])
-        text += f"{'전체 집 가운데의 비율은 ' if words[1] == '%' else words[0]}{', '.join(f'{k} {per(kind, r, ('', words[1]))}' for k, _, r in by)}입니다. "
+        text += f"{f'전체 {words[0].split()[1][:-1]} 가운데의 비율은 ' if words[1] == '%' else words[0]}{', '.join(f'{k} {per(kind, r, ('', words[1]))}' for k, _, r in by)}입니다. "
     if "나뉘" not in front and "바뀌" not in front and any(k in ("인천 서구", "인천 중구", "인천 동구") for k in ks):
         text += "인천은 2026년 7월에 구가 나뉘기 전의 이름입니다. "
     return out(front + text, f"{', '.join(k for k, *_ in rows)} {name} 비교", note, _table(["곳", name] if single else ["곳", name, words[0].strip()], [(k, fit(v)) if single else (k, fit(v), per(kind, r, ("", words[1]))) for k, v, r in rows]), [_bar(f"{ys[n]}년 {name}", one, [(k, v) for k, v, _ in rows])])
@@ -148,6 +152,8 @@ def reply(q, data, today):
     kind, pat, name, one, words, note = row
     single = kind == "학급"
     if single and re.search(r"고등|유치원|어린이집|대학", q):
+        return None
+    if kind == "고령인구" and (re.search(r"(?<![가-힣])(?:동네|동)(?![가-힣])|동네", q) or re.search(r"의료|병원|복지|일자리|고용|취업|연금", q)):  # 동까지는 town.py가 60세 이상으로 답한다
         return None
     key = ("중등 학급" if re.search(r"중학|중등", q) else "초등 학급") if single else kind
     name = "중학교 한 반의 학생" if key == "중등 학급" else name

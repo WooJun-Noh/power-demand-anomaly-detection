@@ -10,6 +10,7 @@ import pandas as pd
 
 from analyst.ask import live, topic, town, web
 from part5_money import realty
+from tests.test_moves import sheet as moved
 from tests.test_ask_money import money
 from tests.test_ask_page import TODAY, full
 from tests.test_company import SHEET as DART
@@ -18,6 +19,7 @@ from tests.test_live import FILES
 from tests.test_live import T as NOW
 from tests.test_town import DONGS
 from tests.test_town import fake as towns
+from tests.test_town_stats import sheet as stats_sheet
 
 
 class TopicTest(unittest.TestCase):
@@ -35,6 +37,8 @@ class TopicTest(unittest.TestCase):
             cls.data.live.put(k, "")
         cls.data.live.put("ask/facts.json", json.dumps(sheet(cls.data.town)))
         cls.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))
+        cls.data.live.put("ask/moves.json", json.dumps(moved()))
+        cls.data.live.put("ask/town_stats.json", json.dumps(stats_sheet()))
         cls.data.live.put("ask/firm_news.json", "")
         cls.data.live.put("ask/firm_ahead.json", "")
         cls.data.live.put("ask/dart.json", json.dumps(DART))
@@ -74,7 +78,7 @@ class TopicTest(unittest.TestCase):
             self.assertNotIn("한 곳꼴", self.ask(q)["답"], q)
 
     def test_near_data_is_used_and_said(self):
-        self.check(True, ("인천에서 유동인구 많은 동네", "그곳에 사는 사람 수로 답합니다"), ("부평구랑 연수구 중에 40대가 더 많이 유입되는 곳은?", "사람이 얼마나 들어오고 나갔는지는 자료에 없어"),
+        self.check(True, ("인천에서 유동인구 많은 동네", "그곳에 사는 사람 수로 답합니다"), ("부평구랑 연수구 중에 40대가 더 많이 유입되는 곳은?", "나이대마다 나눈 값은 없어 모든 나이로 답합니다. 최근 1년 동안 이사로 사람이 더 많이 늘어난 곳은 인천 연수구입니다."),
                    ("어제보다 오늘 홍대에 사람이 더 많아?", "지난 때의 값은 남겨 두지 않아"))
         self.assertIn("그곳에 사는 사람 수로", self.ask("인천에서 유동인구 많은 동네")["알림"])
         self.check(False, ("송도 유동인구", "지나다니는 사람 수는 없습니다"))
@@ -83,7 +87,7 @@ class TopicTest(unittest.TestCase):
         self.assertEqual(self.ask("대학생인데 송도에 사람 얼마나 살아?")["한줄"], self.ask("송도에 사람 얼마나 살아?")["한줄"])
 
     def test_age_edges(self):
-        self.check(True, ("고령인구 비율이 가장 높은 시군구는?", "60세 이상 비율이 가장 높은 시군구는"), ("송도에 60세 이상 몇 명 살아?", "60세 이상은 12,000명"))
+        self.check(True, ("고령인구 비율이 가장 높은 시군구는?", "65세 이상 주민의 비율이 가장 높은 곳은"), ("60세 이상 비율이 가장 높은 시군구는?", "60세 이상 비율이 가장 높은 시군구는"), ("송도에 60세 이상 몇 명 살아?", "60세 이상은 12,000명"))
 
     def test_ward_weather_uses_the_city(self):
         self.check(True, ("강동구 내일 비 와?", "강동구에는 기상청 관측 지점이 없어 서울 값으로 답합니다"), ("내일 우산 필요해? 역삼동이야", "역삼동에는 기상청 관측 지점이 없어 서울 값으로"))

@@ -2734,6 +2734,20 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("엔화는 지금 싼 편입니다.", got)
         self.assertIn("엔 환율은 11월 마지막 날(994.0원)보다 172.0원", facts.won("엔화 많이 내렸어?", {}, None, date(2027, 1, 1), fresh)["답"])  # 이번 달 값이 없다고 2019년부터의 변화를 말하던 것
 
+    def test_words_of_the_new_year(self):
+        """2027년 1월 1일에 물은 것: 앞날의 전기를 지난 며칠로, 「출근길 대구」를 날씨가 아닌 것으로 읽던 것."""
+        self.assertEqual(words.typo("새해 첫 주 전기 사용량 어떨 것 같아?").strip(), "새해 첫 주 전기 사용량 예상")
+        self.assertNotIn("예상", words.typo("지난주 전기 사용량 어땠어?"))
+        find, put = aside.TURN[47][:2]
+        self.assertEqual(re.sub(find, put, "내일 출근길 대구 미끄러워?"), "내일 대구 출근길 미끄러워?")
+        self.assertIsNone(re.search(find, "내일 출근길 미끄러워?"))
+        for q in ("설날 언제야? 며칠 쉬어?", "설날 언제고 며칠 쉬어?"):
+            self.assertTrue(days.reply(q, date(2027, 1, 1))["답"].startswith("2027년 설날은 2월 7일(일)입니다."), q)
+        for q in ("올해 전기 사용량 늘까?", "올해 전기 얼마나 쓸까?"):  # 오늘 값으로 답하던 것
+            self.assertIn("올해 한 해 동안 쓸 전기는 예측하지 않습니다", web.reply(q, self.data, TODAY)["답"], q)
+        self.assertNotIn("올해 한 해", web.reply("올해 전기 작년보다 더 썼어?", self.data, TODAY)["답"])
+        self.assertEqual(births.sides("부산 1인 가구 비율", None)[1], "")
+
     def test_rates_this_year_and_pump_price(self):
         self.assertTrue(bill.ahead("올해 전기요금 오를까", date(2027, 1, 1))["답"].startswith("3월까지는 전기요금이 그대로입니다"))
         self.assertIsNone(bill.ahead("올해 전기요금 올랐어", date(2027, 1, 1)))

@@ -488,7 +488,7 @@ START = re.compile(r"대신|말고|보다|이사|옮기|금리|(?:집값|아파�
 def reply(question, data, today=None):
     """조건을 바꿔 묻는 말이 아니면 None."""
     q = re.sub(r"^\s*(?:만약에?|만일에?|혹시)\s*,?\s*", "", question.strip())
-    if data.town is None or data.live is None or re.search(NOT, q):
+    if data.town is None or data.live is None or re.search(NOT, q) or re.search(r"어디로[^?]*이사|이사[^?]*어디로", q):
         return None
     if re.search(BETTER, q):
         return (d := data.live.get(SHEET)) and ways(q, data, Sheet(d)) or None

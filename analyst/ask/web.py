@@ -199,6 +199,11 @@ def reply(question, data, today, now=None, home=""):
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r
+    if re.search(YEAR_YET, question) and re.search(r"(?:전기|전력)(?!\s*(?:요금|세|값|가격|차|생산|부족|회사))|수요", question) and re.search(r"쓸|(?:늘|줄|늘어날|줄어들|될|어떨)까|늘어날|줄어들|예상|전망|예측", question) and not re.search(NO_YEAR, question):
+        old = ask_("작년 전기 사용량")  # 「올해 전기 사용량 늘까?」에 오늘 값으로 답하던 것
+        if old.get("됨"):
+            tell = "올해 한 해 동안 쓸 전기는 예측하지 않습니다. 예측은 두 주 뒤까지입니다. 지난해 값으로 답합니다."
+            return old | {"답": f"{tell} {old['답']}", "알림": tell, "예시": ["다음 주 전기 사용량 예상", "내일 전기 얼마나 쓸까?"]}
     r = _told(question, data, today, now, ask_)
     few = today.day <= 14 and re.search(r"제일|가장|젤|며칠|몇\s*(?:번|일)|평균|비중|비율|(?:어느|무슨|몇)\s*[달월]|많이|얼마나|[줄늘](?:었|어|고)", question) and re.match(rf"(?:어제|오늘|1월 \d+일|{today.year}년 1월)", r.get("답", ""))  # 며칠 가운데 「가장 추웠던 날」은 물은 것이 아니다
     if today.month == 1 and (few or not r.get("됨")) and re.search(YEAR_YET, question) and not re.search(NOT_YET, question):  # 새해 초에는 올해 자료가 며칠뿐이라 셀 것이 없다
@@ -209,6 +214,7 @@ def reply(question, data, today, now=None, home=""):
     return r
 
 
+NO_YEAR = r"요금|가격|도매|SMP|발전|태양광|원전|석탄|가스|충전|봄|여름|가을|겨울|\d\s*월|달|피크|최대|최고|까지|보다|작년|지난|주말|평일|주(?=[\s에]|$)|오늘|내일|모레|시간|우리\s*집|회사|주가|부족|맞|틀|오차"
 YEAR_YET = r"(?:올해|금년|올\s*한\s*해)(?:에는|에|엔|는|은)?(?:\s*들어(?:서)?)?"
 NOT_YET = r"작년|지난해|재작년|\d{4}|보다|까지|남|앞으로|예측|예상|전망|[ㄹ을를]까|오를|내릴|설|추석|공휴일|연휴|언제\s*(?:까지|부터)"
 

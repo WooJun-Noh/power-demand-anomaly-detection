@@ -16,6 +16,7 @@ SOON = r"오를까|내릴까|떨어질까|오르(?:려나|나요?|겠)|내리(?:
 EARN = r"실적|영업\s*이익|이익|매출|적자|흑자|벌까"
 WAY = r"오를까|내릴까|떨어질까|오르(?:려나|나요?|겠)|내리(?:려나|겠)|사도|살까|사야|팔까|팔아야|될까"
 FAR = r"내년|올해|장기|(?:\d+|두|세|석|몇)\s*(?:년|달|개월)|다음\s*분기"
+CALM = r"안정적|안정성|안전(?:한|해|할)|덜\s*(?:위험|흔들|출렁|움직)|(?:더|많이|제일)\s*(?:위험|흔들|출렁|움직)|변동(?:성|폭)?(?:이|가|은)?\s*(?:더\s*)?(?:크|큰|커|작|적|심)"  # 두 회사를 견줄 때만
 PAST = r"요금|전기|작년|지난|예상\s*(?:보다|치)|컨센서스|배당"
 MONTHS = {1: "1~3월", 2: "4~6월", 3: "7~9월", 4: "10~12월"}
 ELSE = r"집|아파트|전세|월세|부동산|날씨|기온|비\s|눈\s|미세|바람|환율|금리|금값|기름|휘발유|물가|인구|날짜"  # 끝까지 답이 없어도 회사 이름은 아닌 물음
@@ -41,12 +42,31 @@ def profit(s):
     return f"{y}년 {MONTHS[q]}"
 
 
+def calm(names, s, q):
+    """「삼성전자랑 하이닉스 중 뭐가 더 안정적이야?」. 한 달 사이 움직일 폭이 좁은 쪽을 말한다. 사라는 뜻이 아니라고 밝힌다."""
+    rows = [(n, v) for n in names if s and (v := of(n, s))]
+    if len(rows) < 2:
+        return None
+    rows.sort(key=lambda r: r[1][1] - r[1][0])
+    (a, x), (b, y) = rows
+    near = (y[1] - y[0]) - (x[1] - x[0]) < 1
+    wild = bool(re.search(r"위험|변동|출렁|흔들|많이\s*움직", q)) and not re.search(r"덜|적", q)
+    text = f"{josa(a, '과', '와')} {b}의 주가가 한 달 사이 움직일 폭은 거의 같을 것으로 봅니다. " if near else f"주가가 더 {'크게' if wild else '적게'} 움직일 것으로 보는 회사는 {b if wild else a}입니다. "
+    text += f"앞으로 한 달 사이 {a}는 {width(x)}, {b}는 {width(y)}에서 움직일 것으로 봅니다. ".replace(f"{a}는", josa(a, "은", "는")).replace(f"{b}는", josa(b, "은", "는"))
+    text += f"열에 여덟쯤은 이 안에 듭니다. 주가의 흔들림만 본 것이고, 어느 쪽이 오를지나 회사가 튼튼한지는 말해 주지 않습니다. {s['날'][5:7].lstrip('0')}월 {s['날'][8:].lstrip('0')}일 종가까지 보고 낸 예상입니다. "
+    return out(text, f"{a}, {b}의 한 달 앞 움직일 폭", CREDIT.split(",")[0] + ", 금융위원회 주식시세정보", [], [_bar("한 달 사이 움직일 폭(열에 여덟)", "%p", [(n, round(v[1] - v[0], 1)) for n, v in rows])], [f"{a} 앞으로 어떨까?", f"{b} 앞으로 어떨까?", f"{a}{'이랑' if (ord(a[-1]) - 0xAC00) % 28 and '가' <= a[-1] <= '힣' else '랑'} {b} 비교"])
+
+
 def reply(question, data, last=False):
     """한 회사의 앞날을 물었으면 답, 아니면 None. 「내일」 「앞으로」는 날씨나 집값에도 쓰는 말이라, 큰 회사 이름이나 주가 · 실적이라는 말이 있을 때만 회사 목록을 받아 본다. last: 다른 갈래가 모두 답하지 못한 물음."""
-    if data.live is None or not re.search(SOON, question) or re.search(PAST, question) or not (last and not re.search(ELSE, question) or re.search(rf"{BIG}|{STOCK}|실적|영업\s*이익", question)) or re.search(r"코스피|코스닥|증시|주가\s*지수", question):
+    if data.live is None or not re.search(rf"{SOON}|{CALM}", question) or re.search(PAST, question) or not (last and not re.search(ELSE, question) or re.search(rf"{BIG}|{STOCK}|실적|영업\s*이익", question)) or re.search(r"코스피|코스닥|증시|주가\s*지수", question):
         return None
     names = firm_news.firms(question, data)
+    if len(names) == 2 and re.search(CALM, question):
+        return calm(names, data.live.get(SHEET), question)
     if len(names) != 1:
+        return None
+    if not re.search(SOON, question):
         return None
     s = data.live.get(SHEET)
     v = of(names[0], s) if s else None

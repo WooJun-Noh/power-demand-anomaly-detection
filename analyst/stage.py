@@ -19,7 +19,7 @@ import pandas as pd
 from part4_forecast import spots_sky, week_top
 
 from . import store
-from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, rates, sun, visit
+from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, moves, oil, past, rates, sun, visit
 from .cards import FUELS
 from .sources.base import now_kst
 from part5_money.regions import REGIONS, coming
@@ -93,11 +93,34 @@ def homes(root, names, today):
             "모으는 곳": [k for k in REGIONS if k not in nation], "다 모을 날": coming(today)}
 
 
+def old(n):
+    """2026년 7월에 광주와 전남이 합쳐지기 전의 이름. 한 해에 한두 번 나오는 통계는 아직 이 이름을 쓴다."""
+    return re.sub(r"^전남광주 (?=\S+구$)", "광주 ", n) if n.endswith("구") else re.sub(r"^전남광주 ", "전남 ", n)
+
+
 def babies(names, d):
     """시군구마다 지난해 태어난 아기 수와 합계출산율. 2026년 7월에 나뉜 인천과 화성의 구는 아직 값이 없다(None)."""
-    old = lambda n: re.sub(r"^전남광주 (?=\S+구$)", "광주 ", n) if n.endswith("구") else re.sub(r"^전남광주 ", "전남 ", n)  # noqa: E731
     last = lambda k: None if k not in d["값"] or d["값"][k][0][-1] is None else [d["값"][k][0][-1], d["값"][k][1][-1]]  # noqa: E731
     return {"해": int(d["해"][-1]), "전국": last("전국")[1], "값": [last(old(n)) for n in names]}
+
+
+def town_of(at, n):
+    """시군구의 값. 구마다의 값이 없는 시(「수원시 영통구」)는 시의 값."""
+    n = old(n)
+    return at.get(n) or at.get(re.sub(r"(\S+시) \S+구$", r"\1", n))
+
+
+def movers(names, d):
+    """시군구마다 가장 최근 한 해에 이사로 사람이 주민의 몇 %나 늘거나 줄었는지."""
+    def one(v):
+        a, b = (s[-1] for s in v["해"]) if v and v.get("해") else (None, None)
+        return None if a is None or b is None or not v.get("인구") else round((a - b) / v["인구"] * 100, 2)
+    return {"해": int(d["해"][-1]), "값": [one(town_of(d["값"], n)) for n in names]}
+
+
+def workers(names, d):
+    """시군구마다 가장 최근 반기의 고용률(%)."""
+    return {"때": f"{d['해'][-1]}년 {d['반']}", "값": [(town_of(d["값"], n) or [[None]])[0][-1] for n in names]}
 
 
 def heads(town, names):
@@ -390,6 +413,7 @@ def build(root, now):
                   "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names, now.date())),
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names), "사람": heads(town, names)}),
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
+                  "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
                   "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "일요일 약국": safe("일요일 약국", lambda: sundays(root, town, names)), "축제": safe("축제", lambda: fairs(names, read(visit.SHEET), now.date())), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
