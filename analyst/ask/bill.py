@@ -180,7 +180,7 @@ def ahead(q, today):
     year = today.year + (today.month == 12)
     if not re.search(r"전기\s*(?:요금|세|료|값)|전깃세", q) or not re.search(RISE, q) or not (m or re.search(r"(?:오를|올릴|내릴|인상\s*(?:될|할))", q)):
         return None
-    if today > FUEL_UNTIL or year != FUEL_UNTIL.year or re.search(rf"[랐렸었았했됐]|작년|지난|올해|20(?!{year})\d\d|도매|SMP|smp|산업용|공장|왜|누진|kWh|kwh|\d\s*(?:원|시간|도)|정책|주가|한전\s*주", q):
+    if today > FUEL_UNTIL or year != FUEL_UNTIL.year or re.search(rf"[랐렸었았했됐]|작년|지난|{'올해|' if today.year < year else ''}20(?!{year})\d\d|도매|SMP|smp|산업용|공장|왜|누진|kWh|kwh|\d\s*(?:원|시간|도)|정책|주가|한전\s*주", q):
         return None
     when_ = f"{FUEL_UNTIL.year}년 1월부터 3월까지는" if today.year < FUEL_UNTIL.year else f"{FUEL_UNTIL.month}월까지는"
     text = (f"{when_} 전기요금이 그대로입니다. 한국전력은 2026년 12월 21일에 1분기 연료비조정요금을 지금과 같은 1kWh에 {FUEL}원으로 두기로 했고, 기본요금과 전력량요금, 기후환경요금도 바꾸지 않았습니다. "

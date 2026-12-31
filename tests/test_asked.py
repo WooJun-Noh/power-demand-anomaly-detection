@@ -2525,6 +2525,80 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("작년 12월 25일보다 오늘 추워?", "크리스마스에 추웠어?", "어제보다 내일 추워?", "8월 1일보다 내일 추워?"):
             self.assertIsNone(versus._than_day(q, eve), q)
 
+    def test_last_year_asked_in_january(self):
+        """새해가 되면 「작년」은 막 끝난 한 해다. 「넣지 못했습니다」라고 하거나 마지막 한 달만 답하던 것."""
+        jan, months = date(2027, 1, 1), [f"{y}{m:02d}" for y in (2025, 2026) for m in range(1, 13) if (y, m) <= (2026, 11)]
+        row = lambda unit, now, was: {"단위": unit, "때": "월", "전국": {t: now if t[:4] == "2026" else was for t in months}}  # noqa: E731
+        sheet = {"본 날": "2027-01-01", "지표": {"실업률": row("%", 3.0, 2.0), "수출": row("억달러", 100.0, 80.0), "수입": row("억달러", 60.0, 70.0),
+                                              "교통사고 사망자": {"단위": "명", "때": "년", "전국": {"2024": 2521, "2025": 2549}}}}
+        say = lambda q, day=jan: figures.reply(q, SimpleNamespace(live={figures.SHEET: sheet}, town=None), day)["답"]  # noqa: E731
+        self.assertIn("2026년 실업률은 1월부터 11월까지 평균 3.0%입니다. 2025년 같은 때(2.0%)보다 1.0%p 올랐습니다", say("작년 실업률"))
+        self.assertIn("2026년 수출은 1월부터 11월까지 모두 1,100억 달러입니다. 2025년 같은 때(880억 달러)보다 25.0% 늘었습니다", say("작년 수출 얼마나 했어"))
+        self.assertIn("2026년 무역수지는 1월부터 11월까지 440억 달러 흑자입니다. 수출은 1,100억 달러, 수입은 660억 달러입니다", say("작년 무역수지"))
+        self.assertIn("2025년 무역수지는 120억 달러 흑자입니다", say("2025년 무역수지"))
+        self.assertTrue(say("작년 교통사고 사망자").startswith("2026년 값은 아직 나오지 않아 가장 최근인 2025년 값으로 답합니다. 2025년 교통사고 사망자는 2,549명"))
+        self.assertTrue(say("올해 실업률").startswith("2026년 11월 실업률은"))
+        self.assertTrue(say("2026년 실업률", date(2026, 12, 29)).startswith("2026년 11월 실업률은"))  # 아직 그해일 때는 요즘 값
+        with mock.patch.object(money, "now_kst", return_value=datetime(2027, 1, 1, 9)):
+            self.assertTrue(money.home("작년 인천 집값 얼마나 올랐어", NATION)["답"].startswith("지난해 한 해는 최근 1년과 거의 겹쳐, 1년 사이의 변화로 답합니다. 인천"))
+        with mock.patch.object(money, "now_kst", return_value=datetime(2026, 6, 1, 9)):
+            self.assertTrue(money.home("작년 인천 집값 얼마나 올랐어", NATION)["답"].startswith("「작년」은 답에 넣지 못했습니다"))
+
+    def test_peak_of_a_year(self):
+        months = {f"{y}-{m:02d}": 1000.0 + y + (500 if m == 6 else -500 if m == 2 else 0) for y in (2025, 2026) for m in range(1, 13)}
+        x = {"날": "2026-12-29", "종가": 3026.0, "처음": "2020-01-02", "달마다": months, "1년 최고 날": "2026-06-22", "1년 최고": 3999.0, "1년 최저 날": "2026-02-03", "1년 최저": 2400.0,
+             "통틀어 최고": ["2026-06-22", 3999.0], "통틀어 최저": ["2020-03-19", 1457.64]}
+        self.assertIn("코스피가 2026년에 가장 높았던 날은 2026-06-22, 3,999.00입니다", money.peak_of("코스피", x, False, 2026)["답"])
+        self.assertIn("코스피가 2020년에 가장 낮았던 날은 2020-03-19", money.peak_of("코스피", x, True, 2020)["답"])
+        self.assertIn("코스피가 2025년에 가장 높았던 때는 6월이고, 그달 마지막 날 3,525.00으로 마쳤습니다", money.peak_of("코스피", x, False, 2025)["답"])
+        self.assertIsNone(money.peak_of("코스피", x, False, 2020))  # 그해의 최고는 모른다
+        late = x | {"날": "2027-02-20", "통틀어 최고": ["2027-02-01", 4100.0]}
+        self.assertIn("가장 높았던 때는 6월이고", money.peak_of("코스피", late, False, 2026)["답"])  # 최근 1년에 그해의 1월이 빠졌다
+        jan = date(2027, 1, 1)
+        for q, y in (("작년 코스피 최고점", 2026), ("재작년 코스피 최고점", 2025), ("2024년 코스닥 최저점", 2024), ("올해 코스피 최고점", None), ("작년부터 최고점", None), ("작년 3월 최고점", None), ("2년 전 최고점", None)):
+            self.assertEqual(money.said_year(q, jan), y, q)
+
+    def test_first_trading_day(self):
+        jan = date(2027, 1, 1)
+        for q, said in (("올해 첫 거래일 언제야", "2027년 첫 거래일은 1월 4일(월)입니다. 이날은 보통 한 시간 늦은"), ("올해 첫 주식시장 언제 열어", "2027년 첫 거래일은 1월 4일(월)"), ("작년 마지막 거래일 언제였어", "2026년 마지막 거래일은 12월 30일(수)이었습니다. 정규"),
+                        ("내년 첫 거래일은?", "2028년 첫 거래일은 1월 3일(월)")):
+            self.assertTrue(closed.reply(q, jan)["답"].startswith(said), closed.reply(q, jan)["답"])
+        self.assertTrue(closed.edge("새해 첫 거래일 언제야", date(2026, 12, 31))["답"].startswith("2027년 첫 거래일은"))
+        for q in ("작년 마지막 거래일 코스피 얼마", "첫 거래일 추워?", "마지막 거래일 종가"):
+            self.assertIsNone(closed.edge(q, jan), q)
+
+    def test_whole_month_ahead(self):
+        """「이번 달 날씨 어떨까」는 모르는 말이라 거절하고, 「올해 여름 더울까」는 이번 주의 추위로 답하던 것."""
+        jan, seen = date(2027, 1, 1), []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        for q, want in (("이번 달 날씨 어떨까", "앞으로 2주 날씨 어때?"), ("이번 달 부산 날씨 어떨 것 같아", "앞으로 2주 부산 날씨 어때?"), ("1월 추울까", "앞으로 2주 날씨 어때?"), ("올겨울 어떨까", "앞으로 2주 날씨 어때?"),
+                        ("이번 달 날씨 어때", "앞으로 2주 날씨 어때?"), ("이번 달 언제 제일 추울까", "앞으로 2주 날씨 어때?"), ("1월에 강릉 눈 올까", "앞으로 열흘 강릉 눈 와?"), ("이번 달 비 많이 올까", "앞으로 열흘 비 와?"),
+                        ("부산 올여름 얼마나 더울까", "부산 지난여름 날씨 어땠어?"), ("이번 달 전기 많이 쓸까", "앞으로 2주 전기 얼마나 쓸까")):
+            self.assertIn("두 주 뒤까지만" if "열흘" not in want else "열흘 뒤까지만", aside.long_sky(words.typo(q), jan, ask)["답"], q)
+            self.assertEqual(" ".join(seen[-1].split()), want, q)
+        for q in ("내일 날씨 어떨까", "올해 집값 오를까", "1월 전기 많이 쓸까", "올겨울 작년보다 추울까", "이번 달 도매가격 오를까", "1월 3일 추울까", "새해 첫날 추울까", "2월 추울까", "올겨울 추워?"):
+            self.assertIsNone(aside.long_sky(words.typo(q), jan, ask), q)
+        self.assertIsNone(aside.long_sky("이번 달 날씨 어때", date(2027, 1, 20), ask))  # 지난 날이 있으면 그것으로 답한다
+        for q, want in (("내일 날씨 어떨까", "내일 날씨 어때"), ("다음 주 부산 날씨 어떨 것 같아", "다음 주 부산 날씨 어때"), ("서울 집값 어떨까?", "서울 집값 어떻게 될까?"), ("삼성전자 앞으로 어떨까?", "삼성전자 앞으로 어떨까?")):
+            self.assertEqual(words.typo(q), want)
+
+    def test_dearest_day_on_new_years_day(self):
+        """1월 1일에 「올해 휘발유 제일 비쌌던 때」를 물으면 고를 값이 없어 멈추던 것. 답을 못 하면 web이 지난해로 다시 묻는다."""
+        days = pd.date_range("2026-06-03", "2026-12-31").strftime("%Y-%m-%d")
+        s = {"나라": {d: [1900.0 if d == "2026-06-10" else 1800.0] * len(oil.KINDS) for d in days}}
+        self.assertFalse(oil.peak("올해 휘발유 제일 비쌌던 때", s, oil.KINDS[0], date(2027, 1, 1))["됨"])
+        got = oil.peak("작년 휘발유 제일 비쌌던 때", s, oil.KINDS[0], date(2027, 1, 1))["답"]
+        self.assertTrue(got.startswith("2026년 6월 3일 앞의 값은 아직 다 받지 못해 그 뒤의 값으로 답합니다. "), got)
+        self.assertIn("2026년 6월 10일", got)
+
+    def test_rates_this_year_and_pump_price(self):
+        self.assertTrue(bill.ahead("올해 전기요금 오를까", date(2027, 1, 1))["답"].startswith("3월까지는 전기요금이 그대로입니다"))
+        self.assertIsNone(bill.ahead("올해 전기요금 올랐어", date(2027, 1, 1)))
+        self.assertIsNone(bill.ahead("올해 전기요금 오를까", date(2026, 12, 20)))
+
 
 if __name__ == "__main__":
     unittest.main()

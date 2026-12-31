@@ -269,7 +269,7 @@ def festival(q, data, today):
     far = not wide and b > date.fromisoformat(day) + timedelta(days=60) and not past
     text = ""
     if now:
-        text = f"{word}{at} {label}에서 {'열린' if past else '열리는'} {eun(call)} {len(now)}개입니다. " if len(now) > 1 else ""
+        text = f"{word}{at} {label}에서 {'열린' if past else '열리는'} {eun(call)} {f'지금까지 {len(now)}개 올라왔습니다' if not past and (b - a).days > 100 else f'{len(now)}개입니다'}. " if len(now) > 1 else ""
         names_ = [f"{r[0]}({r[3]}, {short(r[1], r[2])})" for r in now[:4]]
         text += f"{', '.join(names_)}{' 등' if len(now) > 4 else ''}입니다. " if len(now) > 1 else f"{word}{at} {label}에서 {'열린' if past else '열리는'} {eun(call)} {names_[0]} 하나입니다. "
     elif past:

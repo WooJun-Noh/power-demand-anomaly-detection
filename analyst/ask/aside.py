@@ -14,7 +14,7 @@ from .planner import PART
 from .recap import reply as recap
 from .sun import AT
 from .topic import mountain
-from .words import holiday
+from .words import WILL, holiday
 
 SEA = r"(?<=밤)바다|바닷가|바다(?:가|는|에|에서)?(?=\s|[?.!]|$)|(?:해변|해수욕장)(?:은|는|이|가|에|에서)?"
 SKY = r"추[워운울]|춥|더[워운울]|덥|따뜻|따듯|기온|온도|날씨|몇\s*도|(?<![가-힣])(?:비|눈)\s*(?:와|오|올|내)"
@@ -615,11 +615,36 @@ def by_rail(q, ask):
     return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
 
 
+def long_sky(q, today, ask):
+    """「이번 달 날씨 어떨까」 「1월 추울까」 「올겨울 어떨까」. 한 달이나 한 철의 앞날은 예상하지 않으므로 가진 만큼(기온은 두 주, 비와 눈은 열흘)으로 답하고 밝힌다."""
+    now = {12: "겨울", 1: "겨울", 2: "겨울", 3: "봄", 4: "봄", 5: "봄", 6: "여름", 7: "여름", 8: "여름"}.get(today.month, "가을")
+    when = rf"이번\s*달|이달|올\s*해|금년|새해|신년|(?:올|이번)\s*{now}|(?<!\d){today.month}\s*월(?:달)?(?!\s*\d)"
+    ahead = re.search(rf"{WILL}|(?:추울|더울|따뜻할|추워질|더워질|좋을|맑을|올|내릴)\s*(?:까|지|려나|(?:것|거)\s*같)\S*", q)
+    young = today.day <= 3 and re.search(r"이번\s*달|이달", q) and re.search(r"날씨\S*\s*(?:어때|어떤|어떻)\S*\s*[?.!]*$", q)  # 며칠 안 돼 지난 날이 없다
+    wet = re.search(r"(?<![가-힣])([비눈])(?:이|가|는|은)?\s+[^?]*(?:올|내릴)", q)
+    if ahead and (other := re.search(r"(?:올해|올|이번|금년|새해)\s*(봄|여름|가을|겨울)", q)) and other[1] != now and not re.search(r"전기|전력|보다|평년|작년", q):  # 아직 오지 않은 철
+        r = ask(f"{q[:other.start()]} 지난{other[1]} 날씨 어땠어?".strip())
+        front = f"날씨는 두 주 뒤까지만 예상해, 지난{other[1]}이 어땠는지로 답합니다. "
+        return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
+    if today.day <= 3 and re.fullmatch(r"(?:이번\s*달|이달)(?:에는|에|엔|은)?\s*(?:전기|전력)(?:를|을)?\s*(?:많이|얼마나|적게)?\s*(?:쓸까|쓸\s*(?:것|거)\s*같\S*|들까)\S*\s*[?.!]*", q) and (r := ask("앞으로 2주 전기 얼마나 쓸까"))["됨"]:
+        front = "전기 사용량은 두 주 뒤까지만 예상하므로 그때까지로 답합니다. "
+        return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()}
+    if not (m := re.search(when, q)) or not (ahead or young) or not (wet or re.search(rf"날씨|기온|추|더[울워]|따뜻|맑|{now}[^?]*어떨", q)):
+        return None
+    rest = re.sub(rf"(?:{when})(?:에는|에|엔|은|는|의)?|{WILL}|날씨(?:는|가)?|기온(?:은|이)?|(?:많이|얼마나|좀|더|또|자주|언제|제일|가장|젤|며칠)(?=\s)|(?<![가-힣])[비눈](?:이|가|는|은)?(?=\s)|(?:추|더|따뜻|맑|좋|올|내릴|어때|어떤|어떻)\S*|같\S*|[?.!]", " ", q)
+    if re.search(r"\d|작년|지난|보다|평년|예년|첫|오늘|내일|모레|주말|요일|[주날밤낮](?:에|은|이|\s|$)|전기|요금|집|아파트|코스|주가|환율|금리|물가|값|미세|해돋|일출", rest) or len(rest.split()) > 2:
+        return None
+    place = " ".join(rest.split())
+    r = ask(f"앞으로 열흘 {place} {wet[1]} 와?" if wet else f"앞으로 2주 {place} 날씨 어때?")
+    front = "비와 눈은 열흘 뒤까지만 예상하므로 그때까지로 답합니다. " if wet else "날씨는 두 주 뒤까지만 예상하므로 그때까지로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
+
+
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)
-    if r := recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
+    if r := recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r

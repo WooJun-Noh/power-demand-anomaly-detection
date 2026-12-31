@@ -130,7 +130,24 @@ def timetable(q, today):
     return {"됨": False, "답": text, "예시": ["송도에서 가까운 지하철역은?", "강남역 몇 호선이야?", ASKS[0]]}
 
 
+def edge(q, today):
+    """「올해 첫 거래일 언제야」 「작년 마지막 거래일」. 달력으로 셈한다. 그날의 주가나 다른 것을 물었으면 None."""
+    m = re.search(r"(?:주식(?:\s*시장)?|증시|국장)?\s*(첫|마지막)\s*(?:거래일|(?:주식\s*(?:시장|장)|증시|국장)(?:\s*(?:여는|열리는|열)\s*날)?|개장일)", q)
+    if not m or not re.search(r"언제|며칠|무슨\s*요일|(?:거래일|개장일)(?:은|이|는)?\s*[?.!]*$", q) or re.search(r"얼마|종가|어떻게|올[랐라]|내[렸려]|떨어|추[워운울]|춥|날씨|미국|나스닥|\d\s*월|이번|지난\s*[주달]|다음\s*[주달]", q):
+        return None
+    y = re.search(r"(20\d\d)\s*년", q)
+    first = m[1] == "첫"
+    y = int(y[1]) if y else today.year - 1 if re.search(r"작년|지난해", q) else today.year + 1 if re.search(r"내년" + ("|새해|신년" if today.month > 6 else ""), q) else today.year
+    d = date(y, 1, 1) if first else date(y, 12, 31)
+    while no_trade(d):
+        d += timedelta(days=1 if first else -1)
+    tail = ("이날은 보통 한 시간 늦은 오전 10시에 시작합니다. " if first else "12월 31일에는 주식시장이 쉽니다. ") if d >= today else ""
+    return days.out(f"{y}년 {m[1]} 거래일은 {days.said(d, False)}{'입니다' if d >= today else '이었습니다'}. {tail}정규 거래는 평일 오전 9시부터 오후 3시 30분까지이고, 공휴일과 주말, 5월 1일, 12월 31일에 쉽니다. ", f"{y}년 주식시장의 {m[1]} 거래일")
+
+
 def reply(q, today):
+    if r := edge(q, today):
+        return r
     if r := timetable(q, today):
         return r
     if (m := re.search(rf"(?<![가-힣])({SHOP})", q)) and re.fullmatch(rf"(?:(?:오늘|내일|모레|주말|[월화수목금토일]요일)(?:에|에는|은)?\s*)?\S*{m[1]}(?:은|는|이|가)?\s*(?:(?:오늘|내일|모레)\s*)?(?:몇\s*시(?:까지|에|부터)?|언제(?:까지|부터)?)\s*(?:해|하나|하니|하냐|하지|열|여[나니는]|문|닫|영업|시작|끝)[^?]*[?.!]*", q):

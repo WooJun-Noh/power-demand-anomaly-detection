@@ -287,6 +287,17 @@ def uses(d, key, year, front):
     return out(key, front + text, f"{y}년 용도별로 팔린 전기", _table(["쓰는 곳", "전기", "비중"], [(n, f"{x:,.0f}GWh", share(x)) for n, x in v]), [_bar(f"{y}년 용도별로 팔린 전기", "GWh", v), line])
 
 
+def so_far(key, s, y):
+    """달이나 분기가 다 차지 않은 지난해. (값, 한 해 앞 같은 때의 값, 「1월부터 11월까지」). 마지막 값을 쓰는 지표와 반도 차지 않은 해는 None."""
+    have = [t[4:] for t in sorted(s) if t[:4] == y and len(t) > 4 and back(t, 1) in s]
+    full = 4 if max(int(t[4:]) for t in s if len(t) > 4) <= 4 else 12
+    if key in END or len(have) * 2 < full or [int(k) for k in have] != list(range(1, len(have) + 1)):
+        return None
+    new, old = (sum(s[k + m] for m in have) / (1 if key in SUM else len(have)) for k in (y, back(y, 1)))
+    word = "분기" if full == 4 else "월"
+    return new, old, f"1{word}부터 {len(have)}{word}까지"
+
+
 def yearly(s, y, key=""):
     """그해 열두 달의 평균이 앞 해보다 몇 % 올랐는지. 두 해가 다 차지 않았으면 None. 땅값은 12월끼리 비교한다(정부가 한 해 상승률을 내는 방법)."""
     if key in END:
@@ -352,7 +363,7 @@ def basic(d, key, side, year, month, n, q, front, today):
     full, last = f"{where}{name}", max(s)
     v_ = lambda v: say(key, v, unit)  # noqa: E731
     than = lambda w: f"{w}보다"  # noqa: E731
-    how, t = "", last
+    how, t, part, span = "", last, None, ""
     if month:
         have = [k for k in s if len(k) == 6 and int(k[4:]) == month and (not year or k[:4] == year)]
         if kind == "월" and have:
@@ -364,24 +375,34 @@ def basic(d, key, side, year, month, n, q, front, today):
             front += f"달마다의 값은 없어 {'분기' if kind == '분기' else '한 해'}의 값으로 답합니다. "
     if year:
         v, how = in_year(key, s, year)
-        if v is None and year == last[:4]:
+        if v is None and year == last[:4] and int(year) < today.year and (got := so_far(key, s, year)):  # 1월에 물은 「작년 실업률」은 마지막 한 달이 아니라 그해를 물은 것이다
+            v, part, span = got
+        elif v is None and year == last[:4]:
+            year = None
+        elif v is None and kind == "년" and int(year) == today.year - 1 and last < year:
+            front += f"{year}년 값은 아직 나오지 않아 가장 최근인 {last}년 값으로 답합니다. "
             year = None
         elif v is None:
             return _no(f"{eun(full)} {min(s)[:4]}년부터 {last[:4]}년까지 있습니다.") | {"예시": ASKS}
     if year:
-        old = in_year(key, s, back(year, 1))[0]
-        text = f"{year}년 {eun(full)} {v_(v)}입니다. {how}"
+        old = part if span else in_year(key, s, back(year, 1))[0]
+        text = f"{year}년 {eun(full)} {span}{' 모두' if key in SUM else ' 평균'} {v_(v)}입니다. " if span else f"{year}년 {eun(full)} {v_(v)}입니다. {how}"
         p, before = back(year, 1), old
     else:
         v, p = s[t], back(t, 1)
         text, before = f"{when(t, kind)} {eun(full)} {v_(v)}입니다. ", s.get(p)
     if before:
         m = move(key, v, before, unit, high)
-        head = f"{p[:4]}년" if year or kind == "년" else "1년 전"
-        if m and not how and "수지" not in q and re.search(r"(?:줄|늘|올[랐라]|오르|내[렸려]|떨어[졌지]|높아|낮아|변했|나아|나빠|좋아)\S*\s*(?:거|것|편)?\S*[?\s]*$", q):  # 늘고 줄었는지를 물었으면 그것부터 말한다
+        head = f"{p[:4]}년 같은 때" if span else f"{p[:4]}년" if year or kind == "년" else "1년 전"
+        if m and not how and not span and "수지" not in q and re.search(r"(?:줄|늘|올[랐라]|오르|내[렸려]|떨어[졌지]|높아|낮아|변했|나아|나빠|좋아)\S*\s*(?:거|것|편)?\S*[?\s]*$", q):  # 늘고 줄었는지를 물었으면 그것부터 말한다
             text = f"{when(t, kind) if not year else year + '년'} {eun(full)} {ro(v_(v))}, {head}({v_(before)})보다 {m}. "
         else:
-            text += f"{head}({v_(before)})보다 {m}. " if m else f"{head}({v_(before)})과 {'' if v == before else '거의 '}같습니다. "
+            text += f"{head}({v_(before)})보다 {m}. " if m else f"{head}({v_(before)}){'와' if span else '과'} {'' if v == before else '거의 '}같습니다. "
+    if key in ("수출", "수입") and year and re.search(r"수지|흑자|적자", q):
+        pair = [(so_far(k, d[k]["전국"], year) or (None,))[0] if span else in_year(k, d[k]["전국"], year)[0] for k in ("수출", "수입")]
+        if all(pair):
+            a, b = pair
+            text = f"{year}년 무역수지는 {span + ' ' if span else ''}{abs(round(a) - round(b)):,}억 달러 {'흑자' if a > b else '적자'}입니다. 수출은 {a:,.0f}억 달러, 수입은 {b:,.0f}억 달러입니다. " + (text.split("입니다. ", 1)[1].replace(head, f"{'수출' if key == '수출' else '수입'}은 {head}", 1) if before and m else "")
     if key in ("수출", "수입") and not year:
         a, b = d["수출"]["전국"].get(t), d["수입"]["전국"].get(t)
         if a and b and re.search(r"수지|흑자|적자", q):
