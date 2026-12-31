@@ -1,0 +1,51 @@
+# 시험용. 합치기 전에 지운다.
+name: try-etf
+on:
+  push:
+    branches: [claude/project-thread-8ejtoq]
+    paths: [.github/workflows/try-etf.yml]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas
+      - env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          cat > /tmp/look.py <<'P'
+          import sys, time, re, collections
+          sys.path.insert(0, ".")
+          from analyst.sources.base import *
+          U="https://apis.data.go.kr/1160100/GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3"
+          k=service_key()
+          def rows(**a):
+              out=[]
+              for p in fetch_all_pages(U,{"serviceKey":k,"resultType":"json",**a},rows=1000):
+                  i=find_key(p,"item") or []; out+= i if isinstance(i,list) else [i]
+              return out
+          t=time.time(); d=rows(basDt="20261229"); print(len(d), round(time.time()-t,1),"s")
+          t=time.time(); r=http_get_json(U,{"serviceKey":k,"resultType":"json","pageNo":1,"numOfRows":5000,"beginBasDt":"20261215"}); print("5000?",len(find_key(r,"item")),find_key(r,"totalCount"),round(time.time()-t,1))
+          us=re.compile(r"나스닥|S&P|NASDAQ|Dow|다우|PHLX|필라|미국",re.I)
+          b=sorted((x for x in d if us.search(x["itmsNm"]+x["bssIdxIdxNm"])),key=lambda x:-float(x["nPptTotAmt"] or 0))
+          print("미국",len(b))
+          for x in b[:45]: print(x["srtnCd"],x["itmsNm"],"|",x["bssIdxIdxNm"],"|",x["bssIdxClpr"],x["clpr"],round(float(x["nPptTotAmt"])/1e8))
+          print("큰 순서"); 
+          for x in sorted(d,key=lambda x:-float(x["nPptTotAmt"] or 0))[:30]: print(x["itmsNm"],x["bssIdxIdxNm"],x["bssIdxClpr"],x["clpr"],round(float(x["nPptTotAmt"])/1e8),x["vs"],x["trPrc"])
+          for c in ("133690","360750","245340","381180","449190","379800","069500"):
+              r=sorted(rows(srtnCd=c,beginBasDt="20200101"),key=lambda x:x["basDt"])
+              print("==",c,len(r),r[0]["basDt"],r[0]["itmsNm"],r[0]["bssIdxIdxNm"],r[0]["bssIdxClpr"])
+              for x in r[-9:]+[y for y in r if y["basDt"][:6] in("202412","202501")][8:16]: print(x["basDt"],x["clpr"],x["vs"],x["nav"],x["bssIdxIdxNm"],x["bssIdxClpr"])
+              p=None; n=0
+              for x in r:
+                  base=float(x["clpr"])-float(x["vs"])
+                  if p and abs(base/p-1)>.0005: n+=1; (n<6) and print("  기준가",x["basDt"],p,base)
+                  p=float(x["clpr"])
+              print("  다른 날",n)
+          P
+          python /tmp/look.py
