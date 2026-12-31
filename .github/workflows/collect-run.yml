@@ -241,6 +241,20 @@ jobs:
           pip install -q eccodes
           python part4_forecast/fog_ahead.py --store store --date "$DAY"
 
+      # 이레 뒤부터 두 주 뒤까지의 기온과 비(「다음 주말 비 와?」의 답, 1분 안). 아침에 어제 실제 값이 들어오면 채점한다
+      - name: 지역별 먼 날의 날씨 예상
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          if [ -f "store/forecast/far/$DAY.csv" ]; then
+            if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/spots_far.py --store store --score; else echo "이미 있음: $DAY"; fi
+            exit 0
+          fi
+          pip install -q eccodes
+          python part4_forecast/spots_far.py --store store --date "$DAY"
+
       # 시도 17곳의 초미세먼지를 글피까지. 전날 15시에 시작한 먼지 예보가 밤 9시쯤 다 나오므로 자정이 지난 첫 회차에 만든다
       - name: 초미세먼지 예측
         if: always() && steps.collect.outcome != 'skipped'
