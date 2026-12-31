@@ -36,7 +36,7 @@ FACILITY = lambda name: next(t for t in around.THINGS if t[1] == name)  # noqa: 
 BY = lambda name: match.facility(FACILITY(name), "가까움")  # noqa: E731 — 지하철역은 1km, 초등학교는 500m, 소아과는 1km 안
 PARK = PER("공원", ["공원"], around.NOTE["공원"])
 WHO = {  # 누구: (질문의 말, 「…좋은지는」, 고른 조건(중요한 것부터), 조건을 못 쓸 때 대신할 것, 덧붙일 말)
-    "아이": (KID, "아이 키우기 좋은지는", [AGE("10세 미만", AGES[:1]), BY("소아과"), BY("초등학교"), PARK], [CLINIC, TEACH], "어린이집이 몇 곳인지는 자료에 없습니다. "),
+    "아이": (KID, "아이 키우기 좋은지는", [AGE("10세 미만", AGES[:1]), BY("소아과"), BY("초등학교"), PARK], [CLINIC, TEACH], "어린이집은 구와 시, 군마다의 수만 있어 넣지 않았습니다. "),
     "학생": (TEEN, "중고생을 키우기 좋은지는", [AGE("10대", AGES[1:2]), TEACH], [CLINIC], ""),
     "부모님": (OLD, "어르신이 살기 좋은지는", [CLINIC, ER, AGE("60세 이상", AGES[6:])], [], "병원의 크기와 진료 과목은 구분하지 못합니다. "),
     "대학생": (STUDENT, "대학생이 살기 좋은지는", [AGE("20대", AGES[2:3]), CHEAP_ROOM, BY("지하철역")], [STORE], "학교까지 얼마나 걸리는지는 알 수 없습니다. "),

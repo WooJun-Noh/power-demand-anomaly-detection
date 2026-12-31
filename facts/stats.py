@@ -1,6 +1,6 @@
-"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수를 받아 작은 표 넷으로 낸다. .github/workflows/stats.yml이 부른다.
+"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 등)를 받아 작은 표 다섯으로 낸다. .github/workflows/stats.yml이 부른다.
 
-    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json
+    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json
 
 열쇠는 ECOS_KEY와 KOSIS_KEY. 하나가 없거나 못 받으면 그 표만 지난번 것을 그대로 둔다.
 KOSIS 지표 서비스(facts/figures.py)와는 다른 곳이고 열쇠도 따로다. 품목과 시군구는 그쪽에 없다.
@@ -254,6 +254,47 @@ def births(key, old, get=fetch):
     return {"판": seen, "해": years, "값": out}
 
 
+LIFE = {  # 이름: (표, 센 것, 비율). 「e-지방지표」의 시군구 표들. 앞의 것은 수, 뒤의 것은 사람이나 집에 견준 값
+    "어린이집": ("DT_1YL20951", "T001", "T10"), "의사": ("DT_1YL20981", "T001", "T10"), "병상": ("DT_1YL20971", "T001", "T10"),
+    "자동차": ("DT_1YL20731", "T001", "T002"), "외국인": ("DT_1YL21271", "T001", "T10"), "빈집": ("DT_1YL202005", "T20", "T10"), "오래된 집": ("DT_1YL202004", "T20", "T10"),
+    "초등 학급": ("DT_1YL15001", "T003", "T003"), "중등 학급": ("DT_1YL15001", "T004", "T004"),
+}
+KEEP, WAY = 11, "시군구 지표 1"  # 남길 햇수, 담는 모양의 이름(바꾸면 다시 받는다)
+
+
+def towns(key, old, get=fetch):
+    """{"값": {"빈집": {"판": […], "해": […], "값": {"인천 연수구": [[수], [비율]], "서울": …, "전국": …}}}}. 새 해가 올라온 표만 다시 받는다.
+
+    광주와 전남은 표에서 「12」(전남광주) 아래에 옛 번호를 붙여 적는다. 옛 이름(광주 · 전남)으로 담는다. 자동차의 비율은 표의 소수 한 자리로는 거칠어 대수와 인구로 셈한다.
+    """
+    out, seen = {}, {}
+    for name, (tbl, count, rate) in LIFE.items():
+        if tbl not in seen:
+            new = table(key, tbl, get, objL1="00", itmId="ALL", prdSe="Y", newEstPrdCnt=1)[0]
+            seen[tbl] = [new["PRD_DE"], new.get("LST_CHN_DE", ""), WAY]
+        was = old.get("값", {}).get(name, {})
+        if was.get("판") == seen[tbl]:
+            out[name] = was
+            continue
+        at = {}
+        for r in table(key, tbl, get, objL1="ALL", itmId="ALL", prdSe="Y", newEstPrdCnt=KEEP):
+            c, n = r["C1"], r["C1_NM"].strip()
+            c = c[2:] if c[:2] == "12" and len(c) > 2 else c
+            side = SIDES.get(c[:2])
+            k = "전국" if c == "00" else side if len(c) == 2 or side == "세종" else f"{side} {n}" if side else None
+            if k and r["ITM_ID"] in (count, rate):
+                at.setdefault(k, {})[r["ITM_ID"], r["PRD_DE"]] = num(r["DT"])
+        years = sorted({y for s in at.values() for _, y in s})
+        share = lambda s, y: s.get((rate, y)) if name != "자동차" else round(s[count, y] / s[rate, y], 3) if s.get((count, y)) and s.get((rate, y)) else None  # noqa: E731, B023
+        full = {k: [[s.get((count, y)) for y in years], [share(s, y) for y in years]] for k, s in at.items() if s.get((count, years[-1])) is not None}
+        parts = [k for k in full if k.count(" ") == 1]
+        whole, added = full["전국"][0][-1], sum(full[k][0][-1] for k in parts) + full.get("세종", [[0]])[0][-1]
+        if not 220 < len(parts) < 235 or "학급" not in name and abs(added - whole) > whole * .02:
+            raise ValueError(f"{name}: 시군구가 {len(parts)}곳, 더한 값 {added:,} · 전국 {whole:,}")
+        out[name] = {"판": seen[tbl], "해": years, "값": full}
+    return {"판": sorted({v["판"][0] for v in out.values()}), "값": out}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--old", type=Path, required=True)
@@ -263,7 +304,7 @@ def main(argv=None):
     a.out.mkdir(parents=True, exist_ok=True)
     today, bad = now_kst().date(), []
     load = lambda n: json.loads(f.read_text(encoding="utf-8")) if (f := a.old / f"{n}.json").exists() else {}  # noqa: E731
-    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old))}
+    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old))}
     for name, (key, make) in jobs.items():
         old = load(name)
         if not key or old.get("본 날") == today.isoformat():
