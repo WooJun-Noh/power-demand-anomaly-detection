@@ -107,6 +107,15 @@ class 답(unittest.TestCase):
         self.assertIn("2020년부터만 있어", a)
         self.assertIn("100.0% 올랐습니다", a)
 
+    def test_올해와_역대_최고가와_하루의_순위(self):
+        self.assertRegex(self.ask("쪼갠회사 올해 얼마나 올랐어?"), r"^쪼갠회사는 올해 들어 \d")
+        self.assertIn("2026년 12월 29일의 20,000원", self.ask("쪼갠회사 역대 최고가 얼마야?"))
+        self.assertIn("하루 사이 가장 많이 오른 종목은", self.ask("오늘 가장 많이 오른 종목"))
+        self.assertIn("올해 들어 가장 많이 떨어진 종목은 새회사", self.ask("올해 가장 많이 떨어진 종목"))
+        self.assertIn("1년 사이 가장 많이 오른 종목은", self.ask("1년 동안 가장 많이 오른 종목"))
+        for q in ("쪼갠회사 1년 최고가", "쪼갠회사 주가 어때?", "쪼갠회사 10주 얼마"):
+            self.assertEqual(self.ask(q).count("종가는 20,000원"), 1, q)
+
     def test_새_칸이_없는_옛_자료로도_답한다(self):
         d = copy.deepcopy(self.out)
         for k in ("길게", "하루", "1년"):

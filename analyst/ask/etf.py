@@ -140,6 +140,8 @@ def index(q, names, us, today):
         text = fix(long, name, us, today) + " "
     elif said and said[2] != "하루(%)" and x.get(said[2]) is not None:
         text = f"{eun(name)} {said[0]} {moved(x[said[2]])}. {more}" + ", ".join(f"{w} 전보다는 {signed(x[k])}" for w, k in (("한 달", "1달(%)"), ("1년", "1년(%)")) if k != said[2]) + "입니다. "
+    elif key and not said and x.get(key) is not None:  # 5년 · 10년
+        text = f"{eun(name)} {key[:-3]} 사이 {moved(x[key])}. {more}{runs(x, skip=(key[:-3],))}" + ("2020년 7월까지의 값은 달마다의 평균입니다. " if key == "10년(%)" and x.get("옛 값은 평균") else "")
     else:
         text = f"{name}의 {at} 종가는 {x['종가']:,.2f}이고, 하루 전보다 {moved(x['하루(%)'])}. {runs(x)}지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. "
         text = text.replace("보다는 0.0% 낮습니다", "가 이 값입니다")
@@ -361,6 +363,8 @@ def single(q, name, d, today, front=""):
 def versus(q, sides, credit, rows, front=""):
     """여럿을 같은 기간의 변화로 비교한다. sides: [(이름, {칸: 값}, 날)]."""
     w, _, key = asked(q) or ("1년 사이", 9, "1년(%)")
+    if (m := re.search(r"(?<!\d)(5|10)\s*년", q)) and all(s[1].get(f"{m[1]}년(%)") is not None for s in sides):
+        w, key = f"{m[1]}년 사이", f"{m[1]}년(%)"
     front += NOT_AHEAD if ahead(q) else ""
     fell = bool(re.search(DOWN, q)) and not re.search(r"오른|올랐|올라", q)
     if any(s[1].get(key) is None for s in sides) and key == "3년(%)" and all(s[1].get("1년(%)") is not None for s in sides):
@@ -500,7 +504,7 @@ def funds(q, d, data, today, fund, sure, away, other):
     if names:
         beside = [k for k, pat in {**KOREA, **INDEX}.items() if re.search(pat, left)] if re.search(r"보다|비교|중에?\s|어느|뭐가|차이|[이하]?랑\s|하고\s|[와과]\s|vs", q) else []
         if len(names) > 1 or beside:
-            sides = [(k, {KEYS[n]: all_[k][n] for n in KEYS}, md(d["날"], today)) for k in names]
+            sides = [(k, {KEYS[n]: all_[k][n] for n in KEYS} | {"5년(%)": ((d.get("길게") or {}).get(k) or [None])[0]}, md(d["날"], today)) for k in names]
             us = data.live.get(US) if any(k in INDEX for k in beside) else {"지수": {}}
             sides += [s for k in beside if (s := index_side(k, us or {"지수": {}}, (data.money or {}).get("market"), today))]
             if len(sides) > 1:

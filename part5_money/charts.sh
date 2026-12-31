@@ -7,7 +7,7 @@ if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ];
 pip install -q pyarrow
 rm -rf box && git clone -q --depth 1 -b charts "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" box
 python part5_money/charts.py --store box --out out/chart --mend out
-cd box
+cd box && rm -rf out
 git checkout -q --orphan new
 git add -A
 git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "charts: $(TZ=Asia/Seoul date '+%Y-%m-%d')"

@@ -3,29 +3,19 @@ on:
   push:
     branches: [claude/project-thread-8ejtoq]
     paths: [.github/workflows/try-charts.yml]
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 30
     env: { ECOS_KEY: "${{ secrets.ECOS_KEY }}", DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", STORE_TOKEN: "${{ secrets.STORE_TOKEN }}", STORE: "${{ github.repository_owner }}/business-data", PYTHONUNBUFFERED: "1" }
     steps:
-      - run: test "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" = true
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q pandas pyarrow
+      - run: pip install -q pandas numpy
       - run: python3 -m analyst.collect check
       - run: |
-          U="https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
-          for i in $(seq 200); do  # 다른 실행이 회사마다의 주가를 올릴 때까지 기다린다
-            rm -rf raw; if git clone -q --depth 1 -b stocks "$U" raw 2>/dev/null && ls raw/price_*.parquet >/dev/null 2>&1; then break; fi; sleep 60
-          done
-          ls -la raw | awk '{print $5, $9}'
-          git clone -q --depth 1 -b charts "$U" box
           mkdir -p out && git fetch -q --depth 1 origin data && for f in stocks etf market us; do git show FETCH_HEAD:dashboard/$f.json > out/$f.json; done
-          rm -rf box/out && python part5_money/charts.py --store box --from raw --out out/chart --mend out
-          cp -r out box/out && cd box && git checkout -q --orphan new && git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm charts
-          git push -q --force origin new:charts
-# 둘째 번
+          bash part5_money/charts.sh
+          bash part5_money/push.sh
