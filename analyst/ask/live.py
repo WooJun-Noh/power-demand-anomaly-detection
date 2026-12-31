@@ -504,10 +504,28 @@ def charge(q, files, now):
     return _ok(lead(left) + front + tell + text, f"{place}의 빈 {kind}", CENTER, lines, [], LIVE_ASKS)
 
 
+def most(st, names, zss, side, where, kind, front):
+    """충전기가 많은 구 · 시 · 군이나 시도. 고장이거나 쓰는 중인 것도 센다."""
+    n = {}
+    for z in zss:
+        k = SIDO.get(z[:2], "") if kind == "시도" or kind in ("곳", "데", "지역") and not side else names[z][0] if side else f"{SIDO.get(z[:2], '')} {names[z][0]}"
+        if kind in ("구", "시", "군") and not k.endswith(kind) or kind == "도시" and k.endswith("군"):
+            continue
+        n[k] = n.get(k, 0) + sum(st["상태"][z].count(x) for x in "230")
+    v = sorted(((k, x) for k, x in n.items() if x), key=lambda r: -r[1])
+    if len(v) < 2:
+        return _no(f"{where}에서 비교할 곳을 찾지 못했습니다. 예: 「서울에서 충전기 제일 많은 구」")
+    word = {"곳": "시도" if not side else "곳", "데": "시도" if not side else "곳", "지역": "시도" if not side else "곳", "동네": "시군구"}.get(kind, kind)
+    text = f"{where}에서 전기차 충전기가 가장 많은 {eun(word)} {v[0][0]}({v[0][1]:,}대)입니다. 그다음은 " + ", ".join(f"{k}({x:,}대)" for k, x in v[1:4]) + f"입니다. {len(v)}곳을 비교했습니다. 쓰는 중이거나 고장 난 것도 셌습니다. {KEPT}"
+    return _ok(front + text, f"{where}에서 충전기가 많은 {word}", CENTER, _table(["곳", "충전기"], [(k, f"{x:,}대") for k, x in v[:30]]), [_bar("누구나 쓸 수 있는 충전기", "대", v[:10])], LIVE_ASKS)
+
+
 def wide(q, st, names, side, t, now, front):
     """시도나 전국. 충전소 목록을 받지 않고 상태만 센다."""
     zss = [z for z in st["상태"] if z in names and (not side or z[:2] == side)]
     where = SIDO[side] if side else "전국"
+    if (m := re.search(r"(?:많은|많이\s*있는)\s*(시군구|시도|도시|동네|구|시|군|곳|데|지역)(?=[은는이가\s?.!]|$)", q)) and not re.search(r"비[었어은]|(?<![가-힣])빈|지금|남[은아]|자리", q):  # 「충전소 많은 구 어디」는 지금 빈 것이 아니라 얼마나 깔려 있는지를 물었다
+        return most(st, names, zss, side, where, m[1], front)
     free = {}
     for z in zss:
         k = names[z][0] if side else SIDO.get(z[:2], "")

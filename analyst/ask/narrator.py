@@ -144,6 +144,8 @@ def sentence(st, f, lines):
     if k == "가격":
         s = (f"{span} 도매가격(SMP)은 평균 {f['평균']:,.2f}원/kWh였습니다. {_when(st, f['최고 시각'])}에 "
              f"{f['최고']:,.2f}원/kWh로 가장 비쌌고, {_when(st, f['최저 시각'])}에 {f['최저']:,.2f}원/kWh로 가장 쌌습니다.")
+        if "정해진 값" in f:
+            s = s.replace("원/kWh였습니다. ", "원/kWh입니다. ", 1).replace("가장 비쌌고", "가장 비싸고", 1).replace("가장 쌌습니다", "가장 쌉니다", 1)
         if f["자료 시간"] > 24:
             s += (f" 시간대별로 보면 {f['가장 비싼 시간대']}시가 평균 {f['가장 비싼 시간대 평균']:,.2f}원/kWh로 가장 비쌌고, "
                   f"{f['가장 싼 시간대']}시가 {f['가장 싼 시간대 평균']:,.2f}원/kWh로 가장 쌌습니다.")
@@ -374,9 +376,23 @@ def extra(question, st, f):
             out += f" 이 기간 {asked:,}시간 가운데 자료가 있는 {f['자료 시간']:,}시간으로 계산했습니다."
     if f and st["종류"] == "발전원" and re.search(r"늘|줄|추세|추이|증가|감소", question) and (st["끝"] - st["시작"]).days < 60:
         out += " 모은 기간이 짧아 늘고 있는지 줄고 있는지는 아직 알 수 없습니다."
+    if f and "비교" not in f and "지난 네 주 평균" in f and re.search(r"왜|이유|원인|때문|싼\s*편|비싼\s*편|(?:이렇게|많이|더|좀)\s*(?:싸|싼|비싸|비싼|쌌|비쌌)|평소", question):
+        gap = (f["평균"] / f["지난 네 주 평균"] - 1) * 100
+        out += f" 지난 네 주 평균({f['지난 네 주 평균']:,.2f}원/kWh)" + ("과 비슷합니다." if abs(gap) < 3 else f"보다 {abs(gap):.0f}% {'비쌉니다' if gap > 0 else '쌉니다'}.")
+        if (r := f.get("쉬는 날")) and gap < -3 and r["평일보다(%)"] < 0:
+            return out + f" {'주말이라' if r['이름'] == '주말' else '공휴일(' + r['이름'] + ')이라'} 전기를 덜 쓰는 날입니다. 지난 1년 동안 주말과 공휴일의 도매가격은 평일보다 평균 {abs(r['평일보다(%)']):.0f}% 쌌습니다. 다른 까닭이 더 있는지는 이 숫자만으로 알 수 없습니다."
     if f and re.search(r"왜|이유|원인|때문", question) and st["종류"] != "이상":
         out += " 왜 그랬는지는 이 숫자만으로 알 수 없습니다."
     return out
+
+
+def lately(question, st, f):
+    """「요즘 도매가격 싼 편이야?」의 첫 문장. 지난 1년의 평균과 1년 전 같은 때에 견준다. 그런 질문이 아니면 빈 글."""
+    r = (f or {}).get("지난 1년과")
+    if st["종류"] != "가격" or not r or "비교" in f or not re.search(r"(?:싼|비싼)\s*편|비싸|싸|비싼가|싼가|비쌌|쌌", question) or re.search(r"언제|몇\s*시|시간|제일|가장|날", question):
+        return ""
+    than = lambda v: "과 비슷합니다" if abs(f["평균"] / v - 1) < .03 else f"보다 {abs(f['평균'] / v - 1) * 100:.0f}% {'비쌉니다' if f['평균'] > v else '쌉니다'}"  # noqa: E731
+    return f"요즘 도매가격(SMP)은 지난 1년 평균({r['1년 평균']:,.2f}원/kWh){than(r['1년 평균'])}. 1년 전 같은 때의 평균({r['1년 전 같은 때']:,.2f}원/kWh){than(r['1년 전 같은 때'])}. "
 
 
 def rest_of_day(question, sections):
@@ -405,7 +421,7 @@ def template(question, sections):
         if f and "최대 차이" in f and re.search(r"피크|최대\s*(?:전력|수요|부하|값|치)|최고\s*(?:수요|전력)", question):
             return f | {"최대를 물음": True}
         return f
-    s = rest_of_day(question, sections) or " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
+    s = rest_of_day(question, sections) or " ".join((direct(question, st, f) or lately(question, st, f) + first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
     if (part := re.search(r" [가-힣\s]+\([\d~시, ]+\)만 본 값입니다\.", s)) and s.count(part[0]) > 1:  # 두 분석이 같은 말을 붙였으면 맨 뒤에 한 번만
         s = s.replace(part[0], "", s.count(part[0]) - 1)
     kinds = {st["종류"] for st, _, _ in sections}

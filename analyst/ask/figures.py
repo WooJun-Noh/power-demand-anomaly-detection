@@ -559,7 +559,8 @@ def years_apart(d, key, side, a, b, front):
     return out(key, front + text + how + note, f"{where}{name}, {a}년과 {b}년 비교", _table(["해", name], [(f"{y}년", say(key, w, x["단위"])) for y in range(int(b), int(a) - 1, -1) if (w := in_year(key, s, str(y))[0]) is not None]), [draw(f"{where}{name}", x, [(name, s)])])
 
 
-WAGE = r"최저\s*(?:임금|시급)|최저\s*(?:월급|연봉)|(?:알바|아르바이트)\S*\s*시급|법정\s*시급|(?<![가-힣])시급(?![한하히])|주휴\s*수당"
+WEEKLY = r"(?<![가-힣])(?:(?:일\s*)?주일에|한\s*주에|주에?|매주)\s*(\d{1,2})\s*시간"  # 「주 20시간」
+WAGE = r"\d\s*시간\S*\s*(?:알바|아르바이트)(?=[^?]*(?:얼마|월급|한\s*달))|(?:알바|아르바이트)(?=[^?]*\d\s*시간[^?]*(?:얼마|월급|한\s*달))|최저\s*(?:임금|시급)|최저\s*(?:월급|연봉)|(?:알바|아르바이트)\S*\s*시급|법정\s*시급|(?<![가-힣])시급(?![한하히])|주휴\s*수당"
 WAGES = {2010: 4110, 2011: 4320, 2012: 4580, 2013: 4860, 2014: 5210, 2015: 5580, 2016: 6030, 2017: 6470, 2018: 7530, 2019: 8350, 2020: 8590, 2021: 8720, 2022: 9160, 2023: 9620, 2024: 9860, 2025: 10030, 2026: 10320, 2027: 10700}
 # 최저임금위원회 「연도별 최저임금 결정현황」(2026-12-30 확인). 해마다 8월 5일까지 다음 해 것이 정해지면 한 칸을 더한다
 
@@ -596,13 +597,18 @@ def wage(q, today):
         text = (f"최저임금은 {over}년({WAGES[over]:,}원)부터 {mine:,}원을 {'넘습니다' if over > today.year else '넘었습니다'}. " if over else f"최저임금은 {max(WAGES)}년({WAGES[max(WAGES)]:,}원)까지도 {mine:,}원을 넘지 않습니다. ") + text
     elif mine:  # 「시급 12000원이면」
         text = f"시급 {mine:,}원은 {y}년 최저임금" + (f"보다 {abs(mine - v):,}원 {'많습니다' if mine > v else '적습니다'}. " if mine != v else "과 같습니다. ") + text
-        if re.search(r"월급|한\s*달|주휴", q):
+        if re.search(r"월급|한\s*달|주휴", q) and not re.search(WEEKLY, q):
             text = f"시급 {mine:,}원으로 일주일에 40시간 일하면 한 달 월급은 {mine * 209:,}원입니다. " + text
     if re.search(r"주휴", q):
         w = mine or v
         text = (f"주휴수당은 일주일에 15시간 이상 일하기로 하고 그 주에 빠지지 않은 사람이 하루치를 더 받는 돈입니다. 일주일에 40시간 일하면 여덟 시간 치인 {w * 8:,}원이고, 20시간이면 네 시간 치인 {w * 4:,}원입니다. " if not re.search(r"월급|한\s*달|시급", q) else
                 f"주휴수당까지 넣은 시급은 {w * 1.2:,.0f}원입니다. 일주일에 15시간 이상 일하기로 하고 그 주에 빠지지 않았을 때의 값입니다. " if not re.search(r"월급|한\s*달", q) else "" if mine else f"최저임금으로 일주일에 40시간 일하면 주휴수당을 넣은 월급은 {v * 209:,}원입니다. ") + text
-    if (h := re.search(r"(?<!\d)(\d{1,3})\s*시간", q)) and h[1] not in ("40", "209", "1"):
+    if (h := re.search(WEEKLY, q)) and 0 < int(h[1]) < 40:  # 한 주에 15시간부터는 쉬는 하루치를 더 받는다
+        w, n_, more = mine or v, int(h[1]), int(h[1]) / 5 if int(h[1]) >= 15 else 0
+        month = round(w * (n_ + more) * 365 / 7 / 12, -3)
+        text = (f"{f'시급 {mine:,}원' if mine else f'{y}년 최저임금({v:,}원)'}으로 일주일에 {n_}시간 일하면 {'주휴수당까지 넣어 ' if more else ''}한 주에 {w * (n_ + more):,.0f}원, 한 달에 {int(month // 10000)}만 {int(month % 10000):,}원쯤 받습니다(세금과 보험료를 떼기 전). "
+                + ("" if more else "일주일에 15시간이 안 되면 주휴수당은 없습니다. ") + text)
+    elif (h := re.search(r"(?<!\d)(\d{1,3})\s*시간", q)) and h[1] not in ("40", "209", "1"):
         text += f"{h[1]}시간을 일하면 {(mine or v) * int(h[1]):,}원이고, 주휴수당과 밤에 일할 때 더 받는 돈은 넣지 않았습니다. "
     if y == today.year and y + 1 in WAGES and not n and len(said) < 2:
         text += f"{y + 1}년 1월 1일부터는 {ro(f'{WAGES[y + 1]:,}원')} {(WAGES[y + 1] / v - 1) * 100:.1f}% 오릅니다. "
@@ -671,6 +677,8 @@ def reply(q, data, today):
             front = "한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다. "
         if mine := my_pay(q):
             front = (front.replace("한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다", "연봉은 자료에 없어 열두 달로 나눈 월급으로 답합니다")) + against(mine, d, key, "연봉" in q)
+        if re.search(r"실\s*수령|세후|세금\s*(?:떼|뗀|빼|뺀|제하|제외)|떼고|손에\s*쥐", q):
+            front = "세금과 보험료를 뺀 실수령액은 계산하지 않아, 떼기 전의 월급으로 답합니다. " + front.replace("연봉은 자료에 없어 열두 달로 나눈 월급으로 답합니다. 한 달에", "연봉을 열두 달로 나누면 한 달에").replace("원쯤이면", "원쯤이고,").replace("한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다. ", "")
     if re.search(r"내년|내후년|앞으로|예상|예측|전망|(?:오를|오르려|내릴|떨어질|늘|줄|좋아질|나빠질|높아질|낮아질)\S*까|미래", q):
         front += "앞날은 예상하지 않아 지금까지의 값으로 답합니다. "
     if re.search(r"왜|이유|원인|까닭|때문", q):

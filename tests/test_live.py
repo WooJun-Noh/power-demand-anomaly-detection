@@ -142,6 +142,14 @@ class Charge(unittest.TestCase):
             self.assertIn(want, say(q))
 
 
+class ManyChargers(unittest.TestCase):
+    def test_most_is_not_free_now(self):
+        """「충전소 많은 구 어디」에 지금 빈 것을 시도로 말하던 것."""
+        self.assertTrue(say("전기차 충전소 많은 구 어디").startswith("전국에서 전기차 충전기가 가장 많은 구는 인천 연수구("), say("전기차 충전소 많은 구 어디"))
+        self.assertIn("지금 비어 있는", say("빈 충전기 많은 구 어디"))
+        self.assertIn("가장 많은 시도는", say("충전기 많은 지역"))
+
+
 class Page(unittest.TestCase):
     def test_web_asks_for_files_then_answers(self):
         web.start("")
