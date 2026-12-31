@@ -21,7 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
-from . import firm_news
+from . import firm_ahead, firm_news
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
@@ -215,11 +215,14 @@ def _old_names(x):
 
 
 def _topic(question, data, today, now):
-    if r := firm_news.reply(question, data):
+    if r := firm_ahead.reply(question, data) or firm_news.reply(question, data):
         return finish(r, question)
     r = whatif_reply(question, data, today) or years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or by_day_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
     if r is None or "한줄" in r:
-        return r or _reply(question, data, today, now)
+        r = r or _reply(question, data, today, now)
+        if not r["됨"] and (firm := firm_ahead.reply(question, data, last=True)):
+            return finish(firm, question)
+        return r
     return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
 
 
