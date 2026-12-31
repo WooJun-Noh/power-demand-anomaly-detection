@@ -1,0 +1,70 @@
+"""「삼성전자 앞으로 어떨까?」 「현대차 다음 분기 실적 좋아질까?」에 예측으로 답하고, 한 회사를 물은 답 끝에도 한 줄 덧붙인다.
+
+값은 part6_ahead/firms.py가 낸 ask/firm_ahead.json이고, 물을 때 받는다(live.Missing).
+오를지 내릴지는 말하지 않는다. 시험에서 맞히지 못했다. 말하는 것은 한 달 사이 움직일 폭과, 다음 분기 영업이익이 한 해 전보다 늘 가능성이다.
+회사를 순위로 세우거나 권하지 않는다.
+"""
+
+import re
+
+from . import firm_news
+from .facts import BIG, STOCK, josa, out
+from .money import _bar
+
+SHEET = "ask/firm_ahead.json"
+SOON = r"오를까|내릴까|떨어질까|오르(?:려나|나요?|겠)|내리(?:려나|겠)|전망|예측|예상|앞으로|(?:다음|담)\s*(?:주|달|분기)|내일|내년|한\s*달\s*(?:뒤|후)|좋아질까|나빠질까|늘까|줄까|될까|어떻게\s*될|어떨까|(?:얼마나|많이)\s*(?:움직|흔들)|변동성|위험"
+EARN = r"실적|영업\s*이익|이익|매출|적자|흑자|벌까"
+WAY = r"오를까|내릴까|떨어질까|오르(?:려나|나요?|겠)|내리(?:려나|겠)|사도|살까|사야|팔까|팔아야|될까"
+FAR = r"내년|올해|장기|(?:\d+|두|세|석|몇)\s*(?:년|달|개월)|다음\s*분기"
+PAST = r"요금|전기|작년|지난|예상\s*(?:보다|치)|컨센서스|배당"
+MONTHS = {1: "1~3월", 2: "4~6월", 3: "7~9월", 4: "10~12월"}
+ELSE = r"집|아파트|전세|월세|부동산|날씨|기온|비\s|눈\s|미세|바람|환율|금리|금값|기름|휘발유|물가|인구|날짜"  # 끝까지 답이 없어도 회사 이름은 아닌 물음
+CREDIT = "직접 만든 모델, 금융위원회 주식시세정보"
+ASKS = ["삼성전자 앞으로 어떨까?", "현대차 다음 분기 실적 좋아질까?", "SK하이닉스 얼마나 움직일까?"]
+
+
+def chance(p):
+    """확률을 말로. 반반에 가까우면 어느 쪽이라고 하지 않는다."""
+    return f"늘 가능성을 {p}%로 봅니다" if p >= 55 else f"줄 가능성을 {100 - p}%로 봅니다" if p <= 45 else f"늘지 줄지 반반({p}%)으로 봅니다"
+
+
+def width(v):
+    return f"{abs(v[0]):.0f}% 내린 값과 {v[1]:.0f}% 오른 값 사이"
+
+
+def of(name, s):
+    return s["회사"].get(name) or s["회사"].get(re.sub(r"\d?우[A-C]?$", "", name)) if not re.search(r"\d?우[A-C]?$", name) or name in s["회사"] else None
+
+
+def profit(s):
+    y, q = s["분기"]
+    return f"{y}년 {MONTHS[q]}"
+
+
+def reply(question, data, last=False):
+    """한 회사의 앞날을 물었으면 답, 아니면 None. 「내일」 「앞으로」는 날씨나 집값에도 쓰는 말이라, 큰 회사 이름이나 주가 · 실적이라는 말이 있을 때만 회사 목록을 받아 본다. last: 다른 갈래가 모두 답하지 못한 물음."""
+    if data.live is None or not re.search(SOON, question) or re.search(PAST, question) or not (last and not re.search(ELSE, question) or re.search(rf"{BIG}|{STOCK}|실적|영업\s*이익", question)) or re.search(r"코스피|코스닥|증시|주가\s*지수", question):
+        return None
+    names = firm_news.firms(question, data)
+    if len(names) != 1:
+        return None
+    s = data.live.get(SHEET)
+    v = of(names[0], s) if s else None
+    if not v:
+        return None
+    name, about = names[0], josa(names[0], "이", "가")
+    band = f"앞으로 한 달 사이 {width(v)}에서 움직일 것으로 봅니다"
+    sale = f"{profit(s)} 영업이익은 한 해 전보다 {chance(v[2])}. " if v[2] is not None else ""
+    if re.search(EARN, question):
+        if not sale:
+            return None
+        text = f"{name}의 {sale}지금까지 공시된 실적의 흐름으로 낸 예상입니다. 주가는 {band}. 열에 여덟쯤은 이 안에 듭니다. "
+    elif re.search(WAY, question):
+        text = f"{about} 오를지 내릴지는 맞히지 못해 말하지 않습니다. 대신 주가가 {band}. 열에 여덟쯤은 이 안에 듭니다. {sale}"
+    else:
+        text = f"{name} 주가는 {band}. 열에 여덟쯤은 이 안에 듭니다. 오를지 내릴지는 맞히지 못해 말하지 않습니다. {sale}"
+    if re.search(FAR, question) and not re.search(EARN, question):
+        text = "주가는 한 달 앞까지만 예상합니다. " + text
+    text += f"{s['날'][5:7].lstrip('0')}월 {s['날'][8:].lstrip('0')}일 종가까지 보고 낸 예상입니다. "
+    return out(text, f"{name}의 한 달 앞 예상", CREDIT + (", 금융감독원 전자공시(DART)" if sale else ""), [], [_bar("한 달 사이 움직일 폭(열에 여덟)", "%", [("아래", v[0]), ("위", v[1])])], [a for a in (f"{name} 주가 어때?", f"{name} 뉴스 알려줘", f"{name} 영업이익은?")])
+

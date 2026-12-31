@@ -1,0 +1,79 @@
+# 회사마다 앞으로 한 달 동안 주가가 움직일 폭과 다음 분기 영업이익이 늘 확률을 예측한다(part6_ahead/firms.py).
+# 먼저 비공개 저장소(STORE)의 stocks 브랜치에 새 주가와 새 정기보고서를 이어 받아 둔다(part6_ahead/stocks_raw.py). 주가 원자료에는 제3자 권리가 걸려 있어 이 저장소에는 올리지 않는다.
+# 이 실행의 기록은 누구나 보므로 개수만 찍는다. 내는 것은 data 브랜치의 ask/firm_ahead.json과 learn/회사/(남긴 예측과 채점)이다.
+# 주가는 이튿날 낮에 나온다. GitHub 예약은 자주 빠지므로 dart가 끝날 때도 이어서 돈다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
+
+name: firms-ahead
+
+on:
+  schedule:
+    - cron: "10 6,10 * * *"
+  workflow_run:
+    workflows: [dart]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firms-ahead
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      STORE: ${{ github.repository_owner }}/business-data
+      STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+      DART_KEY: ${{ secrets.DART_KEY }}
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+    steps:
+      - name: 비공개 여부 확인
+        run: |
+          if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ]; then
+            echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas numpy pyarrow scikit-learn lightgbm holidays
+
+      - name: 새 주가와 정기보고서를 이어 받기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          U="https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
+          git clone -q --depth 1 --branch stocks "$U" stocks
+          python -m analyst.collect check
+          was=$(ls stocks/*.parquet | wc -l) at=$(git -C stocks rev-parse HEAD)
+          python -m part6_ahead.stocks_raw prices --out stocks
+          # 처음 한 번은 두 시간 넘게 걸려 따로 받는다(--since 2015). 여기서는 있는 것에 이어 받기만 한다
+          if [ -f stocks/filings.parquet ]; then python -m part6_ahead.stocks_raw reports --out stocks || echo "::warning::정기보고서를 다 받지 못함. 있는 것으로 예측한다"; fi
+          cd stocks
+          if [ "$(ls *.parquet | wc -l)" -lt "$was" ]; then echo "::error::파일이 줄어 올리지 않음"; exit 1; fi
+          git add -A
+          if git diff --cached --quiet; then echo "새 자료 없음"; exit 0; fi
+          git checkout -q --orphan new && git commit -qm "stocks: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"  # 파일이 커서 지난 판을 쌓지 않는다. 모든 해가 이 한 판에 다 있다
+          git push -q --force-with-lease="stocks:$at" origin new:stocks  # 그사이 다른 실행이 올렸으면 덮지 않는다
+
+      - name: 배우고 예측하고 채점하기
+        run: |
+          git clone -q --depth 1 --branch data "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store
+          python -W ignore -m part6_ahead.firms --stocks stocks --store store --out store/ask/firm_ahead.json
+          cd store && git add ask/firm_ahead.json learn/회사
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "firms-ahead: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

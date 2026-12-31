@@ -59,6 +59,7 @@ class AnswerTest(unittest.TestCase):
         cls.data.live.put("ev/places.json", "")
         cls.data.live.put("ask/dust_days.json", "")  # 날마다의 값이 없을 때. 있을 때는 test_dust_days.py
         cls.data.live.put(facts.STOCKS, json.dumps(STOCKS))
+        cls.data.live.put("ask/firm_ahead.json", "")
         cls.data.live.put("ask/firm_news.json", "")  # 기사와 공시가 없을 때. 있을 때는 test_firm_news.py
         cls.data.live.put("ask/open.json", json.dumps({k: v for k, v in opened().items() if k != "환율"}))
         cls.data.live.put("ask/rent.json", json.dumps(rents()))
