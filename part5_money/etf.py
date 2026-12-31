@@ -89,6 +89,14 @@ def joined(d):
     return d["종가"] * after(split), d["종가"].iloc[-1] * (1 / after(d["종가"] / base.where(base > 0, d["종가"])))
 
 
+def paid(d, since):
+    """since 뒤에 나눠 준 분배금(한 주에 몇 원)과 횟수. 분배락 날 기준가격이 낮아진 만큼이라, 호가 단위(많아야 5원)만큼 실제와 다를 수 있다."""
+    old = d["종가"].shift()
+    cut = (old - (d["종가"] - d["대비"]))[(d.index > since)]
+    cut = cut[(cut > 0) & (cut / old < 1 - SPLIT[0])]
+    return [round(float(cut.sum())), len(cut)]
+
+
 def back(s, day):
     """day의 값. 그날 거래가 없었으면 앞 열흘 안의 마지막 값, 그것도 없으면 None."""
     s = s[(s.index <= day) & (s.index > day - pd.Timedelta(days=10))]
@@ -100,7 +108,7 @@ def change(s, day, digits=1):
     return round((float(s.iloc[-1]) / old - 1) * 100, digits) if old else None
 
 
-COLUMNS = ["코드", "종가", "순자산", "거래", "하루", "주", "1달", "3달", "올해", "1년", "3년", "분배 1년", "분배 3년", "지수", "1년 최고", "1년 최저"]
+COLUMNS = ["코드", "종가", "순자산", "거래", "하루", "주", "1달", "3달", "올해", "1년", "3년", "분배 1년", "분배 3년", "지수", "1년 최고", "1년 최저", "분배금", "분배 횟수"]
 
 
 def one(d, days, at):
@@ -114,7 +122,7 @@ def one(d, days, at):
     ends = [[round(float(year[t])), str(t.date())] for t in (year.idxmax(), year.idxmin())] if price.index[0] <= at["1년"] else [None, None]
     amount = lambda v: None if v is None or pd.isna(v) else round(v / 1e8)  # noqa: E731
     return [x["코드"], round(x["종가"]), amount(x["순자산"]), amount(x["거래"]), change(price, days[-2], 2), change(price, at["주"]), *(change(price, at[k]) for k in ("1달", "3달", "올해", "1년", "3년")),
-            *(change(whole, at[k]) for k in ("1년", "3년")), x["지수"], *ends]
+            *(change(whole, at[k]) for k in ("1년", "3년")), x["지수"], *ends, *(paid(d, at["1년"]) if ends[0] else [None, None])]
 
 
 def build(d):

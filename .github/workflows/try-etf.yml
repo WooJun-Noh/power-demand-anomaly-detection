@@ -33,3 +33,4 @@ jobs:
           print("PACK" + base64.b64encode(gzip.compress(json.dumps({"etf.json": {"만든 때": m} | e, "us.json": u}, ensure_ascii=False, separators=(",", ":")).encode())).decode())
           P
           python /tmp/look.py
+# 다시
