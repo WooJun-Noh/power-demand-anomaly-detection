@@ -16,7 +16,7 @@ DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:
 PRICED = r"얼마(?!나)|얼마나\s*(?:해|하(?=[나니는])|할까)|평당|가격|시세|평균|몇\s*억"
 STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금|도매\s*가격"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
-AHEAD = r"넘을|오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
+AHEAD = r"어떨(?=까|지|\s)|어떻게\s*될|넘을|오를|내릴|떨어질|전망|예측|내년|내후년|앞으로|미래|추천|사야|살까|사도|사면|어디(?:에|를|가)?\s*(?:사|살)|뭐\s*(?:사|살)|벌\s*수|(?:다음|이번)\s*(?:주|달|해)"
 GENERAL = r"요즘|요새|최근|지금|현재|오늘|어제|올해|작년|한국|국내|우리나라|나라|전체|코스피|코스닥|내|나|돈|그냥|왜"
 SIDO = {"인천": "인천", "서울": "서울", "경기": "경기", "부산": "부산", "대구": "(?<!해운)대구", "대전": "대전", "세종": "세종", "울산": "울산",
         "광주": "광주", "경남": "경남|경상남", "경북": "경북|경상북", "충남": "충남|충청남", "충북": "충북|충청북", "강원": "강원",
@@ -605,6 +605,9 @@ def home(q, nation, town=None):
     if this and a["됨"] and "1년 사이" in a["답"]:
         left = [w for w in left if w not in this]
         a["답"] = "올해 들어서의 변화는 따로 계산해 두지 않아 지난 1년의 변화로 답합니다. " + re.sub(r"「[^」]*」[은는] 답에 넣지 못했습니다\. 1년 변화로 대신 답합니다\. ", "", a["답"])
+    if a["됨"] and "1년 사이" in a["답"] and now_kst().month == 1 and any(w in ("작년", "지난해") for w in left):  # 1월에는 지난 1년이 거의 그대로 지난해다
+        left = [w for w in left if w not in ("작년", "지난해")]
+        a["답"] = "지난해 한 해는 최근 1년과 거의 겹쳐, 1년 사이의 변화로 답합니다. " + a["답"]
     if left and a["됨"]:
         a["답"] = lead(left, "아파트 실거래 자료로 알 수 있는 것만 답합니다.") + a["답"]
     else:  # 못 찾은 동네 이름은 거절하는 까닭에 이미 들어 있다
@@ -1430,7 +1433,7 @@ def back_then(name, x, q, today):
     if re.search(rf"(?:작년|지난해|전년|20\d\d\s*년|월)\s*(?:보다|대비|에\s*비|이랑|하고|부터|까지|과|와)|언제|최고|최저|고점|저점|바닥|이맘때|\d\s*일|겨울|여름|봄(?![가-힣])|가을|규칙|사고\s*팔|샀|벌|{AHEAD}", q):
         return None
     ys, ms = re.findall(r"((?:19|20)\d\d)\s*년", q), re.findall(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
-    if len(ys) > 1 or len(ms) > 1:
+    if len(ys) > 1 or len(ms) > 1 or re.search(r"(?:작년|지난해)\S*\s*마지막\s*(?:거래일|날)", q):  # 그날의 종가는 year_end가 답한다
         return None
     y = int(ys[0]) if ys else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) else None
     if ms:
@@ -1505,6 +1508,8 @@ def stock(q, m, today=None):
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"에서 (?:그[해달] 마지막 날|20\d\d-\S+) ", a["답"]))
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"^(?:코스[피닥][은는] )?\d{4}년(?: \d+월)?(?:부터 | 말보다 |의 값은 자료에 없어)", a["답"]))
+            and not (a["됨"] and (re.fullmatch(THEN, w) or w in ("올해", "금년")) and re.search(r"(?:^|답합니다\. )코스[피닥][이가] \d{4}년에 가장 ", a["답"]))
+            and not (a["됨"] and w in ("작년", "지난해") and re.search(rf"^코스[피닥][이가] 하루에 가장 많이 \S+ 날은 {(today or now_kst().date()).year - 1}-", a["답"]))
             and not (a["됨"] and "한 해 마지막 거래일" in a["읽은 뜻"] and re.match(rf"올해|금년|작년|지난해|연말|한|해|12월|31일|날|{YEAR_END}|끝|마감|마지막|거래일", w))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
@@ -1543,6 +1548,34 @@ def peak(name, x, low, year=None):
         return _out(text + f"가장 최근 종가는 {x['날']}의 {x['종가']:,.2f}입니다.", f"{un} 가장 {word} 때", [], [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
     text += f"모두 종가 기준입니다. 가장 최근 종가는 {x['날']}의 {x['종가']:,.2f}입니다."
     return _out(text, f"{un} 가장 {word} 날", [], [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
+
+
+def said_year(q, today):
+    """「작년 코스피 최고점」 「2024년 코스닥 최저점」의 해. 해를 말하지 않았거나 달까지 말했거나 올해면 None."""
+    ys = re.findall(r"((?:19|20)\d\d)\s*년(?!\s*(?:부터|이후|이래|보다|대비))", q)
+    if len(ys) > 1 or re.search(r"\d\s*월|올해|금년|\d\s*년\s*(?:동안|사이|간|전)|(?:작년|지난해)\s*(?:부터|이후|보다|대비)", q):
+        return None
+    y = int(ys[0]) if ys else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) else None
+    return y if y and y < today.year else None
+
+
+def peak_of(name, x, low, y):
+    """지난 어느 해에 지수가 가장 높았던(낮았던) 때. 그날을 알면 그날로, 모르면 달마다의 마지막 날로 본다. 그해 값이 다 없으면 None."""
+    w, word, un = "최저" if low else "최고", "낮았던" if low else "높았던", "코스닥이" if name == "코스닥" else "코스피가"
+    s = (x["달마다"] if x.get("옛 값은 평균") else (x.get(OLD) or {}) | x["달마다"])
+    part = {k: v for k, v in s.items() if k[:4] == str(y)}
+    now = f"가장 최근 종가는 {x['날']}의 {x['종가']:,.2f}입니다."
+    chart = [_line(f"{name} 달 끝 값", "", {name: s})]
+    end = date.fromisoformat(x["날"])
+    for key in ("통틀어", "1년"):  # 1년은 그해가 그 안에 거의 다 들 때만
+        got = x.get("통틀어 " + w) if key == "통틀어" else [x[f"1년 {w} 날"], x[f"1년 {w}"]] if f"1년 {w} 날" in x and date(y, 12, 20) <= end <= date(y + 1, 1, 10) else None
+        if got and got[0].startswith(str(y)):
+            return _out(f"{un} {y}년에 가장 {word} 날은 {got[0]}, {got[1]:,.2f}입니다. 종가 기준입니다. {now}", f"{y}년에 {un} 가장 {word} 날", [], chart, "주식")
+    if len(part) < 12:
+        return None
+    k = (min if low else max)(part, key=part.get)
+    return _out(f"{un} {y}년에 가장 {word} 때는 {int(k[5:])}월이고, 그달 마지막 날 {ro(f'{part[k]:,.2f}')} 마쳤습니다. 하루하루의 값은 최근 1년만 있어 달마다 마지막 날의 종가만 비교했습니다. {now}",
+                f"{y}년에 {un} 가장 {word} 때", _table(["달", f"{name} 달 끝 값"], [(ym(m), f"{v:,.2f}") for m, v in sorted(part.items(), reverse=True)]), chart, "주식")
 
 
 BIG = r"폭락|급락|폭등|급등|(?:제일|가장|최대|역대|크게)[^?]*(?:떨어|내린|내렸|빠[진졌]|하락|오른|올랐|상승|뛴|뛰었)"
@@ -1596,6 +1629,12 @@ def _stock(q, m, today=None):
     if not ("코스피" in q and "코스닥" in q) and (a := back_then(name, x, q, today or now_kst().date())):
         return a
     if re.search(r"언제|날|며칠|때|적|최고|최저|고점|저점|바닥|꼭대기|천장", q) and re.search(f"{HIGH}|{LOW}", q):
+        now = today or now_kst().date()
+        new = re.search(r"올해|금년", q) and int(x["날"][:4]) == now.year - 1  # 새해 첫 거래일 전의 「올해」
+        if new and (r := peak_of(name, x, not re.search(HIGH, q), now.year - 1)):
+            return r | {"답": f"올해 거래된 값은 아직 자료에 없어 지난해로 답합니다. {r['답']}"}
+        if (y := said_year(q, now)) and (r := peak_of(name, x, not re.search(HIGH, q), y)):
+            return r
         return peak(name, x, not re.search(HIGH, q), (today or now_kst().date()).year if re.search(r"올해|금년", q) else None)
     if re.search(r"언제|날|며칠|때|달|역대", q) and re.search(BIG, q) and not ahead and not ("코스피" in q and "코스닥" in q):
         return big_move(name, x, bool(re.search(FELL, q)))

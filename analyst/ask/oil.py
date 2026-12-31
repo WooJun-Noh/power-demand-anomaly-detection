@@ -245,7 +245,7 @@ def peak(q, s, kind, today):
     v = {d: x[i] for d, x in s["나라"].items() if d >= first and x[i]}
     if m := re.search(r"올해|(20\d\d)\s*년|(작년|지난해)", q):
         y = str(m[1] or today.year - bool(m[2]))
-        front = f"{y}년 {md(first)} 앞의 값은 아직 다 받지 못해 그 뒤의 값으로 답합니다. " if first > f"{y}-01-07" and y == str(today.year) == first[:4] else ""
+        front = f"{y}년 {md(first)} 앞의 값은 아직 다 받지 못해 그 뒤의 값으로 답합니다. " if first > f"{y}-01-07" and y == first[:4] and int(y) >= today.year - 1 else ""
         if first > f"{y}-01-07" and not front or y > str(today.year):
             return _no(f"{y}년의 기름값은 아직 다 받지 못했습니다. 지금은 {first[:4]}년 {md(first)}부터 있습니다.") | {"예시": ASKS}
         v = {d: x for d, x in v.items() if d.startswith(y)}
@@ -416,6 +416,8 @@ def reply(q, data, today):
             if re.search(r"전국|우리나라", q):
                 return cheapest(q, s, town, ("전국", "나라", frozenset(town.t.index)), kind)
             r = now_price(q, s, town, [], kinds, today)
+            if not mine and not re.search(rf"{TOP}|{LOW}|어디|어느|가까|근처|주변|추천|싸|저렴", q):  # 「오늘 주유소 기름값」은 주유소를 찾는 말이 아니라 값을 물은 것이다
+                return r | {"답": f"{r['답']} 지역을 함께 적으시면 그곳에서 가장 싼 주유소를 찾아 드립니다."}
             return _no(f"어느 지역인지 적어 주시면 그곳에서 가장 싼 주유소를 찾아 드립니다. 「부평구에서 제일 싼 주유소」처럼 물어봐 주세요. {r['답']}") | {"예시": ASKS}
         return cheapest(q, s, town, places[0], kind)
     r = now_price(q, s, town, places, kinds, today)
