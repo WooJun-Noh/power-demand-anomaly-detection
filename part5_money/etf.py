@@ -15,6 +15,7 @@
 import argparse
 import json
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,7 +24,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyst.sources.base import fetch_all_pages, find_key, http_get_json, service_key  # noqa: E402
-from part5_money.market import state, weeks  # noqa: E402
+from part5_money.market import moves, state, weeks  # noqa: E402
 
 URL = "https://apis.data.go.kr/1160100/GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3"
 SOURCE = "금융위원회 증권상품시세정보(한국거래소), 공공데이터포털"
@@ -59,12 +60,23 @@ def table(raw):
     return d.dropna(subset=["종가", "대비"]).drop_duplicates(["날", "코드"]).sort_values(["코드", "날"])
 
 
-def history(key, get=http_get_json, since=None, workers=10):
-    """since부터 오늘까지 모든 ETF의 날마다. 두 달씩 나눠 한꺼번에 받는다. endBasDt의 날은 들지 않는다."""
+def history(key, get=http_get_json, since=None, workers=5, wait=20):
+    """since부터 오늘까지 모든 ETF의 날마다. 두 달씩 나눠 다섯 갈래로 받는다(열 갈래로 받으면 포털이 끊는다). endBasDt의 날은 들지 않는다."""
     now = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None).normalize() + pd.Timedelta(days=1)
     cut = [*pd.date_range(since, now, freq="60D"), now]
+
+    def part(ab, tries=4):
+        for n in range(tries):
+            try:
+                return rows(key, get, beginBasDt=f"{ab[0]:%Y%m%d}", endBasDt=f"{ab[1]:%Y%m%d}")
+            except RuntimeError as err:
+                if n == tries - 1:
+                    raise
+                print(f"다시 받음 {ab[0]:%Y-%m-%d}: {err}", flush=True)
+                time.sleep(wait * (n + 1))
+
     with ThreadPoolExecutor(workers) as ex:
-        got = list(ex.map(lambda ab: rows(key, get, beginBasDt=f"{ab[0]:%Y%m%d}", endBasDt=f"{ab[1]:%Y%m%d}"), [(a, b) for a, b in zip(cut, cut[1:]) if a < b]))
+        got = list(ex.map(part, [(a, b) for a, b in zip(cut, cut[1:]) if a < b]))
     return table([x for part in got for x in part])
 
 
@@ -136,18 +148,24 @@ def index(raw, name):
     return s[s != s.shift()]
 
 
-def america(key, etf, get=http_get_json):
-    out, by_code = {}, {v[0]: k for k, v in etf["종목"].items()}
-    for name, (code, said, won, hedged) in US.items():
+def america(key, get=http_get_json):
+    out = {}
+    for name, (code, said, *_) in US.items():
         s = index(rows(key, get, srtnCd=code, beginBasDt="20200101"), said)
         if len(s) < 250:
             raise RuntimeError(f"{name}: 지수가 {len(s)}줄뿐")
-        out[name] = {**state(s), **weeks(s), "앞날": str(s.index[-2].date())}
-        n = COLUMNS.index("1년")
-        side = {k: [by_code[c], etf["종목"][by_code[c]][n]] for k, c in (("원화", won), ("환헤지", hedged)) if c in by_code}
+        out[name] = {**state(s), **weeks(s), **moves(s), "앞날": str(s.index[-2].date())}
+    return {"날": max(x["날"] for x in out.values()), "출처": SOURCE, "지수": out}
+
+
+def with_won(us, etf):
+    """같은 지수를 환율까지 넣어 따라가는 ETF와, 환율의 영향을 없앤 ETF의 한 해를 지수 옆에 붙인다. 둘 다 있을 때만."""
+    n, by_code = COLUMNS.index("1년"), {v[0]: k for k, v in etf["종목"].items()}
+    for name, (_, _, *two) in US.items():
+        side = {k: [by_code[c], etf["종목"][by_code[c]][n]] for k, c in zip(("원화", "환헤지"), two) if c in by_code}
         if len(side) == 2 and all(v[1] is not None for v in side.values()):
-            out[name]["ETF"] = side
-    return {"날": max(x["날"] for x in out.values()), "ETF 날": etf["날"], "출처": SOURCE, "지수": out}
+            us["지수"][name]["ETF"] = side
+    return us | {"ETF 날": etf["날"]}
 
 
 def main(argv=None):
@@ -159,13 +177,15 @@ def main(argv=None):
         print("건너뜀 — 인증키 없음")
         return 0
     made = {"만든 때": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="minutes")}
-    d = history(key, since=pd.Timestamp.now().normalize() - pd.DateOffset(years=3, days=20))
-    etf = build(d)
     a.out.mkdir(parents=True, exist_ok=True)
     save = lambda name, v: (a.out / name).write_text(json.dumps(made | v, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")  # noqa: E731
+    us = america(key)
+    save("us.json", us)  # ETF를 다 받지 못해도 지수는 남는다
+    d = history(key, since=pd.Timestamp.now().normalize() - pd.DateOffset(years=3, days=20))
+    etf = build(d)
     save("etf.json", etf)
     print(etf["날"], etf["비교한 날"], len(d), "줄", len(etf["종목"]), "개", list(etf["종목"].items())[:3])
-    us = america(key, etf)
+    us = with_won(us, etf)
     save("us.json", us)
     print({k: {n: v[n] for n in ("날", "종가", "하루(%)", "1년(%)", "처음")} | {"ETF": v.get("ETF")} for k, v in us["지수"].items()})
     return 0
