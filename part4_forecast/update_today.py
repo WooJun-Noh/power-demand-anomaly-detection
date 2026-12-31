@@ -6,6 +6,7 @@
 - 다른 하나는 오늘 시각마다의 오차율과 어제 낮 · 저녁 · 밤의 오차율을 본다. 당기는 세기는 하루씩 빼고 맞혀 보며 고른다
 - 배운 자료: 모델이 배우지 않은 기간을 예측했을 때의 오차(매일 쓰는 방법, sun_hints.walk(), 2024-01 ~ 2025-10)
 - 계수와 열에 아홉이 들어오는 폭은 update_today.csv에 있다. 자정 예측 파일은 고치지 않는다
+- 폭은 오늘 지금까지와 어제 얼마나 빗나갔는지에 따라 넓히고 좁힌다(update_today_range.csv). 잘 맞고 있는 날은 좁고, 크게 흔들리는 날은 넓다
 
     python part4_forecast/update_today.py    # 검증 · 시험하고 계수를 다시 구함, 약 2분 반
 """
@@ -18,6 +19,9 @@ import pandas as pd
 
 FILE = Path(__file__).with_name("update_today.csv")
 HINTS = ["마지막 시간", "최근 세 시간", "오늘 평균"]
+RANGE = Path(__file__).with_name("update_today_range.csv")
+SWAY = ["오늘의 흔들림", "오늘 빗나간 크기", "어제 빗나간 크기"]
+HOLD = 100       # 폭을 정하는 무게를 0쪽으로 당기는 세기(error_range.py와 같음)
 SHRINK = 0.05    # 계수를 0쪽으로 당기는 세기(릿지)
 MIN_HOURS = 3    # 실제 값이 이만큼은 있어야 고친다
 INSIDE = 0.9
@@ -80,8 +84,33 @@ def correction(rate: pd.DataFrame, coef: pd.DataFrame, before: pd.DataFrame | No
     return pd.DataFrame(x.to_numpy() @ c[x.columns].to_numpy().T + c["더할 값"].to_numpy(), index=rate.index, columns=c.index)
 
 
+def sway(rate: pd.DataFrame, before: pd.DataFrame | None) -> pd.DataFrame:
+    """폭을 정하는 힌트 셋(로그). 어제를 모르면 빈 값."""
+    old = np.log(before.abs().mean(axis=1) + 1e-3).reindex(rate.index) if before is not None else np.nan
+    return pd.DataFrame({SWAY[0]: np.log(rate.diff(axis=1).abs().mean(axis=1) + 1e-4), SWAY[1]: np.log(rate.abs().mean(axis=1) + 1e-3), SWAY[2]: old}, index=rate.index)
+
+
+def fit_sway(off: pd.DataFrame, width: np.ndarray, x: pd.DataFrame) -> pd.Series:
+    """고친 뒤의 오차율(날 × 남은 시각)과 시각마다의 폭 → 그날의 폭을 몇 배로 할지 정하는 값 한 줄."""
+    ratio = off / width
+    y = np.log(ratio.clip(lower=.02).mean(axis=1))
+    mid, sd = x.mean(), x.std()
+    z = ((x - mid) / sd).fillna(0).to_numpy()
+    weight = np.linalg.solve(z.T @ z + HOLD * np.eye(len(SWAY)), z.T @ (y - y.mean()).to_numpy())
+    more = z @ weight
+    row = {f"{k} {n}": v for k, a, b, c in zip(SWAY, mid, sd, weight) for n, v in (("가운데", a), ("흩어짐", b), ("무게", c))}
+    return pd.Series({**row, "가장 작게": more.min(), "가장 크게": more.max(), "배수": np.quantile(ratio.to_numpy() / np.exp(more)[:, None], INSIDE)})
+
+
+def times(x: pd.DataFrame, how: pd.Series) -> pd.Series:
+    """힌트 → 그날의 폭을 몇 배로 할지."""
+    more = sum(((x[k] - how[f"{k} 가운데"]) / how[f"{k} 흩어짐"]).fillna(0) * how[f"{k} 무게"] for k in SWAY)
+    return how["배수"] * np.exp(more.clip(how["가장 작게"], how["가장 크게"]))
+
+
 def load() -> pd.DataFrame:
-    return pd.read_csv(FILE, index_col=["마지막 시각", "시각"])
+    """계수와 시각마다의 폭에, 그날의 폭을 정하는 값(마지막 시각마다 한 줄)을 붙인 표."""
+    return pd.read_csv(FILE, index_col=["마지막 시각", "시각"]).join(pd.read_csv(RANGE, index_col="마지막 시각"))
 
 
 def update(guess: pd.Series, real: pd.Series, coef: pd.DataFrame, yesterday: pd.Series | None = None) -> pd.DataFrame:
@@ -95,10 +124,11 @@ def update(guess: pd.Series, real: pd.Series, coef: pd.DataFrame, yesterday: pd.
     rate = (real / guess - 1).to_frame().T.set_axis(range(24), axis=1).iloc[:, :last + 1]
     if last < MIN_HOURS - 1:
         return empty
-    add = correction(rate, coef, None if before is None else before.set_axis(rate.index)).iloc[0]
+    before = None if before is None else before.set_axis(rate.index)
+    add = correction(rate, coef, before).iloc[0]
     rest = guess[guess.index.hour > last]
     new = rest * (1 + add.to_numpy())
-    width = coef.loc[last, "폭(%)"].to_numpy() / 100
+    width = coef.loc[last, "폭(%)"].to_numpy() / 100 * times(sway(rate, before), coef.loc[last].iloc[0]).iloc[0]
     return pd.DataFrame({"예측": new, "범위 아래": new * (1 - width), "범위 위": new * (1 + width)})
 
 
@@ -139,18 +169,30 @@ def main():
     # 폭은 분기 하나를 빼고 배운 계수로 그 분기를 고쳤을 때의 오차율에서 구한다
     quarter = day[known].to_period("Q")
     left_out = {q: fit(rate[known][quarter != q], before[known][quarter != q]) for q in quarter.unique()}
-    inside = []
+    late = day >= folds[-1][0]
+    points = lambda off, width: ((2 * width + 2 / (1 - INSIDE) * (off - width).clip(lower=0)).mean(axis=1) * 100)  # noqa: E731
+    rows, got = {}, []
     for last in range(MIN_HOURS - 1, 23):
-        off = []
-        for q, c in left_out.items():
-            r = rate[known][quarter == q]
-            add = correction(r.iloc[:, :last + 1], c, before[known][quarter == q])
-            off.append(((1 + r.iloc[:, last + 1:]) / (1 + add) - 1).abs())
-        coef.loc[last, "폭(%)"] = (pd.concat(off).quantile(INSIDE) * 100).to_numpy()
-        test = rate[day >= folds[-1][0]]
-        e = ((1 + test.iloc[:, last + 1:]) / (1 + correction(test.iloc[:, :last + 1], coef, before[day >= folds[-1][0]])) - 1).abs()
-        inside.append((e <= coef.loc[last, "폭(%)"] / 100).to_numpy().mean())
-    print(f"\n확인 기간에 범위 안에 든 비율: 평균 {np.mean(inside):.1%}")
+        miss = lambda part, c: ((1 + rate[part].iloc[:, last + 1:]) / (1 + correction(rate[part].iloc[:, :last + 1], c, before[part])) - 1).abs()  # noqa: E731, B023
+        off = pd.concat([miss(known & (day.to_period("Q") == q), c) for q, c in left_out.items()])
+        x = sway(rate.iloc[:, :last + 1], before)
+        width = off.quantile(INSIDE).to_numpy()
+        coef.loc[last, "폭(%)"] = width * 100
+        rows[last] = fit_sway(off, width, x[known])
+        pairs = {"검증(뺀 분기로 잼)": [(off[quarter != q], off[quarter == q]) for q in left_out], "확인 기간": [(off, miss(late, coef))]}
+        for name, both in pairs.items():
+            for a, b in both:
+                plain = a.quantile(INSIDE).to_numpy()
+                w = np.outer(times(x.loc[b.index], fit_sway(a, plain, x.loc[a.index])), plain)
+                got.append(pd.DataFrame({"기간": name, "마지막 시각": last, "한 폭": points(b, np.tile(plain, (len(b), 1))), "그날 폭": points(b, w),
+                                         "한 폭에 든": (b <= plain).mean(axis=1), "그날 폭에 든": (b <= w).mean(axis=1)}))
+    got = pd.concat(got)
+    print("\n범위의 점수(%, 작을수록 좋음)와 범위 안에 든 비율: 시각마다 한 폭 → 그날 사정에 맞춘 폭")
+    for (name, last), g in got[got["마지막 시각"].isin((5, 8, 11, 14, 17, 20))].groupby(["기간", "마지막 시각"], sort=False):
+        lo, hi = train.gain_range((g["한 폭"] - g["그날 폭"]).to_numpy())
+        print(f"  {name} {last + 1:2}시: {g['한 폭'].mean():.2f} → {g['그날 폭'].mean():.2f}(줄어듦 95% {lo:.2f} ~ {hi:.2f}), 든 비율 {g['한 폭에 든'].mean():.1%} → {g['그날 폭에 든'].mean():.1%}")
+    print(got.groupby("기간")[["한 폭", "그날 폭", "한 폭에 든", "그날 폭에 든"]].mean().round(3).to_string())
+    pd.DataFrame(rows).T.round(4).to_csv(RANGE, index_label="마지막 시각", encoding="utf-8")
     coef.round(4).to_csv(FILE, encoding="utf-8")
     print(f"저장: {FILE.name}({len(coef)}줄)")
 

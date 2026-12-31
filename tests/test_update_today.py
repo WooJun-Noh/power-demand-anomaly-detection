@@ -35,6 +35,12 @@ class UpdateTodayTest(unittest.TestCase):
         real = (self.guess[:12] * 1.05).drop(DAY[[4, 9]])
         self.assertFalse(update_today.update(self.guess, real, self.coef).isna().any().any())
 
+    def test_range_is_wider_on_a_day_that_goes_wrong(self):
+        width = lambda real: ((u := update_today.update(self.guess, real, self.coef))["범위 위"] / u["예측"] - 1).to_numpy()  # noqa: E731
+        calm, wild = self.guess[:9] * 1.002, self.guess[:9] * (1 + .03 * np.sin(np.arange(9)))
+        self.assertTrue((width(wild) > width(calm) * 1.1).all())
+        self.assertTrue((width(calm) > 0).all())
+
     def test_learns_a_steady_miss(self):
         rng = np.random.default_rng(0)
         rate = pd.DataFrame(rng.normal(0, .03, (300, 1)) + rng.normal(0, .002, (300, 24)))
