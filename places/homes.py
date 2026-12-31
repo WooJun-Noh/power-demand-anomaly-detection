@@ -11,7 +11,7 @@ import pandas as pd
 
 from part5_money import realty
 from part5_money.realty_fetch import complete
-from part5_money.regions import REGIONS
+from part5_money.regions import REGIONS, store_name
 
 from . import link
 
@@ -54,10 +54,10 @@ def table(store, region, shares, lots, now=lambda c: c):
 
 
 def stores(root, today):
-    """<root>/<시도 코드>/ 가운데 거래를 다 받은 시도 {이름: 폴더}. 덜 받은 시도로는 값을 내지 않는다."""
+    """<root>/<묶음 이름>/ 가운데 거래를 다 받은 시도 {이름: 폴더}. 덜 받은 시도로는 값을 내지 않는다."""
     out = {}
     for name, codes in REGIONS.items():
-        folder = Path(root) / next(iter(codes))[:2]
+        folder = Path(root) / store_name(name)
         if (folder / "months.json").exists() and complete(folder, codes, today):
             out[name] = folder
     return out
@@ -76,7 +76,7 @@ def build(tables, homes, today, now, row_of):
     """places.json의 「집값」. row_of는 지금 동 코드 → 줄 번호(값을 내지 않을 동은 빠져 있다)."""
     out = {"시도": {}, "칸": COLS, "동": []}
     for name, folder in stores(homes, today).items():
-        got = read_link(tables, folder.name)
+        got = read_link(tables, store_name(name)[:2])  # 이음표는 광주와 전남이 한 파일이다
         if got is None:
             continue
         t, linked, last = table(folder, name, *got, now)

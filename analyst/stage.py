@@ -22,6 +22,7 @@ from . import store
 from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, oil, past, rates, sun, visit
 from .cards import FUELS
 from .sources.base import now_kst
+from part5_money.regions import REGIONS, coming
 
 OFF = holidays.country_holidays("KR")
 
@@ -80,15 +81,16 @@ def weather(root, at, today):
     return {"지점": [[s, *at[s]] for s in use], "장면": got} if got else None
 
 
-def homes(root, names):
-    """서울 · 인천 · 경기 시군구에서 해마다 팔린 84㎡ 아파트의 중간값(만 원)과, 시도마다 같은 집끼리 비교한 다섯 해의 변화(%).
+def homes(root, names, today):
+    """시군구마다 해마다 팔린 84㎡ 아파트의 중간값(만 원)과, 아직 거래를 다 모으지 못한 시도.
     달마다의 지수로 한 해의 오르내림을 내면 카드의 값(두 때에 모두 팔린 같은 집끼리)과 크게 달라져 쓰지 않는다(2026-12-29 양천구 -4.7% 대 +12.6%)."""
     nation = json.loads((Path(root) / "dashboard" / "nation.json").read_text(encoding="utf-8"))
-    at, side = {re.sub(r"시 (?=\S+구$)", " ", n): i for i, n in enumerate(names)}, [k for k in ("서울", "인천", "경기") if k in nation]
-    rows = {at[f"{k} {g['구']}"]: g["해마다 84㎡(만원)"] for k in side for g in nation[k]["구"] if g.get("해마다 84㎡(만원)") and f"{k} {g['구']}" in at}
+    at = {re.sub(r"시 (?=\S+구$)", " ", n): i for i, n in enumerate(names)}
+    find = lambda k, gu: next((at[n] for n in (f"{k} {gu}", f"전남광주 {gu}" if k in ("광주", "전남") else k) if n in at), None)  # noqa: E731 — 세종은 시군구가 하나다
+    rows = {i: g["해마다 84㎡(만원)"] for k, r in nation.items() for g in r["구"] if g.get("해마다 84㎡(만원)") and (i := find(k, g["구"])) is not None}
     years = sorted({y for v in rows.values() for y in v})
-    return {"해": years, "값": {str(i): [v.get(y) for y in years] for i, v in rows.items()}, "같은 집 5년(%)": {k: nation[k].get("5년(%)") for k in side},
-            "마지막 거래": max(nation[k]["마지막 거래"] for k in side)}
+    return {"해": years, "값": {str(i): [v.get(y) for y in years] for i, v in rows.items()}, "마지막 거래": max(r["마지막 거래"] for r in nation.values()),
+            "모으는 곳": [k for k in REGIONS if k not in nation], "다 모을 날": coming(today)}
 
 
 def babies(names, d):
@@ -385,7 +387,7 @@ def build(root, now):
     town, d, names = got
     at = {n: i for i, n in enumerate(names)}
     return out | {"시군구": names, "땅": {"시군구": names, "동": [v for _, r in d.iterrows() for v in (round(r["경도"] * 1000), round(r["위도"] * 1000), at[r["곳"]], int(r["인구"]))]},
-                  "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names)),
+                  "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names, now.date())),
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names), "사람": heads(town, names)}),
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),

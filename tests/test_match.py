@@ -171,6 +171,14 @@ class HomesTest(unittest.TestCase):
         self.assertEqual(self.build(lambda c: "36110999", {"36110999": 3})["동"][0][0], 3)
         self.assertEqual(self.build(rows={"36110520": 1})["동"], [])
 
+    def test_gwangju_has_its_own_folder(self):
+        """광주는 시군구 코드(12…)의 앞 두 자리가 아니라 「12-gwangju」에 있다. 광주만 집값에서 빠져 있던 것(2026-12-31)."""
+        gwangju = set(homes.REGIONS["광주"])
+        store = self.root / "homes" / "12-gwangju"
+        store.mkdir(parents=True)
+        (store / "months.json").write_text(json.dumps({f"{k}/{c}": months(FIRST[k], "202612") for k in FIRST for c in gwangju}))
+        self.assertEqual(homes.stores(self.root / "homes", NOW)["광주"], store)
+
     def test_city_still_being_collected_is_left_out(self):
         self.book["sale/36110"] = self.book["sale/36110"][:-1]
         self.book["sale/36110"].remove("202611")

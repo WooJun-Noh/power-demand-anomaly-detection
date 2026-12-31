@@ -162,7 +162,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="질문 화면에 내보낼 동네 표")
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--homes", type=Path, help="아파트 실거래가 폴더. <시도 코드>/마다 릴리스 realty-data의 묶음을 푼 것")
+    p.add_argument("--homes", type=Path, help="아파트 실거래가 폴더. <묶음 이름>/마다 릴리스 realty-data의 묶음을 푼 것")
     p.add_argument("--rooms", type=Path, help="오피스텔 · 빌라 전월세 폴더. <이름>/마다 릴리스 rent-data의 묶음을 푼 것")
     a = p.parse_args(argv)
     if not all(files(a.root, n) for n in ("population", "stores", "work")):
