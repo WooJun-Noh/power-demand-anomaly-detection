@@ -3,6 +3,7 @@
 import json
 import unittest
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -50,6 +51,17 @@ class TripTest(unittest.TestCase):
         self.assertIn("033-000-1111", self.said("구름해수욕장 전화번호 알려줘"))
         for q in ("집값 제일 비싼 동네 어디야", "부평역 어디 있어", "한결산성 근처 카페 어디 있어", "내일 제일 추운 곳 어디야"):
             self.assertIsNone(trip.named(q, self.data, TODAY), q)
+
+    def test_is_there_a_sea(self):
+        """「○○에 바다 있어?」는 관광지 목록이 아니라 바다에 닿아 있는지부터. 갈리는 곳은 말하지 않는다."""
+        for q, want in (("서울에 바다 있어?", "아니요, 서울은 바다에 닿아 있지 않습니다."), ("연수구에도 바닷가 있나?", "네, 인천 연수구는 바다에 닿아 있습니다. 다만 지자체가 관광지로 올린 바닷가는 자료에 없어"),
+                        ("강릉 바다 있어?", "네, 강릉시는 바다에 닿아 있습니다. 강원 강릉시에서 지자체가"), ("서울에 바다 볼 수 있는 곳 있어?", "서울은 바다에 닿아 있지 않습니다.")):
+            self.assertTrue((self.said(q) or "").startswith(want), (q, self.said(q)))
+        self.assertTrue(self.said("강릉 바다 어디 있어?").startswith("강원 강릉시에서 지자체가"))
+        self.assertIsNone(trip.by_sea({"경기 파주시"}))
+        self.assertTrue(trip.by_sea({"경기 안산시 상록구", "경기 안산시 단원구"}))
+        names = set(json.loads((Path(__file__).resolve().parents[1] / "site/map.json").read_text(encoding="utf-8"))["시군구"])
+        self.assertEqual((trip.SEA | trip.UNSURE) - names, set())
 
     def test_without_a_place(self):
         r = trip.reply("겨울에 가볼 만한 곳", self.data, TODAY)
