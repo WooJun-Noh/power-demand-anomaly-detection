@@ -86,7 +86,7 @@ def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
 def predict(past: pd.DataFrame, today: pd.DataFrame, way: str = learn_ways.DEMAND[0], errors=None) -> pd.DataFrame:
     """rows()의 결과로 낸 24시간 예측과 범위. way는 지금 쓰는 방법(learn.py가 고른다)."""
     model = learn_ways.demand(past, today, [way], errors)[way]
-    width = error_range.spread(today.index, error_range.load())
+    width = error_range.spread_days(today, error_range.load(), error_range.load_days())
     return pd.DataFrame({"모델": model, "지난주 같은 시각": today["지난주 같은 시각"],
                          "범위 아래": model * (1 - width), "범위 위": model * (1 + width)}).round(0).astype(int)
 

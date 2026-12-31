@@ -66,6 +66,21 @@ class NoFuture(unittest.TestCase):
         self.assertTrue((s["2025-12-25"] == w[error_range.HOLIDAY]).all())
         self.assertFalse(s.isna().any())
 
+    def test_range_follows_the_day(self):
+        """그날 사정으로 폭을 정한다: 공휴일은 넓게, 처음 보는 날씨에도 배운 끝을 넘지 않게, 힌트가 없으면 시각마다의 폭 그대로."""
+        import error_range
+        w, how = error_range.load(), error_range.load_days()
+        idx = pd.date_range("2025-12-24", periods=48, freq="h")
+        t = pd.DataFrame(0.0, idx, error_range.NEEDS).assign(**{"명절까지 날수": 10.0, "햇빛 이은": 180.0, "예보 하루 평균 기온": 12.0})
+        s = error_range.spread_days(t, w, how)
+        self.assertGreater(s["2025-12-25"].mean(), s["2025-12-24"].mean() * 1.2)
+        self.assertGreater(s.iloc[12], s.iloc[0] * 3)
+        wild = error_range.spread_days(t.assign(**{"햇빛 하루 - 어제": 1e6}), w, how)
+        self.assertAlmostEqual(wild.iloc[12], w["12"] * how.loc["배수", "가운데"] * np.exp(how.loc["끝", "흩어짐"]))
+        plain = error_range.spread(idx, w)
+        for lacking in (t.drop(columns="햇빛 이은"), t.assign(**{"햇빛 이은": np.nan})):
+            pd.testing.assert_series_equal(error_range.spread_days(lacking, w, how), plain)
+
     def test_fill_gaps_keeps_real_values(self):
         import live
         idx = pd.date_range("2025-03-01", periods=24 * 10, freq="h")
