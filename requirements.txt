@@ -8,5 +8,6 @@ scipy
 # 예측 모델(part4_forecast · part6_ahead)
 scikit-learn
 lightgbm
+pyarrow
 # 선택: analyst 질문 기능에서 Claude API를 쓸 때만(ANTHROPIC_API_KEY)
 anthropic
