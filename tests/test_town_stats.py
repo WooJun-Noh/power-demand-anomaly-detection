@@ -19,7 +19,7 @@ def sheet():
     at = {"전국": v(20000, 8.5), "서울": v(3000, 4.0), "인천": v(2000, 7.0), "경기": v(5000, 6.0), "세종": v(300, 9.0), "서울 강남구": v(900, 3.0), "서울 송파구": v(800, 3.5), "인천 부평구": v(700, 6.7), "인천 연수구": v(600, 9.1), "인천 서구": v(650, 7.3),
           "인천 강화군": v(100, 20.0), "경기 수원시": v(1500, 5.0), "경기 화성시": v(1600, 5.5), "제주 제주시": v(400, 14.6)}
     one = {k: [r, r] for k, (_, r) in at.items()}
-    return {"값": {k: {"판": [], "해": YEARS, "값": one if "학급" in k else at} for k in stats.TOWNS}}
+    return {"값": {k: {"판": [], "해": YEARS, "값": one if "학급" in k else at} for k in stats.LIFE}}
 
 
 class TownStatsTest(unittest.TestCase):
@@ -49,7 +49,7 @@ class TownStatsTest(unittest.TestCase):
     def test_what_is_missing_is_said_first(self):
         for q, said in (("송도동 어린이집 몇 개", "동마다 나눈 값은 없어 인천 연수구 전체로"), ("서해구 빈집 몇 채야", "인천의 중구와 동구, 서구는 2026년 7월에"), ("오래된 아파트 많은 동네", "아파트만 따로 센 값은 없어 모든 집으로 답합니다. 동마다 나눈 값은 없어")):
             self.assertTrue(self.ask(q)["답"].startswith(said), f"{q}: {self.ask(q)['답']}")
-        with mock.patch.object(town_stats, "asked", return_value=None), mock.patch.dict(stats.TOWNS):
+        with mock.patch.object(town_stats, "asked", return_value=None), mock.patch.dict(stats.LIFE):
             self.assertTrue(self.ask("부평구 빈집 몇 채") is None)  # 이름이 같은 곳이 하나뿐이면 답하지 않는다
         self.assertFalse(self.ask("2010년 부평구 빈집")["됨"])
 
@@ -63,16 +63,16 @@ class TownStatsTest(unittest.TestCase):
         codes = [f"{s}{n:03d}" for s in ("11", "23", "31", "1224", "1236") for n in range(1, 47)][:228]
 
         def get(url, off=0):
-            ids = {i for name, (tbl, *i) in stats.TOWNS.items() if f"tblId={tbl}&" in url for i in i}
+            ids = {i for name, (tbl, *i) in stats.LIFE.items() if f"tblId={tbl}&" in url for i in i}
             rows = [("00", "전국", 228 * 10 + 20 + off), ("29", "세종특별자치시", 20), *((c, f"{c}구", 10) for c in codes)]
             return [{"C1": c, "C1_NM": n, "ITM_ID": i, "PRD_DE": y, "DT": str(v)} for i in sorted(ids) for y in ("2024", "2025") for c, n, v in (rows if "objL1=ALL" in url else rows[:1])]
         got = stats.towns("열쇠", {}, get)
-        self.assertEqual(set(got["값"]), set(stats.TOWNS))
+        self.assertEqual(set(got["값"]), set(stats.LIFE))
         one = got["값"]["빈집"]
         self.assertEqual([one["해"], one["값"]["전국"][0], one["값"]["광주 1224001구"][0], "전남 1236001구" in one["값"]], [["2024", "2025"], [2300, 2300], [10, 10], True])
         self.assertEqual(got["값"]["자동차"]["값"]["서울 11001구"][1], [1.0, 1.0])
         with mock.patch.object(stats, "table", side_effect=lambda key, tbl, get, **q: stats_rows(q)):
-            self.assertEqual(stats.towns("열쇠", {"값": {k: {"판": ["2025", "", stats.WAY]} for k in stats.TOWNS}}, get)["판"], ["2025"])  # 새 것이 없으면 다시 받지 않는다
+            self.assertEqual(stats.towns("열쇠", {"값": {k: {"판": ["2025", "", stats.WAY]} for k in stats.LIFE}}, get)["판"], ["2025"])  # 새 것이 없으면 다시 받지 않는다
         with self.assertRaises(ValueError):
             stats.towns("열쇠", {}, lambda url: get(url, off=5000))
 

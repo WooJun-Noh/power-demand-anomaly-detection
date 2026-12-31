@@ -254,7 +254,7 @@ def births(key, old, get=fetch):
     return {"판": seen, "해": years, "값": out}
 
 
-TOWNS = {  # 이름: (표, 센 것, 비율). 「e-지방지표」의 시군구 표들. 앞의 것은 수, 뒤의 것은 사람이나 집에 견준 값
+LIFE = {  # 이름: (표, 센 것, 비율). 「e-지방지표」의 시군구 표들. 앞의 것은 수, 뒤의 것은 사람이나 집에 견준 값
     "어린이집": ("DT_1YL20951", "T001", "T10"), "의사": ("DT_1YL20981", "T001", "T10"), "병상": ("DT_1YL20971", "T001", "T10"),
     "자동차": ("DT_1YL20731", "T001", "T002"), "외국인": ("DT_1YL21271", "T001", "T10"), "빈집": ("DT_1YL202005", "T20", "T10"), "오래된 집": ("DT_1YL202004", "T20", "T10"),
     "초등 학급": ("DT_1YL15001", "T003", "T003"), "중등 학급": ("DT_1YL15001", "T004", "T004"),
@@ -268,7 +268,7 @@ def towns(key, old, get=fetch):
     광주와 전남은 표에서 「12」(전남광주) 아래에 옛 번호를 붙여 적는다. 옛 이름(광주 · 전남)으로 담는다. 자동차의 비율은 표의 소수 한 자리로는 거칠어 대수와 인구로 셈한다.
     """
     out, seen = {}, {}
-    for name, (tbl, count, rate) in TOWNS.items():
+    for name, (tbl, count, rate) in LIFE.items():
         if tbl not in seen:
             new = table(key, tbl, get, objL1="00", itmId="ALL", prdSe="Y", newEstPrdCnt=1)[0]
             seen[tbl] = [new["PRD_DE"], new.get("LST_CHN_DE", ""), WAY]
