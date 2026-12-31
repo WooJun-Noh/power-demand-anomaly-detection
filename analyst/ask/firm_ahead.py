@@ -58,11 +58,11 @@ def reply(question, data, last=False):
     if re.search(EARN, question):
         if not sale:
             return None
-        text = f"{name}의 {sale}지금까지 공시된 실적의 흐름으로 낸 예상입니다. 주가는 {band}. 열에 여덟은 이 안에 듭니다. "
+        text = f"{name}의 {sale}지금까지 공시된 실적의 흐름으로 낸 예상입니다. 주가는 {band}. 열에 여덟쯤은 이 안에 듭니다. "
     elif re.search(WAY, question):
-        text = f"{about} 오를지 내릴지는 맞히지 못해 말하지 않습니다. 대신 주가가 {band}. 열에 여덟은 이 안에 듭니다. {sale}"
+        text = f"{about} 오를지 내릴지는 맞히지 못해 말하지 않습니다. 대신 주가가 {band}. 열에 여덟쯤은 이 안에 듭니다. {sale}"
     else:
-        text = f"{name} 주가는 {band}. 열에 여덟은 이 안에 듭니다. 오를지 내릴지는 맞히지 못해 말하지 않습니다. {sale}"
+        text = f"{name} 주가는 {band}. 열에 여덟쯤은 이 안에 듭니다. 오를지 내릴지는 맞히지 못해 말하지 않습니다. {sale}"
     if re.search(FAR, question) and not re.search(EARN, question):
         text = "주가는 한 달 앞까지만 예상합니다. " + text
     text += f"{s['날'][5:7].lstrip('0')}월 {s['날'][8:].lstrip('0')}일 종가까지 보고 낸 예상입니다. "
