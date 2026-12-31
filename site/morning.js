@@ -76,7 +76,7 @@ function covers([name, inside, cut], town) {
   if (!inside.length) return [];
   const own = side === "전남광주" && gu.endsWith("구") ? "광주" : stem;
   const hit = inside.filter(x => side === "서울" && /권$/.test(x) ? (SEOUL[x.replace(/^서울/, "")] || "").split(" ").includes(stem) : x.startsWith(own) || gu.endsWith("구") && x.startsWith(side));
-  return cut ? hit.length ? null : [] : hit.length ? hit : null;
+  return cut ? hit.some(x => !/(?:산지|평지|산간|도서|[동서남북중]+부)$/.test(x)) ? null : [] : hit.length ? hit : null;  // 「봉화산지 제외」이면 봉화의 나머지에는 내려져 있다
 }
 function warnings(alert, town, day, now) {
   const w = alert && alert.특보;
@@ -154,7 +154,7 @@ function sheet(m, town, day, { air = null, alert = null, finds = null, now = clo
   if (here.장날) news.push(`${here.장날.slice(0, 3).join(", ")} 장날입니다.`);
   for (const [n, end, first] of (here.축제 || []).slice(0, 2)) news.push(end === day && first ? `${n}가 ${when} 열립니다.`.replace(/(.)가 /, (_, c) => ga(c) + " ") : end === day ? `${n}, ${when} 끝납니다.` : first ? `${n}, ${when} 시작해 ${short(end)}까지 합니다.` : `${n}, ${short(end)}까지 합니다.`);
   for (const [n, end, first] of (here.청약 || []).slice(0, 2)) news.push(`${n} 청약을 ${end === day ? `${when}까지` : first ? `${when}부터 ${short(end)}까지` : `${short(end)}까지`} 받습니다.`);
-  const side = town.split(" ")[0], fresh = finds && Math.abs(Date.parse(now.day) - Date.parse(finds.날)) <= 864e5 ? [...((finds.동네 || {})[town] || []), ...((finds.동네 || {})[side] || []), ...(finds.오늘 || [])].filter((f, k, all) => f && f.제목 && all.findIndex(x => x.열쇠 === f.열쇠) === k).slice(0, 2) : [];
+  const side = town.split(" ")[0], fresh = finds && Math.abs(Date.parse(now.day) - Date.parse(finds.날)) <= 864e5 ? [...((finds.동네 || {})[town] || []), ...((finds.동네 || {})[side] || []), ...(finds.오늘 || []).filter(f => f && !f.지역)].filter((f, k, all) => f && f.제목 && !(side === "전남광주" && f.제목.startsWith(gu.endsWith("구") ? "전남 " : "광주 ")) && all.findIndex(x => x.열쇠 === f.열쇠) === k).slice(0, 2) : [];
   const s = m.해 && m.해[day] && m.섞기 && m.섞기[i], rise = s && m.해[day].map(v => r(mix(v, s)));
   return { day, town, 동네: gu, 날: long(day), 오늘: today, 앞: word, 앞잼: !!(b && b.잼), 제목: `${title}.`, 챙길: take.slice(0, 2), 특보: warns, 날씨: w, 앞날씨: b, 선: own, 앞선: was_, 비: rain, 해: rise, 표: rows, 값: costs, 소식: news, 발견: fresh };
 }

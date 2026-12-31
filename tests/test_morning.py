@@ -85,6 +85,19 @@ class Morning(unittest.TestCase):
         alert = {"특보": {"받은 때": "2027-01-05T07:50:00+09:00", "지금": [["한파주의보", [["서울", ["서울동북권"]]]], ["강풍주의보", [["서울", ["서울서남권"]]]], ["풍랑주의보", [["서해중부먼바다", []]]]], "예비": []}}
         self.assertEqual([w["이름"] for w in sheet({}, alert=alert)["특보"]], ["한파주의보"])
 
+    def test_warning_left_out_of_the_hills_only(self):
+        """「봉화산지 제외」는 봉화군이 빠졌다는 말이 아니다"""
+        js = (ROOT / "site/morning.js").read_text(encoding="utf-8").replace("return { sheet,", "return { covers, sheet,")
+        ask = lambda area, town: json.loads(subprocess.run(["node", "-e", js + f"\nconsole.log(JSON.stringify(Morning.covers({json.dumps(area)}, {json.dumps(town)})))"], capture_output=True, text=True, check=True).stdout)  # noqa: E731
+        area = ["경상북도", ["고령", "봉화산지"], True]
+        self.assertEqual([ask(area, t) for t in ("경북 봉화군", "경북 고령군", "경북 경주시")], [[], None, []])
+
+    def test_finds_are_of_here_or_the_nation(self):
+        """성동구의 한 장에 대구의 일을 적지 않는다"""
+        find = lambda key, where: {"열쇠": key, "제목": key, "글": "", "지역": where}  # noqa: E731
+        finds = {"날": "2027-01-05", "오늘": [find("나라", None), find("대구", "대구")], "동네": {TOWN: [find("성동", TOWN)], "대구": [find("대구", "대구")]}}
+        self.assertEqual([f["제목"] for f in sheet({}, finds=finds)["발견"]], ["성동", "나라"])
+
     def test_missing_parts_do_not_break_it(self):
         self.assertIsNone(sheet({}, day="2027-01-09"))
         self.assertEqual(sheet({}, m={"기름": None, "돈": None, "동네": None, "해": None, "쉬는 날": None})["값"], [])
