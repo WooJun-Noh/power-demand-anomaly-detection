@@ -18,11 +18,11 @@
 .a .facts li { margin: 0 0 6px; }
 /* 기사와 공시의 제목. 링크가 여럿이라 밑줄 대신 줄 간격으로 가르고, 손가락으로 누를 높이를 둔다 */
 .a .told { max-width: 40em; margin: 18px 0 14px; }
-.a .news { list-style: none; margin: 0; padding: 0; }
-.a .news li { margin: 0; padding: 0; }
-.a .news a { display: block; padding: 9px 0 0; color: var(--ink); font-weight: 500; line-height: 1.45; text-decoration: none; overflow-wrap: anywhere; }
-.a .news small { display: block; padding: 1px 0 7px; color: var(--sub); font-size: var(--small); }
-@media (hover: hover) { .a .news a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
+:is(.a, .fact) .news { list-style: none; margin: 0; padding: 0; }
+:is(.a, .fact) .news li { margin: 0; padding: 0; }
+:is(.a, .fact) .news a { display: block; padding: 9px 0 0; color: var(--ink); font-weight: 500; line-height: 1.45; text-decoration: none; overflow-wrap: anywhere; }
+:is(.a, .fact) .news small { display: block; padding: 1px 0 7px; color: var(--sub); font-size: var(--small); }
+@media (hover: hover) { :is(.a, .fact) .news a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
 .a .next { max-width: 40em; margin-top: 14px; }
 .a .next button { display: block; width: 100%; min-height: 46px; padding: 10px 0; border-top: 1px solid var(--line); font-weight: 500; line-height: 1.4; }
 .a .send { border-top: 1px solid var(--line); padding: 14px 0; margin: 14px 0 0; font-size: var(--note); max-width: 40em; }

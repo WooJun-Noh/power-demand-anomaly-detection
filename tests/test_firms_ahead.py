@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
+from analyst import cards
 from analyst.ask import firm_ahead, live
 from part6_ahead import firms, stocks_raw
 
@@ -153,6 +154,14 @@ class Answer(unittest.TestCase):
     def test_no_sheet(self):
         self.data.live.put(firm_ahead.SHEET, "")
         self.assertIsNone(self.ask("삼성전자 오를까?"))
+
+    def test_headlines_on_the_front(self):
+        """첫 화면의 기사: 큰 회사 차례, 회사마다 하나, 주가를 두고 하는 말과 이름만 나온 기사와 오래된 기사는 뺀다."""
+        s = {"만든 때": "2026-12-31T19:17+09:00", "기사": {"가전자": [["2026-12-31", "ㄱ일보", "가전자 목표가 올린 증권사", "https://a/1"], ["2026-12-31", "ㄱ일보", "나화학, 가전자에 납품", "https://a/2"], ["2026-12-30", "ㄱ일보", "가전자, 새 공장 연다", "https://a/3"]],
+                                                          "나화학": [["2026-12-30", "ㄴ경제", "나화학, 가전자에 납품", "https://a/2"]], "다건설": [["2026-12-01", "ㄴ경제", "다건설, 새 다리 놓는다", "https://a/4"]]}}
+        got = cards.headlines(s, {"종목": {"나화학": [1, 0, 5], "가전자": [1, 0, 9], "다건설": [1, 0, 7], "라상사": [1, 0, 3]}})
+        self.assertEqual([(r[0], r[4]) for r in got["곳"]], [("가전자", "https://a/3"), ("나화학", "https://a/2")])
+        self.assertIsNone(cards.headlines(s | {"기사": {}}, {"종목": {"가전자": [1, 0, 9]}}))
 
     def test_never_recommends(self):
         for q in ("삼성전자 사도 될까?", "현대차 전망 어때?"):

@@ -260,7 +260,7 @@ function card(c) {
   const s = document.createElement("section"), more = details(c);
   s.className = "fact";
   s.card = c;
-  s.innerHTML = `<h3>${named(c)}</h3><p class="v">${tie(esc(c.big))}</p>${c.mini ? spark(c.mini) : ""}<p class="l">${tie(esc(c.line || ""))}</p>`;
+  s.innerHTML = `<h3>${named(c)}</h3>${c.big ? `<p class="v">${tie(esc(c.big))}</p>` : ""}${c.mini ? spark(c.mini) : ""}${c.line ? `<p class="l">${tie(esc(c.line))}</p>` : ""}${c.list || ""}`;
   if (more) s.append(more);
   deck.append(s);
   if (c.mini) Motion.play(s);
@@ -691,6 +691,12 @@ function purseCards(p) {
     notes: [`행사와 축제를 여는 데 바로 드는 돈만 셌습니다. ${BY}`], body: table(["시군구", "행사와 축제"], fest.map(r => [r[0], cho(r[1])])) });
 }
 /* 회사의 배당과 이익(DART). 배당수익률로 줄 세우지 않고 시가총액이 큰 차례로 보인다 */
+/* 큰 회사에 나온 새 기사. 제목만 보이고, 누르면 언론사의 원문이 새 창에 열린다 */
+function headlineCard(s) {
+  if (!s) return;
+  card({ title: "큰 회사에 나온 새 기사", list: `<ul class="news">${s.곳.filter(r => /^https:\/\//.test(r[4])).map(([, d, by, t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a><small>${esc(by)}, ${day(d)}</small></li>`).join("")}</ul>`,
+    notes: ["시가총액이 큰 차례로 회사마다 하나씩입니다. 제목은 언론사가 쓴 그대로이고, 주가가 움직인 까닭이라는 뜻은 아닙니다. 다른 회사는 「현대차 뉴스 알려줘」처럼 물어보세요.", "기사는 GDELT Project(gdeltproject.org)가 모은 것입니다."] });
+}
 function firmCards(c) {
   const BY = "출처: 금융감독원 전자공시(DART)", soft = n => n.replace(/(바이오|에너지|에어로)(?=.)/, "$1\u200b"), jo = v => Math.abs(v) >= 1e4 ? `${num(v / 1e4, 1)}조` : `${num(v)}억`, [top] = c.이익, [big1] = c.배당;
   if (top) card({ title: `${c.올해}년 ${c.때} 영업이익이 가장 많은 회사`, big: `${top[0]} ${jo(top[1])} 원`, line: `${top[2] > 0 ? `한 해 전 같은 때는 ${jo(top[2])} 원이었습니다. ` : ""}상장회사 ${num(c.곳)}곳 가운데 ${num(c.손실)}곳은 손실을 냈습니다.`,
@@ -978,7 +984,7 @@ const NOW = {
   "집값/청약": d => d.청약 && ["지금 넣을 수 있는 청약은 이렇습니다", "날마다 새로 받은 모집공고입니다. 다른 것은 「인천 청약 일정 알려줘」처럼 물어보세요.", () => applyCards(d.청약)],
   "집값/앞으로": d => d["집값 예상"] && ["집값은 앞으로 이럴 것으로 봅니다", "직접 만든 모델의 예상입니다. 틀릴 수 있고, 매매 권유가 아닙니다.", () => Object.keys(d["집값 예상"].시도).forEach(k => aheadCard(d["집값 예상"], k))],
   "경제/주가지수": d => d.주가 && d.주가.코스피 && ["요즘 주가는 이렇습니다", `${day(d.주가.코스피.날)} 종가까지. ${PAST}`, () => stockCards(d.주가)],
-  "경제/회사 주가": d => d.종목 && ["회사마다의 주가와 이익은 이렇습니다", `${day(d.종목.날)} 종가까지. ${PAST}`, () => { bigStocks(d.종목); breadth(d.종목); if (d.회사) firmCards(d.회사); }],
+  "경제/회사 주가": d => d.종목 && ["회사마다의 주가와 이익은 이렇습니다", `${day(d.종목.날)} 종가까지. ${PAST}`, () => { bigStocks(d.종목); breadth(d.종목); if (d.회사) firmCards(d.회사); headlineCard(d["회사 기사"]); }],
   "경제/ETF": d => d.ETF && ["ETF의 값은 이렇습니다", `${day(d.ETF.날)} 종가까지. ${PAST}`, () => etfCards(d.ETF)],
   "경제/미국 증시": d => d.미국 && d.미국["나스닥 100"] && ["미국의 주가지수는 이렇습니다", `미국 날짜로 ${day(d.미국["나스닥 100"].날)} 종가까지. ${PAST}`, () => usCards(d.미국)],
   "경제/환율": life("환율", ({ 환율: w }) => ["요즘 환율은 이렇습니다", `${day(w.날)}의 값입니다. 토요일과 일요일, 공휴일에는 새 값이 나오지 않습니다.`, () => moneyCards(w)]),
