@@ -1000,8 +1000,9 @@ def year_ends(k, x, d, q):
     return f"{k}의 지난 1년 최고가는 {high}입니다. " + ("지금이 그 값입니다. " if x[1] >= hi else f"지금은 그보다 {(1 - x[1] / hi) * 100:.1f}% 낮습니다. ") + f"최저가는 {low}이었습니다. 날마다의 마지막 값(종가)으로 찾았습니다. "
 
 
-RANK = (r"(?:제일|가장|젤|많이|크게)\s*(?:많이\s*|크게\s*)?(?:오[른르]|올랐|올라|뛴|뛰었|떨어[진졌지]|내[린리렸]|빠[진졌]|하락|상승|높은|큰|비싼|거래)|(?:수익률|시가\s*총액|시총|거래\s*(?:대금|량)|상승률|하락률|등락률)\S*\s*(?:상위|하위|순|제일|가장|많은|높은|낮은|큰|1위)"
+RANK = (r"(?:제일|가장|젤)\s*(?:많이\s*|크게\s*)?(?:오[른르]|올랐|올라|뛴|뛰었|떨어[진졌지]|내[린리렸]|빠[진졌]|하락|상승|높은|큰|비싼|거래)|(?:많이|크게)\s*(?:오[른르]|뛴|떨어[진지]|내[린리]|빠진|하락한|상승한|거래)|(?:뭐가?|어떤|어느|무슨)(?:\s*\S+){0,3}\s*(?:많이|크게)\s*(?:올랐|뛰었|떨어졌|내렸|빠졌)|(?:수익률|시가\s*총액|시총|거래\s*(?:대금|량)|상승률|하락률|등락률)\S*\s*(?:상위|하위|순|제일|가장|많은|높은|낮은|큰|1위)"
         r"|(?:오른|떨어진|내린|큰|많은)\s*순|급등\s*(?:주|종목|한)|급락\s*(?:주|종목|한)|(?:제일|가장|젤)\s*(?:많이\s*)?거래|(?:주식|주가|종목)\s*순위")
+WHICH_DAY = r"언제|며칠|날\s*(?:은|이|[?.]|$)"  # 회사가 아니라 날을 물었다
 FROM_BIG = 1000  # 줄 세울 회사의 크기(시가총액, 억 원). 화면의 순위(site/trend.js의 SMALL)와 같다
 
 
@@ -1035,7 +1036,7 @@ def ranking(q, d):
     side = "KOSDAQ" if "코스닥" in q and "코스피" not in q else "KOSPI" if "코스피" in q and "코스닥" not in q else None
     fit = [(k, x) for k, x in d["종목"].items() if (x[0] == side if side else x[0] != "KONEX") and x[2] >= FROM_BIG and (len(x) < 9 or x[8])]
     fit.sort(key=lambda r: -r[1][2])
-    first = re.search(r"(?:상위|시총|시가\s*총액|큰\s*회사)\D{0,4}(\d{2,3})\s*(?:위|개|등|종목|곳)", q)
+    first = re.search(r"(?:상위|시총|시가\s*총액|큰\s*회사)\D{0,4}(\d{2,3}|\d(?=\s*(?:위|등|개)\s*(?:안|중|가운데|이내)))\s*(?:위|개|등|종목|곳)", q)
     if first:
         fit = fit[:int(first[1])]
     one, new = (d.get("하루") or {}).get("변화") or {}, d.get("올해") or {}
@@ -1061,6 +1062,8 @@ def ranking(q, d):
         return _no("그 기준으로 줄 세울 회사가 자료에 없습니다.") | {"예시": STOCK_ASKS}
     at, where = month_day(d["날"]), {"KOSDAQ": "코스닥에서 ", "KOSPI": "코스피에서 "}.get(side, "")
     head = f"{at}에 {where}가장 많이 거래된 종목은" if paid else f"{where}시가총액이 가장 큰 회사는" if size else f"{where}{word} 가장 많이 {'떨어진' if down else '오른'} 종목은"
+    if not size and not paid and (of(*v[0]) >= 0) == down and of(*v[0]):
+        head = f"{where}{word} {'떨어진' if down else '오른'} 종목은 없습니다. 가장 적게 {'오른' if down else '떨어진'} 종목은"
     text = f"{head} {v[0][0]}입니다({say(*v[0])}). " + (f"그다음은 {', '.join(f'{k}({say(k, x)})' for k, x in v[1:5])}입니다. " if len(v) > 1 else "")
     text += ("거래된 금액의 순서입니다. " if paid else "") + f"{at} 종가 기준입니다. "
     if not size:
@@ -1092,7 +1095,7 @@ def stock(q, d, power=None):
     date, credit = f"{d['날']} 종가", d["출처"]
     blank = "주식 수가 크게 바뀌었거나 그때 상장하지 않아 비교하지 못합니다"
     if not names:
-        if re.search(RANK, q):
+        if re.search(RANK, q) and not re.search(WHICH_DAY, q):
             return ranking(q, d)
         if re.search(BIG, q) or re.search(r"회사|기업|종목", q) and re.search(r"주가|수익률", q):
             return _no("그 회사의 주가를 찾지 못했습니다. 상장된 이름을 그대로 적어 주세요.") | {"예시": STOCK_ASKS}
@@ -1258,7 +1261,7 @@ def reply(q, data, today):
         d = data.live.get(STOCKS)
         if d and (a := beside_index(q, d, (data.money or {}).get("market"))):
             return a
-    if re.search(r"코스피|코스닥", q) and re.search(RANK, q) and re.search(r"종목|주식|회사|기업|급등\s*주|급락\s*주|시가\s*총액|시총", q) and not power and not home and not re.search(r"언제|날\s*[은?]", q) and (d := data.live.get(STOCKS)):
+    if re.search(r"코스피|코스닥", q) and re.search(RANK, q) and re.search(r"종목|주식|회사|기업|급등\s*주|급락\s*주|시가\s*총액|시총", q) and not power and not home and not re.search(WHICH_DAY, q) and (d := data.live.get(STOCKS)):
         return last_year(ranking(q, d), d["날"], today)
     if (re.search(BIG, q) and not re.search(r"매장|지점|근처|맵|지도|몇\s*곳|전기|요금|채용|취업|면접|연봉|본사|서비스|제품|고객", q) or re.search(STOCK, q)) and not re.search(r"코스피|코스닥|증시|주가\s*지수", q) and not power and not home:
         d = data.live.get(STOCKS)
