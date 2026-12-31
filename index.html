@@ -69,7 +69,7 @@ try {
     </div>
   </main>
 </div>
-<footer class="from"><a href="site/sources.html">자료 출처</a><a class="near" href="site/">전기요금 진단</a></footer>
+<footer class="from"><a href="site/sources.html">자료 출처</a><a href="site/updates.html">업데이트 기록</a><a class="near" href="site/">전기요금 진단</a></footer>
 <script src="site/motion.js"></script>
 <script src="site/answer.js"></script>
 <script src="site/where.js"></script>
@@ -245,7 +245,7 @@ function spark(l) {
 /* 카드 하나. title: 무엇의 값인지, big: 값, line: 한 줄 설명, say: 펼친 자리의 첫 문장, body: 덧붙일 HTML, ai: 직접 만든 모델의 예상, to: 이어 볼 갈래.
    첫 카드나 고른 보는 법에 맞는 카드 하나는 화면의 큰 값이 되고, 나머지는 deck에 차례로 놓인다 */
 let deck = $("cards"), only = null;  // only: 메뉴에 적을 값만 셀 때 카드를 그리지 않고 여기에 모은다
-const named = c => `${tie(esc(c.title))}${c.ai ? ", 모델 예상" : ""}`;
+const named = c => c.swap ? `<button type="button" class="swap" data-path="${esc(c.swap)}" aria-haspopup="dialog" title="눌러서 바꾸기">${esc(c.name)}<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5"/></svg></button> ${tie(esc(c.title.slice(c.name.length + 2)))}` : `${tie(esc(c.title))}${c.ai ? ", 모델 예상" : ""}`;  // swap: 이름을 누르면 다른 것으로 바꾼다(trend.js)
 function details({ say, notes = [], lines, unit, digits, body = "", to }, drawn) {
   const text = notes.filter(Boolean);
   if (!say && !text.length && !body && !lines && !to) return null;

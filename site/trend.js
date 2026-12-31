@@ -5,17 +5,17 @@
 const Trend = (() => {
 const BASE = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/chart/";
 const KIND = {
-  "경제/주가지수": { key: "지수", of: ["코스피", "코스닥", "코스피 200"], head: "다른 지수" },
-  "경제/미국 증시": { key: "지수", of: ["나스닥 100", "S&P 500", "다우", "필라델피아 반도체"], head: "다른 지수", us: 1 },
-  "경제/회사 주가": { key: "회사", file: "s", head: "시가총액이 큰 회사", find: "다른 회사 찾기, 예: 카카오", u: "원", cap: "시가총액", it: "회사", n: "곳", all: "코스피와 코스닥" },
-  "경제/ETF": { key: "ETF", file: "e", head: "순자산이 큰 ETF", find: "다른 ETF 찾기, 예: 나스닥", u: "원", cap: "순자산", it: "ETF", n: "개" }
+  "경제/주가지수": { key: "지수", of: ["코스피", "코스닥", "코스피 200"], head: "지수" },
+  "경제/미국 증시": { key: "지수", of: ["나스닥 100", "S&P 500", "다우", "필라델피아 반도체"], head: "지수", us: 1 },
+  "경제/회사 주가": { key: "회사", file: "s", head: "시가총액이 큰 회사", find: "이름으로 찾기, 예: 카카오", u: "원", cap: "시가총액", it: "회사", n: "곳", all: "코스피와 코스닥" },
+  "경제/ETF": { key: "ETF", file: "e", head: "순자산이 큰 ETF", find: "이름으로 찾기, 예: 나스닥", u: "원", cap: "순자산", it: "ETF", n: "개" }
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const nf = (v, d = 0) => Math.abs(v).toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const get = f => fetch(BASE + f + ".json").then(r => r.ok ? r.json() : Promise.reject(Error(r.status)));
 let first, names, span = "1개월";
 const NICK = { 네이버: "NAVER", 한전: "한국전력", 삼전: "삼성전자", 하닉: "SK하이닉스", 현차: "현대차", 엔솔: "LG에너지솔루션", 포스코: "POSCO", 삼바: "삼성바이오로직스" };  // 사람들이 부르는 이름
-const chosen = {}, found = {}, shown = {};  // 갈래마다 고른 것과, 찾아서 더한 것, 아래 목록에 펼친 수
+const chosen = {}, found = {};  // 갈래마다 고른 것과, 큰 열 곳 말고 골라서 받은 것
 
 const pct = v => `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf(v, Math.abs(v) >= 100 ? 0 : 1)}%`;
 const way = v => v > 0 ? "up" : v < 0 ? "down" : "flat";
@@ -42,7 +42,7 @@ function mode(path) {
   const r = first && now(path), k = KIND[path];
   if (!r) return null;
   const t = r[1];
-  return { n: "오르내림", k: "trend", path, top: { title: `${t.이름}, ${k.us ? "미국 " : ""}${day(t.날짜)} 종가`, big: k.u ? `${nf(t.값)}원` : nf(t.값, 2), line: moved(t, k), way: t.하루 ? way(t.하루[0]) : "" } };
+  return { n: "오르내림", k: "trend", path, top: { title: `${t.이름}, ${k.us ? "미국 " : ""}${day(t.날짜)} 종가`, swap: path, name: t.이름, big: k.u ? `${nf(t.값)}원` : nf(t.값, 2), line: moved(t, k), way: t.하루 ? way(t.하루[0]) : "" } };
 }
 /* 순위: 큰 순, 많이 오른 순, 많이 내린 순, 거래대금 순. 머리에는 하루 사이에 오른 수를 적는다. 한 종목을 크게 내세우면 사라는 말로 읽힌다 */
 const AGO = ["하루", "1개월", "3개월", "1년", "5년"], SMALL = 1000;  // 줄의 7번째 칸부터의 기간과, 작은 것으로 볼 크기(억 원). 답(analyst/ask)과 같은 기준이다
@@ -104,67 +104,72 @@ function draw(el, m, _, __, line) {
   const [p, v, hi, hiAt, lo, loAt] = g, on = d => id === "S&P 500" && d < "2020-08" ? `${day(d.slice(0, 7), 1)} 평균` : day(d), long = !/개월/.test(s);
   const say = `${s === "전체" ? `${day(id === "S&P 500" ? t.첫.slice(0, 7) : t.첫, 1)}부터 지금까지` : `${s} 사이`} ${v ? `${won(v, k)} ${v > 0 ? "올랐습니다" : "내렸습니다"}` : "그대로입니다"}. 가장 높았던 종가는 ${on(hiAt)} ${won(hi, k)}, 가장 낮았던 종가는 ${on(loAt)} ${won(lo, k)}입니다.`;
   const why = [s === "전체" && k.file && t.첫 < "2020-01-10" && "주가가 공개된 자료는 2020년부터입니다.", (s === "10년" || s === "전체") && id === "S&P 500" && "2020년 7월까지는 달마다의 평균입니다.", k.file === "s" && long && "주식을 쪼개거나 새로 찍은 때의 앞 값은 지금 기준으로 고쳤습니다.", t.분배락 && "이날은 분배금을 나눠 주는 날이어서, 하루의 변화는 그만큼을 뺀 값과 비교했습니다.", k.file === "e" && long && "나눠 준 분배금은 넣지 않았습니다.", k.us && long && "환율은 넣지 않았습니다."].filter(Boolean).join(" ");
-  const row = ([c, name, v, p]) => `<li><button type="button" data-c="${esc(c)}" data-n="1" aria-pressed="${c === id}"><span>${esc(name)}</span><span>${k.u ? nf(v) : nf(v, 2)}</span><b class="${p == null ? "" : way(p)}">${p == null ? "–" : `${p > 0 ? "+" : p < 0 ? "−" : ""}${nf(p, 2)}%`}</b></button></li>`;
-  const mine = list(path), brief = ([c, r]) => [c, r.이름, r.값, r.하루 && r.하루[1]];
-  /* 아래 목록. 「더 보기」를 누르면 순위의 표를 받아 모든 회사를 큰 차례로 잇는다 */
-  const rows = () => {
-    const b = shown[path] && board[k.file];
-    if (!b) return mine.map(brief);
-    const top = b.줄.slice(0, shown[path]).map(r => [r[0], r[1], r[3], r[6]]);
-    return [...mine.filter(r => !top.some(t => t[0] === r[0])).map(brief), ...top];
-  };
-  const rest = () => !rank(path) ? "" : shown[path] && board[k.file] ? shown[path] < board[k.file].줄.length ? `<button type="button" class="longer" data-m="1">${Math.min(30, board[k.file].줄.length - shown[path])}${k.n} 더 보기(모두 ${nf(board[k.file].줄.length)}${k.n})</button>` : "" : `<button type="button" class="longer" data-m="1">${k.it} 더 보기</button>`;
-  el.innerHTML = `<div class="trend"><div class="choose">${k.find ? `<label class="find"><span class="sr">${k.find}</span><input type="search" placeholder="${k.find}" autocomplete="off" enterkeyhint="search"></label><ol class="hits" hidden></ol>` : ""}<div class="names" role="group" aria-label="${k.it || "지수"} 고르기">${mine.map(([c, r]) => `<button type="button" data-c="${esc(c)}" aria-pressed="${c === id}">${esc(r.이름)}</button>`).join("")}</div></div><div class="flow"><div class="spans n${have.length}" role="group" aria-label="기간">${have.map(h => `<button type="button" aria-pressed="${h === s}"><span>${h}</span><b class="${way(t.기간[h][0])}">${pct(t.기간[h][0])}</b></button>`).join("")}</div><div class="plot"></div><p class="over">${say}</p>${why ? `<p class="unit">${why}</p>` : ""}</div>
-    <div class="quotes"><p class="unit"><span>${k.head}</span><span>하루 사이</span></p><ol>${rows().map(row).join("")}</ol><p class="ways"><span class="rest">${rest()}</span>${rank(path) ? '<button type="button" class="longer">많이 오른 순, 내린 순으로 보기</button>' : ""}</p></div></div>`;
-  const strip = el.querySelector(".names"), held = strip.querySelector('[aria-pressed="true"]');
-  if (held) strip.scrollLeft = held.offsetLeft - strip.offsetLeft - 60;  // 옆으로 미는 줄에서 고른 이름이 보이게 한다
+  el.innerHTML = `<div class="trend"><div class="flow"><div class="spans n${have.length}" role="group" aria-label="기간">${have.map(h => `<button type="button" aria-pressed="${h === s}"><span>${h}</span><b class="${way(t.기간[h][0])}">${pct(t.기간[h][0])}</b></button>`).join("")}</div><div class="plot"></div><p class="over">${say}</p>${why ? `<p class="unit">${why}</p>` : ""}</div></div>`;
   const q = piece(t, s), color = getComputedStyle(document.documentElement).getPropertyValue(p < 0 ? "--down" : "--up").trim();
   line(el.querySelector(".plot"), { n: `${t.이름} ${s}`, u: k.u || "", s: [[t.이름, q.v]], x: q.x, lab: q.at, dd: k.u ? 0 : 2, base: q.v[0] }, color);
   el.querySelector(".spans").onclick = e => { const b = e.target.closest("button"); if (!b) return; span = b.firstChild.textContent; again(el, m, line, `.spans [aria-pressed="true"]`); };
-  const more = () => {
-    const at = el.querySelectorAll(".quotes li").length;
-    shown[path] = (shown[path] || mine.length) + 30;
-    el.querySelector(".quotes ol").innerHTML = rows().map(row).join("");
-    el.querySelector(".rest").innerHTML = rest();
-    const next = el.querySelectorAll(".quotes li button")[at];
-    if (next) next.focus({ preventScroll: true });
-  };
-  el.querySelector(".trend").onclick = e => {
-    const b = e.target.closest("[data-c]"), l = e.target.closest(".longer");
-    if (b) return choose(path, b.dataset.c, b.dataset.n);
-    if (!l) return;
-    if (!l.dataset.m) return changed(1);
-    if (board[k.file]) return more();
-    l.textContent = "불러오는 중";
-    get(`rank_${k.file}`).then(r => { board[k.file] = r; if (el.contains(l)) more(); }, () => { l.textContent = "받지 못했습니다. 다시 받기"; });
-  };
-  if (k.find) finder(el, path, k);
 }
 /* 기간만 바꾸면 머리의 값은 그대로이므로 그림만 다시 그린다 */
 function again(el, m, line, focus) { draw(el, m, 0, 0, line); el.querySelector(focus).focus({ preventScroll: true }); }
 
-/* 이름으로 찾기. 모든 이름은 처음 누를 때 받는다 */
-function finder(el, path, k) {
-  const box = el.querySelector(".find input"), out = el.querySelector(".hits"), flat = s => s.toLowerCase().replace(/\s/g, "");
-  const show = () => {
-    const w = flat(NICK[flat(box.value)] || box.value);
-    out.hidden = !w;
-    if (!w) return;
-    if (!names) { out.innerHTML = '<li class="note">이름을 불러오는 중입니다.</li>'; return; }
-    const all = names[k.key], hit = [...all.filter(r => flat(r[0]) === w), ...all.filter(r => flat(r[0]).startsWith(w) && flat(r[0]) !== w), ...all.filter(r => flat(r[0]).indexOf(w) > 0)].slice(0, 8);
-    out.innerHTML = hit.map(([n, c]) => `<li><button type="button" data-c="${esc(c)}" data-n="1"><span>${esc(n)}</span></button></li>`).join("") || '<li class="note">그런 이름이 없습니다. 이름의 일부만 적어 보세요.</li>';
+/* 큰 값 위의 이름을 누르면 열리는 고르는 창(우준 12/31 「181,100원 위에 있는 삼성전자를 눌렀을 때 변경할 수 있게」). 휴대폰은 아래에서 올라오고, 넓으면 이름 아래에 뜬다.
+   순위의 표로 모든 회사를 큰 차례로 잇되, 아래로 밀 때마다 예순 곳씩 그린다. 이름을 적으면 그 자리에서 거른다 */
+let box;
+function open(path, by) {
+  const k = KIND[path], id = now(path)[0], flat = s => s.toLowerCase().replace(/\s/g, "");
+  if (!box) {
+    box = document.createElement("dialog");
+    box.className = "picker";
+    document.body.append(box);
+    box.addEventListener("click", e => { if (e.target === box) box.close(); });  // 창 바깥
+  }
+  box.setAttribute("aria-label", `${k.it || "지수"} 고르기`);
+  box.innerHTML = `<div class="in"><div class="bar"><h2 tabindex="-1">${k.it || "지수"} 고르기</h2><button type="button" class="shut">닫기</button></div>
+    ${k.find ? `<input type="search" aria-label="${k.find}" placeholder="${k.find}" autocomplete="off" enterkeyhint="search">` : ""}<p class="unit"><span>${k.head}</span><span>하루 사이</span></p><ol></ol></div>`;
+  const ol = box.querySelector("ol"), input = box.querySelector("input"), head = box.querySelector(".unit span");
+  const row = ([c, name, v, p]) => `<li><button type="button" data-c="${esc(c)}"${c === id ? ' aria-current="true"' : ""}><span>${esc(name)}</span><span>${v == null ? "" : k.u ? nf(v) : nf(v, 2)}</span><b class="${p == null ? "" : way(p)}">${p == null ? "" : `${p > 0 ? "+" : p < 0 ? "−" : ""}${nf(p, 2)}%`}</b></button></li>`;
+  const note = t => { ol.innerHTML = `<li class="note">${t}</li>`; };
+  let all = [], n = 0;
+  const grow = () => { if (n < all.length) { ol.insertAdjacentHTML("beforeend", all.slice(n, n += 60).map(row).join("")); } };
+  const fill = () => {
+    const w = input ? flat(NICK[flat(input.value)] || input.value) : "", b = board[k.file], big = b ? b.줄.map(r => [r[0], r[1], r[3], r[6]]) : list(path).map(([c, r]) => [c, r.이름, r.값, r.하루 && r.하루[1]]);
+    head.textContent = w ? "찾은 것" : k.head;
+    if (w && !names) return note("이름을 불러오는 중입니다.");
+    if (w) {
+      const at = new Map(big.map(r => [r[0], r])), hit = names[k.key].filter(r => flat(r[0]).includes(w)), order = r => flat(r[0]) === w ? 0 : flat(r[0]).startsWith(w) ? 1 : 2;
+      all = hit.sort((x, y) => order(x) - order(y)).map(([name, c]) => at.get(c) || [c, name]);
+    } else all = big;
+    ol.innerHTML = ""; ol.scrollTop = n = 0;
+    grow();
+    if (!all.length) note("그런 이름이 없습니다. 이름의 일부만 적어 보세요.");
   };
-  box.onfocus = () => { if (!names) get("names").then(r => { names = r; show(); }, () => { out.hidden = false; out.innerHTML = '<li class="note">이름을 받지 못했습니다. 잠시 뒤에 다시 해 보세요.</li>'; }); };
-  box.oninput = show;
-  box.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { const b = out.querySelector("button"); if (b) b.click(); } };
+  fill();
+  ol.onscroll = () => { if (ol.scrollTop + ol.clientHeight > ol.scrollHeight - 400) grow(); };
+  if (k.file && !board[k.file]) get(`rank_${k.file}`).then(r => { board[k.file] = r; if (ol.isConnected) fill(); }, () => {});  // 받지 못하면 큰 열 곳과 찾기만 쓴다
+  if (k.find && !names) get("names").then(r => { names = r; if (ol.isConnected && input.value) fill(); }, () => { if (ol.isConnected && input.value) note("이름을 받지 못했습니다. 닫았다가 다시 열어 보세요."); });
+  if (input) { input.oninput = fill; input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { const b = ol.querySelector("button"); if (b) b.click(); } }; }
+  box.querySelector(".in").onclick = e => { const b = e.target.closest("[data-c]"); if (b) choose(path, b.dataset.c, 1); else if (e.target.closest(".shut")) box.close(); };
+  const at = by.getBoundingClientRect();
+  box.style.setProperty("--x", `${at.left}px`); box.style.setProperty("--y", `${at.bottom + 10}px`);
+  box.showModal();
+  (input && matchMedia("(hover: hover)").matches ? input : box.querySelector("h2")).focus();  // 휴대폰에서 자판이 목록을 가리지 않게 한다
 }
+document.addEventListener("click", e => { const b = e.target.closest(".swap"); if (b && first) open(b.dataset.path, b); });
 let changed = () => {};  // 다시 그리게 한다. 수를 주면 그 번째 보는 법으로 옮긴다
 function choose(path, c, far, to) {
-  const set = () => { chosen[path] = c; changed(to); if (to != null) return; const b = document.querySelector('.names [aria-pressed="true"]'), v = document.getElementById("view"); if (v.getBoundingClientRect().top < 0) v.scrollIntoView(); if (b) b.focus({ preventScroll: true }); };  // 아래 목록에서 골라도 바뀐 그래프가 보이게 위로 올린다
+  const set = () => {
+    chosen[path] = c;
+    if (box && box.open) box.close();
+    changed(to);
+    if (to != null) return;
+    const v = document.getElementById("view"), b = document.querySelector("#head .swap");
+    if (v.getBoundingClientRect().top < 0) v.scrollIntoView();
+    if (b) b.focus({ preventScroll: true });
+  };
   if (!far || list(path).some(r => r[0] === c)) return set();
   const k = KIND[path];
   get(k.file + part(c)).then(r => { (found[path] ||= []).unshift([c, { 축: r.축, 날짜: r.날짜, ...r.종목[c] }]); found[path].length = Math.min(3, found[path].length); set(); },
-    () => { const o = document.querySelector(".hits, .board .rows"); if (o) o.innerHTML = '<li class="note">값을 받지 못했습니다. 잠시 뒤에 다시 해 보세요.</li>'; });
+    () => { const o = document.querySelector("dialog[open] ol, .board .rows"); if (o) o.innerHTML = '<li class="note">값을 받지 못했습니다. 잠시 뒤에 다시 해 보세요.</li>'; });
 }
 const load = () => get("first").then(r => { first = r; }, () => { first ||= null; });
 return { has: p => p in KIND, waits: p => p in KIND && first === undefined, load, mode, rank, draw, on: f => { changed = f; } };
