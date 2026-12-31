@@ -65,7 +65,7 @@ def clock(m):
     h, part = NUMBER.get(m["시"]) or int(m["시"]), m["때"]
     if h > 24:
         return None
-    if part in ("점심", "낮", "오후", "저녁") and h < 12 or part == "밤" and 6 <= h < 12 or not part and h < 7:
+    if part in ("점심", "낮", "오후", "저녁") and h < 12 or part == "밤" and 6 <= h < 12 or not part and 0 < h < 7:
         h += 12
     return 0 if h == 24 or part in ("밤", "새벽") and h == 12 else h
 
