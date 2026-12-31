@@ -1397,7 +1397,7 @@ YEAR_END = r"폐장|마지막\s*(?:거래일|종가|날)|(?:얼마|몇|어떻게
 def year_end(name, x, q, today):
     """「올해 마지막 날 코스피 얼마로 끝났어」. 주식시장은 12월 31일에 쉬므로 그 앞의 거래일이 마지막이다. 그날의 값이 아직 없으면 없다고 말하고 가진 마지막 종가를 준다."""
     from .closed import no_trade
-    if not re.search(YEAR_END, q) or not re.search(r"올해|금년|작년|지난해|한\s*해|폐장|12월\s*31일|연말", q) or re.search(r"20\d\d|이번\s*주|지난\s*주|어제|재작년|보다|대비", q):
+    if not re.search(YEAR_END, q) or not re.search(r"올해|금년|작년|지난해|한\s*해|폐장|12월\s*31일|연말", q) or re.search(r"20\d\d|이번\s*주|지난\s*주|어제|재작년|보다|대비|(?:작년|지난해)\S*\s*어떻게", q):  # 「작년 어떻게 끝났어」는 한 해의 변화를 묻는 말이다
         return None
     if re.search(r"작년|지난해", q) or today.month == 1 and not re.search(r"올해|금년", q):  # 「작년 마지막 날 코스피 얼마로 끝났어」
         end, y = date(today.year - 1, 12, 31), today.year - 1
