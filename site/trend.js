@@ -38,11 +38,10 @@ function moved(t, k) {
   return v ? `하루 전보다 ${won(v, k)}(${nf(p, 2)}%) ${v > 0 ? "올랐습니다" : "내렸습니다"}.` : "하루 전과 같습니다.";
 }
 /* 고른 회사와 ETF의 앞날. 오를지 내릴지는 말하지 않고 움직일 폭만 적는다. 회사는 part6_ahead/firms.py의 한 달 폭을 쓰고, ETF는 지난 달마다의 종가에서 석 달 동안 열에 여덟이 든 폭을 잰다. 지수는 analyst/ahead.py가 낸다 */
-let wide;  // 회사마다의 폭. 회사 갈래를 처음 열 때 받는다
+let wide = null;  // 회사마다의 폭. 그래프와 함께 받아, 줄이 뒤늦게 늘어나 아래가 밀리는 일이 없게 한다
 function outlook(path, id, t) {
-  const k = KIND[path], say = (when, a, b) => `${when} 뒤에는 ${nf(Math.round(t.값 * a))}~${nf(Math.round(t.값 * b))}원 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.`;
+  const k = KIND[path], cut = v => { const s = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 2); return nf(Math.round(v / s) * s); }, say = (when, a, b) => `${when} 뒤에는 ${cut(t.값 * a)}~${cut(t.값 * b)}원 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.`;
   if (k.file === "s") {
-    if (wide === undefined) { wide = null; fetch(BASE.replace("dashboard/chart/", "ask/firm_ahead.json")).then(r => r.json()).then(r => { wide = r.회사; changed(); }, () => {}); }
     const w = wide && wide[t.이름];
     return w ? { 근거: "모델", 글: say("한 달", 1 + w[0] / 100, 1 + w[1] / 100), 곁: "" } : null;
   }
@@ -184,6 +183,6 @@ function choose(path, c, far, to) {
   get(k.file + part(c)).then(r => { (found[path] ||= []).unshift([c, { 축: r.축, 날짜: r.날짜, ...r.종목[c] }]); found[path].length = Math.min(3, found[path].length); set(); },
     () => { const o = document.querySelector("dialog[open] ol, .board .rows"); if (o) o.innerHTML = '<li class="note">값을 받지 못했습니다. 잠시 뒤에 다시 해 보세요.</li>'; });
 }
-const load = () => get("first").then(r => { first = r; }, () => { first ||= null; });
+const load = () => Promise.all([get("first"), fetch(BASE.replace("dashboard/chart/", "ask/firm_ahead.json")).then(r => r.json()).then(r => { wide = r.회사; }).catch(() => {})]).then(([r]) => { first = r; }, () => { first ||= null; });
 return { has: p => p in KIND, waits: p => p in KIND && first === undefined, load, mode, rank, draw, on: f => { changed = f; } };
 })();

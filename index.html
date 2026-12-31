@@ -923,7 +923,7 @@ function everyCards(all) {
   for (const [path, { 줄 }] of Object.entries(all)) for (const x of 줄) if (x.앞 && !seen.has(x.이름)) { seen.add(x.이름); (by[path.split("/")[0]] ||= []).push([path, x]); count[x.근거] = (count[x.근거] || 0) + 1; }
   card({ ai: false, title: "앞날을 함께 보이는 지표", big: `${seen.size}가지`, line: `${count.모델}가지는 직접 만든 모델이 예상합니다. ${(count.흐름 || 0) + (count.계산 || 0)}가지는 지난 흐름이나 태어난 아기 수로 계산하고, ${count.범위}가지는 움직일 범위만 봅니다.`,
     notes: ["지난 자료로 시험해서 「지금 값이 그대로」라고 보는 것보다 덜 빗나간 지표에만 모델을 씁니다. 주가와 환율, 금값은 어떤 방법도 그보다 낫지 않아 오를지 내릴지를 예상하지 않습니다."] });
-  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}</small></td></tr>`).join("")}</tbody></table>` });
+  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<div class="room"><table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}</small></td></tr>`).join("")}</tbody></table></div>` });
   const none = Object.entries(all).filter(([, v]) => v.까닭);
   card({ title: "앞날을 예상하지 않는 것", list: `<dl class="ahead">${none.map(([p, v]) => `<dt>${p.split("/")[1]}</dt><dd>${tie(esc(v.까닭))}</dd>`).join("")}</dl>` });
 }
@@ -1118,7 +1118,8 @@ function pick(i) {
   const s = my || (other ? null : m && m.card && rest.find(x => m.card.test(x.card.title)) || rest[0]);
   return { s, c: other ? View.top(m, land) : s && s.card };
 }
-const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d${c.way ? ` ${c.way}` : ""}">${tie(esc(c.line || ""))}</p>${next(soon(c)) || (c.ai || !later(where()).까닭 ? "" : `<p class="next none">${tie(esc(later(where()).까닭))}</p>`)}`;
+const foot = c => next(soon(c)) || (c.ai || !later(where()).까닭 ? "" : `<p class="next none">${tie(esc(later(where()).까닭))}</p>`);
+const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d${c.way ? ` ${c.way}` : ""}">${tie(esc(c.line || ""))}</p>${foot(c)}`;
 /* 보는 법을 바꿔도 큰 값과 고르는 단추가 제자리에 있게, 이 갈래에서 가장 높은 머리의 자리를 미리 잡아 둔다 */
 function level() {
   const h = $("head"), v = $("view"), map = v.classList.contains("hasmap"), pen = h.cloneNode(false), w = {};

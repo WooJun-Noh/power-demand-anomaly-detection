@@ -87,6 +87,8 @@ class Lines(unittest.TestCase):
         x = ahead.line(row(), NOW)
         self.assertEqual(x["글"], "3월에는 1,269~1,404원 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.")
         self.assertIn("모델의 예측이 아니라", x["곁"])
+        self.assertNotIn("채점", x["곁"])
+        self.assertIn("5번 채점해 4번이 범위 안에", ahead.line(row(채점={"번": 5, "든": 4}), NOW)["곁"])
         y = ahead.line(row(이름="실업률", 갈래="모델", 단위="%", 때="2026-11", 값=2., 앞=[["2026-12", 3., 2.5, 3.5], ["2027-01", 3.2, 2.7, 3.8]]), NOW)
         self.assertEqual(y["글"], "1월에는 3.2%쯤으로 봅니다. 열에 여덟은 2.7~3.8% 사이입니다.")
         self.assertEqual(ahead.said(29139000, "명", 0), "2,914만 명")
@@ -111,6 +113,10 @@ class Lines(unittest.TestCase):
         data = SimpleNamespace(live=SimpleNamespace(get=lambda p: sheet))
         r = lines_ahead.reply("환율 앞으로 어떻게 될까?", data, NOW.date())
         self.assertIn("1달러 환율은 지금 1,335원입니다. 3월에는", r["답"])
+        sheet["지표"] = [row(이름=n, 갈래=k, 길="경제/금리", 단위="%") for n, k in (("신용대출 금리", "모델"), ("은행 대출 금리", "범위"), ("주택담보대출 금리", "범위"))]
+        self.assertIn("신용대출 금리는 직접 만든 모델의 예상입니다.", lines_ahead.reply("대출 이자 앞으로 오를까?", data, NOW.date())["답"])
+        for q in ("담배값 오를까?", "미국 금리 내릴까?", "대출 규제 앞으로 어떻게 될까?"):
+            self.assertIsNone(lines_ahead.reply(q, data, NOW.date()), q)
         for q in ("환율 얼마야?", "금리 내리면 집값 오를까?", "부산 인구 앞으로 줄까?", "작년 환율 전망", "내일 환율 오를까?", "다음 주 기름값 오를까?"):
             self.assertIsNone(lines_ahead.reply(q, data, NOW.date()), q)
 

@@ -55,6 +55,9 @@
 .next { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; margin: 10px 0 0; font-size: var(--note); line-height: 1.5; max-width: 40em; } .next svg { width: 26px; height: 8px; margin-top: .52em; } .next small { display: block; font-size: var(--small); color: var(--sub); }
 .head .d:has(+ .next) { min-height: 0; } .next.none { display: block; color: var(--sub); } .fact .next { margin: 6px 0 2px; } .head .next { font-size: var(--d); } .head .next.none { font-size: var(--note); }
 table.ahead { width: 100%; table-layout: fixed; } .ahead :is(td, th) { white-space: normal; overflow-wrap: normal; } .ahead td { vertical-align: top; } .ahead th:first-child { width: 36%; } .ahead th:nth-child(2) { width: 25%; } .ahead td small { display: block; font-size: var(--small); color: var(--sub); } .ahead .to { min-height: 44px; margin: -10px 0; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 5px; }
+/* 자리가 좁으면 이름을 윗줄에, 지금과 앞날을 아랫줄 두 칸에 둔다. 긴 숫자가 옆 칸과 겹치지 않는다 */
+.room { container-type: inline-size; }
+@container (max-width: 30em) { .ahead thead { display: none; } .ahead, .ahead tbody { display: block; } .ahead tr { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 10px; padding: 8px 0; border-bottom: 1px solid var(--line, var(--edge)); } .ahead tr td { display: block; padding: 0; border: 0; text-align: left; } .ahead tr td:first-child { grid-column: 1 / -1; width: auto; } }
 dl.ahead { margin: 0; font-size: var(--note); } .ahead dt { font-weight: 600; margin-top: 10px; } .ahead dd { margin: 2px 0 0; line-height: 1.5; }
 .up { color: var(--up); } .down { color: var(--down); } .head .d:is(.up, .down) { font-weight: 600; }
 .trend { container: trend / inline-size; }
