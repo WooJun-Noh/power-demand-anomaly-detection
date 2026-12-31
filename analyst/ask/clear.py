@@ -188,6 +188,11 @@ def reply(question, data, today):
     return out(f"{head} 맑을 확률은 {sky.odds(f)}, 흐릴 확률은 {sky.odds(g)}입니다. 볕은 {hours(sunlit)} 날 것으로 봅니다(해가 떠 있는 시간 {sun.span(light(day, lat) * 60)})." + rain(day, stations))
 
 
+SEEN = {"정동진": "강릉", "간절곶": "울산", "호미곶": "포항", "해운대": "부산", "광안리": "부산", "성산일출봉": "성산", "향일암": "여수", "왜목마을": "서산", "정서진": "인천", "땅끝마을": "해남", "당진": "서산", "태안": "서산", "삼척": "동해", "독도": "울릉도"}  # 이름난 자리 → 하늘을 잰 지점
+SEASIDE = ["정동진", "속초", "동해", "울진", "호미곶", "간절곶", "해운대", "향일암", "성산일출봉", "왜목마을", "땅끝마을", "울릉도"]
+UNKNOWN = "구름이 낄지는 자료에 없어 해가 뜨고 지는 시각만 답합니다. "
+
+
 FOG = r"(?<![가-힣])(?:짙은\s*)?안개\S*"
 WORDS = {"맑음": "맑은", "흐림": "흐린", "안개": "안개 낀"}
 
@@ -214,15 +219,33 @@ def sunrise(question, r, data, today):
         return r
     m = re.match(r"(\d{4}-\d\d-\d\d) (\S+?) *의 해 뜨고 지는 때|(\d{4}-\d\d-\d\d) (\S+?)의", r["읽은 뜻"])
     if not m:
-        return r
+        return best(r, data, today)
     day, name = m[1] or m[3], m[2] or m[4]
-    place = {"정동진": "강릉", "간절곶": "울산", "호미곶": "포항", "해운대": "부산", "광안리": "부산", "성산일출봉": "성산", "향일암": "여수", "왜목마을": "서산", "정서진": "인천", "땅끝마을": "해남", "당진": "서산", "태안": "서산", "삼척": "동해", "독도": "울릉도"}.get(name, name)
+    place = SEEN.get(name, name)
     s = reply(f"{int(day[5:7])}월 {int(day[8:])}일 {place} 맑아?", data, today) if day >= str(today) else None
-    text = r["답"].replace("구름이 낄지는 자료에 없어 해가 뜨고 지는 시각만 답합니다. ", "")
+    text = r["답"].replace(UNKNOWN, "")
     if not s or not s["됨"]:
         return r
     head = s["답"].split(" 볕은 ")[0].replace(place, name, 1)
     return {**r, "답": f"{head} 하루 전체의 예상이라, 해가 뜨거나 질 때 지평선 가까이에 구름이 있을지는 알 수 없습니다. {text}", "메모": s["메모"] + r["메모"]}
+
+
+def best(r, data, today):
+    """「새해 첫날 해돋이 어디가 맑아」. 이름난 해돋이 자리마다 가장 가까운 관측 지점의 맑을 확률로 줄 세운다."""
+    m, d = re.match(r"(\d{4}-\d\d-\d\d) 해 뜨는 때", r["읽은 뜻"]), data.live.get(SHEET)
+    if not m or UNKNOWN not in r["답"] or not d or m[1] not in d.get("날", []) or m[1] < str(today):
+        return r
+    fair = _values(d, "예상", "맑음", [m[1]], {s: i for i, s in enumerate(d["지점"])}).get(m[1], {})
+    order = sorted(((k, fair[s]) for k in SEASIDE if (s := SEEN.get(k, k)) in fair), key=lambda p: -p[1])
+    if len(order) < 3:
+        return r
+    groups = {}
+    for k, x in order:
+        groups.setdefault(sky.odds(x), []).append(k)
+    (top, names), *more = groups.items()
+    text = f"{m[1]} 이름난 해돋이 자리 가운데 맑을 확률이 가장 높은 곳은 {', '.join(names)}입니다({top}). " if more else f"{m[1]} 이름난 해돋이 자리 {len(order)}곳의 맑을 확률은 모두 {top}입니다. "
+    text += "그다음은 " + ", ".join(f"{', '.join(v)}({k})" for k, v in more[:3]) + "입니다. " if more else ""
+    return {**r, "답": f"{text}하루 전체의 예상이라, 해가 뜰 때 지평선 가까이에 구름이 있을지는 알 수 없습니다. {r['답'].replace(UNKNOWN, '')}", "메모": [CREDIT, HOW, *r["메모"]]}
 
 
 def years(q, data, today, fog=False):

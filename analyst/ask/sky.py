@@ -88,6 +88,8 @@ def ends(d):
 def days(question, today):
     """(첫날, 마지막 날, 때를 뺀 질문). 때를 말하지 않았으면 오늘, 「언제」를 물었으면 엿새 뒤까지. 지난 일을 물으면 None."""
     q = words.spell(question)
+    if not re.search(r"작년|지난해|재작년|내년|\d\s*년\s*전|해마다|매년", q):  # 오늘을 날짜로 말한 것
+        q = re.sub(rf"(?:(?<!\d){today.year}년\s*|올해\s*)?(?<!년 )(?<![\d년~]){today.month}월\s*{today.day}일(?!\s*(?:~|부터|까지|이후|뒤))", "오늘", q)
     q = re.sub(r"이번\s*주말|주말(?=에|은|\s|$)", "오늘" if today.weekday() == 6 else "이번 주말", re.sub(r"다음\s*주말", "다음 주 토요일이랑 다음 주 일요일", q))
     q = re.sub(rf"(?<!앞으로 )({words.N})\s*(?:동안|간)", r"앞으로 \1", q)
     this = re.search(r"(?:이번\s*주|금주)(?!\s*(?:말|[월화수목금토일]요일))", q)

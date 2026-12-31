@@ -60,6 +60,8 @@ class HoursTest(unittest.TestCase):
             self.assertIn("내일 0시 서울 기온은 4.0°C쯤", self.say(q)["답"], q)
         self.assertIn("오늘 19시 서울 기온은", self.say("오늘 저녁 7시 서울 몇 도")["답"])
         self.assertIn("내일 22시 서울 기온은", self.say("내일 밤 10시 서울 몇 도")["답"])
+        for q in ("내일 0시 서울 몇 도", "내일 새벽 0시 서울 몇 도야"):  # 0시를 낮 12시로 읽던 것
+            self.assertIn("내일 0시 서울 기온은 4.0°C쯤", self.say(q)["답"], q)
 
     def test_an_hour_stays_inside_the_day(self):
         """세 시간 사이를 이은 값이 그날의 최저보다 낮게 나와, 최저 -6.7°C인 날의 23시를 -6.8°C라 하던 것."""

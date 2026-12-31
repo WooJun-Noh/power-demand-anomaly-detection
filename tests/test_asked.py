@@ -2240,6 +2240,15 @@ class HourAndHabitTest(unittest.TestCase):
         for q, want in (("아파트 말고 오피스텔 월세 주안동", "오피스텔 월세 주안동"), ("아파트 말고 부평동 빌라 월세", "부평동 빌라 월세")):
             self.assertEqual(said(q)["답"], want)
 
+    def test_new_year_bell_and_sunrise(self):
+        """제야의 종과 해돋이를 보러 가는 때의 기온. 행사가 없다고 답하거나 알아듣지 못하던 것."""
+        said = lambda q: aside.turned(q, lambda x: {"됨": True, "답": x, "알림": ""})  # noqa: E731
+        for q, want in (("제야의 종 칠 때 서울 몇 도야", "12월 31일 밤 12시에 서울 몇 도야"), ("제야의 종 보러 가는데 추워?", "12월 31일 밤 12시에 서울 추워?"), ("새해 카운트다운 할 때 부산 추울까", "12월 31일 밤 12시에 부산 추울까"),
+                        ("내일 해돋이 볼 때 강릉 몇 도야", "해 뜰 때만 따로 본 기온은 없어 아침 기온으로 답합니다. 내일 아침 강릉 몇 도야"), ("해 뜰 때 정동진 추워?", "해 뜰 때만 따로 본 기온은 없어 아침 기온으로 답합니다. 아침 정동진 추워?")):
+            self.assertEqual(said(q)["답"], want)
+        for q in ("제야의 종 몇 시에 쳐", "내일 해 뜨는 시간", "내일 부산 일출 시각"):
+            self.assertIsNone(said(q), q)
+
     def test_last_trading_day_of_the_year(self):
         """「올해 마지막 날 코스피 얼마로 끝났어」. 12월 31일에는 시장이 쉬므로 그 앞의 거래일이 마지막이다."""
         x = {"날": "2026-12-29", "종가": 5238.44, "올해(%)": 24.3}

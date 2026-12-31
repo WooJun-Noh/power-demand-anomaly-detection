@@ -13,7 +13,7 @@ import pandas as pd
 
 ROOT = Path(__file__).parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "part4_forecast")]
-from analyst.ask import clear, sun, words  # noqa: E402
+from analyst.ask import clear, sky, sun, words  # noqa: E402
 from analyst.ask.live import Files, Missing  # noqa: E402
 import clear_ahead as model  # noqa: E402
 
@@ -108,6 +108,23 @@ class Answer(unittest.TestCase):
         self.assertIn("오전 7시 39분에 해가", got)
         q = "1월 1일 정동진 해돋이 시각"
         self.assertTrue(clear.sunrise(q, sun.reply(q, TODAY), self.data, TODAY)["답"].startswith("2027-01-01 정동진에서는"))
+
+    def test_clearest_place_for_sunrise(self):
+        """「해돋이 어디가 맑아」에 맑을 확률을 갖고도 「구름이 낄지는 자료에 없어」라던 것."""
+        self.sheet["지점"] = ["울산", "부산", "강릉", "성산"]
+        self.data.live.put(clear.SHEET, json.dumps(self.sheet))
+        q = "새해 첫날 해돋이 어디가 맑아"
+        got = clear.sunrise(q, sun.reply(q, TODAY), self.data, TODAY)["답"]
+        self.assertTrue(got.startswith("2027-01-01 이름난 해돋이 자리 가운데 맑을 확률이 가장 높은 곳은 해운대, 정동진, 간절곶입니다(95% 이상). 그다음은 성산일출봉(15%)입니다."), got)
+        self.assertNotIn("자료에 없어", got)
+        q = "1월 20일 해돋이 어디가 맑아"  # 예상이 닿지 않는 날
+        self.assertIn("구름이 낄지는 자료에 없어", clear.sunrise(q, sun.reply(q, TODAY), self.data, TODAY)["답"])
+
+    def test_today_said_as_a_date(self):
+        """12월 30일에 「12월 30일 서울 맑아?」를 물으면 지난날로 읽어, 자료가 아직 없다고 하던 것."""
+        self.assertEqual(self.ask("12월 30일 서울 맑아?")["답"], self.ask("오늘 서울 맑아?")["답"])
+        for q in ("작년 12월 30일 서울 맑아?", "2025년 12월 30일 서울 맑아?", "12월 30일부터 비 와?"):
+            self.assertNotEqual((sky.days(q, TODAY) or [None])[0], TODAY, q)
 
     def test_glance_and_missing(self):
         self.assertEqual(clear.glance(self.data, date(2026, 12, 31), ["서울"]), " 하늘은 흐릴 것으로 예상합니다.")
