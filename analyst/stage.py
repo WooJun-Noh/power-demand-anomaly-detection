@@ -142,6 +142,13 @@ def stocks(root):
     return {"달": months, "날": index["코스피"]["날"], **{k: [index[k]["달마다"][m] for m in months] for k in ("코스피", "코스닥")}}
 
 
+def america(root):
+    """미국 지수의 달마다 마지막 값. 지수마다 처음 있는 달이 달라 함께 있는 달만 낸다."""
+    d = json.loads((Path(root) / "dashboard" / "us.json").read_text(encoding="utf-8"))
+    months = sorted(set.intersection(*(set(x["달마다"]) for x in d["지수"].values())))[-61:]
+    return {"달": months, "날": d["날"], "값": {k: [x["달마다"][m] for m in months] for k, x in d["지수"].items()}}
+
+
 def grid(series, div):
     """24시간이 다 찬 최근 네 주를 하루 한 줄로 [첫 날, 값들]. 값은 div로 나눠 담는다."""
     d = series.dropna()
@@ -367,7 +374,7 @@ def build(root, now):
 
     def read(name):
         return json.loads((root / name).read_text(encoding="utf-8"))
-    out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root)), "수요": safe("수요", lambda: grid(used(root), 10)), "가격": safe("가격", lambda: grid(store.load_smp(root)["SMP"], 1)),
+    out = {"전기": safe("전기", lambda: power(root)), "주가": safe("주가", lambda: stocks(root)), "미국": safe("미국", lambda: america(root)), "수요": safe("수요", lambda: grid(used(root), 10)), "가격": safe("가격", lambda: grid(store.load_smp(root)["SMP"], 1)),
            "예측": safe("예측", lambda: guess(root)), "기온": safe("기온", lambda: heat(root)), "출생": safe("출생", lambda: births(read("facts/births_long.json"), read(ask_births.AHEAD))),
            "환율": safe("환율", lambda: money(read("ask/open.json")["환율"])), "종목": safe("종목", lambda: big(read(facts.STOCKS))), "해": sunny(now.date()),
            "회사": safe("회사", lambda: firms(read(company.SHEET), read(facts.STOCKS))), "통계": safe("통계", lambda: nation(read(figures.SHEET)["지표"])), "금리": safe("금리", lambda: loans(read(rates.SHEET))), "예상": safe("예상", lambda: homes_ahead_past(read(homes_ahead.SHEET)))}

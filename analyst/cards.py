@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import store
-from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, facts, figures, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit
+from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -59,6 +59,20 @@ def stocks(d):
     rows = [[k, x[1], x[3], x[5]] for k, x in d["종목"].items()]
     big = sorted((r for r in rows[:100] if r[3] is not None), key=lambda r: -r[3])
     return {"날": d["날"], "종목": rows[:10], "백": {"수": len(big), "오른": sum(r[3] > 0 for r in big), "위": big[:5], "아래": big[-5:]}}
+
+
+def etfs(d):
+    """순자산이 큰 열 ETF의 [이름, 종가, 순자산(억 원), 한 달, 한 해, 분배금까지 넣은 한 해(%)]와, 순자산 1,000억 원이 넘는 ETF 가운데 한 해 사이 가장 많이 오르내린 다섯씩. 하루 변화의 몇 배나 반대로 움직이는 것은 뺀다."""
+    at = {k: n for n, k in enumerate(d["칸"])}
+    rows = [[k, *(x[at[c]] for c in ("종가", "순자산", "1달", "1년", "분배 1년"))] for k, x in d["종목"].items() if not re.search(ask_etf.TWICE, k)]
+    big = sorted((r for r in rows if (r[2] or 0) >= ask_etf.FROM_BIG and r[4] is not None), key=lambda r: -r[4])
+    return {"날": d["날"], "모두": len(d["종목"]), "종목": rows[:10], "큰": {"수": len(big), "오른": sum(r[4] > 0 for r in big), "위": big[:5], "아래": big[-5:]}}
+
+
+def america(d):
+    """미국 지수마다의 지금 값과 변화. 날은 미국 날짜다. 「ETF」는 같은 지수를 환율까지 넣어 따라가는 것과 환율의 영향을 없앤 것의 한 해."""
+    keep = ("날", "앞날", "종가", "하루(%)", "1달(%)", "3달(%)", "1년(%)", "1년 최고", "최고에서(%)")
+    return {k: {c: x.get(c) for c in keep} | {"ETF": x.get("ETF")} for k, x in d["지수"].items()}
 
 
 def fuel_price(s, town):
@@ -496,7 +510,7 @@ def build(root, now):
     return {"발전원": None if gen.empty else safe("발전원", lambda: fuel(gen)), "여유": safe("여유", spare, store.load_margin(root)), "해": safe("해", sunrise, now.date()), "낮": safe("낮", daylight, now.date()),
             "전기차": safe("전기차", cars, town, sheet.get("전기차")), "기록": safe("기록", record, root), "태양광": safe("태양광", lambda s: solar(s, now.date()), read(solar_ahead.SHEET)),
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
-            "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)),
+            "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)), "ETF": safe("ETF", etfs, read(ask_etf.ETFS)), "미국": safe("미국", america, read(ask_etf.US)),
             "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
             "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
             "장바구니": safe("장바구니", groceries, read(ask_basket.SHEET)), "금": safe("금", nugget, read(ask_gold.SHEET)), "청약": safe("청약", lambda d: homes_open(d, now.date()), read(ask_apply.SHEET)), "밤과 휴일": safe("밤과 휴일", lambda t: after_hours(root, t), town), "축제와 장날": safe("축제와 장날", lambda d: outings(d, now.date()), read(ask_visit.SHEET)), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),

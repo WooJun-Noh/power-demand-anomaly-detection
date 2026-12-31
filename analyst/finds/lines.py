@@ -96,7 +96,7 @@ class Room:
 
     def lines(self):
         out = []
-        for f in (goods, stats, sides, loans, money, births, homes, power, price, fuel, weather, dust, oil):
+        for f in (goods, stats, sides, loans, money, america, births, homes, power, price, fuel, weather, dust, oil):
             try:
                 out += [x for x in f(self) if len(x.x) > 1]
             except Exception as err:  # noqa: BLE001
@@ -173,6 +173,11 @@ def money(r):
             s = ended(periods(x["달마다"]), r.today)
             out.append(Line(f"지수|{k}|석 달", "경제/주가지수", k, rise(s, 3), kind="석 달 새", what="달 마지막 날 지수", source="금융위원회(한국거래소)", ask=f"{k} 어때?", group="주가지수", weight=.5, skip=2, far=36))
     return out
+
+
+def america(r):
+    return [Line(f"지수|{k}|석 달", "경제/미국 증시", k, rise(ended(periods(x["달마다"]), r.today), 3), kind="석 달 새", what="달 마지막 날 지수", source="금융위원회(한국거래소)", ask=f"{k} 어때?", group="미국 증시", weight=.5, skip=2, far=36)
+            for k, x in r.read("dashboard/us.json")["지수"].items()]
 
 
 def births(r):

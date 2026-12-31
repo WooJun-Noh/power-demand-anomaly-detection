@@ -340,6 +340,9 @@ const MODES = {
   "집값/앞으로": d => d["집값 예상"] ? Object.keys(d["집값 예상"].시도).sort((a, b) => Prefs.home ? (b === Prefs.home.side) - (a === Prefs.home.side) : 0).map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `) })) : [],
   "경제/주가지수": (d, s) => s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
   "경제/회사 주가": d => [d.종목 && bars("1년 사이 주가", "%", d.종목.종목.filter(r => r[3] != null).map(r => [r[0], r[3], null, `${nf(r[1])}원`]), { sign: 1 }), d.회사 && bars("영업이익", "조 원", d.회사.이익.map(r => [r[0], r[1] / 1e4, r[2] == null ? null : r[2] / 1e4]), { unit: `${d.회사.올해}년 ${d.회사.때}`, cmp: "한 해 전", card: /영업이익이 가장 많은/ })],
+  "경제/ETF": d => { const e = d.ETF; if (!e) return []; return [bars("1년 사이 값", "%", e.종목.filter(r => r[4] != null).map(r => [r[0], r[4], null, `${nf(r[1])}원`]), { sign: 1, unit: "순자산이 큰 열 ETF의 1년 사이 변화(분배금 빼고)" }), bars("순자산", "조 원", e.종목.map(r => [r[0], r[2] / 1e4]), { dd: 1 }),
+    bars("많이 오르내린 것", "%", [...e.큰.위, ...e.큰.아래].map(r => [r[0], r[4]]), { sign: 1, unit: "순자산 1,000억 원이 넘는 ETF의 1년 사이 변화", card: /^ETF 가운데/ })]; },
+  "경제/미국 증시": (d, s) => s && s.미국 ? Object.entries(s.미국.값).map(([n, v]) => line(n.replace("필라델피아 ", ""), "", [[n, v]], { x: "month", lab: s.미국.달, card: new RegExp(`^${n.replace("&", "&(?:amp;)?")}`) })) : [],
   "경제/환율": (d, s) => s && s.환율 ? [["1달러", "달러", /^환율/], ["100엔", "엔", /엔/], ["1유로", "유로", /유로/], ["1위안", "위안", /위안/]].filter(r => s.환율[r[1]]).map(([n, k, card]) => line(n, "원", [[n, s.환율[k]]], { x: "month", lab: s.환율.달, card })) : [],
   "경제/금": d => { const g = d.금; return g ? [line(`${g.첫.slice(0, 4)}년부터`, "만 원", [["금 한 돈", g.흐름]], { x: "month", lab: since(g.첫, g.흐름.length), zero: 1 }), line("최근 1년", "만 원", [["금 한 돈", g.날마다.map(r => r[1])]], { lab: g.날마다.map(r => md(dayOf(r[0]))) })] : []; },
   "경제/금리": (d, s) => {

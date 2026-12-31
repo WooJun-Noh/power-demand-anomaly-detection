@@ -84,7 +84,7 @@ def make(m, i, today):
     one, tail = 1 if m.rate else m.digits, "%" if m.rate else {"%": "%포인트"}.get(m.unit, m.unit)
     size = words.num(abs(v) if m.rate else abs(round(float(m.x[t]), one) - round(float(m.x[back]), one)), one) + tail  # 적어 둔 두 값의 차이와 맞게
     before = words.num(usual(d, i), one) + tail
-    now, was = (words.num(float(m.x[a]), m.digits) + ("" if m.unit in ("%", "원", "°C", "µg/m³") else " ") + m.unit for a in (t, back))
+    now, was = (words.num(float(m.x[a]), m.digits) + ("" if m.unit in ("", "%", "원", "°C", "µg/m³") else " ") + m.unit for a in (t, back))
     far = "지난주 같은 요일보다" if m.week else "하루 사이"
     extra = m.more.get("덧붙임")
     x = m.x.dropna()[:t].iloc[-LONG:]
@@ -139,10 +139,16 @@ def market(r):
     return out
 
 
+def america(r):
+    """미국 지수. 날은 미국 날짜다."""
+    return [Move(f"지수|{k}", "경제/미국 증시", k, days(x["날마다"]), "", "금융위원회(한국거래소)", f"{k} 어때?", "하루의 마지막 지수(미국 날짜)", digits=2, gap=5, weight=w)
+            for k, w in (("나스닥 100", .9), ("S&P 500", .8)) for x in (r.read("dashboard/us.json")["지수"][k],)]
+
+
 def moves(r):
     """줄 만들기. 하나가 없거나 깨져도 나머지로 고른다."""
     out = []
-    for f in (electric, sky, market):
+    for f in (electric, sky, market, america):
         try:
             out += [m for m in f(r) if len(m.step) > LEAST]
         except Exception as err:  # noqa: BLE001
