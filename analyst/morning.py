@@ -32,16 +32,16 @@ CITY = {"서울": "서울 중구", "인천": "인천 미추홀구", "대전": "�
 
 
 def bare(name):
-    return re.sub(r"[시군]$", "", name.split()[-1])
+    return re.sub(r"[시군]$", "", name.split()[-1]).replace("울릉도", "울릉")
 
 
 def mixes(points, land):
-    """시군구마다 [[지점 번호, 몫(%)], …]. 그 시군의 지점이 있으면 그것만, 없으면 가까운 셋을 거리의 제곱에 반비례하게 섞는다(view.js의 spread)."""
+    """시군구마다 [[지점 번호, 몫(%)], …]. 그 시군의 지점이 있으면 그것만, 없으면 사람이 사는 가운데에서 가까운 셋을 거리의 제곱에 반비례하게 섞는다(view.js의 spread)."""
     (a, b, c), (d, e, f) = land["식"]
     at = [(a * x + b * y + c, d * x + e * y + f) for _, x, y in points]
     own = {CITY.get(n) or bare(n): i for i, (n, *_) in enumerate(points)}
     out = []
-    for name, (x, y) in zip(land["시군구"], land["자리"]):
+    for name, (x, y) in zip(land["시군구"], land["사람"]):
         i = own.get(name, own.get(bare(name)) if name != "경기 광주시" else None)
         if i is not None:
             out.append([[i, 100]])

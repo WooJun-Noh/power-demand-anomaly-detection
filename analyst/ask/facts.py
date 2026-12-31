@@ -809,7 +809,7 @@ def won(q, sheet, market, today, fresh=None):
                 why = bool(re.search(r"왜|이유|때문", q))
                 return a | {"됨": not why, "답": ("환율이 왜 움직였는지는 이 자료로 알 수 없습니다. " if why else "") + f"{coin} 환율은 {base}{how}. " + a["답"]}
         q = re.sub(r"(?:지난|저번)\s*달", f"{(this - 1).year}년 {(this - 1).month}월", q)
-    if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로|전망|예측|[을를오내릴]까|\d[\d,]{2,}\s*원", q) and (re.search(r"지금|오늘|현재|어제|\d\s*일(?![가-힣])", q) or not re.search(r"년|월|올해|요즘|최근|언제|때|제일|가장|최고|최저|[랐렸올내]|추이|추세|변화|흐름|높|낮|비[싸쌌]", q)):
+    if fresh and not re.search(r"코스피|코스닥|증시|주가|주식|내일|앞으로|전망|예측|[을를오내릴]까|\d[\d,]{2,}\s*원", q) and (re.search(r"지금|오늘|현재|어제|\d\s*일(?![가-힣])", q) or not re.search(r"년|월|올해|요즘|최근|언제|때|제일|가장|최고|최저|[랐렸올내]|추이|추세|변화|흐름|높|낮|비[싸쌌]|(?:이번\s*달|이달)(?=.*평균)|평균(?=.*(?:이번\s*달|이달))", q)):
         return won_now(q, fresh["날"], won_months(fresh, coin, more), coin, unit, today)
     if not fresh and coin != "달러":
         return _no("환율은 원/달러만 있습니다.") | {"예시": ["2025년 환율은 어땠어?"]}
@@ -870,6 +870,23 @@ def won(q, sheet, market, today, fresh=None):
                 + peak + f"달 중간의 값은 자료에 없어, 그사이에 {word} 날이 있었는지는 알 수 없습니다. {end}")
         return out(text.strip(), f"{pair} 환율이 {n:,}원{'' if low else '을'} {word} 때", credit, [], [line], ["코스피가 급락했을 때 환율은 어땠어?"])
     mon = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월(?!\s*\d)", q)
+    if fresh and re.search(r"평균", q) and not re.search(r"보다|비교|대비", q):
+        this = re.search(r"이번\s*달|이달", q)
+        by_day = {d: x[coin] for d, x in sorted(fresh["날"].items()) if coin in x}
+        t = last if this else pd.Period(year=y or (last.year if int(mon[1]) <= last.month else last.year - 1), month=int(mon[1]), freq="M") if mon else None
+        days_ = [x for d, x in by_day.items() if t is not None and d.startswith(str(t))]
+        if days_ and (this or min(by_day) <= f"{t}-05"):  # 하루하루의 값은 최근 한 달쯤만 있다
+            a, b = (f([d for d in by_day if d.startswith(str(t))]) for f in (min, max))
+            text = f"{t.year}년 {t.month}월 {int(a[8:])}일부터 {int(b[8:])}일까지 {pair} 환율은 평균 {sum(days_) / len(days_):,.1f}원입니다({n1} 기준). 은행이 문을 연 {len(days_)}일의 매매기준율을 평균했습니다. 가장 높았던 날은 {max(days_):,.1f}원, 가장 낮았던 날은 {min(days_):,.1f}원입니다."
+            return out(text, f"{t.year}년 {t.month}월 {pair} 환율 평균", credit, [], [line], [f"{t.year}년 환율은 어땠어?"])
+        if t is None and y and len(v):
+            text = (f"{y}년 {pair} 환율은 평균 {v.mean():,.1f}원쯤입니다({n1} 기준). 달마다 마지막 날의 값 {len(v)}개를 평균한 것이라, 하루하루를 평균한 값과는 조금 다를 수 있습니다. "
+                    f"가장 높았던 때는 {v.idxmax().month}월({v.max():,.1f}원), 가장 낮았던 때는 {v.idxmin().month}월({v.min():,.1f}원)입니다. ")
+            before = s[s.index.year == y - 1]
+            if len(before) == 12:
+                gap = v.mean() - before.mean()
+                text += f"{y - 1}년 평균({before.mean():,.1f}원)보다 {abs(gap):,.1f}원 {'높습니다' if gap > 0 else '낮습니다'}. "
+            return out((text + end).strip(), f"{y}년 {pair} 환율 평균", credit, [], [line | {"x": [f"{m}-01" for m in v.index], "값": [{"이름": pair, "y": [float(x) for x in v]}]}], [f"{y}년 환율은 어땠어?"])
     if mon and len(v):
         t = pd.Period(year=y or (last.year if int(mon[1]) <= last.month else last.year - 1), month=int(mon[1]), freq="M")
         if t in s.index:

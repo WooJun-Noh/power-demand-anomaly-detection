@@ -23,6 +23,7 @@ AT = {"새벽": (3, 6), "출근": (6, 9), "오전": (9, 12), "점심": (12,), "�
 OCLOCK = r"(?<![가-힣\d])(?:(?P<때>새벽|아침|오전|점심|낮|오후|저녁|밤)\s*)?(?P<시>\d{1,2}|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두)\s*시(?!간)(?:\s*(?:쯤|경|정도|무렵))?"
 NUMBER = {w: i for i, w in enumerate("한 두 세 네 다섯 여섯 일곱 여덟 아홉 열 열한 열두".split(), 1)}
 WHICH = r"(?:몇\s*시|언제|어느\s*(?:시간|때))\S*|(?<=[운은울한]\s)(?:시간|시각|때)\S*(?:\s*(?:언제|몇\s*시)\S*)?"
+MARK = "◆"
 HOW = "기온은 세 시간마다 예상하고 그 사이는 이어서 봅니다. 아침 최저기온은 3시부터 9시까지의 최저입니다."
 ASKS = r"추[워운울웠]\S*|춥\S*|쌀쌀\S*|더[워운울웠]\S*|덥\S*|따뜻\S*|따듯\S*|기온\S*|온도\S*|몇\s*도\S*|영하\S*|날씨\S*|선선\S*|시원\S*"
 OTHER = (r"전기|전력|수요(?!일)|가격|요금|발전|바람|체감|습[해하도]|미세|먼지|안개|비\s*(?:와|오|올|내)|눈\s*(?:와|오|올|내|쌓)|우산|별|맑|흐[려린릴]|구름|붐|사람|버스|지하철|집값|월세|전세|도서관|주차|충전"
@@ -90,10 +91,13 @@ def reply(q, data, today):
     from .talk import _ok
     if not ready(data) or not re.search(ASKS, q) or re.search(OTHER, q):
         return None
-    got = sky.days(q, today)
+    q = re.sub(r"(?:오늘\s*밤\s*|밤\s*)?(?<![가-힣])자정(?!\S*\s*(?:부터|까지|뒤|넘))", "밤 12시", q)
+    said_at = re.search(OCLOCK, q)
+    got = sky.days(f"{q[:said_at.start()]}{MARK}{q[said_at.end():]}" if said_at else q, today)  # 시각의 숫자를 날짜로 읽지 않게 가려 둔다
     if not got:
         return None
     day, end, rest = got
+    rest = rest.replace(MARK, f" {said_at[0]} ") if said_at else rest
     said, rest = spots.find(rest, spots.names(data))
     hour = re.search(OCLOCK, rest)
     which = not hour and re.search(WHICH, rest) and re.search(rf"{words.MOST}|최저", rest) and re.search(r"추|춥|쌀쌀|최저|더[워운울]|덥|따뜻|따듯", rest)
@@ -104,6 +108,8 @@ def reply(q, data, today):
     left = re.sub("|".join([OCLOCK if hour else WHICH if which else PART[part], ASKS, *([spots.WHERE, r"어느\s*게"] if where else []), words.MOST]), " ", rest)
     if re.sub(rf"(?<![가-힣])(?:{FILL})(?![가-힣])|[\s?.!,~]", "", left):
         return None
+    if hour and hour["때"] == "밤" and (clock(hour) or 0) < 6 and end == day:  # 「오늘 밤 12시」 「오늘 밤 1시」는 이튿날의 0시와 1시다
+        day = end = day + pd.Timedelta(days=1)
     t = data.sky[data.sky[MORNING].notna()]
     days = t.index.get_level_values(0)
     if pd.Timestamp(day) not in days:
@@ -159,7 +165,7 @@ def reply(q, data, today):
         if part:
             text = f"{when} {place} {name}기온은 " + ", ".join(f"{x}시 {at(by, now, x):.1f}°C" for x in hs) + "쯤으로 예상합니다." + than(f"{hs[0]}시", f"{hs[0]}시")
         else:
-            text = f"{when} {h}시 {place} 기온은 {at(by, now, h):.1f}°C쯤으로 예상합니다. 이날 최저기온은 {r['최저']:.1f}°C, 최고기온은 {r['최고']:.1f}°C쯤입니다."
+            text = f"{when} {h}시 {place} 기온은 {min(max(at(by, now, h), r['최저']), r['최고']):.1f}°C쯤으로 예상합니다. 이날 최저기온은 {r['최저']:.1f}°C, 최고기온은 {r['최고']:.1f}°C쯤입니다."
         text += sure("시각") if said else ""
     if "영하" in q and not which:
         low = min(r[MORNING], r["9시"]) if part == "아침" else min(float(r["21시"]), float(n["0시"]), float(n[MORNING])) if part == "밤" else min(at(by, now, x) for x in hs)

@@ -169,6 +169,9 @@ class AnswerTest(unittest.TestCase):
             with mock.patch.object(facts, "won_months", return_value=pd.Series([1341.1, 1336.7], index=pd.period_range("2026-11", periods=2, freq="M"))):
                 self.assertIn(want, facts.won(q, {}, None, date(2026, 12, 29), one)["답"], q)
         self.check(False, ("달러 왜 올랐어?", "왜 움직였는지는 이 자료로 알 수 없습니다"))
+        for q in ("2026년 원달러 환율 평균", "올해 평균 환율 얼마야"):  # 한 해의 흐름만 말하고 평균은 말하지 않던 것
+            self.check(True, (q, "2026년 원/달러 환율은 평균 1,308.6원쯤입니다(1달러 기준). 달마다 마지막 날의 값 12개를 평균한 것이라"), (q, "2025년 평균(1,414.6원)보다 105.9원 낮습니다"))
+        self.check(True, ("이번 달 평균 환율", "2026년 12월 22일부터 23일까지 원/달러 환율은 평균 1,337.4원입니다"))
         self.check(False, ("내일 환율 오를까?", "앞으로의 환율은"), ("파운드 환율", "달러와 엔, 유로, 위안만"))
 
 

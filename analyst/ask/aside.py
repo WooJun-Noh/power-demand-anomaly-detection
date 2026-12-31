@@ -9,7 +9,7 @@ import pandas as pd
 
 from . import hours, spots
 from .left import lead
-from .nearby import reply as nearby
+from .nearby import drop_side, reply as nearby
 from .planner import PART
 from .sun import AT
 from .topic import mountain
@@ -266,7 +266,7 @@ def homework(q):
     return rest if len(rest) >= 4 else q
 
 
-COAST = {"정동진": "강릉", "경포대": "강릉", "경포해변": "강릉", "낙산사": "속초", "간절곶": "울산", "호미곶": "포항", "광안리": "부산", "성산일출봉": "성산", "향일암": "여수", "왜목마을": "서산", "땅끝마을": "해남", "을왕리": "인천", "대천해수욕장": "보령", "보신각": "서울", "광화문": "서울", "청계천": "서울"}  # 이름난 바닷가와 가까운 기상청 지점
+COAST = {"정동진": "강릉", "경포대": "강릉", "경포해변": "강릉", "낙산사": "속초", "간절곶": "울산", "호미곶": "포항", "광안리": "부산", "성산일출봉": "성산", "향일암": "여수", "왜목마을": "서산", "땅끝마을": "해남", "을왕리": "인천", "정서진": "인천", "대천해수욕장": "보령", "보신각": "서울", "광화문": "서울", "청계천": "서울"}  # 이름난 바닷가와 가까운 기상청 지점
 
 
 def coast(q, ask):
@@ -308,6 +308,7 @@ TURN = [
     (r"(?<![가-힣])(?:낮|해)(?:이|가|는|은)?\s*(?:점점|요즘|이제)\s*(길어|짧아)(?:지|져|진)\S*(?:\s*(?:있|거|중)\S*)?", r"일주일 전보다 낮 \1졌어", ""),
     (r"(?<![가-힣])누가\s*(?=(?:더|많이|제일)[^?]*(?:만들|만드|발전|생산))", "뭐가 ", ""),  # 「원자력이랑 태양광 누가 더 만들어」
     (r"(?:전세|월세|매매)(?:가|금|값)?\s*(?:말고|빼고)\s+(?=(?:전세|월세|매매)(?:가|금|값)?(?:은|는|이)?\s*(?:시세\s*)?(?:얼마|몇|시세|어때|알려))", "", ""),
+    (r"아파트\s*(?:말고|아니고|빼고)\s+(?=(?:\S+\s+){0,2}(?:오피스텔|빌라|원룸|투룸|다세대|연립)[^?]*(?:월세|전세))", "", ""),
 ]
 
 
@@ -533,7 +534,7 @@ def times(q, ask):
 
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
-    if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q:
+    if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)
     if r := times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r

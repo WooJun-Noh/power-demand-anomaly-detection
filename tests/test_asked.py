@@ -2234,6 +2234,32 @@ class HourAndHabitTest(unittest.TestCase):
         got = sun.reply("일주일 전보다 낮 길어졌어", date(2026, 12, 31), None)["답"]
         self.assertIn("9시간 34분에서 9시간 37분으로 3분 길어졌습니다", got)
 
+    def test_not_an_apartment(self):
+        """「아파트 말고 오피스텔 월세」에 오피스텔 월세가 있는데도 작은 아파트의 월세로 답하던 것."""
+        said = lambda q: aside.turned(q, lambda x: {"됨": True, "답": x, "알림": ""})  # noqa: E731
+        for q, want in (("아파트 말고 오피스텔 월세 주안동", "오피스텔 월세 주안동"), ("아파트 말고 부평동 빌라 월세", "부평동 빌라 월세")):
+            self.assertEqual(said(q)["답"], want)
+
+    def test_last_trading_day_of_the_year(self):
+        """「올해 마지막 날 코스피 얼마로 끝났어」. 12월 31일에는 시장이 쉬므로 그 앞의 거래일이 마지막이다."""
+        x = {"날": "2026-12-29", "종가": 5238.44, "올해(%)": 24.3}
+        say = lambda q, x=x, d=date(2026, 12, 31): money.year_end("코스피", x, q, d)  # noqa: E731
+        self.assertIn("올해 마지막 거래일은 2026-12-30이고, 그날의 코스피 종가는 아직", say("올해 마지막 날 코스피 얼마로 끝났어"))
+        self.assertIn("2026-12-30에 5,300.00로 끝났습니다", say("코스피 폐장 얼마", x | {"날": "2026-12-30", "종가": 5300.0}))
+        self.assertIn("2026-12-30까지 열립니다", say("올해 코스피 마지막 종가", d=date(2026, 12, 30)))
+        for q in ("코스피 작년 어떻게 끝났어", "오늘 코스피 얼마야", "지난주 코스피 얼마로 마감했어", "올해 코스피 얼마나 올랐어"):
+            self.assertIsNone(say(q), q)
+
+    def test_only_one_of_two_places_is_counted(self):
+        """「부평역이랑 강남역 어디가 더 붐벼」에, 재고 있는 강남역을 두고 모른다고 하던 것."""
+        spot = lambda *a: [(a[0], frozenset({a[1]}))]  # noqa: E731
+        town_ = SimpleNamespace(at={"부평동": [("동", frozenset({1}))], "부평": [("시군구", frozenset({1}))], "강남": [("시군구", frozenset({2}))]}, t=pd.DataFrame({"시도": ["인천", "서울"]}, index=[1, 2]),
+                                find=lambda q: ([spot("시군구", 1)] + ([spot("시군구", 2)] if "강남" in q else []), ""), label=lambda *a, **k: "부평구")
+        d = SimpleNamespace(town=town_, live={"seoul.json": {"곳": [["강남역", "보통", 1, 2, "", []]]}})
+        got = topic.crowded("부평역이랑 강남역 어디가 더 붐벼", d, lambda q: {"됨": True, "답": q, "알림": ""})
+        self.assertEqual(got["답"], "부평은 실시간 인구를 재는 곳이 없어 강남역만 답합니다. 지금 강남역 붐벼?")
+        self.assertFalse(topic.crowded("부평역 지금 붐벼", d, None)["됨"])
+
 
 if __name__ == "__main__":
     unittest.main()
