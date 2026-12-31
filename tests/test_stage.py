@@ -66,13 +66,15 @@ class StageTest(unittest.TestCase):
 
     def test_homes_are_yearly_prices(self):
         """달마다의 지수로 낸 한 해의 오르내림은 카드의 값과 크게 다르다. 그림에는 해마다의 값을 쓴다."""
-        gu = {"구": "수원 영통구", "해마다 84㎡(만원)": {"2025": 60000, "2026": 70000}, "지수": {}}
-        nation = {"경기": {"구": [gu], "5년(%)": -11.6, "마지막 거래": "2026-12-27"}}
+        gu = lambda name, v: {"구": name, "해마다 84㎡(만원)": {"2025": 60000, "2026": v}, "지수": {}}  # noqa: E731
+        nation = {k: {"구": [gu(name, v)], "5년(%)": -11.6, "마지막 거래": "2026-12-27"} for k, name, v in (("경기", "수원 영통구", 70000), ("광주", "북구", 40000), ("세종", "세종시", 50000), ("부산", "북구", 45000))}
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "dashboard").mkdir()
             (Path(tmp) / "dashboard" / "nation.json").write_text(json.dumps(nation), encoding="utf-8")
-            got = stage.homes(tmp, ["경기 화성시", "경기 수원시 영통구"])
-        self.assertEqual([got["해"], got["값"], got["같은 집 5년(%)"]], [["2025", "2026"], {"1": [60000, 70000]}, {"경기": -11.6}])
+            got, late = (stage.homes(tmp, ["경기 화성시", "경기 수원시 영통구", "전남광주 북구", "세종", "부산 북구"], day) for day in (date(2027, 1, 1), date(2027, 2, 1)))
+        self.assertEqual([got["해"], got["값"]], [["2025", "2026"], {"1": [60000, 70000], "2": [60000, 40000], "3": [60000, 50000], "4": [60000, 45000]}])
+        self.assertEqual(got["모으는 곳"], [k for k in stage.REGIONS if k not in nation])
+        self.assertEqual((got["다 모을 날"], late["다 모을 날"]), ("2027-01-03", ""))  # 그날이 지났는데도 덜 찼으면 언제라고 말하지 않는다
 
     def tabs(self):
         subs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site" / "answer.js").read_text(encoding="utf-8"), re.S)[1])

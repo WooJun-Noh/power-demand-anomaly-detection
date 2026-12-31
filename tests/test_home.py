@@ -93,6 +93,15 @@ class WhereTest(unittest.TestCase):
 
 
 class MineTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_city_wards_and_sejong_find_their_homes(self):
+        """설정은 「성남시 분당구」, 실거래가 자료는 「성남 분당구」로 적어 구가 있는 도시와 세종에는 집값 카드가 나오지 않던 것."""
+        code = re.search(r"^const ward = .*$", (ROOT / "site" / "mine.js").read_text(encoding="utf-8"), re.M)[0]
+        rows = [["성남 분당구"], ["세종시"], ["해운대구"], ["화성시"]]
+        asks = [{"side": "경기", "gu": "성남시 분당구"}, {"side": "세종", "gu": ""}, {"side": "부산", "gu": "해운대구"}, {"side": "경기", "gu": "없는시"}]
+        run = f"{code};console.log(JSON.stringify({json.dumps(asks, ensure_ascii=False)}.map(h => (ward({json.dumps(rows, ensure_ascii=False)}, h) || [null])[0])))"
+        self.assertEqual(json.loads(subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True, encoding="utf-8").stdout), ["성남 분당구", "세종시", "해운대구", None])
+
     def test_cards_point_at_real_views(self):
         """mine.js가 가리키는 보는 법의 이름이 view.js에 있어야 한다. 이름을 바꾸면 내 동네의 큰 값이 조용히 사라진다."""
         js, view = ((ROOT / "site" / f).read_text(encoding="utf-8") for f in ("mine.js", "view.js"))

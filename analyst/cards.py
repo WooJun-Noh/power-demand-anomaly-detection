@@ -44,7 +44,7 @@ def room(rent):
     row = lambda k, v: [k, *((v.get(c) or [0, None])[1] for c in SMALL_ROOM)]  # noqa: E731
     whole = [row(k, x["모두"]) for k, x in rent["시도"].items()]
     return {"날": max(x["날"] for x in rent["시도"].values()), "시도": sorted((r for r in whole if r[1]), key=lambda r: -r[1]),
-            "구": {k: sorted((r for r in (row(g, v) for g, v in rent["시도"][k]["구"].items()) if r[1]), key=lambda r: r[1]) for k in ("인천", "서울", "경기") if k in rent["시도"]}}
+            "구": {k: sorted((r for r in (row(g, v) for g, v in rent["시도"][k]["구"].items()) if r[1]), key=lambda r: r[1]) for k in rent["시도"]}}
 
 
 def homes(s):

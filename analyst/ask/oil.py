@@ -235,6 +235,10 @@ def then(q, s, kinds, when, where, today):
     return _out(front + text, f"{label}과 지금의 기름값" if span else f"{label}과 비교한 기름값", _table(["기름", label, "지금", "차이"], rows), [line(s, kinds, start)])
 
 
+def full_day(x):
+    return f"{x[:4]}년 {md(x)}"
+
+
 def peak(q, s, kind, today):
     """「기름값 제일 비쌌던 때」. 이어서 받아 둔 기간 안에서만 고른다."""
     i, first, front = KINDS.index(kind), solid(s), ""
@@ -245,10 +249,12 @@ def peak(q, s, kind, today):
         if first > f"{y}-01-07" and not front or y > str(today.year):
             return _no(f"{y}년의 기름값은 아직 다 받지 못했습니다. 지금은 {first[:4]}년 {md(first)}부터 있습니다.") | {"예시": ASKS}
         v = {d: x for d, x in v.items() if d.startswith(y)}
+        if not v:
+            return _no(f"{y}년의 기름값은 아직 나오지 않았습니다. 지금은 {full_day(max(s['나라']))}까지 있습니다.") | {"예시": ASKS}
     low = bool(re.search(LOW, q))
     d = (min if low else max)(v, key=v.get)
     e = (max if low else min)(v, key=v.get)
-    full = lambda x: f"{x[:4]}년 {md(x)}"  # noqa: E731
+    full = full_day
     text = (f"{_ga(kind)} 가장 {'쌌던' if low else '비쌌던'} 날은 {full(d)}입니다. 전국 평균이 1리터에 {won(v[d])}이었습니다. 가장 {'비쌌던' if low else '쌌던'} 날은 {full(e)}({won(v[e])})입니다. "
             f"{full(min(v))}부터 {full(max(v))}까지의 값에서 골랐습니다." + ("" if first <= "2021-01-07" or front else " 그 앞의 값은 날마다 조금씩 채우고 있습니다."))
     text = front + text
