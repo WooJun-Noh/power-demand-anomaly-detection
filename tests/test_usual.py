@@ -1,0 +1,98 @@
+"""「평년보다 추워?」의 답(analyst/ask/usual.py)과 그맘때 값(part4_forecast/usual_days.py)이 자료와 맞는지."""
+
+import json
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+from analyst.ask import far, usual
+from analyst.ask.live import Files
+from part4_forecast import usual_days
+
+TODAY = date(2026, 12, 31)
+
+
+def year_round(days):
+    """겨울에 0도, 여름에 28도."""
+    return 14 - 14 * np.cos(2 * np.pi * (np.asarray(days.dayofyear) - 1) / 365.25)
+
+
+class Curve(unittest.TestCase):
+    def test_learns_the_season(self):
+        """해마다 다른 날씨를 고르고, 마지막 해는 쓰지 않는다."""
+        days = pd.date_range("2020-01-01", "2024-12-31")
+        warm = year_round(days) + np.where(days.year == 2024, 50, np.where(days.dayofyear % 2 == 0, 2, -2))
+        t = pd.DataFrame({"평균": warm, "최저": warm - 5, "최고": warm + 5, "강수": np.where(days.dayofyear % 4 == 0, 8., 0)}, index=pd.MultiIndex.from_arrays([days, ["108"] * len(days)], names=["날짜", "지점"]))
+        out = usual_days.fit(t)
+        self.assertEqual((out["첫해"][0], out["끝해"][0], set(out["지점"])), (2020, 2023, {"서울"}))
+        fitted = out.set_index(["값", "지점"]).filter(regex=r"^c\d"), 2020, 2023
+        with mock.patch.object(usual, "fitted", lambda: fitted):
+            when = pd.date_range("2026-01-01", "2026-12-31")
+            self.assertLess(abs(usual.values("평균", when)["서울"].to_numpy() - year_round(when)).max(), .5)
+            self.assertAlmostEqual(usual.values("비", when)["서울"].mean(), .25, 2)
+            self.assertAlmostEqual(usual.values("강수", when)["서울"].mean(), 2, 1)
+
+
+class Answer(unittest.TestCase):
+    def setUp(self):
+        days = pd.date_range("2026-11-01", "2026-12-30")
+        at = pd.MultiIndex.from_product([days, ["서울", "부산"]])
+        base = lambda d: usual.values("평균", d, ["서울", "부산"])[["서울", "부산"]]  # noqa: E731
+        near = pd.date_range(TODAY, periods=7)
+        seen = (base(days) + [-2., 3.]).to_numpy().ravel()
+        self.data = SimpleNamespace(live=Files(), spot_years=[2026], spots=pd.DataFrame({"기온": seen, "최저": seen - 5, "최고": seen + 5, "강수": 1.}, index=at),
+                                    spots_ahead=base(near) + 4., sky=pd.DataFrame({"최저": -5., "최고": 5., "비": 10.}, index=pd.MultiIndex.from_product([near, ["서울", "부산"]])))
+        self.data.live.put("ask/spots_2026.json", "")
+        late = pd.date_range("2027-01-07", periods=8)
+        v = (base(late) - 3).round(2).to_numpy().tolist()
+        self.data.live.put(far.SHEET, json.dumps({"만든 날": "2026-12-31", "지점": ["서울", "부산"], "날": [f"{d:%Y-%m-%d}" for d in late], "폭": {"평균": [2.4] * 8},
+                                                  "값": {"평균": v, "최저": v, "최고": v, "비": [[10, 10]] * 8, "그맘때": v, "그맘때 비": [[20, 20]] * 8}}))
+
+    def ask(self, q):
+        return usual.reply(q, self.data, TODAY)
+
+    def test_past(self):
+        for q, want in (("지난달 서울 평년보다 추웠어?", "2.0°C 낮은 값"), ("이번 달 부산 예년보다 따뜻했어?", "3.0°C 높은 값"), ("어제 서울 평소보다 추웠어?", "2026년 12월 30일 서울 평균기온은"), ("요즘 서울 평년보다 추워?", "12월 24일~12월 30일")):
+            self.assertIn(want, self.ask(q)["답"], q)
+        self.assertIn("추운 날은 30일, 따뜻한 날은 0일", self.ask("지난달 서울 평년보다 추웠어?")["답"])
+
+    def test_ahead(self):
+        self.assertIn("4.0°C 높은 값", self.ask("내일 서울 평년보다 추워?")["답"])
+        r = self.ask("다음 주말 서울 평년보다 추워?")["답"]
+        self.assertIn("3.0°C 낮은 값", r)
+        self.assertIn("많이 바뀔 수", r)
+
+    def test_no_minus_zero(self):
+        self.assertIn(" 0.0°C입니다", usual._out("평균은 -0.0°C입니다", "")["답"])
+
+    def test_says_which_years(self):
+        first, last = usual.fitted()[1:]
+        r = self.ask("서울 평년보다 추워?")
+        self.assertIn(f"{first}~{last}년 같은 때의 평균", r["답"])
+        self.assertIn("기상청 평년값(서른 해의 평균)이 아니라서", " ".join(r["메모"]))
+
+    def test_usual_only(self):
+        r = self.ask("1월 서울 보통 몇 도야?")["답"]
+        self.assertRegex(r, r"1월 서울의 하루 평균기온은 보통 -\d\.\d°C")
+        self.assertIn("8월 부산에는 비나 눈이 보통 31일 가운데", self.ask("8월 부산 강수량 평년값")["답"])
+
+    def test_peak(self):
+        self.assertRegex(self.ask("서울은 보통 언제 제일 추워?")["답"], r"가장 추운 때는 보통 (1월|2월|12월) \d+일 무렵")
+        self.assertRegex(self.ask("부산 보통 언제 가장 더워?")["답"], r"가장 더운 때는 보통 (7|8)월 \d+일 무렵")
+
+    def test_rain(self):
+        self.assertIn("서울에 내린 비와 눈은 30mm로", self.ask("지난달 서울 비 평년보다 많이 왔어?")["답"])
+        self.assertFalse(self.ask("내일 비 평년보다 많이 와?")["됨"])
+        self.assertFalse(self.ask("어제 비 평년보다 많이 왔어?")["됨"])
+
+    def test_leaves_others(self):
+        for q in ("전기 평소보다 많이 써?", "오늘 추워?", "작년보다 추워?", "요즘 미세먼지 평소보다 심해?", "바람 평소보다 세?", "서울이랑 부산 어디가 평년보다 추워?", "지하철 평소보다 붐벼?", "추위 보통 언제 풀려?", "이번 달 평년보다 제일 추운 날"):
+            self.assertIsNone(self.ask(q), q)
+
+
+if __name__ == "__main__":
+    unittest.main()

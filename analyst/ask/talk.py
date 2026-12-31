@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import ahead, clear, far, hours, sky, spots, words
+from . import ahead, clear, far, hours, sky, spots, usual, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -121,7 +121,7 @@ def outlook(question, data, today):
     if asked and len(e):
         return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b, today)
     lead += "최저 · 최고기온 예상을 아직 받지 못해 하루 평균기온으로 답합니다. " if asked else ""
-    lead += "평년 기온 자료는 없어 하루 전과 비교해 답합니다. " if re.search(r"평년|예년|평소", q) else ""
+    lead += "이렇게 물으시면 평년과 견주지 못해 하루 전과 비교해 답합니다. " if re.search(r"평년|예년|평소", q) else ""
     part = re.search(r"저녁|(?<![가-힣])밤|오전|오후|아침|새벽|(?<![가-힣])(?:한|대)?낮(?=[에은\s?]|$)", question)
     lead += f"{part[0]}만 따로 본 기온은 없어 하루 전체의 예상으로 답합니다. " if part and len(d) == 1 and not asked else ""
     old = place != "전국" and re.search(r"작년|지난해", q)  # 지난 해의 지역 날씨는 물었을 때만 받는다
@@ -394,7 +394,7 @@ def weather(question, data, today):
     except ValueError:
         return None
     if re.search(r"평소|평년|예년|보통", question):
-        return {"됨": False, "답": "평년 기온 자료는 없습니다. 대신 작년 같은 때와는 비교할 수 있습니다. 예: 「이번 겨울 작년보다 추워?」"}
+        return {"됨": False, "답": "이 질문은 평년과 견주지 못합니다. 이렇게 물으시면 답할 수 있습니다. 예: 「이번 겨울 평년보다 추워?」"}
     ps = two_years(q, ps, last, today)
     if re.search(PAIR, question) or len(ps) > 1 or both_years(question):
         return colder(q + (" 따뜻" if mild else ""), ps, w, today)
@@ -524,4 +524,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return far.change(q, data, today) or far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return usual.reply(q, data, today) or far.change(q, data, today) or far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

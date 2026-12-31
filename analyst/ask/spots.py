@@ -270,7 +270,7 @@ def reply(question, data, today):
     if re.search(rf"{AHEAD}|(?:비|눈)\S*\s*(?:오나|올|와(?:요)?\s*(?:[?.!]|$))", rest):
         return {"됨": False, "답": NO_FORECAST}
     if re.search(r"평소|평년|예년", rest):
-        return {"됨": False, "답": "평년 날씨 자료는 없습니다. 대신 작년 같은 때와는 비교할 수 있습니다. 예: 「서울 작년보다 추워?」"}
+        return {"됨": False, "답": "이 질문은 평년과 견주지 못합니다. 기온과 비의 양은 견줄 수 있습니다. 예: 「서울 이번 달 평년보다 추워?」"}
     days = data.spots.index.get_level_values(0)
     first, last = date(min(data.spot_years), 1, 1) if data.spot_years else days.min().date(), days.max().date()
     hours = pd.Series(0.0, index=pd.date_range(first, last) if data.spot_years else days.unique())
