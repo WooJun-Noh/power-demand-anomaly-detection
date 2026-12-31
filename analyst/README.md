@@ -39,7 +39,7 @@
 python -m analyst.collect hourly --out data
 python -m analyst.collect daily  --out data --date 2026-12-15
 pip install -r requirements.txt
-python -m unittest discover -s tests      # 가짜 응답으로 시험(pytest로도 돎). PR과 main에서는 tests.yml이 저절로 돌림
+python tests/run_all.py                       # 가짜 응답으로 시험(pytest로도 돎). PR과 main에서는 tests.yml이 저절로 돌림
 ```
 
 ### 설정 (저장소 Settings › Secrets and variables › Actions)
