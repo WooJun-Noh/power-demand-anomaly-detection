@@ -3,7 +3,7 @@
     python part5_money/charts.py --store 폴더 --out out/chart        # 폴더의 묶음에 새 날을 더하고 out/chart/*.json을 만든다
 
 폴더(비공개 저장소 business-data의 charts 브랜치)
-- stock.parquet, etf.parquet: 날마다의 종가 · 대비(회사는 주식 수도). 2020년부터. 새 날만 더 받는다. etf.parquet이 없으면 2020년부터 모두 받는다.
+- stock.parquet, etf.parquet: 날마다의 종가 · 대비(회사는 주식 수도). 2020년부터. 거래대금과 시장은 2026년 12월에 넣어 그 앞의 날에는 비어 있다. 새 날만 더 받는다. etf.parquet이 없으면 2020년부터 모두 받는다.
 - stock.parquet이 없으면 같은 저장소 stocks 브랜치의 price_연도.parquet(part6_ahead/stocks_raw.py)을 --from으로 준다.
 
 자료
@@ -101,6 +101,12 @@ def spans(s, days, full=False):
     return out
 
 
+def official(x):
+    """ETF의 하루 변화 (바뀐 값, %). x: 마지막 날의 줄. 분배금을 나눠 준 날은 그만큼 낮춘 기준가격과 비교한다. 거래소와 증권 앱이 보이는 값과 같다."""
+    base = x["종가"] - x["대비"]
+    return None if not base > 0 else (near(x["대비"]), round(float(x["종가"] / base - 1) * 100, 2))
+
+
 def flow(s, days, ax, full=False):
     """한 종목의 흐름 하나. s: 이어 붙인 날마다의 값, days: 모든 거래일."""
     at = s.reindex(days).ffill(limit=10)  # 며칠 거래가 멈춘 것은 앞 값으로 잇는다
@@ -172,7 +178,37 @@ def many(d, price=adjusted):
     out = {}
     for code, g in d[d["코드"].isin(live)].groupby("코드", sort=False):
         out[code] = {"이름": g["이름"].iloc[-1], **flow(price(g.set_index("날")), days, ax)}
+        if price is funded and (r := official(g.iloc[-1])):
+            plain, out[code]["하루"] = out[code]["하루"], list(r)
+            if plain and plain[1] < r[1] - .05:
+                out[code]["분배락"] = 1
     return ax, out
+
+
+def amount(won):
+    """원 → 억 원. 조금이라도 거래됐으면 0이 되지 않게 한다. 0은 그날 거래가 없었다는 뜻으로 읽는다."""
+    v = float(won or 0) / 1e8 if won == won else 0
+    return round(v) if v >= 100 else max(round(v, 2), .01) if v > 0 else 0
+
+
+def board(kind, now, order, got):
+    """순위 화면이 줄 세울 표와 하루 사이에 오르내린 수. now: 마지막 날의 줄, order: 시가총액(순자산)이 큰 차례.
+
+    줄은 [코드, 이름, 갈래, 종가, 시가총액이나 순자산(억 원), 거래대금(억 원), 하루, 1개월, 3개월, 1년, 5년]. 갈래는 회사면 0 코스피 1 코스닥, ETF면 레버리지와 인버스가 1.
+    코넥스는 하루에 몇 주만 거래되는 회사가 많아 뺀다. 거래대금과 시장이 없는 옛 묶음이면 None.
+    """
+    if "거래대금" not in now or now["거래대금"].isna().all():
+        return None
+    now, rows = now.set_index("코드"), []
+    for c in order:
+        x, g = now.loc[c], got[c]
+        if kind == "회사" and x["시장"] not in ("KOSPI", "KOSDAQ"):
+            continue
+        cap = x["종가"] * x["주식수"] if kind == "회사" else x["순자산"]
+        rows.append([c, g["이름"], int(x["시장"] == "KOSDAQ" if kind == "회사" else bool(etf_twice(g["이름"]))), g["값"], round(float(cap) / 1e8) if cap == cap else 0, amount(x["거래대금"]),
+                     g["하루"][1] if g["하루"] else None, *(g["기간"][k][0] if k in g["기간"] else None for k in ("1개월", "3개월", "1년", "5년"))])
+    day = [r[6] for r in rows if r[5] and r[6] is not None and not (kind == "ETF" and r[2])]
+    return rows, [sum(v > 0 for v in day), sum(v < 0 for v in day), sum(v == 0 for v in day)]
 
 
 def moves(d, day, price=adjusted):
@@ -201,19 +237,21 @@ def far(s):
 
 
 def mend_stocks(out, d):
-    """dashboard/stocks.json의 변화를 이어 붙인 값으로 고쳐 쓰고, 5년과 2020년부터의 변화를 더한다. 지금까지는 주식을 쪼갠 회사의 변화를 비워 두었다."""
+    """dashboard/stocks.json의 변화를 이어 붙인 값으로 고쳐 쓰고, 5년과 2020년부터의 변화, 그날의 거래대금(억 원)을 더한다. 지금까지는 주식을 쪼갠 회사의 변화를 비워 두었다."""
     days, by = moves(d, out["날"])
     if str(days[-1].date()) != out["날"]:
         raise RuntimeError(f"묶음의 마지막 날이 다름: {days[-1].date()} / {out['날']}")
     at = [before(days, **v) for v in (*stocks.AGO.values(), {"years": 5})]
     year = at[2]
     day, long, ends, new = {}, {}, {}, {}
+    now = d[d["날"] == days[-1]]
+    paid = {} if "거래대금" not in d or now["거래대금"].isna().all() else dict(zip(now["이름"], now["거래대금"]))
     eve = days[days < pd.Timestamp(days[-1].year, 1, 1)]  # 지난해의 마지막 거래일
     for i, (name, x) in enumerate(out["종목"].items()):
         s = by.get(name)
         if s is None:
             continue
-        x[3:] = [change(s, days, t) for t in at]
+        x[3:] = [change(s, days, t) for t in at] + ([amount(paid[name])] if name in paid else [])
         if len(s) > 1 and s.index[-2] == days[-2]:
             day[name] = change(s, days, days[-2])
         if len(eve) and (r := change(s, days, eve[-1])) is not None:
@@ -229,10 +267,14 @@ def mend_stocks(out, d):
 
 
 def mend_funds(out, d):
-    """dashboard/etf.json에 {이름: [5년 사이의 변화, 2020년부터의 변화, 첫날]}을 더한다."""
+    """dashboard/etf.json에 {이름: [5년 사이의 변화, 2020년부터의 변화, 첫날]}을 더하고, 하루의 변화를 거래소의 것으로 바꾼다."""
     days, by = moves(d, out["날"], funded)
     at = before(days, years=5)
     out["길게"] = {k: [change(by[k], days, at), *far(by[k])[:2]] for k in out["종목"] if k in by}
+    now = d[d["날"] == days[-1]].set_index("코드")
+    for v in out["종목"].values():
+        if v[0] in now.index and (r := official(now.loc[v[0]])):
+            v[4] = r[1]
     return out
 
 
@@ -262,7 +304,7 @@ def since(old):
 def new_stocks(key, begin, get=http_get_json):
     r = pd.DataFrame(stocks.rows(key, get, beginBasDt=f"{begin:%Y%m%d}"))
     num = lambda c: pd.to_numeric(r[c], errors="coerce")  # noqa: E731
-    return pd.DataFrame({"날": pd.to_datetime(r["basDt"]), "코드": r["srtnCd"], "이름": r["itmsNm"].str.strip(), "종가": num("clpr"), "대비": num("vs"), "주식수": num("lstgStCnt"), "거래량": num("trqu")})
+    return pd.DataFrame({"날": pd.to_datetime(r["basDt"]), "코드": r["srtnCd"], "이름": r["itmsNm"].str.strip(), "종가": num("clpr"), "대비": num("vs"), "주식수": num("lstgStCnt"), "거래량": num("trqu"), "거래대금": num("trPrc"), "시장": r["mrktCtg"]})
 
 
 def main(argv=None):
@@ -285,7 +327,7 @@ def main(argv=None):
         raise SystemExit("stock.parquet이 없음. --from으로 처음 묶음을 줄 것")
     if key:
         s = merge(s, new_stocks(key, since(s)))
-        e = merge(e, etf.history(key, since=since(e))[["날", "코드", "이름", "종가", "대비", "순자산"]])
+        e = merge(e, etf.history(key, since=since(e)).rename(columns={"거래": "거래대금"})[["날", "코드", "이름", "종가", "대비", "순자산", "거래대금"]])
         a.store.mkdir(parents=True, exist_ok=True)
         s.to_parquet(a.store / "stock.parquet", compression="zstd", index=False)
         e.to_parquet(a.store / "etf.parquet", compression="zstd", index=False)
@@ -307,6 +349,9 @@ def main(argv=None):
         top = [c for c in order if kind == "회사" or not etf_twice(got[c]["이름"])][:TOP]
         first[kind] = head | {"차례": top, "종목": {c: got[c] for c in top}}  # 「102110」 같은 이름은 자바스크립트가 숫자로 보고 앞으로 옮기므로 차례를 따로 적는다
         names[kind] = [[got[c]["이름"], c] for c in order]
+        if made_board := board(kind, now, order, got):
+            rows, first[kind]["하루 수"] = made_board
+            save(f"rank_{'s' if kind == '회사' else 'e'}", {"날짜": head["날짜"], "줄": rows})
         for i in range(PARTS):
             save(f"{'s' if kind == '회사' else 'e'}{i}", head | {"종목": {c: got[c] for c in order if part(c) == i}})
         print(kind, head["날짜"], len(order), "개", len(d), "줄")

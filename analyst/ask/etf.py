@@ -167,6 +167,7 @@ def wall(q, us, today):
 BRAND = {"코덱스": "KODEX", "타이거": "TIGER", "킨덱스": "ACE", "KINDEX": "ACE", "케이비스타": "RISE", "KBSTAR": "RISE", "코세프": "KIWOOM", "KOSEF": "KIWOOM", "히어로즈": "KIWOOM", "아리랑": "PLUS", "ARIRANG": "PLUS", "타임폴리오": "TIME", "TIMEFOLIO": "TIME",
          "라이즈": "RISE", "에이스": "ACE", "쏠": "SOL", "하나로": "HANARO", "플러스": "PLUS", "키움": "KIWOOM", "원큐": "1Q", "마이티": "마이티", "코액트": "KoAct"}
 SURE = r"코덱스|타이거(?!\s*(?:우즈|맘|새우))|킨덱스|케이비스타|코세프|(?i:KODEX|TIGER|KBSTAR|KINDEX|KOSEF|HANARO|ARIRANG|TIMEFOLIO)"  # 이 말만으로 ETF를 묻는 것이 분명한 이름
+ADDED = r"(?:(?:레버리지|인버스)(?:\s*(?:이?랑|하고|와|과|및|나|,)?\s*(?:레버리지|인버스))?)\s*(?:ETF|이티에프|상품)?\s*(?:도|은|는|를|을)?\s*(?:다\s*)?(?:포함\S*|넣\S+|까지(?:\s*(?:다\s*)?(?:포함|넣|합)\S*)?|합쳐\S*|합해\S*|빼\S*|제외\S*|말고)"
 TWICE = r"레버리지|인버스|2\s*[xX배]|곱\s*버스|선물\s*인버스"
 THEME = {"금": r"금현물|골드|금선물|금액티브|KRX금", "은": r"은선물|실버", "채권": r"채권|국채|국고채|회사채|크레딧|종합채|통안|본드|전단채", "국채": r"국채|국고채", "배당": r"배당|고배당", "반도체": r"반도체|SOX", "파킹형": r"CD금리|KOFR|머니마켓|단기채|SOFR",
          "파킹": r"CD금리|KOFR|머니마켓|단기채|SOFR", "이차전지": r"2차전지|이차전지|배터리", "2차전지": r"2차전지|이차전지|배터리", "배터리": r"2차전지|이차전지|배터리", "원자력": r"원자력|원전|SMR", "원전": r"원자력|원전|SMR", "부동산": r"리츠|부동산", "중국": r"중국|차이나|CSI|항셍|과창판", "방산": r"방산|우주항공|K방산",
@@ -174,7 +175,7 @@ THEME = {"금": r"금현물|골드|금선물|금액티브|KRX금", "은": r"은�
 DROP = (r"ETFs?|이티에프|상장지수펀드|상품|종류|목록|국내|한국|우리나라|상장된?|상장|수익률?|수익|분배금?|얼마나?|얼마\S*|가격|시세|값|주가|종가|현재가|주식|지금|현재|요즘|요새|최근|오늘|어제|하루|이번|지난|저번|작년|올해|금년|연초|지난해|재작년|동안|사이|"
         r"\d+(?:년|달|개월|주|일)(?:동안|간|전|사이)?\S*|한|두|석|세|달|년|해|주|전|간|들어|대비|보다|비해|비교\S*|차이\S*|제일|가장|젤|많이|많은|크게|큰|커|커요|크지|크냐|크나요|작은|높은|낮은|좋은|나쁜|잘|오[르른]\S*|올랐\S*|올라\S*|내[리린]\S*|내렸\S*|떨어\S*|뛴|뛰었\S*|하락\S*|상승\S*|순위|상위|하위|top\d*|TOP\d*|\d+개|\d+등|"
         r"뭐\S*|무엇\S*|뭔\S*|무슨|어느|어떤|어디\S*|언제\S*|어때\S*|어땠\S*|어떻게|몇|있\S*|없\S*|주는\S*|주나\S*|준|줬\S*|주는데|나눠|알려\S*|보여\S*|찾아\S*|추천\S*|해\S*|줘\S*|주세요|좀|중에?\S*|가운데|더|덜|둘|것\S*|거\S*|게|건|수|요|야|은|는|이|가|을|를|의|에|도|만|로|으로|랑|이랑|과|와|하고|그리고|및|vs|VS|"
-        r"순자산\S*|규모\S*|크기|덩치|시총|시가총액|거래\S*|거래량|활발\S*|인기\S*|유명\S*|살\S*|사\S*|팔\S*|투자\S*|괜찮\S*|전망\S*|샀\S*|벌\S*|넣\S*|관련|테마|쪽|담은|담긴|들어간|들어있는|따라가는|추종\S*|지수|펀드|최고\S*|최저\S*|고점|저점|통틀어|역대|나[오와왔]\S*|되\S*|돼\S*|됐\S*|나|내|왜|배당|돈|부자|되려면|하려면|포함\S*|까지|정도|그냥|혹시|궁금\S*|대한|제외\S*|빼고|말고|기준\S*|순")
+        r"순자산\S*|규모\S*|크기|덩치|시총|시가총액|거래\S*|거래량|활발\S*|인기\S*|유명\S*|살\S*|사\S*|팔\S*|투자\S*|괜찮\S*|전망\S*|샀\S*|벌\S*|넣\S*|관련|테마|쪽|담은|담긴|들어간|들어있는|따라가는|추종\S*|지수|펀드|최고\S*|최저\S*|고점|저점|통틀어|역대|나[오와왔]\S*|되\S*|돼\S*|됐\S*|나|내|왜|배당|돈|부자|되려면|하려면|포함\S*|까지|정도|그냥|혹시|궁금\S*|대한|제외\S*|빼고|말고|기준\S*|순(?:서|으로|대로)?\S*|정렬\S*|정리\S*|줄\s*세\S*")
 PART = r"(?:이랑|랑|하고|과|와|은|는|이|가|을|를|의|에|도|만|로|으로|보다|이야|야|요|중에?|에서)"
 FROM_BIG = 1000  # 오르내린 순서로 줄 세울 때 순자산이 이만큼(억 원)은 되는 것만
 
@@ -223,7 +224,7 @@ def exact(q, d):
 def words(q):
     """질문에서 ETF의 이름이나 주제일 만한 낱말들."""
     found = []
-    for w in re.findall(r"[0-9A-Za-z가-힣&+]+", re.sub(r"(20\d\d)\s*년|\d+\s*(?:년|달|개월|주|일)(?![가-힣]*전지)", " ", q)):
+    for w in re.findall(r"[0-9A-Za-z가-힣&+]+", re.sub(r"(20\d\d)\s*년|\d+\s*(?:년|달|개월|주|일)(?![가-힣]*전지)|반\s*년", " ", q)):
         w = re.sub(rf"(?i)(?<=.)ETF.*$", "", w)
         if re.fullmatch(f"(?i:{DROP})", w):
             continue
@@ -278,8 +279,9 @@ def risky(name):
     return ""
 
 
-def etf_table(names, d):
-    return _table(["ETF", "종가", "1달", "올해", "1년", "3년", "순자산"], [(k, f"{v[1]:,}원", signed(v[6]), signed(v[8]), signed(v[9]), signed(v[10]), size(v[2])) for k in names for v in (d["종목"][k],)])
+def etf_table(names, d, more=None):
+    """more: 표에 없는 기간의 (칸 이름, 이름 → 값)."""
+    return _table(["ETF", "종가", *([more[0]] if more else []), "하루", "1달", "올해", "1년", "3년", "순자산"], [(k, f"{v[1]:,}원", *([signed(more[1](k))] if more else []), signed(v[4]), signed(v[6]), signed(v[8]), signed(v[9]), signed(v[10]), size(v[2])) for k in names for v in (d["종목"][k],)])
 
 
 def like_index(name, d):
@@ -383,10 +385,21 @@ def versus(q, sides, credit, rows, front=""):
     return out(front + text + ("미국 지수에는 환율이 들어 있지 않습니다. " if any(k in INDEX for k, *_ in sides) else "") + TIP, f"{', '.join(k for k, *_ in sides)}의 {w} 변화", rows, [_bar(f"{w} 변화", "%", v)], credit, ASKS[:3])
 
 
+def period(q, names, d):
+    """줄 세울 기간과 그 값을 읽는 법. 말하지 않았으면 화면의 순위처럼 하루."""
+    all_, far = d["종목"], d.get("길게") or {}
+    if re.search(r"(?<!\d)5\s*년|오\s*년|다섯\s*해", q) and any((far.get(k) or [None])[0] is not None for k in names):
+        return "5년 사이", lambda k: (far.get(k) or [None])[0]
+    if re.search(r"이번\s*주|일주일|(?<!\d)1\s*주일?(?![가-힣])|한\s*주(?![가-힣])", q) and any(all_[k][5] is not None for k in names):
+        return "이번 주 들어", lambda k: all_[k][5]
+    w, n, _ = asked(q) or (("한 달 사이", 6, "") if re.search(r"요즘|요새|최근", q) else ("1년 사이", 9, "") if re.search(r"수익률", q) or all(all_[k][4] is None for k in names) else ("하루 사이", 4, ""))
+    return w, lambda k: all_[k][n]
+
+
 def ranked(q, names, d, today, what, front=""):
     """ETF를 줄 세운다. 말하지 않으면 순자산이 큰 차례."""
     all_, at = d["종목"], md(d["날"], today)
-    front += "무엇을 살지는 답하지 않습니다. " if re.search(rf"{AHEAD}|괜찮|좋[은아]", q) else ""
+    front += "무엇을 살지는 답하지 않습니다. " if re.search(rf"{AHEAD}|괜찮|좋[은아]", re.sub(r"이번\s*주(?=.*(?:오른|내린|떨어진|거래된))", " ", q)) else ""
     fell = bool(re.search(DOWN, q)) and not re.search(r"오른|올랐|올라", q)
     if re.search(r"거래(?:량|대금|가)|활발|많이\s*(?:사고\s*파|거래)", q):
         v = sorted(names, key=lambda k: -(all_[k][3] or 0))
@@ -402,19 +415,22 @@ def ranked(q, names, d, today, what, front=""):
             return out(front + text + TIP, f"{what}의 분배금 순위", _table(["ETF", "분배금", "횟수", "1년(값만)", "1년(분배금까지)", "순자산"], [(k, f"{share(all_[k]):.1f}%", all_[k][17], signed(all_[k][9]), signed(all_[k][11]), size(all_[k][2])) for k in v[:20]]),
                        [_bar("지난 1년의 분배금", "%", [(k, share(all_[k])) for k in v[:10]])], d["출처"], ASKS[1:4])
     if fell or re.search(rf"{UP}|수익률?|(?<!분)배당률|벌", q):
-        w, n, _ = asked(q) or ("1년 사이", 9, "")
-        big = [k for k in names if (all_[k][2] or 0) >= FROM_BIG and all_[k][n] is not None]
+        from .facts import held
+        q, swapped = held(q, d["날"])
+        w, get = period(q, names, d)
+        front += swapped
+        big = [k for k in names if (all_[k][2] or 0) >= FROM_BIG and all_[k][3] and get(k) is not None]
         few = len(big) < 3
-        v = sorted((k for k in names if all_[k][n] is not None) if few else big, key=lambda k: all_[k][n] if fell else -all_[k][n])
+        v = sorted((k for k in names if get(k) is not None) if few else big, key=lambda k: get(k) if fell else -get(k))
         if not v:
             return _no(f"{what} 가운데 {w}의 변화를 비교할 수 있는 것이 없습니다.") | {"예시": ASKS}
-        if fell and all_[v[0]][n] >= 0:
-            head = f"{what} 가운데 {w} 내린 것은 없습니다. 가장 적게 오른 것은 {v[0]}({signed(all_[v[0]][n])})입니다. "
+        if fell and get(v[0]) >= 0:
+            head = f"{what} 가운데 {w} 내린 것은 없습니다. 가장 적게 오른 것은 {v[0]}({signed(get(v[0]))})입니다. "
         else:
-            head = f"{what} 가운데 {w} 가장 많이 {'내린' if fell else '오른' if all_[v[0]][n] > 0 else '덜 내린'} 것은 {v[0]}({signed(all_[v[0]][n])})입니다. ".replace("많이 덜", "덜")
-        text = head + (f"그다음은 {', '.join(f'{k}({signed(all_[k][n])})' for k in v[1:5])}입니다. " if len(v) > 1 else "")
-        text += ("" if few else f"순자산이 {FROM_BIG:,}억 원 이상인 {len(big):,}개를 비교했습니다. ") + f"{at} 종가 기준입니다. 지난 기록의 순서이고, 사라는 뜻이 아닙니다. "
-        return out(front + text, f"{what}의 {w} 변화 순위", etf_table(v[:20], d), [_bar(f"{w} 변화", "%", [(k, all_[k][n]) for k in v[:10]])], d["출처"], ASKS[1:4])
+            head = f"{what} 가운데 {w} 가장 많이 {'내린' if fell else '오른' if get(v[0]) > 0 else '덜 내린'} 것은 {v[0]}({signed(get(v[0]))})입니다. ".replace("많이 덜", "덜")
+        text = head + (f"그다음은 {', '.join(f'{k}({signed(get(k))})' for k in v[1:5])}입니다. " if len(v) > 1 else "")
+        text += ("" if few else f"순자산이 {FROM_BIG:,}억 원 이상이고 그날 거래된 {len(big):,}개를 비교했습니다. ") + ("분배금을 나눠 준 날은 그만큼을 뺀 값과 비교했습니다. " if w == "하루 사이" else "") + f"{at} 종가 기준입니다. 지난 기록의 순서이고, 사라는 뜻이 아닙니다. "
+        return out(front + text, f"{what}의 {w} 변화 순위", etf_table(v[:20], d, None if w in ("하루 사이", "한 달 사이", "올해 들어", "1년 사이", "3년 사이") else (w.replace(" 사이", ""), get)), [_bar(f"{w} 변화", "%", [(k, get(k)) for k in v[:10]])], d["출처"], ASKS[1:4])
     v = names
     text = f"{what} 가운데 순자산이 가장 큰 것은 {v[0]}({size(all_[v[0]][2])})입니다. " + (f"그다음은 {', '.join(f'{k}({size(all_[k][2])})' for k in v[1:5])}입니다. " if len(v) > 1 else "")
     text += f"모두 {len(v):,}개이고, {at} 기준입니다. " if len(v) > 1 else f"{at} 기준입니다. "
@@ -518,6 +534,8 @@ def funds(q, d, data, today, fund, sure, away, other):
         near = alike([other[1]], d)
         return single(re.sub("|".join(OTHERS), " ", q), near[0], d, today, f"{eun(other[0])} 자료에 없습니다. 그 나라의 지수를 따라가는 국내 ETF 가운데 가장 큰 것으로 답합니다. ") if near else None
     said = branded(q)
+    both = re.search(ADDED, said)  # 「레버리지까지 넣어서」 「인버스 빼고」. 이름에 그 말이 든 ETF를 찾으라는 뜻이 아니다
+    said = re.sub(ADDED, " ", said)
     brand = next((b for b in dict.fromkeys(("KODEX", "TIGER", *BRAND.values())) if re.search(rf"(?i)(?<![가-힣A-Z]){b}(?![A-Z])", said)), None)
     rest = words(re.sub(rf"(?i)(?<![가-힣A-Z]){brand}(?![A-Z])", " ", said) if brand else said)
     if brand and rest:
@@ -542,6 +560,8 @@ def funds(q, d, data, today, fund, sure, away, other):
             return _no(f"이름이나 따라가는 지수에 「{' '.join(rest)}」{'이' if tail(rest[-1]) else '가'} 든 ETF를 찾지 못했습니다. 반도체, 배당, 미국, 채권처럼 짧은 낱말로 물어봐 주세요.") | {"예시": ASKS[1:4]}
         return ranked(re.sub("|".join(map(re.escape, rest)), " ", said), near, d, today, f"「{' '.join(rest)}」 ETF")
     pool = [k for k in all_ if (not brand or norm(k).startswith(norm(brand)))]
+    if both and re.search(r"포함|넣|까지|합쳐|합해", both[0]):
+        return ranked(said, pool, d, today, f"레버리지와 인버스를 넣은 {brand or '국내에 상장된'} ETF")
     plain = [k for k in pool if not re.search(r"레버리지|인버스", k)]
-    r = ranked(q, plain, d, today, f"{brand} ETF" if brand else "국내에 상장된 ETF")
+    r = ranked(said, plain, d, today, f"{brand} ETF" if brand else "국내에 상장된 ETF")
     return r | {"답": r["답"] + " 하루 변화의 몇 배나 반대로 움직이는 레버리지와 인버스는 뺐습니다."}

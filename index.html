@@ -1195,7 +1195,15 @@ const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a
 addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
 const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 const flows = () => Trend.load().then(() => { if (got && Trend.has(where())) show(); });
-Trend.on(() => { side = 0; show(); });
+Trend.on(to => {  // 순위에서 고르면 그 회사의 그래프로, 거기서 순위로 오간다
+  side = to == null ? 0 : Math.sign(to - mode) * 36;
+  if (to != null) mode = to;
+  show();
+  if (to == null) return;
+  const b = $("modes").children[mode];
+  if ($("view").getBoundingClientRect().top < 0) $("view").scrollIntoView();
+  if (b) b.focus({ preventScroll: true });
+});
 const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => { if (!got) return; if (View.lands(where())) show(); if (View.wide.matches && Prefs.home) menu({ ...got, 지금: live }); }); };  // 메뉴의 짧은 값도 지도가 있어야 내 동네 것이 된다
 go(...(here() || first() || ["전기"]));
 if ((performance.getEntriesByType("navigation")[0] || {}).type === "back_forward") for (const q of (history.state || {}).asked || []) mine(q, true);
