@@ -25,6 +25,10 @@ body { --c: var(--날씨); }
 .pick .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px; margin: 22px 0 10px; max-width: 34rem; }
 .pick select, .pick .line { width: 100%; max-width: 34rem; height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; font-size: min(1rem, 5.2vw); } .pick select { padding: 0 10px; }
 .pick .line { display: block; text-align: center; margin-bottom: 14px; } .pick .note { max-width: 34rem; }
+/* 아침 알림 */
+.ask-bell { margin: 6px 0 -12px; } .ask-bell a { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--note); }
+.bell { margin-top: 40px; scroll-margin-top: 20px; } .bell p { max-width: 34rem; } .bell .set { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 34rem; margin: 14px 0 12px; }
+.bell :is(select, .line) { width: 100%; height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; font-size: min(1rem, 5.2vw); } .bell select { padding: 0 10px; } .bell .line { text-align: center; } .bell :disabled { color: var(--sub); border-color: var(--rail); }
 /* 넓으면 그림 옆에 값을 둔다 */
 @media (min-width: 1000px) { .doc > .when, .doc > .sheet { max-width: 68rem; } .when { justify-content: flex-start; gap: 0 34px; } }
 @container sheet (min-width: 50rem) {

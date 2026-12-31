@@ -1,10 +1,10 @@
 "use strict";
 /* 설정에서 고른 것. 모든 화면의 <head>에서 맨 먼저 받아, 화면이 그려지기 전에 색과 글자 크기를 입힌다(다른 색이 번쩍이지 않게).
-   이 브라우저의 저장소(localStorage)에만 두고 어디에도 보내지 않는다. 고르는 화면은 settings.html이다.
+   이 브라우저의 저장소(localStorage)에만 두고 어디에도 보내지 않는다(아침 알림을 켠 때의 시각만 bell.js가 서버로 보낸다). 고르는 화면은 settings.html이다.
    theme: "auto" | "light" | "dark", size: 글자의 배수, motion: "auto" | "less", intro: 첫 장면, open: 처음 보일 갈래(「날씨/예보」), pace: 지도가 넘어가는 빠르기(0~2),
-   town: 내 동네(site/map.json의 시군구 이름, 「전남광주 여수시」. 비면 전국), how: 동네를 정한 법("" | "pick" | "here") */
+   town: 내 동네(site/map.json의 시군구 이름, 「전남광주 여수시」. 비면 전국), how: 동네를 정한 법("" | "pick" | "here"), bell: 아침 알림을 받을 시각(bell.js, 비면 끔) */
 window.Prefs = (() => {
-  const KEY = "siriusnaut", BASE = { theme: "auto", size: 1, motion: "auto", intro: true, open: "", pace: 1, town: "", how: "" };
+  const KEY = "siriusnaut", BASE = { theme: "auto", size: 1, motion: "auto", intro: true, open: "", pace: 1, town: "", how: "", bell: "" };
   const root = document.documentElement, night = matchMedia("(prefers-color-scheme: dark)"), still = matchMedia("(prefers-reduced-motion: reduce)"), heard = [];
   let own = {}, trial = null;  // trial: 설정 화면에서 고르는 중인 것. 「저장」을 누르기 전에는 그 화면에서만 입어 보고, 저장소에는 두지 않는다
   const read = () => { try { own = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { own = {}; } };

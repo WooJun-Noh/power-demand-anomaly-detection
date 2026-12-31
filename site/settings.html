@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>설정, Siriusnaut</title>
-<meta name="description" content="화면의 밝기와 글자 크기, 움직임, 처음 보일 분야, 내 동네를 고릅니다. 고른 것은 이 기기에만 저장합니다.">
+<meta name="description" content="화면의 밝기와 글자 크기, 움직임, 처음 보일 분야, 내 동네를 고릅니다.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="app/apple-180.png">
@@ -44,7 +44,7 @@
   <nav class="toc" aria-label="설정 목록"><div id="toc"></div></nav>
   <div class="bar"><button class="back" id="back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4L6.5 10l6 6"/></svg>뒤로</button><button class="save" id="save" type="button" disabled>저장</button></div>
   <h1>설정</h1>
-  <p>고른 것은 이 기기에만 저장됩니다.</p>
+  <p>고른 것은 이 기기에만 저장됩니다. 아침 알림을 켜면 알림을 보낼 주소와 시각만 서버에 저장하고, 끄면 지웁니다.</p>
   <p class="note said" id="said" role="status"></p>
 
   <section class="part" id="look" aria-labelledby="h-look">
@@ -68,6 +68,7 @@
       <div class="two"><select id="sido" aria-label="시도"></select><select id="gu" aria-label="시, 군, 구"></select></div>
       <p class="note" id="found" role="status"></p></div></div>
     <div class="row text"><h3>위치 정보</h3><p class="note">동네를 찾는 데만 쓰고, 저장하거나 보내지 않습니다.</p></div>
+    <div class="row"><h3>아침 알림</h3><a class="line" href="morning.html#bell">켜고 끄기</a></div>
   </section>
 
   <section class="part" id="about" aria-labelledby="h-about">
@@ -83,6 +84,7 @@
 <script src="motion.js"></script>
 <script src="aside.js"></script>
 <script src="where.js"></script>
+<script src="bell.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

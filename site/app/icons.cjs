@@ -12,5 +12,9 @@ const TALL = 54.5;  // 64칸 가운데 표지의 높이
     await p.setContent(`<body style="margin:0"><svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" style="display:block"><rect width="${size}" height="${size}" rx="${size * round}" fill="#fff"/><g color="#141414" transform="translate(${off} ${off}) scale(${k})">${mark}</g></svg>`);
     await p.screenshot({ path: path.join(__dirname, `${name}.png`), omitBackground: round > 0 });
   }
+  // badge: 안드로이드의 위쪽 띠에 뜨는 알림 표시. 기기가 모양만 쓰므로 바탕 없이 흰 표지만 둔다
+  await p.setViewportSize({ width: 96, height: 96 });
+  await p.setContent(`<body style="margin:0"><svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" style="display:block"><g color="#fff" transform="translate(${48 - 32 * 1.45} ${48 - 32 * 1.45}) scale(1.45)">${mark}</g></svg>`);
+  await p.screenshot({ path: path.join(__dirname, "badge-96.png"), omitBackground: true });
   await b.close();
 })();

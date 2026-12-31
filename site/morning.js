@@ -166,6 +166,12 @@ async function load(get = u => fetch(u, { cache: "no-cache" })) {
   const [air, alert, finds] = rest.map(r => r.status === "fulfilled" ? r.value : null);
   return { m: m.value, air, alert, finds };
 }
-return { sheet, load, clock, shift, start, FILES, PARTS, short };
+/* 알림 한 통. 화면의 한 장과 같은 말로 짓는다(sw.js) */
+function note(s) {
+  if (!s) return { title: "내 아침", body: "날씨 자료를 받지 못했습니다. 눌러서 다시 열어 보세요." };
+  const [a, b] = s.표, warn = s.특보.map(w => w.때 ? `${w.이름}가 있습니다.` : `${w.이름}가 내려져 있습니다.`);
+  return { title: `${s.오늘 ? "" : "내일 "}${s.제목.replace(/\.$/, "")}`, body: [`${s.동네}, 아침 ${a.값} 낮 ${b.값}.`, ...[...new Set(warn)].slice(0, 2), ...s.챙길, ...s.소식.slice(0, 1)].join(" ") };
+}
+return { sheet, note, load, clock, shift, start, FILES, PARTS, short };
 })();
 if (typeof module !== "undefined") module.exports = Morning;
