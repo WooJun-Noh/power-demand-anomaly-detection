@@ -23,22 +23,26 @@ from spots_sky import CLOCK, MORNING  # noqa: E402
 
 KEYS = [*CLOCK, MORNING]
 FIT, SCORE = HERE / "day_temps.csv", HERE / "day_temps_score.csv"
+WIDTH, SPREAD = HERE / "day_temps_width.csv", HERE / "day_temps_spread.csv"  # 하루 뒤의 폭(지점 × 칸), 그날의 폭을 정하는 계수(sky_mix.py와 같은 방법)
 NEED = ("평균", "최고", "최저", "비")  # temp_hints가 함께 보는 값
 
 
 def predict(first, more, days, temps):
-    """(날짜, 지점) × KEYS. first는 GFS 값, more는 sky_mix.download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
+    """(날짜, 지점) × (KEYS와 그 폭 「아침폭」 …). first는 GFS 값, more는 sky_mix.download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
     views, out = {sky_mix.PLAIN: first, **more}, {}
+    width, spread = pd.read_csv(WIDTH, index_col="지점"), pd.read_csv(SPREAD, index_col=["칸", "며칠 뒤"])
     for key in KEYS:
-        t = pd.DataFrame({s: np.mean([sky_mix.one_source(n, v, key, s, days, temps) for n, v in views.items()], axis=0) for s in sky_mix.rain_cells()}, index=days)
-        out[key] = t.stack()
+        each = {s: np.array([sky_mix.one_source(n, v, key, s, days, temps) for n, v in views.items()]) for s in sky_mix.rain_cells()}
+        out[key] = pd.DataFrame({s: x.mean(axis=0) for s, x in each.items()}, index=days).stack()
+        w = spread.loc[key].reindex(sky.DAYS).to_numpy()
+        out[key + "폭"] = pd.DataFrame({s: width.at[s, key] * np.exp((sky_mix.spread_hints(x.std(axis=0, ddof=1), days) * w).sum(axis=1)) for s, x in each.items()}, index=days).stack()
     return pd.DataFrame(out).rename_axis(["날짜", "지점"])
 
 
 def add(t, first, more, days):
     """sky_mix.mix()의 표에 KEYS 칸을 붙인다. 어느 시각도 그날의 최저와 최고 밖으로 나가지 않게 한다."""
     got = predict(first, more, days, load_fit()).reindex(t.index)
-    return t.join(got.clip(t["최저"], t["최고"], axis=0))
+    return t.join(got[KEYS].clip(t["최저"], t["최고"], axis=0)).join(got.drop(columns=KEYS))
 
 
 def load_fit():
@@ -54,6 +58,14 @@ def real_hours(folder):
     return {k: x.set_axis(x.index.normalize()).where(whole) for k, x in out.items()}
 
 
+def keep_width(d):
+    """(며칠 뒤, 날짜, 지점)마다의 예상 · 실제 · 갈림 → 빗나갈 폭을 정하는 두 파일."""
+    got = sky_mix.tune_spread(d, KEYS)
+    pd.DataFrame({k: base for k, (base, *_) in got.items()}).rename_axis("지점").round(2).to_csv(WIDTH, encoding="utf-8")
+    # 며칠 뒤마다의 배는 상수에 넣어 둔다
+    pd.concat({k: w.assign(밑=w["밑"] + np.log(times)) for k, (_, times, w) in got.items()}, names=["칸", "며칠 뒤"]).round(4).to_csv(SPREAD, encoding="utf-8")
+
+
 def tune(folder, real_folder):
     real, spots = real_hours(real_folder), list(sky_mix.rain_cells())
     each, rows = {}, {}
@@ -66,15 +78,19 @@ def tune(folder, real_folder):
                 rows |= r
             print(name, flush=True)
     import spots_map  # 예보 지도 전체로 본 값도 반 섞는다
-    maps, score = spots_map.past(Path(real_folder).parent, ["기온"]), {}
+    maps, score, past = spots_map.past(Path(real_folder).parent, ["기온"]), {}, {}
+    long = lambda x: x.rename_axis(["며칠 뒤", "날짜"]).stack().rename_axis(["며칠 뒤", "날짜", "지점"])  # noqa: E731
     for key in KEYS:
         got = [pd.DataFrame(x) for x in each[key].values()]
         on = got[0].index.intersection(got[1].index).intersection(got[2].index)
         guess = sum(g.loc[on] for g in got) / len(got)
+        past[f"{key} 갈림"] = long(pd.DataFrame(np.std([g.loc[on, guess.columns] for g in got], axis=0, ddof=1), on, guess.columns))
         guess = (guess + maps[key].reindex(on)[guess.columns].fillna(guess)) / 2
+        past[key], past[f"실제 {key}"] = long(guess), long(real[key].reindex(on.get_level_values(1))[guess.columns].set_axis(on))
         miss = (guess - real[key].reindex(on.get_level_values(1)).set_axis(on)).abs()
         for a, e in miss.groupby(level=0):
             score[a, key] = {"평균 차이": e.stack().mean(), "폭": e.stack().quantile(.9), "GFS만 평균 차이": (got[0].loc[e.index] - real[key].reindex(e.index.get_level_values(1)).set_axis(e.index)).abs().stack().mean(), "수": e.count().sum()}
+    keep_width(pd.DataFrame(past))
     pd.DataFrame(rows).T.rename_axis(["예보", "값", "며칠 뒤", "지점"]).infer_objects().round(3).to_csv(FIT, encoding="utf-8")
     out = pd.DataFrame(score).T.rename_axis(["며칠 뒤", "칸"]).sort_index().round(3).astype({"수": int})
     out.to_csv(SCORE, encoding="utf-8")

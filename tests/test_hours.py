@@ -69,6 +69,15 @@ class HoursTest(unittest.TestCase):
         self.d.sky["최저"] = -1.0
         self.assertIn("23시 서울 기온은 -1.0°C", self.say("내일 밤 11시 서울 몇 도")["답"])
 
+    def test_the_width_of_that_day_and_place(self):
+        """폭이 있는 예보면 그날 · 그곳의 폭을 말하고, 없으면 전국의 폭을 말한다."""
+        self.assertIn(f"열에 아홉은 {hours.MISS[hours.MORNING][1]}°C 넘게", self.say("내일 아침 서울 몇 도야?")["답"])
+        for i, k in enumerate(day_temps.KEYS):
+            self.d.sky[f"{k}폭"] = 5.0 + i / 10
+        self.assertIn("열에 아홉은 5.8°C 넘게", self.say("내일 아침 서울 몇 도야?")["답"])
+        self.assertIn("열에 아홉은 5.6°C 넘게", self.say("내일 저녁 7시 서울 몇 도")["답"])
+        self.assertIn("열에 아홉은 5.8°C 넘게", self.say("내일 밤 서울 몇 도야?")["답"])
+
     def test_below_zero_is_a_yes_or_no(self):
         for q, want in (("내일 저녁 서울 영하야?", "내일 저녁에 서울은 영하일 것으로"), ("내일 아침에 서울 영하로 떨어져?", "내일 아침에 서울은 영하로 내려가지 않을 것으로"), ("내일 등교할 때 부산 영하야?", "영하로 내려가지 않을 것으로"), ("모레 밤에 서울 영하야?", "영하일 것으로")):
             self.assertIn(want, self.say(q)["한줄"], q)
@@ -123,6 +132,9 @@ class HoursTest(unittest.TestCase):
             for k in day_temps.KEYS:
                 self.assertTrue((t[k] >= t["최저"] - 1e-9).all() and (t[k] <= t["최고"] + 1e-9).all(), k)
         self.assertGreater(warm["15시"].mean(), cool["15시"].mean() + 1)
+        wide = [f"{k}폭" for k in day_temps.KEYS]
+        self.assertTrue(cool[wide].apply(lambda c: c.between(.8, 15)).all(axis=None))
+        self.assertGreater(cool.loc[days[6], wide].mean(axis=None), cool.loc[days[0], wide].mean(axis=None))
 
     def test_missing_columns_are_added_without_touching_the_rest(self):
         """하루 안의 기온 없이 낸 날은 다음 실행이 그 칸만 더한다."""
