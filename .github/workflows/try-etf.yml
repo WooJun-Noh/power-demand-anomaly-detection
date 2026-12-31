@@ -6,37 +6,30 @@ on:
     paths: [.github/workflows/try-etf.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
   look:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q pandas
-      - env:
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-        run: |
+      - uses: actions/download-artifact@v4
+        with: { name: etf, path: got, run-id: 52910167531, github-token: "${{ github.token }}" }
+      - run: |
           cat > /tmp/look.py <<'P'
-          import sys, time, pandas as pd
+          import sys, json, gzip, base64, pandas as pd
           sys.path.insert(0, ".")
           from part5_money import etf
-          keep = {}
-          real = etf.history
-          def hist(*a, **k):
-              t = time.time(); d = real(*a, **k); print("받는 데", round(time.time() - t), "초"); keep["d"] = d; import os; os.makedirs("out", exist_ok=True); d.to_csv("out/raw.csv.gz", index=False); return d
-          etf.history = hist
-          etf.main(["--out", "out"])
-          d = keep["d"]
-          for c in ("458730", "498400", "441640"):
-              g = d[d["코드"] == c].set_index("날"); b = (g["종가"] - g["대비"]) - g["종가"].shift()
-              print(c, g["이름"].iloc[-1], {str(t.date()): v for t, v in b[b.abs() > 0].tail(14).items()})
-          g = d.sort_values(["코드", "날"]); b = (g["종가"] - g["대비"]) / g.groupby("코드")["종가"].shift()
-          s = g[(b < .93) | (b > 1.07)].assign(비=b); print("크게 바뀐 날", len(s)); print(s[["날", "이름", "종가", "대비", "비"]].to_string(max_rows=60))
+          d = pd.read_csv("got/raw.csv.gz", dtype={"코드": str}, parse_dates=["날"], keep_default_na=False, na_values={"순자산": [""], "거래": [""]}).sort_values(["코드", "날"])
+          p = d.groupby("코드")["종가"].shift(); r = d["종가"] / p; b = (d["종가"] - d["대비"]) / p
+          x = d.assign(r=r, b=b, gap=d.groupby("코드")["날"].diff().dt.days)
+          y = x[(r < .65) | (r > 1.5)]; print("BEGIN"); print("하루에 크게", len(y)); print(y[["날", "코드", "이름", "종가", "대비", "r", "b", "gap"]].to_string(max_rows=50))
+          y = x[(b < .97) | (b > 1.001)]; print("기준가격", len(y), (b > 1.001).sum()); print(y[["날", "코드", "이름", "종가", "대비", "b", "gap"]].sort_values("b").to_string(max_rows=40))
+          e = etf.build(d); u = etf.with_won(json.load(open("got/us.json")), e)
+          m = json.load(open("got/etf.json"))["만든 때"]
+          print("PACK" + base64.b64encode(gzip.compress(json.dumps({"etf.json": {"만든 때": m} | e, "us.json": u}, ensure_ascii=False, separators=(",", ":")).encode())).decode())
           P
           python /tmp/look.py
-          ls -la out
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: etf, path: out }
