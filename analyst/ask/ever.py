@@ -179,6 +179,70 @@ def degrees(q, data, today):
             "예시": ["어제 날씨 어땠어?", "작년에 제일 추웠던 날은?"]}
 
 
+SOON = r"오늘|내일|모레|글피|이번\s*주|금주|주말|다음\s*주|앞으로|며칠\s*안|[월화수목금토일]요일"
+GONE = r"[었았렸졌했왔갔]|내려간|떨어진|넘은|(?<![가-힣])적(?=\s|이|은|도)|어제|그제|지난|작년|올해"
+SITE = r"(?:곳|데|지역|도시|지방|동네|시군)(?=[은는이가도의\s?.!]|$)|어디"
+
+
+def coming(question, data, today):
+    """「이번 주에 영하 10도 이하로 내려가는 날 있어?」 「내일 영하 10도 아래인 곳 어디야」. 앞날의 최저(최고)기온 예상을 지점마다 세어 본다. 엿새 뒤까지만 있다."""
+    from . import sky, spots
+    m = re.search(DEGREE, question)
+    if not m or not re.search(SOON, question) or re.search(GONE, question) or re.search(r"전기|전력|수요|발전|체감|물\s*온도|수온", question) or not len(data.sky):
+        return None
+    where = re.search(SITE, question)
+    n = -float(m["cold"]) if m["cold"] else 0.0 if m["zero"] else float(m["n"])
+    below = bool(m["cold"] or m["zero"])
+    if m["zero"] and not where or not below and not re.search(rf"{OVER}|{UNDER}", question):
+        return None
+    low = below or not re.search(OVER, question)
+    rest = re.sub(rf"{DEGREE}|{SITE}", " ", question)
+    said, _ = spots.find(rest, list(data.sky.index.get_level_values(1).unique()))
+    got = sky.days(re.sub(rf"(?:{OVER}|{UNDER}|내려)\S*", " ", rest), today)
+    if not got or len(said) > 1:
+        return None
+    t, col, name = data.sky, "최저" if low else "최고", said[0][0] if said else ""
+    at = t.index.get_level_values(0)
+    last = min(pd.Timestamp(got[1]), at.max())
+    x = t.loc[(at >= pd.Timestamp(got[0])) & (at <= last), col].dropna()
+    if said:
+        x = x[x.index.isin(said[0][1], level=1)]
+    if x.empty:
+        return {"됨": False, "답": f"그때의 기온 예상은 아직 없습니다. 지금은 {at.max():%Y-%m-%d}까지 있습니다."}
+    call = lambda d: f"{d.month}월 {d.day}일"  # noqa: E731
+    dates = x.index.get_level_values(0).unique()
+    when = call(dates[0]) + (f"부터 {call(dates[-1])}까지" if len(dates) > 1 else "")
+    line = f"{'영하 ' if n < 0 else ''}{abs(n):.0f}도"
+    state = "영하로" if low and n == 0 else f"{line} {'아래로' if low else '위로'}"
+    go, no = ("내려갈", "내려가지") if low else ("오를", "오르지")
+    hit = x[x <= n] if low and n else x[x < n] if low else x[x >= n]
+    best = x.groupby(level=1).min().sort_values() if low else x.groupby(level=1).max().sort_values(ascending=False)
+    day_of = lambda k: (x.xs(k, level=1).idxmin() if low else x.xs(k, level=1).idxmax())  # noqa: E731
+    say = lambda k: f"{k}({'' if len(dates) == 1 else call(day_of(k)) + ' '}{best[k]:.1f}°C)"  # noqa: E731
+    end = "" if pd.Timestamp(got[1]) <= last else f" {call(last)} 뒤는 아직 예상이 없습니다."
+    if len(best) == 1:
+        k = best.index[0]
+        name = name or k
+        days_ = sorted(hit.index.get_level_values(0))
+        text = (f"{spots.un(name)} {when} {'하루 ' if len(dates) == 1 else ''}{col}기온이 {state} {go} 날이 {len(days_)}일 있을 것으로 예상합니다. {', '.join(f'{call(d)}({x[(d, k)]:.1f}°C)' for d in days_)}입니다." if days_ and len(dates) > 1 else
+                f"{spots.un(name)} {when} {col}기온이 {state} {go} 것으로 예상합니다. {best[k]:.1f}°C쯤입니다." if days_ else
+                f"{spots.un(name)} {when} {col}기온이 {state} {no} 않을 것으로 예상합니다. 가장 {'낮을' if low else '높을'} 때가 {'' if len(dates) == 1 else call(day_of(k)) + ', '}{best[k]:.1f}°C쯤입니다.")
+        lines = []
+    else:
+        names, area = [k for k in best.index if k in set(hit.index.get_level_values(1))], f"{name}의 " if name else "전국 "
+        by = hit.groupby(level=0).size()
+        text = (f"{when} {col}기온이 {state} {go} 것으로 보이는 곳은 {area}기상청 지점 {len(best)}곳 가운데 {len(names)}곳입니다. "
+                + (f"{', '.join(map(say, names))}입니다. " if len(names) <= 5 else f"가장 {'낮은' if low else '높은'} 곳부터 {', '.join(map(say, names[:5]))} 순입니다. ")
+                + (f"날마다 보면 {call(by.idxmax())}에 {by.max()}곳으로 가장 많습니다. " if len(by) > 1 and by.max() > by.min() else f"모두 {call(by.index[0])}입니다. " if len(by) == 1 and len(dates) > 1 and len(names) > 1 else "") if names else
+                f"{when} {col}기온이 {state} {go} 것으로 보이는 곳은 {area}기상청 지점 {len(best)}곳 가운데 한 곳도 없습니다. 가장 {'낮을' if low else '높을'} 곳은 {say(best.index[0])}입니다. ")
+        if not name and "서울" in best:
+            text += f"서울은 {best['서울']:.1f}°C쯤입니다. "
+        from .money import _table
+        lines = _table(["지점", f"가장 {'낮은 최저' if low else '높은 최고'}기온", "그날"], [(k, f"{best[k]:.1f}°C", call(day_of(k))) for k in (names or list(best.index))[:30]])
+    return {"됨": True, "답": text.strip() + end + (" 먼 날일수록 잘 맞지 않습니다." if len(dates) > 2 else ""), "읽은 뜻": f"{when} {col}기온이 {state} {go} 곳 찾기", "메모": [sky.CREDIT], "줄": lines, "그래프": [],
+            "예시": ["이번 주 제일 추운 날은?", "내일 제일 추운 곳은 어디야?"]}
+
+
 WAVE = {"폭염": ("최고", 33, "낮 기온이 33°C 이상 오른"), "열대야": ("최저", 25, "하루 최저기온이 25°C 이상이었던")}
 
 
@@ -335,7 +399,7 @@ def reply(question, data, today):
     from .narrator import FUEL
     from .planner import cannot
     q = words.spell(question)
-    if got := broke(question, data, today):
+    if got := broke(question, data, today) or coming(q, data, today):
         return got
     if got := peak_and_warm(q, data, today) or on_busiest(q, data, today) or habit.reply(q, data, today):
         return got

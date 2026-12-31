@@ -2259,6 +2259,17 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("코스피 작년 어떻게 끝났어", "오늘 코스피 얼마야", "지난주 코스피 얼마로 마감했어", "올해 코스피 얼마나 올랐어"):
             self.assertIsNone(say(q), q)
 
+    def test_reasons_and_this_winter(self):
+        """겨울방학을 앞둔 부모의 말로 물은 것(12/31). 「이유가」의 「유가」를 기름값으로 읽던 것도."""
+        said = lambda q: aside.turned(q, lambda x: {"됨": True, "답": x, "알림": ""})  # noqa: E731
+        for q, want in (("작년 겨울이랑 올 겨울 어디가 더 추워?", "올겨울 작년 겨울보다 추워?"), ("서울 1월에 눈 제일 많이 오는 날이 언제였어", "서울 1월에 눈 제일 많이 온 날이 언제였어"),
+                        ("주말에 전기 덜 쓰는 이유가 뭐야?", "주말에 전기 덜 쓰는 건 왜 그래"), ("내일 새해인데 전기 덜 쓰겠지?", "내일 전기 덜 쓰겠지?"), ("설에 전기 확 줄어?", "설에 전기 줄어?")):
+            self.assertEqual(said(q)["답"], want)
+        cannot = lambda q: next((why for how, why in planner.CANNOT if re.search(how, q)), "")  # noqa: E731
+        self.assertNotIn("원유", cannot("전기 덜 쓰는 이유가 궁금해"))
+        self.assertIn("원유", cannot("유가 오르면 전기 덜 써?"))
+        self.assertIsNone(said("내일 눈 오는 날이야?"))
+
     def test_only_one_of_two_places_is_counted(self):
         """「부평역이랑 강남역 어디가 더 붐벼」에, 재고 있는 강남역을 두고 모른다고 하던 것."""
         spot = lambda *a: [(a[0], frozenset({a[1]}))]  # noqa: E731

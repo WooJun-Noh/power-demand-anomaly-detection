@@ -154,6 +154,17 @@ class AnswerTest(unittest.TestCase):
         self.assertIn("~2027년 1월 1일", r["읽은 뜻"])  # 예측이 없는 날은 뺀다
         self.assertEqual(r["그래프"][0]["제목"], "앞으로의 전력수요 예측")
 
+    def test_holiday_is_compared_with_a_working_day(self):
+        """2027년 1월 1일을 크리스마스와 견주어 「2.8% 적다」고 하던 것. 공휴일은 바로 앞의 평일과, 평일은 공휴일이 아닌 같은 요일과 견준다."""
+        hours = pd.date_range("2026-12-14", "2026-12-31 23:00", freq="h")
+        d = replace(self.data, week=week_frame("2027-01-01", 8), demand=pd.Series(80000.0 + 100 * hours.day, index=hours))
+        said = lambda q, today=date(2026, 12, 31): web.reply(q, d, today)["답"]  # noqa: E731
+        got = said("내일 전기 많이 쓸까 적게 쓸까")
+        self.assertIn("공휴일(새해 첫날)이라 평일보다 전기를 덜 쓸 것으로", got)
+        self.assertIn("평일인 12월 31일(목)의 최대(83,100MW)보다", got)
+        self.assertNotIn("일주일 전", got)
+        self.assertIn("공휴일이 아니었던 12월 18일(금)의 최대(81,800MW)보다", said("1월 8일 전기 많이 쓸까", date(2027, 1, 7)))
+
     def test_refuses(self):
         for q in ("열흘 뒤 수요", "모레 전기값", "내일 서울 수요", "모레 날씨", "다음 달 수요", "모레 비트코인"):
             self.assertFalse(web.reply(q, self.data, TODAY)["됨"], q)

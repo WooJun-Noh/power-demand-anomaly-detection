@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from ..analyses import anomaly
+from . import days as calendar
 
 KINDS = {
     "요약": "기간의 시간별 수요 평균 · 최대(시각) · 최소(시각) · 평일 평균 · 주말 평균",
@@ -347,9 +348,16 @@ def coming_days(data, a, b, **_):
     lines = ["**내일부터의 전력수요 예측**", ""] + [
         f"- {r['날']} 가장 많이 쓸 때 {r['가장 많이 쓸 시각']}시 {mw(r['최대'])}(범위 {mw(r['아래'])} ~ {mw(r['위'])}) · 하루 평균 {mw(r['평균'])}" for r in days]
     if len(days) == 1:  # 「많이 쓸까 적게 쓸까」는 견줄 것이 있어야 답이 된다
-        week = _slice(data.demand, w.index[0].date() - pd.Timedelta(days=7), w.index[0].date() - pd.Timedelta(days=7)).dropna()
-        if len(week) == 24:
-            days[0]["지난주 최대"] = round100(week.max())
+        day, rest = w.index[0].date(), calendar.name(w.index[0].date())
+        if rest:
+            days[0]["공휴일"] = rest
+        # 공휴일은 바로 앞의 평일과, 다른 날은 공휴일이 아니었던 지난 같은 요일과 견준다. 2027년 1월 1일을 크리스마스와 견주면 거의 줄지 않는 것으로 나온다
+        for back in range(1, 15) if rest else (7, 14, 21):
+            d = day - pd.Timedelta(days=back)
+            week = _slice(data.demand, d, d).dropna()
+            if len(week) == 24 and not calendar.name(d) and not (rest and d.weekday() > 4):
+                days[0] |= {"지난주 최대": round100(week.max()), "견준 날": "일주일 전 같은 요일" if back == 7 and not rest else f"{'평일인' if rest else f'공휴일이 아니었던'} {d.month}월 {d.day}일({WD[d.weekday()]})"}
+                break
     return {"날마다": days}, lines + ["- 범위는 지난 자료로 시험했을 때 열에 아홉이 들어온 폭입니다."]
 
 

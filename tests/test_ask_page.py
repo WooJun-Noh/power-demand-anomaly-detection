@@ -75,7 +75,7 @@ class PageTest(unittest.TestCase):
         json.dumps(out, allow_nan=False)
         self.assertEqual(out["날"], "2026-12-26")
         for q in ready.ASKED:  # 지금 값을 묻는 것은 test_live에서 본다
-            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("축제|장날|오일장|여는 도서관|여는 박물관|청약|달걀|장바구니|과일|채소|삼겹살|배추|금 한 돈|금값|소아과는|달빛|여는 약국|전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날난]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|금리|이자|대신|말고|라면값|전기 요금 오른|많이 오른 먹거리|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고|땅값|전세가율이 가장 높은 시도|맞벌이|나라 빚|화재|의사가|바람 세|체감온도는|갚|지하철역|초등학교|공원|소아과|(?:키우기|살기|모시기) 좋은 동네", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_rates · test_prices · test_births_town · test_company · test_wind · test_people · test_loan · test_around · test_visit에서 본다
+            self.assertTrue(out["답"][q]["됨"] or "날씨" in q or "일주일" in q or re.search("축제|장날|오일장|여는 도서관|여는 박물관|휴양림|청약|달걀|장바구니|과일|채소|삼겹살|배추|금 한 돈|금값|소아과는|달빛|여는 약국|전세가 3억|집값도|월세|주유소|기름값|출산율|태어[나날난]|응급실|환율|삼성전자|현대차|미세먼지|부평구 공기|태양광 많이|전기차|범죄|앞으로 오를까|시가총액|한국전력 영업|영업이익이 가장|경유|금리|이자|대신|말고|라면값|전기 요금 오른|많이 오른 먹거리|결혼|실업률|물가|월급|생활비|1인 가구|외국인|미분양|어디에 가장|교통사고|땅값|전세가율이 가장 높은 시도|맞벌이|나라 빚|화재|의사가|바람 세|체감온도는|갚|지하철역|초등학교|공원|소아과|(?:키우기|살기|모시기) 좋은 동네", q), q)  # 이것들은 시험 자료에 없다. 전세와 집값은 test_match, 그 뒤는 test_oil · test_open · test_facts · test_figures · test_rates · test_prices · test_births_town · test_company · test_wind · test_people · test_loan · test_around · test_visit에서 본다
 
     @unittest.skipUnless(shutil.which("node"), "node 없음")
     def test_a_file_that_fails_for_a_moment(self):

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from analyst import cards, stage
-from analyst.ask import home, rooms, town, visit
+from analyst.ask import home, rooms, town, visit, woods
 from facts import visit as build
 from tests.test_people import OPEN, SPOTS, made
 
@@ -23,8 +23,10 @@ LIBRARIES = [["한결도서관", "인천 연수구", "공", "0900-2200", "0900-1
              ["새벽도서관", "인천 연수구", "공", "0900-1800", "0900-1700", "0900-1700", "?", "둘째 월요일", 100, "", 126.6, 37.4, "2026-05"]]
 MUSEUMS = [["구름박물관", "인천 연수구", "공립", "0900-1800", "0900-1800", "0MN", "매주 월요일, 1월 1일, 설날, 추석", 0, "032-222-2222", 126.6, 37.4, "2026-05"],
            ["노을미술관", "인천 연수구", "사립", "1000-1900", "1000-1900", "1", "매주 화요일", 5000, "", 126.6, 37.4, "2026-05"]]
+WOODS = [["구름자연휴양림", "강원 강릉시", "공유림", 1000, 1, "숲속의집, 야영데크", "033-111-1111", 128.9, 37.7, "2026-05"], ["노을자연휴양림", "강원 강릉시", "사유림", 0, 0, "물썰매장", "", 128.8, 37.7, "2026-05"],
+         ["한결자연휴양림", "강원 강릉시", "국유림", None, 1, "휴양관", "", 128.7, 37.7, "2026-05"]]
 SHEET = {"날": "2026-12-29", "축제": FAIRS, "시장": MARKETS}
-CULTURE = {"날": "2026-12-29", "도서관": LIBRARIES, "박물관": MUSEUMS}
+CULTURE = {"날": "2026-12-29", "도서관": LIBRARIES, "박물관": MUSEUMS, "휴양림": WOODS}
 
 
 class VisitTest(unittest.TestCase):
@@ -54,6 +56,27 @@ class VisitTest(unittest.TestCase):
                         ("연수구에 월요일에 여는 미술관은?", "노을미술관"), ("연수구에 무료 박물관 있어?", "구름박물관")):
             self.assertIn(want, self.said(q), q)
         self.assertIn("1곳은 여는지 자료로 알 수 없어 뺐습니다.", self.said("연수구에 일요일에 여는 도서관 있어?"))
+
+    def test_open_on_a_holiday_without_a_place(self):
+        many = [["책숲도서관", "강원 강릉시", "공", "0900-1800", "0900-1700", "0900-1700", "HMN" if n % 10 else "", "", 10, "", 128.9, 37.7, "2026-05"] for n in range(200)]
+        old = CULTURE["도서관"]
+        try:
+            CULTURE["도서관"] = many
+            self.assertIn("새해 첫날(1월 1일 금요일)에 공공도서관은 대부분 쉽니다. 여는지 알 수 있는 200곳 가운데 20곳이 문을 엽니다.", self.said("새해 첫날 도서관 열어?", datetime(2026, 12, 30, 14, 0)))
+            self.assertIn("설날(2월 7일 일요일)에 공공도서관은 대부분 쉽니다.", self.said("설날에 도서관 열어?"))
+            self.assertIn("크리스마스(12월 25일 토요일)", self.said("크리스마스에 도서관 문 여나"))
+        finally:
+            CULTURE["도서관"] = old
+
+    def test_woods(self):
+        said = lambda q: (woods.reply(q, self.data) or {}).get("답")  # noqa: E731
+        for q, want in (("강원도 자연휴양림 어디 있어?", "강원에는 자연휴양림이 3곳 있습니다."), ("강원도 캠핑장 추천", "캠핑장만 따로 모은 자료는 없어 야영장이 있는 자연휴양림으로 답합니다. 강원에는 야영장이 있는 자연휴양림이 1곳"),
+                        ("구름휴양림 입장료 얼마야?", "어른 입장료는 1,000원입니다. 묵을 수 있는 곳입니다."), ("한결자연휴양림 입장료", "어른 입장료는 자료로 알 수 없습니다."), ("강원 무료 휴양림", "입장료가 무료인 자연휴양림이 1곳 있습니다. 노을자연휴양림"),
+                        ("연수구에서 가까운 휴양림은?", "자연휴양림이 없습니다. 연수구 한가운데에서 가장 가까운 곳은 한결자연휴양림(강원 강릉시,"), ("썰매장 있는 휴양림", "자료에 없습니다"), ("휴양림 예약 어떻게 해", "숲나들e(foresttrip.go.kr)")):
+            self.assertIn(want, said(q) or "", q)
+        for q in ("휴양림 근처 집값", "캠핑하기 추워?", "오늘 캠핑 가도 돼?"):
+            self.assertIsNone(said(q), q)
+        self.assertEqual([build.entry(x) for x in ("무료", "0원", "일반1000원+청소년600원", "어른(개인 2000원+단체 800원)", "숲속의집5인실(비수기90000원)", "성인3000원+집라인42000원", "입장료1000+주차료3000")], [0, 0, 1000, 2000, None, 3000, 1000])
 
     def test_other_questions_pass_by(self):
         for q in ("전통시장 근처 집값", "전력시장 가격 언제 올라?", "주식시장 오늘 열어?", "축제 때문에 전기 많이 써?", "인천 1월 날씨", "연수구 도서관 자리 있어?", "이번 주말 비 와?", "김장 언제 해?"):
