@@ -64,6 +64,8 @@ def spots(q, nation, s):
     if not out:
         if re.search(r"(?<![가-힣])[가-힣]{2,}(?:구|동|군|읍|면)(?=[은는이가의에\s?]|$)", q):  # 찾지 못한 동네. money.py가 그렇다고 말한다
             return None, ""
+        if not said and len(nation) > money.WIDE:
+            return [(k, v, "시도") for k, v in s["시도"].items()], "지역 이름이 없어, 예상할 수 있는 서울 · 인천 · 경기로 답합니다. "
         if not said:
             note += money.HERE_NOTE
         out = [(r["지역"], s["시도"][r["지역"]], "시도")]

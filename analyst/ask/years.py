@@ -50,7 +50,7 @@ def peak(question, data, today):
         return None
     v, rows = day[col].dropna(), []
     for y in range(v.index.min().year, today.year + 1):
-        got = v[str(y)]
+        got = v[v.index.year == y]  # 1월 1일 새벽에는 올해 값이 아직 없다
         if len(got) >= FULL * ((min(today, date(y, 12, 31)) - date(y, 1, 1)).days + 1):
             t = got.idxmin() if cold and not wet else got.idxmax()
             rows.append((y, t, float(got[t])))
