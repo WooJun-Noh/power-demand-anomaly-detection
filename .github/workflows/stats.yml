@@ -1,4 +1,4 @@
-# 한국은행(대출 · 예금 금리, 기준금리, 시장 금리)과 KOSIS 통계표(품목마다의 물가와 시도마다의 물가, 시군구마다의 출생아 수)를 작은 표로 줄여 data 브랜치 ask/rates.json · prices.json · prices_towns.json · births_town.json에 낸다(facts/stats.py, 질문 화면이 읽음).
+# 한국은행(대출 · 예금 금리, 기준금리, 시장 금리)과 KOSIS 통계표(품목마다의 물가와 시도마다의 물가, 시군구마다의 출생아 수와 생활 지표)를 작은 표로 줄여 data 브랜치 ask/rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json에 낸다(facts/stats.py, 질문 화면이 읽음).
 # 은행 금리는 달마다 하순에 지난달 것이, 물가는 달마다 초에 지난달 것이 나온다. 못 받은 표는 지난번 것이 그대로 남는다.
 
 name: stats
@@ -40,7 +40,7 @@ jobs:
           git fetch -q --depth 1 origin data
           mkdir -p old
           left=0
-          for f in rates prices prices_towns births_town; do
+          for f in rates prices prices_towns births_town town_stats; do
             git show FETCH_HEAD:ask/$f.json > old/$f.json 2>/dev/null || rm -f old/$f.json
             if [ "$AGAIN" = true ] && [ -f old/$f.json ]; then sed -i 's/"본 날":"[^"]*"/"본 날":""/' old/$f.json; fi
             grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old/$f.json 2>/dev/null || left=1
