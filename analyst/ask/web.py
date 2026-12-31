@@ -21,6 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
+from . import firm_news
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
@@ -196,7 +197,7 @@ def reply(question, data, today, now=None, home=""):
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r
-    return _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today))
+    return firm_news.attach(question, data, _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today)))
 
 
 def _said_once(r):
@@ -214,6 +215,8 @@ def _old_names(x):
 
 
 def _topic(question, data, today, now):
+    if r := firm_news.reply(question, data):
+        return finish(r, question)
     r = whatif_reply(question, data, today) or years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or by_day_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
     if r is None or "한줄" in r:
         return r or _reply(question, data, today, now)
