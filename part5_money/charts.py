@@ -291,7 +291,7 @@ def main(argv=None):
             raise RuntimeError(f"{kind}가 덜 옴: {len(order)}")
         head = {"날짜": str(d["날"].max().date()), "축": named(ax)}
         top = [c for c in order if kind == "회사" or not etf_twice(got[c]["이름"])][:TOP]
-        first[kind] = head | {"종목": {c: got[c] for c in top}}
+        first[kind] = head | {"차례": top, "종목": {c: got[c] for c in top}}  # 「102110」 같은 이름은 자바스크립트가 숫자로 보고 앞으로 옮기므로 차례를 따로 적는다
         names[kind] = [[got[c]["이름"], c] for c in order]
         for i in range(PARTS):
             save(f"{'s' if kind == '회사' else 'e'}{i}", head | {"종목": {c: got[c] for c in order if part(c) == i}})

@@ -13,7 +13,7 @@ const KIND = {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const nf = (v, d = 0) => Math.abs(v).toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const get = f => fetch(BASE + f + ".json").then(r => r.ok ? r.json() : Promise.reject(Error(r.status)));
-let first, names, span = "1년";
+let first, names, span = "1개월";
 const NICK = { 네이버: "NAVER", 한전: "한국전력", 삼전: "삼성전자", 하닉: "SK하이닉스", 현차: "현대차", 엔솔: "LG에너지솔루션", 포스코: "POSCO", 삼바: "삼성바이오로직스" };  // 사람들이 부르는 이름
 const chosen = {}, found = {};  // 갈래마다 고른 것과, 찾아서 더한 것
 
@@ -27,7 +27,7 @@ const part = c => [...c].reduce((a, x) => (a * 7 + x.charCodeAt(0)) % 64, 0);
 function list(path) {
   const k = KIND[path], box = first && first[k.key];
   if (!box) return [];
-  const all = k.of ? k.of.filter(n => box[n]).map(n => [n, { ...box[n], 이름: n }]) : Object.entries(box.종목).map(([c, t]) => [c, { 축: box.축, 날짜: box.날짜, ...t }]);
+  const all = k.of ? k.of.filter(n => box[n]).map(n => [n, { ...box[n], 이름: n }]) : box.차례.map(c => [c, { 축: box.축, 날짜: box.날짜, ...box.종목[c] }]);
   return [...(found[path] || []).filter(f => !all.some(a => a[0] === f[0])), ...all];
 }
 function now(path) { const all = list(path); return all.find(r => r[0] === chosen[path]) || all[0]; }
@@ -53,7 +53,7 @@ function piece(t, s) {
   return { v, at, x: k === "달" ? "month" : "dates" };
 }
 function draw(el, m, _, __, line) {
-  const { path } = m, k = KIND[path], [id, t] = now(path), have = Object.keys(t.기간), s = have.includes(span) ? span : have.includes("1년") ? "1년" : have[have.length - 1], g = t.기간[s];
+  const { path } = m, k = KIND[path], [id, t] = now(path), have = Object.keys(t.기간), s = have.includes(span) ? span : have[have.length - 1], g = t.기간[s];
   const [p, v, hi, hiAt, lo, loAt] = g, on = d => id === "S&P 500" && d < "2020-08" ? `${day(d.slice(0, 7), 1)} 평균` : day(d), long = !/개월/.test(s);
   const say = `${s === "전체" ? `${day(id === "S&P 500" ? t.첫.slice(0, 7) : t.첫, 1)}부터 지금까지` : `${s} 사이`} ${v ? `${won(v, k)} ${v > 0 ? "올랐습니다" : "내렸습니다"}` : "그대로입니다"}. 가장 높았던 종가는 ${on(hiAt)} ${won(hi, k)}, 가장 낮았던 종가는 ${on(loAt)} ${won(lo, k)}입니다.`;
   const why = [s === "전체" && k.file && t.첫 < "2020-01-10" && "주가가 공개된 자료는 2020년부터입니다.", (s === "10년" || s === "전체") && id === "S&P 500" && "2020년 7월까지는 달마다의 평균입니다.", k.file === "s" && long && "주식을 쪼개거나 새로 찍은 때의 앞 값은 지금 기준으로 고쳤습니다.", k.file === "e" && long && "나눠 준 분배금은 넣지 않았습니다.", k.us && long && "환율은 넣지 않았습니다."].filter(Boolean).join(" ");
