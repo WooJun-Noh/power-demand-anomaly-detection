@@ -29,7 +29,7 @@ from analyst import store as collected  # noqa: E402
 FIRST, END = pd.Timestamp("2026-09-02"), pd.Timestamp("2026-12-30")  # 120일(learn.WINDOW)
 WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오차
 PATH = Path(__file__).with_name("learn_demand.csv")
-PRICE_FIRST, PRICE_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-29")  # 120일
+PRICE_FIRST, PRICE_END = pd.Timestamp("2026-09-02"), pd.Timestamp("2026-12-30")  # 120일
 PRICE_PATH = Path(__file__).with_name("learn_price.csv")
 TEMP_FIRST, TEMP_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-31")
 TEMP_PATH = Path(__file__).with_name("learn_temp.csv")
@@ -61,11 +61,13 @@ def price_job(args) -> pd.DataFrame:
         return learn_ways.price_rows(known, days, [w for w in learn_ways.PRICE if w not in (learn_ways.LAST, learn_ways.STALE)])
 
 
-def prices(root: Path) -> None:
+def prices(root: Path, big: Path) -> None:
     days = pd.date_range(PRICE_FIRST - pd.Timedelta(days=WARM), PRICE_END)
     recent = collected.load_smp(root)["SMP"].dropna()
     p, gfs = price_live.known(root, recent, PRICE_END)
     t = price.make_table(p, gfs, None)
+    big = pd.read_csv(big, index_col="시각", parse_dates=True)["큰 모델"]
+    t.loc[pd.MultiIndex.from_arrays([big.index.normalize(), big.index.hour]), price.BIG] = big.to_numpy()
     weeks = [days[i:i + 7] for i in range(0, len(days), 7)]
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         out = pd.concat(pool.map(price_job, [(t, w) for w in weeks]))
@@ -111,9 +113,10 @@ def main():
     ap.add_argument("--store", type=Path, required=True, help="data 브랜치를 연 폴더")
     ap.add_argument("--what", choices=["수요", "가격", "기온"], default="수요")
     ap.add_argument("--grabs", help="기온: 지난 예보를 받아 둔 폴더")
+    ap.add_argument("--big", type=Path, help="가격: pretrained.py --past로 만든 파일")
     args = ap.parse_args()
     if args.what == "가격":
-        return prices(args.store)
+        return prices(args.store, args.big)
     if args.what == "기온":
         return temps(args.store, args.grabs)
     x, gfs = live.known(collected.load_demand(args.store), args.store / "forecast" / "gfs.csv")

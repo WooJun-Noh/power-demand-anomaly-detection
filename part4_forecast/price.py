@@ -30,6 +30,7 @@ START = "2022-02-01"
 VALID = ("2024-07-01", "2025-07-01")
 TEST = ("2025-07-01", "2026-07-01")
 BASE = "기준값"
+BIG = "큰 모델"  # 미리 학습된 모델의 답(pretrained.py). 힌트가 아니라 나중에 섞을 값
 SIMPLE = ["어제 같은 시각", "지난주 같은 시각", "비슷한 날 1", "비슷한 날 3", BASE]  # 마지막이 앞 넷의 평균
 DEMAND_HINTS = ["그제 수요", "그제 수요 - 그 일주일 전", "지난주 수요"]
 WEATHER_HINTS = ["예보 기온", "예보 하루 평균 기온", "예보 일사", "예보 일사(시간대)", "기온 - 어제 예보", "일사 - 어제 예보",
@@ -123,7 +124,7 @@ def make_table(p: pd.DataFrame, gfs: pd.DataFrame, demand: pd.DataFrame | None) 
 
 def hints_of(t, weather=True, demand=False, level=False, flow=False):
     """모델에 줄 힌트 이름. level이면 기준값과의 차이뿐 아니라 가격 자체도, flow면 요즘 가격의 흐름도 준다."""
-    drop = {"가격"} | (set() if flow else set(FLOW_HINTS)) | (set() if weather else set(WEATHER_HINTS)) | (set() if demand else set(DEMAND_HINTS))
+    drop = {"가격", BIG} | (set() if flow else set(FLOW_HINTS)) | (set() if weather else set(WEATHER_HINTS)) | (set() if demand else set(DEMAND_HINTS))
     raw = {c[:-5] for c in t.columns if c.endswith(" (차이)")}
     return [c for c in t.columns if c not in drop and (level or c not in raw)]
 

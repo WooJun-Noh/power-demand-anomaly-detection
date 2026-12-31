@@ -290,6 +290,19 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/dust.py --store store --date "$DAY"
 
+      # 미리 학습된 공개 모델이 내일 가격을 낸다. 바로 아래 가격 예측이 읽어 30% 섞고, 여기서 못 하면 섞지 않고 낸다
+      - name: 내일 전력가격 — 미리 학습된 모델
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          if [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ]; then echo "오전 9시 전"; exit 0; fi
+          DAY=$(TZ=Asia/Seoul date -d tomorrow +%F)
+          if [ -f "store/price_forecast/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
+          python -m venv /tmp/big && /tmp/big/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          /tmp/big/bin/pip install -q chronos-forecasting==3.0.0 scikit-learn holidays
+          /tmp/big/bin/python part4_forecast/pretrained.py --store store --date "$DAY"
+
       # 내일 가격(SMP)이 발표되기 전에 예측을 남긴다. 오전 9시가 지난 첫 회차가 만들고 뒤 회차는 건너뛴다.
       - name: 내일 전력가격 예측
         if: always() && steps.collect.outcome != 'skipped'

@@ -211,9 +211,11 @@ def begin_demand(folder: Path) -> None:
 FLOW = "가격 흐름까지 천천히 배우기"
 PRICE_NEAR = "가격이 닮은 날도 찾아 배우기"  # FLOW에 닮은 날을 찾는 모델(price_alike.py)을 NEAR만큼 섞는다
 NEAR = .3
-PRICE = ["기본 모델", "기본 모델과 기준값 평균", LAST, STALE, FLOW, PRICE_NEAR]
-PRICE_OUT = ["최근 1년만 배우기"]  # 뒤처져 겨루기에서 뺌(2026-12-31). 방법이 늘수록 우연에 속아 바꾸기 쉽다
-PRICE_FIRST = FLOW  # 2026-12-30 가격부터. 그 전은 기본 모델. PRICE_NEAR는 최근 넉 달에 나아지지 않아 겨루기만 한다(README)
+PRICE_BIG = "미리 학습된 큰 모델도 섞기"  # FLOW에 공개 모델 Chronos-2(pretrained.py)의 답을 BIG만큼 섞는다. 그 답이 없는 날은 FLOW 그대로
+BIG = .3
+PRICE = ["기본 모델", LAST, STALE, FLOW, PRICE_NEAR, PRICE_BIG]
+PRICE_OUT = ["최근 1년만 배우기", "기본 모델과 기준값 평균"]  # 뒤처져 겨루기에서 뺌(2026-12-31). 방법이 늘수록 우연에 속아 바꾸기 쉽다
+PRICE_FIRST = PRICE_BIG  # 2027-01-02 가격부터. 2026-12-30부터는 FLOW, 그 전은 기본 모델. PRICE_NEAR는 최근 넉 달에 나아지지 않아 겨루기만 한다(README)
 
 
 def begin_price(folder: Path) -> None:
@@ -233,9 +235,9 @@ def price_rows(table: pd.DataFrame, days: pd.DatetimeIndex, ways: list, errors: 
     when, day = table.index.get_level_values("날짜"), days[0]
     hints, rows = p.hints_of(table), table[when.isin(days)]
     fit = lambda a, b: p.fit_predict(table[(when >= a) & (when < b)], rows, hints)  # noqa: E731
-    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE, FLOW, PRICE_NEAR} else None
+    base = fit(pd.Timestamp(p.START), day) if set(ways) - {"최근 1년만 배우기", STALE, FLOW, PRICE_NEAR, PRICE_BIG} else None
     flow = None
-    if set(ways) & {FLOW, PRICE_NEAR}:
+    if set(ways) & {FLOW, PRICE_NEAR, PRICE_BIG}:
         flow = p.fit_predict(table[(when >= p.START) & (when < day)], rows, p.hints_of(table, flow=True), rounds=700, rate=0.025)
 
     def near():
@@ -244,7 +246,7 @@ def price_rows(table: pd.DataFrame, days: pd.DatetimeIndex, ways: list, errors: 
     make = {"기본 모델": lambda: base, "기본 모델과 기준값 평균": lambda: (base + rows[p.BASE]) / 2,
             "최근 1년만 배우기": lambda: fit(day - pd.DateOffset(years=1), day), STALE: lambda: fit(pd.Timestamp(p.START), min(day, FROZEN)),
             LAST: lambda: base * (1 + level(errors)),
-            FLOW: lambda: flow, PRICE_NEAR: near}
+            FLOW: lambda: flow, PRICE_NEAR: near, PRICE_BIG: lambda: (BIG * rows[p.BIG] + (1 - BIG) * flow).fillna(flow) if p.BIG in rows else flow}
     return pd.DataFrame({w: make[w]() for w in ways}).set_axis(pd.DatetimeIndex([d + pd.Timedelta(hours=int(h)) for d, h in rows.index], name="시각"))
 
 
@@ -319,8 +321,9 @@ def shadow(root: Path, what: str, day: pd.Timestamp) -> pd.DataFrame:
         n = len(past)
     else:
         import price_live
+        import pretrained
         recent = collected.load_smp(root)["SMP"].dropna()
-        t = price_live.table(*price_live.known(root, recent, day), day)
+        t = price_live.table(*price_live.known(root, recent, day), day, pretrained.load(root, day))
         out = price(t, day, PRICE, recent_error(folder, PRICE[0], day, recent))
         n = int(t["가격"][t.index.get_level_values("날짜") >= "2022-02-01"].notna().sum())
     note(folder, day, n)
