@@ -193,11 +193,19 @@ jobs:
       - name: 발전원 예측
         if: always() && steps.collect.outcome != 'skipped'
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           DAY=$(TZ=Asia/Seoul date +%F)
           if [ -f "store/gen_forecast/$DAY.csv" ] || [ ! -f "store/forecast/weather/$DAY.csv" ]; then echo "할 것 없음: $DAY"; exit 0; fi
           pip install -q scikit-learn eccodes
+          # 미리 학습된 공개 모델의 답을 먼저 받아 섞는다. 5분 안에 못 받으면 섞지 않고 낸다
+          big() {
+            python part4_forecast/gen_mix.py --store store --date "$DAY" --frame /tmp/gen_frame.csv &&
+            { [ -x /tmp/big/bin/python ] || python -m venv /tmp/big; } && /tmp/big/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu &&
+            /tmp/big/bin/pip install -q chronos-forecasting==3.0.0 &&
+            /tmp/big/bin/python part4_forecast/pretrained.py --frame /tmp/gen_frame.csv --want 가스,석탄,원자력,신재생 --out "store/gen_forecast/big/$DAY.csv"
+          }
+          export DAY; export -f big; timeout 300 bash -c big || echo "::warning::미리 학습된 모델 없이 냄"
           python part4_forecast/gen_mix.py --store store --date "$DAY"
 
       # 모레부터 엿새 뒤까지의 발전원. 앞 단계가 낸 날에만, 하루 한 번(6분쯤)

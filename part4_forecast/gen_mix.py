@@ -7,10 +7,12 @@
 - 나무 모델과 신경망 넷이 「최근 이레의 같은 시각 평균」에서 얼마나 달라질지를 배우고, 둘을 평균한다
 - 12월 31일부터는 그 평균과, 조건이 닮은 지난 날들로 다섯 발전원의 24시간을 한꺼번에 맞히는 모델(alike.py)을 반씩 섞는다
 - 원자력은 거의 일정해 마지막으로 아는 하루의 평균이 더 잘 맞는다. 그것을 쓰고, 달라진 만큼은 석탄과 가스가 메운다고 본다
+- 2027년 1월 1일부터 오늘과 내일은 미리 학습된 공개 모델(pretrained.py)의 답도 섞는다: 원자력은 그 답을 쓰고, 석탄 · 가스 · 신재생은 30% 섞는다. 그 답이 없으면 섞지 않는다
 
 data 브랜치 gen_forecast/<만든 날>.csv(고치지 않음) · scores.csv, 질문 화면이 읽는 ask/gen_mix.json에 남긴다.
 
     python part4_forecast/gen_mix.py --store store [--date 2026-12-30]
+    python part4_forecast/gen_mix.py --store store --frame 파일     # 미리 학습된 모델에 보여 줄 표를 만든다. 위의 것보다 먼저 돌린다
     python part4_forecast/gen_mix.py --store store --far          # 모레부터 엿새 뒤까지. gen_forecast/far/ · far_scores.csv
     python part4_forecast/gen_mix.py --check-far later.csv         # 모레부터의 점수와 폭을 다시 구함, 10분쯤
     python part4_forecast/gen_mix.py --check later.csv --sun 폴더   # 폴더는 solar.py --check-far와 같다. 지난 기간의 점수와 폭을 다시 구함, 15분쯤
@@ -50,6 +52,8 @@ EARLY, LATE = "2024년 6월까지", "2025년까지"  # 무게를 정할 때 본 
 WIND, WIND_WEIGHT = "바람 지도", 1.  # 전국 36칸의 하루 평균 바람(spots_map.py). 닮은 날 모델만 본다
 GROUPS = [(WIND, f"^{WIND}"), ("요일", "^요일|쉼$"), ("때", "^[sc]$"), ("햇빛", "햇빛|일사"), ("습도", "이슬"), ("기온", "기온|난방|냉방"), ("태양광", "태양광|신재생"),
           ("원자력", "원자력"), ("합", "^합"), ("석탄과 가스", "")]
+BIG, BIG_KINDS, BIG_HINTS = .3, ["가스", "석탄", "원자력", "신재생"], ["쉼", "요일", "기온", "햇빛 셈", "바람"]
+BIG_LONG = 2048  # 미리 학습된 모델이 보는 지난 시간
 CHOSEN, KEPT = ("2024-07", "2025-12"), ("2026-01", "2026-12")  # 고른 기간과 한 번만 본 기간
 # 발전원을 더한 값이 합계와 어긋나는 때(README)
 BROKEN = [("2025-12-19", "2025-12-31"), ("2026-11-19", "2026-11-23")]
@@ -134,6 +138,29 @@ def with_wind(x: pd.DataFrame, ahead: int, store: Path | None = None) -> pd.Data
     if np.isnan(v).all():
         return x
     return x.join(pd.DataFrame(v, days, [f"{WIND} {i}" for i in range(v.shape[1])]).reindex(x.index.normalize()).set_axis(x.index))
+
+
+def big_frame(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame, store: Path | None = None) -> pd.DataFrame:
+    """미리 학습된 모델에 보여 줄 표: 시각마다 BIG_KINDS의 발전량(어제부터 내일까지는 빈 칸)과 BIG_HINTS."""
+    g = g[g.index < day - pd.Timedelta(days=1)]
+    start, rows = day - pd.Timedelta(hours=BIG_LONG + 48), []
+    for a, own in ((1, near[(near.index >= start) & (near.index < day)]), (1, weather[1]), (2, weather[2])):
+        x = make_table(g, own, near, a)
+        guess = sun_guess(g["태양광"], sun, a, own.index[-1])
+        wind = with_wind(x[["시"]], a, store).drop(columns="시")
+        rows.append(x[["쉼", "요일", "기온"]].assign(**{"햇빛 셈": guess.reindex(x.index), "바람": wind.abs().mean(axis=1) if wind.shape[1] else np.nan}))
+    t = pd.concat(rows)
+    return g[BIG_KINDS].reindex(t.index).join(t)
+
+
+def mix_big(p: pd.DataFrame, big: pd.DataFrame | None) -> pd.DataFrame:
+    """big에 있는 시각만 섞는다."""
+    if big is None:
+        return p
+    p, at, some = p.copy(), p.index.intersection(big.index), [k for k in BIG_KINDS if k != "원자력"]
+    p.loc[at, some] = (1 - BIG) * p.loc[at, some] + BIG * big.loc[at, some].clip(lower=0)
+    p.loc[at, "원자력"] = big.loc[at, "원자력"].clip(lower=0)
+    return p
 
 
 def by_day(x: pd.DataFrame, middle: pd.Series) -> tuple:
@@ -240,7 +267,7 @@ def load_near(new: Path | None = None) -> pd.DataFrame:
     return near["2023":]
 
 
-def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame | None = None, leads=AHEAD, store: Path | None = None) -> pd.DataFrame:
+def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestamp, sun: pd.DataFrame | None = None, leads=AHEAD, store: Path | None = None, big: pd.DataFrame | None = None) -> pd.DataFrame:
     """day의 자정에 본 leads의 날들. weather는 며칠 뒤마다의 예보 한 줄, sun은 섞은 햇빛 예보(solar.load_weather의 꼴)."""
     g = g[g.index < day - pd.Timedelta(days=1)]
     jobs, rows = [], []
@@ -266,6 +293,7 @@ def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestam
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         got = list(pool.map(_part, jobs))
     p = pd.concat([finish(*got[3 * i:3 * i + 3], z) for i, z in enumerate(rows)])
+    p = mix_big(p, big)
     return p.assign(비중=burned(p)).round(1)
 
 
@@ -412,6 +440,7 @@ def main():
     ap.add_argument("--date", help="예측을 만드는 날(기본: 오늘, KST)")
     ap.add_argument("--check", help="지난 며칠 뒤 예보를 모은 CSV로 점수를 다시 잰다")
     ap.add_argument("--sun", help="--check가 볼 지난 이틀 뒤 햇빛 예보의 폴더")
+    ap.add_argument("--frame", type=Path, help="미리 학습된 모델에 보여 줄 표를 이 파일에 쓴다")
     ap.add_argument("--far", action="store_true", help="모레부터 엿새 뒤까지를 낸다")
     ap.add_argument("--check-far", help="지난 며칠 뒤 예보를 모은 CSV로 모레부터의 점수를 다시 잰다")
     ap.add_argument("--tune", action="store_true", help="닮은 날 모델의 무게를 다시 정한다")
@@ -435,11 +464,16 @@ def main():
         tomorrow = pd.read_csv(args.store / "forecast" / "weather" / f"{day:%Y-%m-%d}.csv", index_col="날짜", parse_dates=True)
         if day not in near.index:
             raise SystemExit("오늘 예보가 아직 없음")
-        p = predict(g, near, {1: near.loc[[day]], 2: tomorrow.iloc[:1]}, day, load_sun(args.store), store=args.store)
+        weather = {1: near.loc[[day]], 2: tomorrow.iloc[:1]}
+        if args.frame:
+            return big_frame(g, near, weather, day, load_sun(args.store), args.store).to_csv(args.frame, index_label="시각", encoding="utf-8")
+        big = folder / "big" / path.name
+        big = pd.read_csv(big, index_col="시각", parse_dates=True) if big.exists() else None
+        p = predict(g, near, weather, day, load_sun(args.store), store=args.store, big=big)
         p.to_csv(path, index_label="시각", encoding="utf-8")
         (args.store / "ask").mkdir(exist_ok=True)
         (args.store / "ask" / "gen_mix.json").write_text(json.dumps(sheet(p, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        print(f"발전원 예측: {path.name}")
+        print(f"발전원 예측: {path.name} · 큰 모델 {'없음' if big is None else '있음'}")
     s = score(folder, g)
     if len(s):
         s.to_csv(folder / "scores.csv", index=False, encoding="utf-8")

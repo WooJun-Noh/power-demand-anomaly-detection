@@ -54,6 +54,26 @@ class Predict(unittest.TestCase):
         sun = sun[sun.index < self.day]
         self.assertTrue(gen_mix.sun_guess(self.g["태양광"][:"2026-06-08"], sun, 1, self.day)[f"{self.day:%Y-%m-%d}"].isna().all())
 
+    def test_big_model_frame_and_mix(self):
+        import pretrained
+        days = [self.day, self.day + pd.Timedelta(days=1)]
+        weather, sun = {i + 1: self.near.loc[[d]] for i, d in enumerate(days)}, gen_mix.solar.load_weather()
+        changed = self.g.copy()
+        changed[changed.index >= self.day - pd.Timedelta(days=1)] = 9e4
+        t, u = (gen_mix.big_frame(g, self.near, weather, self.day, sun) for g in (self.g, changed))
+        pd.testing.assert_frame_equal(t, u)  # 어제부터의 발전량은 보지 않는다
+        given, when = pretrained.split(t, gen_mix.BIG_KINDS)
+        self.assertEqual((when[0], len(when)), (self.day - pd.Timedelta(days=1), 72))
+        self.assertEqual(given["target"].shape[0], 4)
+        self.assertGreaterEqual(given["target"].shape[1], gen_mix.BIG_LONG)
+        self.assertEqual(set(given["future_covariates"]), set(gen_mix.BIG_HINTS))
+        with self.assertRaises(SystemExit):
+            pretrained.split(t.assign(바람=np.nan), gen_mix.BIG_KINDS)
+        p = pd.DataFrame(100.0, when, [*gen_mix.KINDS, gen_mix.REST])
+        q = gen_mix.mix_big(p, pd.DataFrame(200.0, when[24:48], gen_mix.BIG_KINDS))
+        self.assertEqual((q["원자력"].iloc[24], q["가스"].iloc[24], q["태양광"].iloc[24], q["가스"].iloc[0]), (200, 130, 100, 100))
+        self.assertIs(gen_mix.mix_big(p, None), p)
+
     def test_nuclear_gap_is_filled(self):
         z = gen_mix.make_table(self.g, self.near.loc[[self.day]], self.near, 1)
         p = np.tile([20000.0, 20000, 15000, 4000, 1000], (24, 1))

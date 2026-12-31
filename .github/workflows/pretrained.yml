@@ -2,7 +2,7 @@ name: pretrained
 # 미리 학습된 모델(part4_forecast/pretrained.py)을 고치면, 실제 실행기에서 받아 이틀을 내 보고 전에 잰 값과 같은지 본다.
 on:
   pull_request:
-    paths: ["part4_forecast/pretrained.py", ".github/workflows/pretrained.yml"]
+    paths: ["part4_forecast/pretrained.py", "part4_forecast/gen_mix.py", ".github/workflows/pretrained.yml"]
 permissions:
   contents: read
 jobs:
@@ -25,4 +25,18 @@ jobs:
           mean = pd.read_csv("big.csv", index_col="시각", parse_dates=True)["큰 모델"].resample("D").mean().round(1)
           print(mean.to_string())
           assert (mean - [138.2, 129.7]).abs().max() < 0.5, "전에 잰 값과 다름"
+          P
+      # 발전원: 오늘 표를 만들어 채워 보고, 우리 모델이 낸 것과 크게 다르지 않은지 본다
+      - run: |
+          pip install -q pandas numpy holidays scikit-learn eccodes
+          DAY=$(basename "$(ls store/gen_forecast/20*.csv | tail -1)" .csv)
+          mv "store/gen_forecast/$DAY.csv" ours.csv
+          python part4_forecast/gen_mix.py --store store --date "$DAY" --frame frame.csv
+          /tmp/big/bin/python part4_forecast/pretrained.py --frame frame.csv --want 가스,석탄,원자력,신재생 --out gen.csv
+          python - <<'P'
+          import pandas as pd
+          a, b = (pd.read_csv(f, index_col="시각", parse_dates=True) for f in ("ours.csv", "gen.csv"))
+          both = pd.concat({"우리": a[b.columns].mean(), "큰 모델": b.reindex(a.index).mean()}, axis=1).round(0)
+          print(both.to_string())
+          assert ((both["우리"] - both["큰 모델"]).abs() < 6000).all(), "두 답이 너무 다름"
           P
