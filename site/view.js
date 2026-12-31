@@ -214,8 +214,8 @@ function mapView(el, m, color, g) {
     const V = vals(), town = i => (/^(\S+ \S+시) \S+구$/.exec(names[i]) || [])[1], alike = {};
     names.forEach((_, i) => { const c = town(i); if (c) alike[c] = c in alike && alike[c] !== V[i] ? NaN : V[i]; });
     const whole = i => { const c = town(i); return c && V[i] != null && alike[c] === V[i] ? c : null; };
-    const o = ranked(V), once = o.filter(([, i], k) => !whole(i) || o.findIndex(z => whole(z[1]) === whole(i)) === k), me = picked != null && vals()[picked] != null ? o.findIndex(z => z[1] === picked) + 1 : 0;
-    rank.innerHTML = `${me ? `<p class="mine"><span>${names[picked]}<small>${o.length}곳 가운데 ${me}번째</small></span><b>${say(vals()[picked], m)}</b></p>` : ""}<div class="sw" role="group" aria-label="차례"><button type="button" aria-pressed="${!low}">높은 곳</button><button type="button" aria-pressed="${low}">낮은 곳</button></div><ol>${(low ? once.slice(-8).reverse() : once.slice(0, 8)).map(([v, i], k) => `<li><button type="button" data-i="${i}" aria-pressed="${i === picked}"><span>${low ? once.length - k : k + 1}</span><span>${whole(i) || names[i]}</span><b>${say(v, m)}</b></button></li>`).join("")}</ol>`;
+    const o = ranked(V), once = o.filter(([, i], k) => !whole(i) || o.findIndex(z => whole(z[1]) === whole(i)) === k), me = picked != null && vals()[picked] != null ? o.findIndex(z => z[0] === V[picked]) + 1 : 0;  // 값이 같으면 같은 차례다(위의 큰 값 옆 글과 같게)
+    rank.innerHTML = `${me ? `<p class="mine"><span>${names[picked]}<small>${o.length}곳 가운데 ${me}번째</small></span><b>${say(vals()[picked], m)}</b></p>` : ""}<div class="sw" role="group" aria-label="차례"><button type="button" aria-pressed="${!low}">높은 곳</button><button type="button" aria-pressed="${low}">낮은 곳</button></div><ol>${(low ? once.slice(-8).reverse() : once.slice(0, 8)).map(([v, i], k) => `<li><button type="button" data-i="${i}" aria-pressed="${i === picked}"><span>${once.findIndex(z => z[0] === v) + 1}</span><span>${whole(i) || names[i]}</span><b>${say(v, m)}</b></button></li>`).join("")}</ol>`;
   };
   const stops = many ? [...el.querySelectorAll(".stops button")] : [];
   const paint = () => {
