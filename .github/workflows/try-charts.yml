@@ -1,0 +1,40 @@
+name: try-charts
+on:
+  push:
+    branches: [claude/project-thread-8ejtoq]
+    paths: [.github/workflows/try-charts.yml]
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { ECOS_KEY: "${{ secrets.ECOS_KEY }}", DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", STORE_TOKEN: "${{ secrets.STORE_TOKEN }}", STORE: "${{ github.repository_owner }}/business-data", PYTHONUNBUFFERED: "1" }
+    steps:
+      - run: test "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" = true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas pyarrow
+      - run: python3 -m analyst.collect check
+      - run: |
+          python - <<'P'
+          import json, gzip, base64, pandas as pd
+          from analyst.sources.base import service_key
+          from part5_money import charts, etf
+          k = service_key()
+          x = json.dumps(charts.indexes(k), ensure_ascii=False, separators=(",", ":"))
+          b = base64.b64encode(gzip.compress(x.encode())).decode()
+          for i in range(0, len(b), 4000): print("B64", b[i:i+4000])
+          s = {n: charts.old_index(n, __import__("os").environ["ECOS_KEY"].strip()) for n in charts.LONG}
+          print({n: (len(v), v.index[0], v.index[-1], v.pct_change().abs().max(), v.iloc[-1]) for n, v in s.items()})
+          P
+      - run: |
+          python - <<'P'
+          import pandas as pd, pathlib
+          from analyst.sources.base import service_key
+          from part5_money import etf
+          d = etf.history(service_key(), since=pd.Timestamp("20200101"))[["날", "코드", "이름", "종가", "대비", "순자산"]]
+          pathlib.Path("s").mkdir(); d.to_parquet("s/etf.parquet", compression="zstd", index=False); print(len(d), d["날"].min(), d["날"].max())
+          P
+          cd s && git init -q -b charts && git add -A && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm charts
+          git push -q --force "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" charts
