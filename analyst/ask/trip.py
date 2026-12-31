@@ -25,13 +25,27 @@ NOT = (r"이사|창업|장사|학원|집값|아파트|전세|월세|매매|분�
 SKYWARD = r"날씨|기온|몇\s*도|추[워운울]|춥|더[워운울]|덥|따뜻|(?<![가-힣])[비눈](?:가|이|도)?\s*[와오올]|우산|바람|맑"
 WHO = r"부모님|어르신|할머니|할아버지|아이|애들?|아기|애기|가족|연인|커플|여자\s*친구|남자\s*친구|여친|남친|친구|혼자|강아지|반려견|외국인"
 CHECK = "여는 날과 요금은 자료에 없으니 가기 전에 확인해 보세요. "
-WIDE = r"근교|가까운|멀지|않은|보러|산책로?|경치|풍경|예쁜|이쁜|멋진|좋은|괜찮은|유명한|대표|필수|꼭|하루|당일|당일치기|1박|2박|3박|\d+일|코스|계획|드라이브|바람|쐬\S*|모시\S*|모시고|데려\S*|사진|찍\S*|겨울|여름|실내|실외|시내|안에|안|들|랑|이랑|하고|부부|신혼|명소|관광|여행|나들이|데이트|놀러|구경|여행지|놀|볼|만|한|게|거|것|정보|소개|위주|중|중에|가\S*|갈\S*|만한\S*|만하\S*|한데|둘러\S*|들르\S*|들를|다녀\S*|오\S*|와|왔\S*|처음|혹은|그리고|이랑|및|좋\S*|괜찮\S*|주말|연휴|휴가|방학|새해|신년|친구\S*|연인\S*|커플\S*|할머니\S*|할아버지\S*|어르신\S*|가족\S*|혼자\S*|애들\S*|아기\S*|애기\S*|강아지\S*|외국인\S*|여자|남자|여친\S*|남친\S*|반려견\S*|보통|다들|사람들\S*|궁금\S*|있을까\S*|없을까\S*|서|엔|에|은|는|이|가|을|를|의|도|로|으로|에서|에는|요|좀|날씨\S*|랑"
+WIDE = r"근교|가까운|멀지|않은|보러|산책로?|경치|풍경|예쁜|이쁜|멋진|좋은|괜찮은|유명한|대표|필수|꼭|하루|당일|당일치기|1박|2박|3박|\d+일|코스|계획|드라이브|바람|쐬\S*|모시\S*|모시고|데려\S*|사진|찍\S*|겨울|여름|실내|실외|시내|안에|안|들|랑|이랑|하고|부부|신혼|명소|관광|여행|나들이|데이트|놀러|구경|여행지|놀|볼|만|한|게|거|것|정보|소개|위주|중|중에|가\S*|갈\S*|붙어|닿아|접해|만한\S*|만하\S*|한데|둘러\S*|들르\S*|들를|다녀\S*|오\S*|와|왔\S*|처음|혹은|그리고|이랑|및|좋\S*|괜찮\S*|주말|연휴|휴가|방학|새해|신년|친구\S*|연인\S*|커플\S*|할머니\S*|할아버지\S*|어르신\S*|가족\S*|혼자\S*|애들\S*|아기\S*|애기\S*|강아지\S*|외국인\S*|여자|남자|여친\S*|남친\S*|반려견\S*|보통|다들|사람들\S*|궁금\S*|있을까\S*|없을까\S*|서|엔|에|은|는|이|가|을|를|의|도|로|으로|에서|에는|요|좀|날씨\S*|랑"
 FINE = r"해수욕장|케이블카|타워|폭포|공원|정원|전망대|수목원|궁|읍성|산성|호수|동굴|마을|스카이|레일|온천|오동도|성곽|관광지|관광단지"
 
 
 NAMED = {"온천", "동굴", "폭포", "계곡"}  # 소개에 나오는 말은 둘레의 다른 곳일 때가 많아 이름만 보는 갈래
 INLAND = r"산관광지$|다리$|케이블카$|포대지?$|폭포$|사$|섬$|공원$"  # 소개에 해수욕장이 나와도 해수욕장이 아닌 곳. 「만리포관광지」는 해수욕장이다
 ALIAS = {r"(?:남산|서울|[엔N]\s*서울)\s*타워|남산\s*서울\s*타워": "남산N서울타워"}
+
+
+# 바다에 닿은 시군구. 화면 지도(site/map.json)의 경계 바깥이 물인 곳을 셈해 북쪽 경계를 빼고 적었다. 관광지 자료에 바닷가가 없다고 바다가 없는 곳은 아니다(화성 · 포항)
+SEA = {f"{a} {b.replace('_', ' ')}" for a, all_ in {
+    "부산": "중구 서구 동구 영도구 남구 해운대구 사하구 강서구 수영구 기장군", "인천": "제물포구 영종구 연수구 남동구 서해구 강화군 옹진군", "울산": "남구 동구 북구 울주군",
+    "경기": "평택시 시흥시 김포시 안산시_단원구 화성시_만세구", "강원": "강릉시 동해시 속초시 삼척시 고성군 양양군", "충남": "보령시 아산시 서산시 당진시 서천군 홍성군 태안군", "전북": "군산시 김제시 고창군 부안군",
+    "전남광주": "목포시 여수시 순천시 광양시 고흥군 보성군 장흥군 강진군 해남군 영암군 무안군 함평군 영광군 완도군 진도군 신안군", "경북": "포항시_남구 포항시_북구 경주시 영덕군 울진군 울릉군",
+    "경남": "창원시_성산구 창원시_마산합포구 창원시_마산회원구 창원시_진해구 통영시 사천시 거제시 고성군 남해군 하동군", "제주": "제주시 서귀포시"}.items() for b in all_.split()}
+UNSURE = {"경기 파주시", "경기 안산시 상록구", "경기 화성시 효행구", "인천 검단구", "인천 미추홀구", "울산 중구", "경남 창원시 의창구"}  # 강어귀나 막은 호수에 닿아 갈리는 곳은 말하지 않는다
+
+
+def by_sea(names):
+    """그 곳이 바다에 닿아 있나. 갈리는 곳뿐이면 None."""
+    return True if names & SEA else None if names & UNSURE or not names else False
 
 
 def core(name):
@@ -108,13 +122,13 @@ def reply(q, data, today):
     place = re.sub(kind[2], " ", q) if kind else q
     where = spot(place, data)
     if where is None:
-        return _no("같은 이름의 구가 여러 도시에 있습니다. 도시 이름을 함께 적어 주세요.") | {"예시": ASKS}
+        return _no("같은 이름의 구나 군이 여러 곳에 있습니다. 도시나 도 이름을 함께 적어 주세요.") | {"예시": ASKS}
     noun = kind[0] if kind else "관광지"
     by_name = lambda r: bool(kind and re.search(kind[1], r[0]))  # noqa: E731
     told = lambda r: kind[0] not in NAMED and re.search(kind[1], r[3]) and not (kind[0] in ("해수욕장", "바닷가에 있는 곳") and re.search(INLAND if kind[0] == "해수욕장" else "산관광지$", r[0]))  # noqa: E731
     rows = [r for r in all_ if not kind or by_name(r) or told(r)]
     left = re.sub(rf"{GO}|{PERIOD}|{SKYWARD}\S*|{WHO}" + (f"|{kind[2]}" if kind else ""), " ", data.town.find(re.sub(PERIOD, " ", place))[1] if where else q)
-    odd = [w for w in re.findall(r"[가-힣A-Za-z]{2,}", left) if not re.fullmatch(rf"(?:{SAY}|{WIDE})+", w)]
+    odd = [w for w in re.findall(r"[가-힣A-Za-z]{2,}", left) if not re.fullmatch(rf"(?:{SAY}|{WIDE})+", w) and not (where and "구·" in where[0] and re.match(r"인천|[중동서]구", w))]  # 나뉜 구(인천 서구)는 옛 이름이 남는다
     if len(odd) > 2 or odd and not where:  # 「파리 가볼 만한 곳」처럼 모르는 곳을 물은 것
         return None
     front = f"「{', '.join(odd)}」{'은' if (ord(odd[-1][-1]) - 0xAC00) % 28 else '는'} 답에 넣지 못했습니다. " if odd else ""
@@ -172,6 +186,12 @@ def reply(q, data, today):
         text += f"박물관과 미술관은 {listed(halls, 3)}{f' {len(halls)}곳' if len(halls) > 1 else ' 하나'}입니다. "
     text += f"자연휴양림으로는 {listed(woods, 2)}{'이' if len(woods) > 2 or (ord(woods[min(len(woods), 2) - 1][0][-1]) - 0xAC00) % 28 else '가'} 있습니다. " if woods else ""
     text += f"앞으로 한 달 안에 볼 수 있는 축제는 {', '.join(f'{r[0]}({short(r[1], r[2])})' for r in fair[:2])}{' 등' if len(fair) > 2 else ''}입니다. " if fair else ""
+    sea = by_sea(in_) if kind and kind[0] == "바닷가에 있는 곳" and not small else None
+    spot_ = re.search(r"어디|추천|알려|(?<![가-힣])(?:곳|데)(?![가-힣])", q)
+    if sea is not None and (not mine or not spot_):  # 「화성에 바다 있어?」는 관광지가 아니라 바다가 있는지를 물은 것
+        yes = "" if spot_ else "네, " if sea else "아니요, "
+        head = f"{yes}{josa(label if re.fullmatch('[가-힣·]+구', near) else near, '은', '는')} 바다에 닿아 있{'습니다' if sea else '지 않습니다'}. "
+        text = front + head + (text[len(front):] if mine else "다만 지자체가 관광지로 올린 바닷가는 자료에 없어 어디로 가면 좋은지는 알려 드리지 못합니다. " if sea else "")
     round_ = sorted((r for r in rows if id(r) in far and r not in mine and far[id(r)] <= 60), key=lambda r: far[id(r)])[:4] if len(mine) < 3 and far else []
     text += f"{near}에서 가까운 {josa(noun if kind else '다른 관광지' if mine else '관광지', '은', '는')} {', '.join(f'{r[0]}({r[1]}, {km(far[id(r)])})' for r in round_[:3])}입니다. " if round_ else ""
     text += (f"{who[0]}와 가기 좋은지는 자료에 없습니다. " if who[0][-1] in "이애기구" else f"{who[0]}과 가기 좋은지는 자료에 없습니다. " if who[0] not in ("혼자",) else "") if who else ""
@@ -179,7 +199,7 @@ def reply(q, data, today):
         text += f"{'올리지 않은 곳은 빠져 있고, 적은' if kind else '인기나 평판은 자료에 없어 적은'} 차례는 추천 순위가 아닙니다. "
     lines = sheet_([*mine[:25], *round_], halls[:10], woods[:5])
     asks = [f"{near} {'이번 주말' if not re.search(r'내일|오늘', q) else re.search(r'내일|오늘', q)[0]} 날씨", *(x for x in ASKS if near not in x)][:3]
-    return out(text + CHECK, f"{label}의 {noun}", day, lines, asks=asks)
+    return out(text + (CHECK if mine or halls or round_ or sea is None else ""), f"{label}의 {noun}", day, lines, asks=asks)
 
 
 def sheet_(sights, halls=(), woods=()):
