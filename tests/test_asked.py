@@ -2741,6 +2741,11 @@ class HourAndHabitTest(unittest.TestCase):
         find, put = aside.TURN[47][:2]
         self.assertEqual(re.sub(find, put, "내일 출근길 대구 미끄러워?"), "내일 대구 출근길 미끄러워?")
         self.assertIsNone(re.search(find, "내일 출근길 미끄러워?"))
+        for q in ("설날 언제야? 며칠 쉬어?", "설날 언제고 며칠 쉬어?"):
+            self.assertTrue(days.reply(q, date(2027, 1, 1))["답"].startswith("2027년 설날은 2월 7일(일)입니다."), q)
+        for q in ("올해 전기 사용량 늘까?", "올해 전기 얼마나 쓸까?"):  # 오늘 값으로 답하던 것
+            self.assertIn("올해 한 해 동안 쓸 전기는 예측하지 않습니다", web.reply(q, self.data, TODAY)["답"], q)
+        self.assertNotIn("올해 한 해", web.reply("올해 전기 작년보다 더 썼어?", self.data, TODAY)["답"])
         self.assertEqual(births.sides("부산 1인 가구 비율", None)[1], "")
 
     def test_rates_this_year_and_pump_price(self):

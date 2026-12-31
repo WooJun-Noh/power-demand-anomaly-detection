@@ -253,7 +253,7 @@ def ask_what(q):
         who = f"{a}0대" if a == b else f"{a}0~{b}0대", [f"{x}0대" for x in range(a, b + 1)], ten[0]
     sex = re.search(r"여자|여성|남자|남성", q)
     if who:
-        out.append(("인구", who[0], who[1], "나이를 열 살 단위로 나눈 자료라 65세 이상은 따로 세지 못합니다." if who[0] == "60세 이상" else ""))
+        out.append(("인구", who[0], who[1], "나이를 열 살 단위로 나눈 자료라 65세 이상은 따로 세지 못합니다. 구와 시, 군은 「부평구 65세 이상 비율은?」처럼 물으면 답할 수 있습니다." if who[0] == "60세 이상" else ""))
     elif sex and (re.search(POP, q) or re.search(r"몇\s*명|많|비율|얼마|수", q)):
         out.append(("인구", "남자" if sex[0][0] == "남" else "여자", ["남자"], ""))
     elif re.search(POP if not job else r"인구|주민", q) or not out and re.search(r"몇\s*명", q):
