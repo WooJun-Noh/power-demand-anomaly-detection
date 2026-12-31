@@ -84,7 +84,7 @@ def make(m, i, today):
     one, tail = 1 if m.rate else m.digits, "%" if m.rate else {"%": "%포인트"}.get(m.unit, m.unit)
     size = words.num(abs(v) if m.rate else abs(round(float(m.x[t]), one) - round(float(m.x[back]), one)), one) + tail  # 적어 둔 두 값의 차이와 맞게
     before = words.num(usual(d, i), one) + tail
-    now, was = (words.num(float(m.x[a]), m.digits) + ("" if m.unit in ("%", "원", "°C", "µg/m³") else " ") + m.unit for a in (t, back))
+    now, was = (words.num(float(m.x[a]), m.digits) + ("" if m.unit in ("", "%", "원", "°C", "µg/m³") else " ") + m.unit for a in (t, back))
     far = "지난주 같은 요일보다" if m.week else "하루 사이"
     extra = m.more.get("덧붙임")
     x = m.x.dropna()[:t].iloc[-LONG:]
