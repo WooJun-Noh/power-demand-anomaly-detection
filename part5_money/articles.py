@@ -72,6 +72,8 @@ PLAIN = set("미래산업 모나리자 오로라 캐리 상보 디바이스 코�
             "한국항공우주 이건 대유 오픈 노을 자이글 미투 메카 국보 태양 진양 서울 부산 제주 인천 대구 광주 대전 경남 전북 강원 아하 SBS YTN 매일 디와이 링크 바른손 버킷 스타 신일 유진 우리 티움 수성 화성".split())
 END = r"(?=$|[^가-힣A-Za-z0-9證]|(?:은|는|이|가|을|를|의|에|와|과|도|서|로|으로|만|측|에서|에게|까지|보다|부터|이다|그룹|주가)(?=$|[^가-힣A-Za-z0-9]))"
 SPORTS = re.compile(r"야구|KBO|배구|농구|축구|골프|탁구|\bFA\b|[가-힣]*감독|선수|투수|타자|포수|내야수|외야수|구단|스포츠|V리그|V-리그|KOVO|KBL|K리그|우승|연승|연패|득점|스토브리그|전지훈련|마무리캠프|[0-9]-[0-9]|세트|홈런")
+TEAM = set("한국전력 대한항공 삼성화재 한화 한화생명 기아 두산 LG KT SK NC 농심 키움증권 기업은행 흥국생명 현대모비스 한국가스공사 KCC DB 롯데 삼성 삼성생명 신한지주 우리금융지주 KB금융 하나금융지주 포스코퓨처엠 카카오 넥슨 DRX SSG 신세계 현대건설 GS HDC".split())  # 이름이 같은 운동 팀이 있는 회사
+GAME = re.compile(r"\d경기|시즌|한 팀|마운드|세이브|불펜|타선|타율|안방|재계약|쿼터|올스타|3점슛|슛|히터|세터|리베로|활약|꺾고|꺾은|격돌|완파|맞대결|\d점[ '\"’”]|FA|부활|(?<!수)주전|팬들|신인|에이스 투|커리어|LCK|롤드컵|e스포츠|보낸다|얻은|입는다|수비상|연봉|아내|딸|(?:핌|현장) 포커스|현장 인터뷰|순위표|코트|플레이오프|봄배구")
 NOTICE = re.compile(r"\[?\(?(?:인사|부고|포토|게시판|동정|인사·부고|알림)\)?\]?[\s:]|^\[(?:인사|부고|포토|동정)|별세|부친상|모친상|빙부상|빙모상|장인상")
 TAIL = re.compile(r"\s*(?:[｜|ㅣ]|\s-\s|\s-\s?ZDNet).{0,16}$|\s*-\s?(?:이투데이|파이낸셜뉴스|아이뉴스24|경제ㅣ한국일보)$")
 SAID = re.compile(r"證|증권\s?[\"“'‘]|목표가|목표주가|투자의견|[\"“].*[\"”]$")
@@ -93,7 +95,9 @@ def finder(names):
             if n not in left:
                 continue
             if m := (head.get(n) or pat[n]).search(left if n not in head else title):
-                if n.endswith("증권") and SAID.search(title):  # 증권사가 다른 회사를 평한 기사
+                if n.endswith("증권") and SAID.search(title) or n in TEAM and GAME.search(title):  # 증권사가 다른 회사를 평한 기사, 운동 팀의 기사
+                    continue
+                if re.search(r"['‘]$", left[:m.start()]) and re.match(r"['’]", left[m.start() + len(n):]):  # 「컴투스 '제우스'」처럼 따옴표로 묶은 것은 물건의 이름이다
                     continue
                 out.append((m.start(), n))
                 left = left.replace(n, " " * len(n))
@@ -152,7 +156,7 @@ def notices(key, begin, end, firms, get=None):
             if len(r) < 100:
                 break
             page += 1
-    return {n: sorted(v, key=lambda x: x[2], reverse=True)[:KEEP] for n, v in got.items()}
+    return {n: sorted(v, key=lambda x: x[2], reverse=True)[:5] for n, v in got.items()}
 
 
 def main(argv=None):
@@ -165,7 +169,8 @@ def main(argv=None):
     names, dart, old, now = read(a.stocks)["종목"], read(a.dart).get("회사", {}), read(a.old), pd.Timestamp.now(tz="UTC").tz_localize(None).floor("15min")
     since = str((now + pd.Timedelta(hours=9) - pd.Timedelta(days=DAYS)).date())
     begin = now - pd.Timedelta(days=a.days or DAYS) if a.days or "훑은 때" not in old else max(pd.Timestamp(old["훑은 때"]) - pd.Timedelta(hours=1), now - pd.Timedelta(days=DAYS))
-    have, find, t = old.get("기사", {}), finder([n for n in names if not re.search(r"\d?우[A-C]?$|스팩", n)]), begin
+    find, t = finder([n for n in names if not re.search(r"\d?우[A-C]?$|스팩", n)]), begin
+    have = {n: [x for x in v if n in find(x[2])] for n, v in old.get("기사", {}).items()}  # 잇는 규칙을 고치면 쌓아 둔 것에도 들어맞게
     while t <= now:  # 하루씩 받아 잇는다
         to = min(t + pd.Timedelta(hours=23, minutes=45), now)
         got = many(t, to)
