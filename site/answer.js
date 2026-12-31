@@ -250,7 +250,8 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
   const man = v => v ? `${+(v / 1e4).toFixed(2)}만` : "0";  // 세로축의 큰 수는 「7.5만」처럼
   const num = v => v == null ? "없음" : v.toLocaleString("ko-KR") + g["단위"];
   const dashed = i => i === 2 || S[i]["점선"];  // 예측은 점선, 실제는 실선
-  const key = i => bar || dots ? "" : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${dashed(i) ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
+  const hue = i => `var(--${[...COLORS, "series-3"][i % 4]})`;
+  const key = i => dots ? "" : bar ? `<svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="${hue(i)}"/></svg>` : `<svg width="20" height="10" aria-hidden="true"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--${COLORS[i]})" stroke-width="2"${dashed(i) ? ' stroke-dasharray="4 3"' : ""}/></svg>`;
   let legend = S.length > 1 ? S.map((s, i) => `<span>${key(i)}${esc(s["이름"])}</span>`).join("") : "";
   if ((g["점"] || []).length) legend += `<span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--series-2)"/></svg>평소와 다르게 쓴 때</span>`;
   box.innerHTML = `<h3>${esc(g["제목"])}${g["단위"] ? `(${esc(g["단위"])})` : ""}</h3><div class="legend">${legend}</div><div class="chart"></div>`;
@@ -260,15 +261,20 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
   let body = "", H, X, pick;
   if (bar) {  // 이름이 길어도 겹치지 않게 가로 막대로 그리고 값을 끝에 적는다
     const part = Math.max(...vals.map(v => (String(v).split(".")[1] || "").length));  // 5와 4.4가 섞이면 5.0으로 자릿수를 맞춘다
-    const say = v => v.toLocaleString("ko-KR", { minimumFractionDigits: part }), more = g["말"] || [], R = Math.max(...vals.map(v => say(v).length)) * 7.5 + 14 + Math.max(0, ...more.map(t => t.length * 12 + 8));  // 말: 값 옆에 덧붙이는 짧은 말(붐비는 단계)
+    const say = v => v.toLocaleString("ko-KR", { minimumFractionDigits: part }), k = S.length, more = k > 3 ? S.map(s => s["이름"]) : g["말"] || [], R = Math.max(...vals.map(v => say(v).length)) * 7.5 + 14 + Math.max(0, ...more.map(t => t.length * 12 + 8));  // 말: 값 옆에 덧붙이는 짧은 말(붐비는 단계)
     const name = Math.max(58, Math.max(...g.x.map(x => x.length)) * 13 + 12), over = W - name - R < 120;  // 이름이 길어 막대가 짧아지면 이름을 막대 위에 적는다
-    const row = over ? 48 : 30, L = over ? 0 : name, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
+    const tall = k > 1 ? 16 : 20, step = tall + 2, row = (over ? 28 : 10) + (k > 1 ? k * step : tall), L = over ? 0 : name, lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), at = v => L + (v - lo) / (hi - lo || 1) * (W - L - R);
     H = n * row + 6;
-    S[0].y.forEach((v, i) => {
-      const y = i * row + (over ? 23 : 5), a = at(Math.min(0, v)), b = at(Math.max(0, v));
-      body += `<text x="${over ? 0 : L - 8}" y="${over ? y - 6 : y + 15}" text-anchor="${over ? "start" : "end"}" font-size="13" fill="var(--ink)">${esc(g.x[i])}</text>`
-        + `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="20" rx="3" fill="var(--series-1)" class="bar" style="transform-origin:${v < 0 ? b : a}px 0"/>`
-        + `<text class="val" x="${b + 6}" y="${y + 15}" font-size="12" fill="var(--sub)">${say(v)}${more[i] ? ` · ${esc(more[i])}` : ""}</text>`;
+    g.x.forEach((x, i) => {
+      const top = i * row + (over ? 23 : 5);
+      body += `<text x="${over ? 0 : L - 8}" y="${over ? top - 6 : top + (row - 10) / 2 + 5}" text-anchor="${over ? "start" : "end"}" font-size="13" fill="var(--ink)">${esc(x)}</text>`;
+      S.forEach((s, j) => {  // 두 기간을 견줄 때는 이름 하나에 막대를 나란히 놓는다
+        const v = s.y[i], y = top + j * step, t = more[k > 3 ? j : i];
+        if (v == null) return;
+        const a = at(Math.min(0, v)), b = at(Math.max(0, v));
+        body += `<rect x="${a}" y="${y}" width="${Math.max(1, b - a)}" height="${tall}" rx="3" fill="${hue(j)}" class="bar" style="transform-origin:${v < 0 ? b : a}px 0"/>`
+          + `<text class="val" x="${b + 6}" y="${y + tall / 2 + 5}" font-size="12" fill="var(--sub)">${say(v)}${t ? ` · ${esc(t)}` : ""}</text>`;
+      });
     });
   } else {
     H = W < 560 ? 220 : 270;

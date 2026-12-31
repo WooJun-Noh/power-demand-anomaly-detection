@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -30,6 +31,14 @@ class FuelTest(unittest.TestCase):
             b = fuel.reply("원전 비중 12월 10일이랑 12월 11일 비교", full(), TODAY)
         self.assertTrue(b and b["답"].startswith("원자력 비중은"), b)
         self.assertTrue(a["답"].startswith("원자력 비중은"), a)
+
+    def test_two_periods_have_two_bars(self):
+        """두 기간을 견준 그래프에 앞 기간의 막대 하나만 나오고, 이름이 「2026-12-21~2026-12-27」이던 것."""
+        g = fuel.reply("원전 비중 12월 10일이랑 12월 11일 비교", full(), TODAY)["그래프"][0]
+        self.assertEqual((g["x"], len(g["값"]), len(g["값"][0]["y"])), (["12월 10일", "12월 11일"], 1, 2))
+        self.assertEqual(fuel._when(date(2026, 12, 21), date(2026, 12, 27), False), "12월 21일~27일")
+        self.assertEqual(fuel._when(date(2026, 11, 30), date(2026, 12, 6), False), "11월 30일~12월 6일")
+        self.assertEqual(fuel._when(date(2025, 12, 1), date(2025, 12, 31), True), "2025년 12월")
 
     def test_years_and_peak(self):
         self.assertIn("2024년 평균 1,261MW에서 2026년", self.answer("태양광 해마다 늘고 있어?")["한줄"])

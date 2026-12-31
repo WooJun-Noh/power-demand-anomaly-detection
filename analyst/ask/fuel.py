@@ -6,7 +6,7 @@
 
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -84,6 +84,17 @@ def _bars(title, unit, x, values):
     return [{"꼴": "막대", "제목": title, "단위": unit, "x": x, "값": [{"이름": n, "y": y} for n, y in values]}]
 
 
+def _when(a, b, year):
+    """그래프에 적을 기간의 이름. 두 기간의 해가 다르면 해도 적는다."""
+    def day(d, before=None):
+        same = before and before.year == d.year
+        return (f"{d.year}년 " if year and not same else "") + ("" if same and before.month == d.month else f"{d.month}월 ") + f"{d.day}일"
+    if a.day == 1 and (b + timedelta(days=1)).day == 1:  # 달을 통째로
+        y = f"{a.year}년 " if year else ""
+        return y + (f"{a.month}월" if a.month == b.month else f"{a.month}~{b.month}월") if a.year == b.year else f"{a.year}년 {a.month}월~{b.year}년 {b.month}월"
+    return day(a) if a == b else f"{day(a)}~{day(b, a)}"
+
+
 def _two(question, plan, data, today):
     """두 기간의 발전원을 견준 답."""
     steps, notes = check(plan, data)
@@ -105,6 +116,7 @@ def _two(question, plan, data, today):
     g1, g2 = g.loc[s1.index], g.loc[s2.index]
     end = g.index[-1].date()
     name = [f"{a.year}년" if (a.month, a.day) == (1, 1) and b == min(end, b.replace(month=12, day=31)) else f"{a}~{b}" if a != b else str(a) for a, b in (old, new)]
+    called = [_when(a, b, old[0].year != new[0].year) if "-" in n else n for n, (a, b) in zip(name, (old, new))]
     said = _said(question)
     share_first = "비중" in question
     lines = []
@@ -139,7 +151,8 @@ def _two(question, plan, data, today):
     show = lines if said else sorted(lines, key=lambda r: -r[2])
     return {"됨": True, "답": lead([w for w in plan.get("뺀_말", []) if w != "비교"]) + text, "읽은 뜻": f"발전원 비교, {name[1]}과 {name[0]}", "메모": [*notes, CREDIT],
             "줄": ["| 발전원 | 앞 기간 | 뒤 기간 |", "| --- | --- | --- |", *(f"| {k} | {v2:,.0f}MW({p2:.1f}%) | {v1:,.0f}MW({p1:.1f}%) |" for k, v1, p1, v2, p2 in show)],
-            "그래프": _bars("발전원별 비중", "%", [r[0] for r in show], [(name[0], [round(r[4], 1) for r in show]), (name[1], [round(r[2], 1) for r in show])]),
+            "그래프": _bars(f"{show[0][0]} 비중", "%", called, [(show[0][0], [round(show[0][4], 1), round(show[0][2], 1)])]) if len(show) == 1 else
+            _bars("발전원별 비중", "%", [r[0] for r in show], [(called[0], [round(r[4], 1) for r in show]), (called[1], [round(r[2], 1) for r in show])]),
             "예시": ["어제 원자력 비중은?"]}
 
 
