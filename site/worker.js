@@ -14,7 +14,11 @@ const FILES = ["analyst/store.py", "analyst/analyses/anomaly.py",
   "analyst/history/smp_2022.csv", "analyst/history/smp_2023.csv", "analyst/history/smp_2024.csv", "analyst/history/smp_2025.csv", "analyst/history/smp_2026.csv"];
 
 async function get(url, kind) {
-  const r = await fetch(url, { cache: "no-cache" });
+  let r = await fetch(url, { cache: "no-cache" }).catch(() => null);
+  for (let i = 1; i < 4 && (!r || r.status >= 500); i++) {  // 파일이 일흔 개가 넘어, 서버가 잠깐 하나를 못 주면(503) 답을 아예 못 하던 것
+    await new Promise(ok => setTimeout(ok, 700 * i));
+    r = i < 3 ? await fetch(url, { cache: "no-cache" }).catch(() => null) : await fetch(url, { cache: "no-cache" });
+  }
   if (!r.ok) throw new Error(`${url.split("/").pop()} HTTP ${r.status}`);
   return kind === "text" ? r.text() : new Uint8Array(await r.arrayBuffer());
 }
