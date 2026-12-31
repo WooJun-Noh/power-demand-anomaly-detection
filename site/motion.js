@@ -28,12 +28,15 @@ function digits(el) {
   if (!on() || !text || text.nodeType !== 3 || !/\d/.test(text.data)) return;
   const box = document.createElement("span");
   let i = 0, last = null;
+  let word = null;  // 숫자를 하나씩 상자에 담으면 그 사이에서도 줄이 바뀐다. 올라오는 동안에도 「23만 원」이 갈라지지 않게 띄어 쓴 데까지 묶는다
   for (const c of text.data) {
-    if (!/\d/.test(c)) { box.append(c); continue; }
+    if (c === " ") { box.append(c); word = null; continue; }
+    if (!word) { word = document.createElement("span"); word.style.whiteSpace = "nowrap"; box.append(word); }
+    if (!/\d/.test(c)) { word.append(c); continue; }
     const s = document.createElement("span");
     s.textContent = c;
     s.style.display = "inline-block";
-    box.append(s);
+    word.append(s);
     last = go(s, [{ transform: "translateY(100%)", clipPath: "inset(0 0 100% 0)" }, { transform: "none", clipPath: "inset(0)" }], 520, 60 + 45 * Math.min(i++, 9));
   }
   text.replaceWith(box);
