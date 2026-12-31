@@ -6,7 +6,7 @@
 
 import re
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 
 from . import spots
 from .planner import YEARLY
@@ -79,9 +79,48 @@ def peak(question, data, today):
             "예시": ["해마다 평균기온", f"올해 {'가장 추웠던' if not cold else '가장 더웠던'} 날은?"]}
 
 
+def month(question, data, today):
+    """「올해 가장 더웠던 달은?」 「서울에서 몇 월에 제일 추웠어」. 달마다의 평균기온을 견준다. 전에는 가장 더웠던 하루나 어제 날씨로 답했다."""
+    said, rest = spots.find(question, spots.names(data))
+    asked = r"(?:몇|무슨|어느)\s*[월달]\S*|(?<![가-힣])달(?:은|이|에|을)?(?=\s|[?.!]|$)"
+    if len(said) > 1 or not re.search(asked, rest) or not re.search(MOST, rest) or not re.search(r"더[워운웠울]|덥|추[워운웠울]|춥|따뜻|따듯|기온", rest) or re.search(rf"{EACH}|{WET}|이번\s*달|지난\s*달|보통|평균적|원래|\d\s*[월일]", rest):
+        return None
+    years = re.findall(r"(20\d\d)\s*년|(올해|금년)|(작년|지난해)", rest)
+    left = re.sub(rf"20\d\d\s*년(?:에|도)?|(?:올해|금년|작년|지난해)(?:에|는)?|{asked}|{WARM}|{MOST}|높\S*|낮\S*|언제\S*|에서", " ", rest)
+    if len(years) > 1 or re.sub(rf"(?<![가-힣])(?:{SMALL})(?![가-힣])|[\s?.!,~]", "", left):
+        return None
+    y = (int(years[0][0]) if years[0][0] else today.year - bool(years[0][2])) if years else today.year if today.month == 12 else None
+    a, b = (date(y, 1, 1), min(date(y, 12, 31), today)) if y else (date(today.year - 1, today.month, 1), date(today.year, today.month, 1) - timedelta(days=1))
+    if said:
+        d = spots.during(data, a, b)
+        v = d[d.index.get_level_values(1).isin(said[0][1])]["기온"].groupby(level=0).mean() if len(d) else data.weather["기온"][:0]
+    else:
+        v = data.weather["기온"]
+    v = v[str(a):str(b)].dropna()
+    by = v.groupby(v.index.to_period("M")).agg(["mean", "count"])
+    by = by[by["count"] >= .8 * by.index.days_in_month]["mean"]
+    if len(by) < 2:
+        return None
+    cold = bool(re.search(r"추[워운웠울]|춥|낮", rest))
+    order = by.sort_values(ascending=cold)
+    say = lambda m: f"{m.month}월" if y else f"{m.year}년 {m.month}월"  # noqa: E731
+    span_ = f"{y}년에" if y else f"최근 1년({a.year}년 {a.month}월부터 {b.year}년 {b.month}월까지)에"
+    name = said[0][0] if said else "전국"
+    text = f"{span_} {name}에서 가장 {'추웠던' if cold else '더웠던'} 달은 {say(order.index[0])}입니다. 평균기온이 {order.iloc[0]:.1f}°C였습니다. 그다음은 {', '.join(f'{say(m)}({x:.1f}°C)' for m, x in order.iloc[1:3].items())}입니다."
+    text += "" if len(by) == 12 else f" 자료가 찬 {len(by)}달만 비교했습니다."
+    text += "" if said else " 전국 97개 지점의 평균입니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"{span_[:-1]} {name} 달마다 평균기온", "메모": ["출처: 기상청 종관기상관측(ASOS)"], "줄": [],
+            "그래프": [{"꼴": "막대", "제목": f"{name} 달마다 평균기온", "단위": "°C", "x": [say(m) for m in by.index], "값": [{"이름": name, "y": [round(float(x), 1) for x in by]}]}],
+            "예시": ["해마다 평균기온", "올해 비가 가장 많이 온 달은?"]}
+
+
 def reply(question, data, today):
     """해를 나란히 놓은 기온이나 비. 그런 질문이 아니거나 견줄 해가 둘이 안 되면 None."""
-    if not re.search(EACH, question) or not len(data.weather):
+    if not len(data.weather):
+        return None
+    if r := month(question, data, today):
+        return r
+    if not re.search(EACH, question):
         return None
     if re.search(MOST, question):
         return peak(question, data, today) if not re.search(r"점점|갈수록|추이|추세", question) else None

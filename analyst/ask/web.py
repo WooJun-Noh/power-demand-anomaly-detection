@@ -189,11 +189,13 @@ ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 �
 
 def reply(question, data, today, now=None, home=""):
     """답 하나. home은 설정에서 고른 시군구이고, 지역을 말하지 않은 질문에만 쓴다(home.py). 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
-    question = " ".join(question.split())[:200]
+    question, now = " ".join(question.split())[:200], now or now_kst()
+    question, late = words.this_year(question, today), now.date() == today and words.coming_hour(question, now) != question
     question = words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today))))
+    if late:  # typo가 「출근할 때」를 「오늘 아침에」로 고쳐 쓴 것은 그 오늘을 내일로
+        question = question.replace("오늘", "내일", 1) if "오늘" in question else words.coming_hour(question, now)
     question = words.this_new_year(words.new_week(words.this_break(words.year_round(words.new_day(words.year_close(question, today), today)), today), today))
     question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
-    now = now or now_kst()
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r

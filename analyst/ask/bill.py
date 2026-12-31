@@ -207,6 +207,23 @@ def hungry(q, today):
                [_bar("한 달에 쓰는 전기", "kWh", [(r[0], round(r[3], 1)) for r in rows])], ["1500W 히터 하루 5시간 켜면 전기요금 얼마 나와?", ASKS[0], ASKS[2]])
 
 
+SCARE = rf"(?:{BILL})\S*\s*(?:(?:왜|이렇게|그렇게|또|이번에|엄청|너무|얼마나|더)\s*)*(?:폭탄|많이\s*나[오올온와왔]|걱정|무서|무섭|부담|폭등)|냉난방비\s*폭탄"
+
+
+def scare(q, today):
+    """「1월에 전기요금 폭탄 맞을까」 「전기요금 왜 이렇게 많이 나왔어」. 얼마나 쓸지는 모르므로, 얼마를 쓰면 얼마가 나오는지와 어디서 뛰는지를 답한다."""
+    if not re.search(SCARE, q) or re.search(WORK, q) or re.search(rf"{USED}|\d\s*(?:만|천)?\s*원|도매|SMP|smp|전기차|충전|올[랐라]|오를|인상|작년|지난해|{APPLIANCE}", q.lower()):
+        return None
+    mon, summer, winter = season(q, today)
+    a, c = STEP[summer]
+    pay = lambda k: cost(k, summer, winter)["청구"]  # noqa: E731
+    heat = pay(300 + 225) - pay(300)  # 1,500W를 하루 다섯 시간씩 30일
+    text = (f"얼마나 나올지는 한 달에 쓰는 양에 달려 있습니다. {mon}월에는 {a}kWh와 {c}kWh를 넘을 때 비싼 단계로 올라가, 300kWh를 쓰면 {pay(300):,}원, 500kWh면 {pay(500):,}원, 700kWh면 {pay(700):,}원입니다. "
+            + (f"여름에는 에어컨을 오래 켜는 집이 이 단계를 넘기 쉽습니다. " if summer else f"300kWh 쓰던 집에서 1,500W 전기히터를 하루 5시간씩 켜면 {heat:,}원쯤 늘어납니다. ")
+            + "계량기나 한국전력 앱에서 이번 달 사용량을 보고 적어 주시면 요금과 다음 단계까지 남은 양을 계산합니다. ")
+    return out(text + "주택용 저압 요금표로 계산했습니다. " + stale(today), f"{mon}월 전기요금이 크게 뛰는 곳", table(summer, winter), [_bar(f"{mon}월 사용량마다의 전기요금(주택용 저압)", "원", ladder(summer, winter, LOW))], ASKS[:1] + ASKS[2:])
+
+
 def day_off(q, today):
     """「새해 첫날 전기요금 할인돼?」 「공휴일에 전기세 싸?」."""
     if re.search(WORK, q) or not re.search(BILL, q) or not re.search(r"공휴일|휴일|명절|설날|설\s*연휴|추석|연휴|새해|신정|크리스마스|주말|일요일|토요일", q) or not re.search(r"할인|깎아|싸(?:지|게|\s*[?.!]*$|[요다])|싼|저렴|감면|면제|공짜|무료", q) or re.search(r"도매|SMP|smp|전기차|충전", q):
@@ -221,7 +238,7 @@ def reply(q, today):
         return r
     if r := bands(q, today) or against(q) or hungry(q, today):
         return r
-    if r := when(q, today) or day_off(q, today):
+    if r := when(q, today) or day_off(q, today) or scare(q, today):
         return r
     if re.search(SAVE, q) and not re.search(NOT, q):
         return save(q, today)

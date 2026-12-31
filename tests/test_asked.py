@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, versus, web, words
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, versus, web, words, years
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2451,6 +2451,79 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("기름값 한 달 새 내렸어?", "한달 동안 휘발유값 얼마나 올랐어"):  # 한 주 전과만 견주던 것
             self.assertEqual(oil.back(eve, q, eve), ("한 달 전", ["2026-11-30"]), q)
         self.assertEqual(oil.back(eve, "일주일 동안 기름값", eve), ("한 주 전", ["2026-12-24"]))
+
+    def test_hours_already_gone_mean_tomorrow(self):
+        """밤 10시에 물은 「새벽 3시 서울 몇 도야」를 지나간 오늘 새벽으로 답하던 것."""
+        night, noon = datetime(2026, 12, 31, 22, 30), datetime(2026, 12, 31, 13, 0)
+        for q, want in (("야간 근무인데 새벽 3시 서울 몇 도야", "야간 근무인데 내일 새벽 3시 서울 몇 도야"), ("아침에 서울 추워?", "내일 아침에 서울 추워?"), ("출근길 눈 와?", "내일 출근길 눈 와?"),
+                        ("서울 오후 2시 기온", "서울 내일 오후 2시 기온"), ("아침에 안개 껴?", "내일 아침에 안개 껴?")):
+            self.assertEqual(words.coming_hour(q, night), want)
+        for q in ("오늘 아침 서울 추웠어?", "밤 11시 인천 몇 도", "밤 12시 서울 기온", "밤에 추워?", "퇴근인데 대전 많이 추워?", "아침에 전기 얼마나 써", "모레 아침 추워?", "아침마다 추워", "아침에 추웠어?", "겨울 아침 기온", "강남 출근하기 좋은 동네"):
+            self.assertEqual(words.coming_hour(q, night), q)
+        self.assertEqual(words.coming_hour("저녁에 추워?", noon), "저녁에 추워?")
+        self.assertEqual(words.coming_hour("아침에 나가서 저녁에 오는데 추워?", noon), "아침에 나가서 저녁에 오는데 추워?")
+
+    def test_this_year_of_stocks(self):
+        eve = date(2026, 12, 31)
+        self.assertEqual(words.this_year("2026년 코스피", eve), "올해 코스피")
+        for q in ("2025년 코스피", "2026년 3월 코스피", "2025년이랑 2026년 코스피", "2026년 전기 사용량", "2026년부터 코스피"):
+            self.assertEqual(words.this_year(q, eve), q)
+
+    def test_a_year_in_review(self):
+        eve = date(2026, 12, 31)
+        for q, y in (("2026년 한 해 요약해줘", 2026), ("올해 어땠어", 2026), ("작년 정리해줘", 2025), ("2023년에 무슨 일 있었어?", 2023), ("올 한 해 돌아보기", 2026)):
+            self.assertEqual(recap.year(q, eve), y, q)
+        for q in ("올해 날씨 어땠어", "올해 전기 요약", "올해 삼성전자 어땠어", "올해랑 작년 요약", "올해 서울 어땠어", "2026년 전기 사용량"):
+            self.assertIsNone(recap.year(q, eve), q)
+        asked = []
+
+        def ask(q):
+            asked.append(q)
+            return {"됨": "아파트" not in q, "한줄": f"{q}의 답입니다.", "본문": ["평균기온은 14.2°C였습니다.", "다른 말입니다."], "출처": "기상청"}
+        r = recap.reply("올해 어땠어", SimpleNamespace(demand=pd.Series(dtype=float)), ask, date(2027, 1, 5))  # 며칠뿐인 해는 돌아볼 것이 없다
+        self.assertTrue(r["답"].startswith("올해는 이제 막 시작해 지난해로 답합니다. 2026년을 7가지로 돌아봅니다."), r["답"])
+        self.assertTrue(all("올해" not in q for q in asked), asked)
+        self.assertNotIn("다른 말", r["답"])
+        self.assertNotIn("아파트", r["답"])
+        self.assertEqual(len(r["본문"]), 7)
+
+    def test_snow_that_fell_today(self):
+        """「천안 눈 많이 왔나」에 어제만 답하면 오늘 온 눈을 안 왔다고 하게 된다."""
+        def ask(q):
+            return {"됨": True, "알림": "", "한줄": f"{q}의 답입니다.", "본문": ["확률은 80%입니다.", "최저기온은 -6.4°C입니다."]}
+        for q in ("천안 눈 많이 왔나", "오늘 천안 눈 왔어?", "아까 천안에 눈 왔나요"):
+            r = aside.came(q, ask)
+            self.assertEqual((r["한줄"], r["본문"]), ("오늘 천안 눈 와?의 답입니다.", ["확률은 80%입니다.", "어제 천안 눈 왔어?의 답입니다."]), q)
+        for q in ("어제 천안 눈 왔어?", "올해 눈 왔어?", "12월에 서울 눈 왔어?", "눈 많이 왔던 날", "크리스마스에 눈 왔어?", "서울에 눈 언제 왔어?", "지난주 비 왔어?"):
+            self.assertIsNone(aside.came(q, ask), q)
+
+    def test_commute_and_bill_shock(self):
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        for q, want in (("광명에서 출퇴근하기 좋은 동네", "광명 지하철역 가까운 동네는?"), ("인천 교통 편한 동네 추천", "인천 지하철역 가까운 동네는?")):
+            self.assertTrue(aside.by_rail(q, ask)["답"].endswith(f"지하철역이 가까운 동네로 답합니다. {want}"), q)
+        self.assertFalse(aside.by_rail("강남 출근하기 좋은 동네", ask)["됨"])  # 다닐 곳만 말했다
+        self.assertIsNone(aside.by_rail("아이 키우기 좋은 동네", ask))
+        for q in ("1월에 전기요금 폭탄 맞을까", "전기요금 왜 이렇게 많이 나왔어", "겨울에 전기요금 많이 나와?"):
+            self.assertIn("300kWh를 쓰면 57,760원", bill.reply(q, date(2026, 12, 31))["답"], q)
+        for q in ("전기요금 왜 올랐어", "작년보다 전기요금 많이 나왔어", "공장 전기요금 많이 나와?"):
+            self.assertIsNone(bill.scare(q, date(2026, 12, 31)), q)
+
+    def test_hottest_month_and_christmas(self):
+        """「서울에서 몇 월에 제일 더웠어」를 어제 날씨로, 「크리스마스보다 새해가 더 추워?」를 내일만으로 답하던 것."""
+        eve, t = date(2026, 12, 31), pd.date_range("2025-01-01", "2026-12-30")
+        d = replace(self.data, weather=pd.DataFrame({"기온": [30.0 if x.month == 8 else -5.0 if x.month == 2 else float(x.month) for x in t]}, index=t))
+        for q in ("올해 가장 더웠던 달은?", "올해 몇 월이 제일 더웠어", "제일 더운 달이 언제야"):
+            self.assertIn("2026년에 전국에서 가장 더웠던 달은 8월입니다. 평균기온이 30.0°C", years.month(q, d, eve)["답"], q)
+        self.assertIn("2025년에 전국에서 가장 추웠던 달은 2월", years.month("2025년 몇 월이 제일 추웠어", d, eve)["답"])
+        self.assertIn("최근 1년(2025년 6월부터 2026년 5월까지)", years.month("몇 월이 제일 더웠어", d, date(2026, 6, 10))["답"])
+        for q in ("올해 가장 더웠던 날은?", "이번 달 제일 추웠던 날", "올해 비 가장 많이 온 달은?", "전기 제일 많이 쓴 달", "올해 8월 중 제일 더웠던 날"):
+            self.assertIsNone(years.month(q, d, eve), q)
+        for q, name in (("크리스마스보다 새해가 더 추워?", "새해"), ("12월 25일보다 내일 더 추워?", "내일"), ("1월 1일이 12월 25일보다 추워?", "1월 1일")):
+            (new, old, called, _), _ = versus._than_day(q, eve)
+            self.assertEqual((new, old), ([date(2027, 1, 1)], [date(2026, 12, 25)]), q)
+            self.assertTrue(called.startswith(name), q)
+        for q in ("작년 12월 25일보다 오늘 추워?", "크리스마스에 추웠어?", "어제보다 내일 추워?", "8월 1일보다 내일 추워?"):
+            self.assertIsNone(versus._than_day(q, eve), q)
 
 
 if __name__ == "__main__":

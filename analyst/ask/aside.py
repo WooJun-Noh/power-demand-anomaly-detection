@@ -11,6 +11,7 @@ from . import hours, spots
 from .left import lead
 from .nearby import drop_side, reply as nearby
 from .planner import PART
+from .recap import reply as recap
 from .sun import AT
 from .topic import mountain
 from .words import holiday
@@ -580,11 +581,45 @@ def times(q, ask):
     return r
 
 
+CAME = r"(?<![가-힣])(?P<것>비|눈)(?:가|이|는|은|도)?\s*(?:(?:많이|좀|얼마나|혹시|진짜|펑펑)\s*)*(?:왔|내렸|쏟아졌)(?:나|니|냐|는지|는가|어|을까|습니까|대|지)\S*\s*[?.!]*$"
+
+
+def came(q, ask):
+    """「천안 눈 많이 왔나」 「오늘 비 왔어?」. 잰 값은 어제까지라, 어제만 말하면 오늘 온 눈을 안 왔다고 하게 된다. 오늘의 예보와 어제 잰 값을 함께 말한다."""
+    m = re.search(CAME, q)
+    if not m or not (at := re.fullmatch(r"(?:(?:오늘|아까|방금|지금|거기|지금까지)(?:은|는|에)?\s+)*(?P<곳>[가-힣]{2,6}?)?(?:에|에는|는|은)?\s*(?:(?:오늘|아까|방금|지금)(?:은|는)?\s*)?", q[:m.start()])) or re.search(rf"{WHEN.replace('오늘|', '')}|어제|그제|지난|저번|이번|올해|작년|최근|요즘|겨울|여름|봄|가을|밤|새벽|아침|낮|저녁|오전|오후|날|첫|언제|어디", at["곳"] or ""):
+        return None
+    where = at["곳"] or ""
+    now, old = ask(f"오늘 {where} {m['것']} 와?"), ask(f"어제 {where} {m['것']} 왔어?")
+    if not now["됨"] or not old["됨"] or not now["한줄"].startswith("오늘") or "눈" not in old["한줄"]:  # 새벽에는 어제 값도 아직 없어 그 앞날로 답한다
+        return None
+    front = " ".join(dict.fromkeys(filter(None, ("오늘 잰 값은 내일 들어와, 오늘은 예보로 답합니다.", now.get("알림", "")))))
+    more = [s for s in now["본문"] if not s.startswith(("최저기온", "다른 곳은"))]
+    then = [old["한줄"], *(s for s in old["본문"] if "쌓여" in s)]  # 눈이 새로 오지 않았어도 쌓인 눈은 물은 것이다
+    return now | {"답": " ".join([front, now["한줄"], *more, *then]), "알림": front, "본문": [*more, *then]}
+
+
+COMMUTE = r"(?:출\s*[·,]?\s*퇴근|출근|통근)\s*하?기(?:에|가|는)?\s*(?:(?:제일|가장|더)\s*)*(?:좋|편|괜찮|가까)[가-힣]*|교통(?:이|도|은)?\s*(?:(?:제일|가장|더)\s*)*(?:좋은|편한|편리한|괜찮은)"
+
+
+def by_rail(q, ask):
+    """「광명에서 출퇴근하기 좋은 동네」 「인천 교통 편한 곳」. 걸리는 시간은 자료에 없으므로 지하철역이 가까운 동네로 답하고 밝힌다. 어디로 다니는지를 말한 질문에는 답하지 못한다고 한다."""
+    m = re.search(COMMUTE, q)
+    if not m or not re.search(r"동네|곳|데(?![가-힣])|지역|어디|추천", q[:m.start()] + q[m.end():]) or re.search(r"지하철|전철|역세권", q):
+        return None
+    rest = " ".join(re.sub(r"동네|곳(?:은|이)?|데(?![가-힣])|지역|어디\S*|추천\S*|알려\S*|찾아\S*|좀|줘|[?.!]", " ", q[:m.start()] + " " + q[m.end():]).split())
+    if re.search(r"출|통근", m[0]) and rest and not rest.endswith("에서"):  # 「강남으로 출근하기 좋은 동네」의 강남은 살 곳이 아니라 다닐 곳이다
+        return {"됨": False, "답": f"출근하는 데 얼마나 걸리는지는 자료에 없습니다. 살 곳을 정해 물어보시면 그 안에서 지하철역이 가까운 동네를 찾습니다. 예: 「광명에서 지하철역 가까운 동네는?」", "예시": ["광명에서 지하철역 가까운 동네는?", "서울 2호선 역 어디 있어?"]}
+    r = ask(f"{rest.removesuffix('에서')} 지하철역 가까운 동네는?".strip())
+    front = "오가는 데 얼마나 걸리는지는 자료에 없어 지하철역이 가까운 동네로 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
+
+
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)
-    if r := times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
+    if r := recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r
