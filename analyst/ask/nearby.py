@@ -25,6 +25,7 @@ SKY = r"(?<![가-힣])(?:비|눈)(?:가|이|는|은|도|나)?\s*(?:많이\s*|좀
 BUDGET = r"예산(?!군|\s*(?:(?:오늘|내일|모레|어제|주말|이번\s*주|지금)(?:에|은|도)?\s*)*(?:날씨|기온|추[워운울웠]|춥|더[워운울웠]|덥|몇\s*도|비\s|눈\s|바람))"  # 충남 예산의 날씨는 나라의 예산이 아니다
 OTHER = rf"전기|전력|수요(?!일)|SMP|smp|도매|발전|집값|아파트|빌라|오피스텔|전세|월세|매매|비싸|비싼|미세|먼지|공기|(?<!처)인구|충전|주차|도서관|응급|기름|휘발유|경유|{BUDGET}|출생|태어|장사|매출|{SHOP}|{BUSY}|{CALM}"
 SIDE = r"(?:(?:경기|강원|충북|충남|전북|전남|경북|경남|충청[남북]|전라[남북]|경상[남북])(?:특별자치)?도?\s+)?"
+ISLE = ("여의", "영종", "대부", "무의", "용유")  # 끝의 「도」가 조사가 아니라 이름의 한 글자인 곳
 JOSA = r"(?:이야|야|인데|이에요|예요|에서는|에서|에는|에|은|는|이|가|의|도|으로|로|쪽|이랑|랑|하고|와|과)?"
 
 
@@ -84,7 +85,8 @@ def find(q, data):
             continue
         at = min(said) if said else city(town, max(got, key=lambda c: town.total(c[1], ["인구"]) or 0)[1], have)
         if (to := NEAR.get(at, at)) in have:
-            out.append((name, name, to, bool(said), to != at))  # 그 도시의 이름을 이미 말했으면 구와 동은 떼기만 한다
+            called = f"{name}도" if name in ISLE and word.startswith(f"{name}도") else name  # 「여의도 몇 도야」를 「여의에는」이라 하던 것
+            out.append((called, called, to, bool(said), to != at))  # 그 도시의 이름을 이미 말했으면 구와 동은 떼기만 한다
     return out, lost
 
 

@@ -51,6 +51,12 @@ def workdays(index):
     return (index.dayofweek < 5) & ~np.array([red[d] for d in index.normalize()], dtype=bool)
 
 
+def _red(s):
+    """시각별 값에 든, 평일인 공휴일의 날짜들."""
+    off = holidays.country_holidays("KR", years=sorted(set(s.index.year)))
+    return [f"{d.month}월 {d.day}일" for d in s.index.normalize().unique() if d.dayofweek < 5 and d.date() in off]
+
+
 def _week_and_end(s):
     """공휴일을 뺀 평일과, 토 · 일요일의 값. 기간에 평일인 공휴일이 있었는지도."""
     work, end = workdays(s.index), s.index.dayofweek >= 5
@@ -228,7 +234,8 @@ def compare(data, a, b, a2=None, b2=None, **_):
         return None, [" ".join(f"{p}~{q}에는 수요 자료가 없어 비교하지 못했습니다." for s, p, q in ((s1, a, b), (s2, a2, b2)) if s.empty)]
     f1, f2 = _stats(s1), _stats(s2)
     diff = f1["평균"] - f2["평균"]
-    f = {"기간": f1, "비교 기간": f2, "평균 차이": diff, "평균 차이(%)": round(diff / f2["평균"] * 100, 1),
+    rests = [_red(s) for s in (s1, s2)]  # 열흘에 하루꼴로 다를 때만 말한다. 한 달에 하루는 평균을 거의 바꾸지 않는다
+    f = ({"쉰 날": rests} if abs(len(rests[0]) - len(rests[1])) * 240 >= max(len(s1), len(s2)) else {}) | {"기간": f1, "비교 기간": f2, "평균 차이": diff, "평균 차이(%)": round(diff / f2["평균"] * 100, 1),
          "최대 차이": f1["최대"] - f2["최대"]} | ({"견준 시각": same} if same else {})
     lines = [f"**{a}~{b} 와 {a2}~{b2} 비교**", "",
              "| 기간 | 평균 | 최대(시각) | 최소(시각) | 자료 시간 |", "| --- | --- | --- | --- | --- |",

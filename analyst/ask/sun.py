@@ -183,7 +183,7 @@ def reply(question, today, town=None):
     rest = re.sub(f"{UP}|{DOWN}|{LENGTH}", " ", rest)
     cloud = re.search(CLOUD, rest) and (up or down)
     rest = re.sub(CLOUD, " ", rest) if cloud else rest
-    known = re.compile(r"(?:시[간각]\w*|몇|언제\w*|제일|가장|빨리\w*|일찍\w*|늦게|늦은|먼저|빠\w*|빨라\w*|늦\w*|거|것|걸|날\w*|뜨\w*|지는|지나\w*|첫|볼|수|있\w*|볼까\w*|보려\w*|보러\w*|보기\w*|좋은|알려\w*|얼마\w*|뭐\w*|야|이야|예요|이에요|인가요?|우리|나라|한국|전국\w*|"
+    known = re.compile(r"(?:(?:새벽|아침|저녁|오전|오후)(?:에|엔|에는)?|시[간각]\w*|몇|언제\w*|제일|가장|빨리\w*|일찍\w*|늦게|늦은|먼저|빠\w*|빨라\w*|늦\w*|거|것|걸|날\w*|뜨\w*|지는|지나\w*|첫|볼|수|있\w*|볼까\w*|보려\w*|보러\w*|보기\w*|좋은|알려\w*|얼마\w*|뭐\w*|야|이야|예요|이에요|인가요?|우리|나라|한국|전국\w*|"
                        r"곳\w*|데|어디\w*|어느|게|지역\w*|되\w*|돼\w*|보통|정도|쯤\w*|좀|줘|중에?서?|해|시|에|은|는|이|가|의|을|를)+")
     left = [w for w in re.findall(r"\w+", rest) if not known.fullmatch(w)]
     if left:

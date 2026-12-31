@@ -143,18 +143,42 @@ def power(q, data, today):
             "예시": ["내일 전기 얼마나 쓸까?", "지난 주말 전기 얼마나 썼어?"]}
 
 
+def _one_day(q, today):
+    """「작년 12월 31일보다 오늘 더 추워?」 「오늘 작년보다 추워?」. (_spans와 같은 꼴, 두 때를 뺀 말). 아니면 None. 내일부터는 talk.outlook이 한 해 전 값까지 말한다."""
+    m = re.search(r"(?:(?P<해>20\d\d)\s*년|작년|지난해)(?:\s*(?:의\s*)?(?:(?P<월>1[0-2]|[1-9])\s*월\s*(?P<일>[12]\d|3[01]|[1-9])\s*일|오늘|이날|같은\s*(?:날|때)|이맘때))?(?:이랑|랑|하고|과|와|보다|에?\s*비해서?|대비|은|는|이)?", q)
+    if not m or m["해"] and not m["월"]:
+        return None
+    rest = f"{q[:m.start()]} {q[m.end():]}"
+    now = re.search(rf"오늘(?:이랑|랑|하고|과|와|보다|은|는|이|의)?|(?<!\d){today.month}월\s*{today.day}일(?:에|은|이|이랑|보다)?", rest)
+    if not now or not re.search(r"보다|비해|대비|이랑|랑|하고|과(?=\s)|와(?=\s)|비교", q):
+        return None
+    try:
+        old = date(int(m["해"] or today.year - 1), int(m["월"] or today.month), int(m["일"] or today.day))
+    except ValueError:
+        return None
+    if old >= today:
+        return None
+    rest = re.sub(r"(?:둘\s*)?중에?(?:서)?(?=\s)|어디(?:가|서)?|어느\s*(?:날|쪽|때|게|해)(?:이|가)?|언제(?:가)?|뭐가", " ", f"{rest[:now.start()]} {rest[now.end():]}")
+    was = f"작년 {old.month}월 {old.day}일" if old.year == today.year - 1 else f"{old.year}년 {old.month}월 {old.day}일"
+    return ([today], [old], "오늘", was), " ".join(rest.split())
+
+
 FEEL = r"추[워운울]|춥|더[워운울]|덥|따뜻|따듯|쌀쌀|기온|온도|날씨"
 
 
 def weather(q, data, today):
     """며칠의 예상 기온과 지난날의 기온. 하루짜리(「내일 오늘보다 추워?」)는 talk.outlook이 견줄 날의 값까지 말하므로 지난주와 비교할 때만 맡는다."""
+    one = _one_day(q, today)
+    whole, q = q, one[1] if one else q
     if not re.search(FEEL, q) or re.search(ELSE + r"|전기|전력|수요(?!일)|일교차|바람|습도|눈|(?<![가-힣])비(?!교|해)|옷", q) or re.search(PAST, q) or not len(data.outlook):
         return None
-    got = _spans(q, today)
+    got = one[0] if one else _spans(q, today)
     if not got:
         return None
     days, then, name, was = got
-    if len(days) == 1 and was in ("어제", "오늘", "1년 전 같은 때") or name == "새해 첫날" or name == "다음 주" and was == "이번 주":
+    if one:
+        pass
+    elif len(days) == 1 and was in ("어제", "오늘", "1년 전 같은 때") or name == "새해 첫날" or name == "다음 주" and was == "이번 주":
         return None
     said, rest = spots.find(q, spots.names(data))
     if len(said) > 1 or re.search(spots.WHERE, rest):
@@ -185,7 +209,7 @@ def weather(q, data, today):
     hot = bool(re.search(r"더[워운울]|덥", q))
     word = ("따뜻할" if not hot else "더울") if gap > 0 else "추울" if not hot else "선선할"
     head = f"{_topic(name)}{f' {said[0][0]}이' if said and (ord(said[0][0][-1]) - 0xAC00) % 28 else f' {said[0][0]}가' if said else ''} "
-    head += f"{_wa(was)} 기온이 비슷할 것으로 예상합니다." if abs(gap) < .5 else f"{was}보다 평균 {abs(gap):.1f}°C {word} 것으로 예상합니다."
+    head += f"{_wa(was)} 기온이 비슷할 것으로 예상합니다." if abs(gap) < .5 else f"{was}보다 {'평균 ' if len(both) > 1 else ''}{abs(gap):.1f}°C {word} 것으로 예상합니다."
     text = f"{head} {place} 평균기온은 {_name(new, old_)} {x.mean():.1f}°C쯤, {_name(old_, new)} {y.mean():.1f}°C입니다."
     if new[0] < today:
         text += f" 이번 주는 {max(d for d in new if d < today)}까지의 잰 값에 그 뒤의 예상을 이었습니다."
