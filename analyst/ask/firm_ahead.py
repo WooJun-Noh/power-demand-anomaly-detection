@@ -58,7 +58,7 @@ def reply(question, data, last=False):
     if re.search(EARN, question):
         if not sale:
             return None
-        text = f"{name}의 {sale}지금까지 공시된 실적의 흐름으로 낸 예상입니다. 주가는 {band}. 열에 여덟쯤은 이 안에 듭니다. "
+        text = f"{name}의 {sale}지금까지 공시된 실적의 흐름으로 낸 예상이고, 지난 11개 분기로 시험했을 때 열에 일곱쯤 맞았습니다. 주가는 {band}. 열에 여덟쯤은 이 안에 듭니다. "
     elif re.search(WAY, question):
         text = f"{about} 오를지 내릴지는 맞히지 못해 말하지 않습니다. 대신 주가가 {band}. 열에 여덟쯤은 이 안에 듭니다. {sale}"
     else:

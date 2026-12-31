@@ -27,7 +27,6 @@ def width(folder, begin, end):
             x = look(w, i, codes)
             got.append(m(x).join(x[["v21"]]).join(came(w, i).rename(columns={"s": "정답"})).assign(날=days[i]))
     return pd.concat(got).dropna(subset=["y", "정답"])
-    return d
 
 
 def tell_width(d):
@@ -51,16 +50,19 @@ def profit(folder, begin, end):
     x, got = clues(quarters(folder)), []
     at = x.index.get_level_values(1)
     for t in sorted(at.unique()):
-        now = x[(at == t) & x["d0"].notna() & x["up"].notna() & x["known"]]
+        now = x[(at == t) & x["d0"].notna() & x["ago"].notna() & x["up"].notna() & x["known"]]
         if len(now) < 200 or not begin <= now["day"].iloc[0] <= end:
             continue
         got.append(Profit(x, t)(now).join(now["up"]).assign(t=t + 1))
     d = pd.concat(got)
     print(f"분기 {d['t'].nunique()}번, 회사 × 분기 {len(d):,}줄, 실제로 는 비율 {d['up'].mean():.3f}")
+    first = None
     for k in ("p", "한 줄", "규칙"):
         p = d[k].clip(.01, .99)
         lose = -(d["up"] * np.log(p) + (1 - d["up"]) * np.log(1 - p))
-        print(f"  {k}: 맞힘 {((p > .5) == (d['up'] > 0)).mean():.3f}, 로그 손실 {lose.mean():.4f}, AUC {roc_auc_score(d['up'], p):.3f}")
+        by = lose.groupby(d["t"].to_numpy()).mean()
+        first = by if k == "p" else first
+        print(f"  {k}: 맞힘 {((p > .5) == (d['up'] > 0)).mean():.4f}, 로그 손실 {lose.mean():.4f}, AUC {roc_auc_score(d['up'], p):.3f}, 모델이 더 나은 분기 {(first < by).sum()}")
     print(d.assign(말한=pd.cut(d["p"], [0, .3, .45, .55, .7, 1])).groupby("말한", observed=True).agg(말한_평균=("p", "mean"), 실제=("up", "mean"), 수=("up", "size")).round(3).to_string())
     print("  해마다 맞힘", {int(y): [round(float(((g[k] > .5) == (g["up"] > 0)).mean()), 3) for k in ("p", "규칙")] for y, g in d.groupby(d["t"] // 4)})
     return d

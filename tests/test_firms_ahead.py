@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -113,6 +114,12 @@ class Raw(unittest.TestCase):
     def test_due(self):
         names = pd.DataFrame({"report_nm": ["[기재정정]분기보고서 (2026.09)", "사업보고서 (2025.12)", "분기보고서 (2026.03)", "반기보고서 (2026.06)"]})
         self.assertEqual(stocks_raw.due(names), [(2025, "11011"), (2026, "11012"), (2026, "11013"), (2026, "11014")])
+
+    def test_filings_end(self):
+        """마지막 쪽이 꼭 100건이고 그다음 쪽에도 같은 것이 오면 거기서 끝낸다. 전에는 끝없이 받았다."""
+        page = [{"rcept_no": str(i), "rcept_dt": "20260105", "corp_code": "1", "corp_name": "가", "stock_code": "", "corp_cls": "Y", "report_nm": "분기보고서 (2025.09)"} for i in range(100)]
+        with mock.patch.object(stocks_raw, "rows", lambda *a, **k: page):
+            self.assertEqual(len(stocks_raw.filings("k", pd.Timestamp("2026-01-01"), pd.Timestamp("2026-02-01"))), 100)
 
     def test_merge_takes_the_new(self):
         with tempfile.TemporaryDirectory() as d:
