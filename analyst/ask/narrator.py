@@ -76,6 +76,15 @@ def _run(r):
     return f"{day} {int(a[:-1])}~{int(b[:-1])}시" if day == last else f"{r['시작']}~{r['끝']}"
 
 
+def _rests(f):
+    """비교한 두 기간에 든 공휴일의 수가 다르면 그 말. 쉬는 날에는 전기를 덜 써서, 말하지 않으면 해마다 달라진 것으로 읽힌다."""
+    if "쉰 날" not in f:
+        return ""
+    new, old = ((", ".join(x[:3]) + (" 등" if len(x) > 3 else "")) for x in f["쉰 날"])
+    who = f"평일과 겹친 공휴일이 한쪽은 {len(f['쉰 날'][0])}일({new}), 다른 쪽은 {len(f['쉰 날'][1])}일({old})이라" if new and old else f"{new or old}은 공휴일이라"
+    return f" {who} 그 차이도 섞여 있습니다. 쉬는 날에는 전기를 덜 씁니다."
+
+
 def sentence(st, f, lines):
     """분석 하나의 사실(dict)로 정해진 틀의 문장을 만든다. 숫자는 모두 f에 있는 값."""
     k = st["종류"]
@@ -116,7 +125,7 @@ def sentence(st, f, lines):
         same = abs(f["평균 차이(%)"]) < .1
         return ((f"{span}에는 {then}만큼 전기를 썼습니다(평균 차이 {abs(d):,}MW). " if same else
                  f"{span}에는 {then}보다 전기를 평균 {abs(f['평균 차이(%)']):.1f}%({abs(d):,}MW) {more} 썼습니다. ")
-                + f"평균은 각각 {_mw(f1['평균'])}와 {_mw(f2['평균'])}, 최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다." + (f" {f['견준 시각']} 비교했습니다." if "견준 시각" in f else ""))
+                + f"평균은 각각 {_mw(f1['평균'])}와 {_mw(f2['평균'])}, 최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다." + (f" {f['견준 시각']} 비교했습니다." if "견준 시각" in f else "") + _rests(f))
     if k == "날씨관계":
         r = f["기온 상관계수"]
         much = lambda v: f"{abs(v):,}MW {'많' if v > 0 else '적'}"  # noqa: E731

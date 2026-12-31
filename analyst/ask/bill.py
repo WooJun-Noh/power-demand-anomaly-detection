@@ -170,7 +170,27 @@ def stale(today):
     return "연료비조정요금은 석 달마다 바뀔 수 있는데, 2027년 1분기 값으로 계산했습니다. " if today > FUEL_UNTIL else ""
 
 
+RISE = r"오를|오르[나는니려지겠]|올라(?:가|갈)?(?=\s*[?.!]*$|요)|올린|올릴|올려|인상|동결|내릴|내리[나는니려지겠]|내려(?:가|갈)?(?=\s*[?.!]*$|요)|바뀌|바뀔|비싸\s*(?:질|지[나는니])"
+SOON = r"내년|새해|신년|앞으로|다음\s*(?:달|분기)|이제|곧|(?<!\d)([1-3])\s*월(?:부터|에|달)?(?!\s*\d)|1\s*분기|봄"
+
+
+def ahead(q, today):
+    """「새해에 전기요금 올라?」 「내년에 전기요금 오를까」. 이미 정해진 석 달까지만 말하고 그 뒤는 모른다고 한다. 발표를 확인한 때(FUEL_UNTIL)가 지나면 None."""
+    m = re.search(SOON, q)
+    year = today.year + (today.month == 12)
+    if not re.search(r"전기\s*(?:요금|세|료|값)|전깃세", q) or not re.search(RISE, q) or not (m or re.search(r"(?:오를|올릴|내릴|인상\s*(?:될|할))", q)):
+        return None
+    if today > FUEL_UNTIL or year != FUEL_UNTIL.year or re.search(rf"[랐렸었았했됐]|작년|지난|올해|20(?!{year})\d\d|도매|SMP|smp|산업용|공장|왜|누진|kWh|kwh|\d\s*(?:원|시간|도)|정책|주가|한전\s*주", q):
+        return None
+    when_ = f"{FUEL_UNTIL.year}년 1월부터 3월까지는" if today.year < FUEL_UNTIL.year else f"{FUEL_UNTIL.month}월까지는"
+    text = (f"{when_} 전기요금이 그대로입니다. 한국전력은 2026년 12월 21일에 1분기 연료비조정요금을 지금과 같은 1kWh에 {FUEL}원으로 두기로 했고, 기본요금과 전력량요금, 기후환경요금도 바꾸지 않았습니다. "
+            f"4월부터는 아직 정해지지 않았습니다. 연료비조정요금은 석 달마다 새로 정하고, 앞으로 오를지는 이 자료로 알 수 없습니다. 요금표가 그대로여도 많이 쓰면 누진 단계가 올라 내는 돈은 늘어납니다.")
+    return {"됨": True, "답": text, "읽은 뜻": "앞으로의 전기요금", "메모": ["출처: 한국전력 2027년 1분기 연료비 조정단가 발표(2026년 12월 21일)"], "줄": [], "그래프": [], "예시": ["전기요금 작년보다 올랐어?", ASKS[0], ASKS[2]]}
+
+
 def reply(q, today):
+    if r := ahead(q, today):
+        return r
     if r := bands(q, today) or against(q):
         return r
     if r := when(q, today):

@@ -196,6 +196,7 @@ def typo(q):
     q = re.sub(r"공기(?:가|는)?\s*(요새|요즘)(?=\s)", r"요즘 공기", re.sub(r"(공기(?:가|는)?\s*(?:요새|요즘)?\s*)안\s*좋(?:아|은가|나|니|지)\S*", r"\1나빠", q))
     q = re.sub(r"[가-힣]+(?:\s*가게)?(?:를|을)?\s*(?:차리면|열면|하면)\s+(?=(?:어디|어느)\S*\s*사람\S*\s*많)", "", q)
     q = re.sub(r"나이(?:가)?\s*(?:더\s*)?어린\s*(?:데|곳|쪽|동네)(?:은|는|가|이)?(?:\s*어디\S*)?(?=\s*[?.!]*$)", "어디가 더 젊어", q)
+    q = re.sub(r"(?<![가-힣])(?:인구|사람|주민)(?:이|가|들이|은|는)?\s*((?:(?:제일|가장|젤|많이|빨리|빠르게|자꾸|계속|확)\s*)*)(주는|느는|빠지는|빠져나가는|불어나는)\s*(?=(?:데|곳|동네|지역|도시|시도|시군구|[시군구동])(?:[은는이가\s?.!]|$))", lambda m: f"인구 {m[1]}{'늘어난' if m[2][0] in '느불' else '줄어든'} ", q)  # 「인구 제일 빨리 주는 데가 어디야」
     q = either(q)
     q = re.sub(r"(?<=[가-힣]\s)할\s*(?:건데|거임|거야|거예요|예정인데|생각인데)(?:요)?(?=[,.]?\s)", "차리려는데", q) if re.search(r"(?:집|가게|카페|식당|미용실|편의점|학원)\s+할\s*[건거예생]", q) else q
     q = re.sub(r"차릴\s*(?:건데|거임|거야|거예요|예정인데|생각인데)(?:요)?(?=[,.]?\s)", "차리려는데", q)
@@ -355,6 +356,14 @@ def coming_day(q, today):
     return f"{q[:m.start()]}{at.month}월 {at.day}일{q[m.end():]}"
 
 
+def year_ago(d):
+    """한 해 전의 같은 요일(364일 전). 한쪽만 쉬는 날이면 한 해 전의 그 날짜나 앞뒤 주에서 쉬는 날까지 맞는 날. 2026년 12월 31일을 364일 전인 1월 1일과 견주어 20% 더 쓴다고 하던 것."""
+    from .analyses import workdays
+    works = lambda x: bool(workdays(pd.DatetimeIndex([x]))[0])  # noqa: E731
+    near = [d - timedelta(days=364), _back(d, 1), *(d - timedelta(days=n) for n in (371, 357))]
+    return next((x for x in near if works(x) == works(d) and x.year < d.year), near[1])
+
+
 def _than_last_year(q, last, today):
     """「작년보다 많이 써?」처럼 언제를 견줄지 말하지 않았으면 최근 4주와 요일을 맞춘 한 해 전(364일)으로."""
     from .planner import GEN, SCAN, YEARLY, _periods
@@ -367,6 +376,11 @@ def _than_last_year(q, last, today):
     rest = re.sub(r"(?:작년|지난해)\s*(?:보다|대비|에?\s*비해서?|(?:과|와|이랑|랑|하고)?\s*비교(?:해서|하면|해)?)", " ", q)
     if rest == q or re.search(rf"{GEN}|{YEARLY}|날씨|기온|온도|[추더][위워운웠울]|춥|덥", q) or priced and re.search(r"올해|금년", q):
         return q
+    if m := re.search(rf"(?<![\d가-힣])(?:(?:최근|지난|요즘)\s*)?(?:{N})(?:\s*(?:동안|간|사이))?(?:에는|에|은|는)?(?=\s)(?!\s*(?:전(?!기|력)|뒤|후|만에))", rest):  # 「최근 일주일 전기 작년보다 많이 썼어?」를 네 주로 답하던 것
+        n = _length(m)
+        if n <= 100 and not SCAN.search(rest.replace(m[0], " ")) and not re.search(r"올해|금년|예측|예상", rest):
+            a = last - timedelta(days=n - 1)
+            return f"{_span(a, last)} 비교 {_span(a - timedelta(days=364), last - timedelta(days=364))} {rest.replace(m[0], ' ')}"
     if len(SCAN.findall(rest)) == 1 and not re.search(r"올해|금년|20\d\d|봄|여름|가을|겨울|분기|반기|내일|추위|더위", rest):  # 「어제 작년보다」 「11월 도매가격 작년보다」
         try:
             (a, b), = _periods(rest, today, last)
@@ -376,7 +390,7 @@ def _than_last_year(q, last, today):
         if a > b:
             return q
         near = re.search(r"어제|오늘|그제|그저께|주", SCAN.search(rest)[0])  # 며칠은 요일을 맞추고(364일), 날짜나 달은 한 해 전의 그 날짜
-        then = (a - timedelta(days=364), b - timedelta(days=364)) if near else (_back(a, 1), _back(b, 1))
+        then = (year_ago(a),) * 2 if near and a == b else (a - timedelta(days=364), b - timedelta(days=364)) if near else (_back(a, 1), _back(b, 1))
         return f"{_span(a, b)} 비교 {_span(*then)} {SCAN.sub(' ', rest)}"
     whole = re.search(r"올해|금년", rest)
     rest = re.sub(r"(?:올해|금년|요즘|요새|최근|지금)(?:에는|에|은|는|이|가)?", " ", rest)
