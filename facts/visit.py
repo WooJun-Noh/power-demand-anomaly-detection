@@ -1,4 +1,4 @@
-"""축제 일정, 오일장이 서는 날, 도서관과 박물관이 여는 시간, 자연휴양림을 ask/visit.json(축제 · 시장)과 ask/culture.json(도서관 · 박물관 · 휴양림)으로 낸다. .github/workflows/visit.yml이 부른다.
+"""축제 일정, 오일장이 서는 날, 도서관과 박물관이 여는 시간, 자연휴양림, 관광지를 ask/visit.json(축제 · 시장)과 ask/culture.json(도서관 · 박물관 · 휴양림 · 관광지)으로 낸다. .github/workflows/visit.yml이 부른다.
 
     python -m facts.visit --spots facts.json --old . --out .
 
@@ -20,8 +20,8 @@ from analyst.sources.base import now_kst
 from facts.around import edited, placed, sphere, standard
 from places import portal
 
-PK = {"축제": "15013104", "시장": "15012894", "도서관": "15013109", "박물관": "15017323", "휴양림": "15013111"}
-FEWEST = {"축제": 700, "시장": 1200, "도서관": 3000, "박물관": 850, "휴양림": 150}
+PK = {"축제": "15013104", "시장": "15012894", "도서관": "15013109", "박물관": "15017323", "휴양림": "15013111", "관광지": "15021141"}
+FEWEST = {"축제": 700, "시장": 1200, "도서관": 3000, "박물관": 850, "휴양림": 150, "관광지": 700}
 LONGEST = 120  # 일. 「1월 1일~12월 31일」은 날을 아직 정하지 않고 적은 것이다
 SIDO = {"전라남도": "전남광주", "광주광역시": "전남광주", "충청북도": "충북", "충청남도": "충남", "전라북도": "전북", "경상북도": "경북", "경상남도": "경남"}
 OLD_GU = {"중구", "동구", "서구"}  # 2026년 7월에 없어진 인천의 구. 주소로는 새 구를 알 수 없어 자리로 정한다
@@ -184,6 +184,26 @@ def woods(d, spots):
     return sorted(([clean(r["RCRFRST_NM"], 30), r["곳"], r["RCRFRST_TYPE"], entry(r["ADMFEE"]), int(r["STAYNG_POSBL_YN"] == "Y"), clean(r["MAIN_FCLTY_NM"], 90), clean(r["TELEPHONE_NUMBER"], 20), *at(r), r["REFERENCE_DATE"][:7]] for _, r in d.iterrows()), key=lambda x: (x[1], x[0]))
 
 
+def intro(text):
+    """지자체가 적은 소개에서 앞의 한두 문장. 「박물관」처럼 갈래만 적은 것은 버린다."""
+    t = clean(re.sub(r"\([^()]*[一-龥][^()]*\)", "", str(text)), 400)
+    if len(t) < 8:
+        return ""
+    if len(t) > 70 and (m := re.match(r".{12,70}?(?:다\.|(?<=[가-힣])\.(?=\s))", t)):
+        return m[0]
+    return clean(t, 70)
+
+
+def sights(d, spots):
+    """관광지마다 [이름, 곳, 갈래(관광지 · 관광단지), 소개, 전화, 경도, 위도, 고친 달]. 같은 곳을 두 번 올렸으면 늦게 고친 쪽을 쓴다.
+    주차할 수 있는 수는 광양시가 모든 곳을 1,000대로 적는 등 믿기 어려워 담지 않는다."""
+    d = d[~d["TRRSRT_NM"].str.contains("육교$|캠퍼스$|공동어시장$")].copy()
+    d["TRRSRT_NM"] = d["TRRSRT_NM"].str.replace("구)", "옛 ", regex=False).str.replace(r"(?<=[가-힣])\s+(?=(?:국민)?관광지$)", "", regex=True).str.strip()
+    d["곳"] = settle([where(a) or where(b) or where(c) for a, b, c in zip(d["RDNMADR"], d["LNMADR"], d["INSTT_NM"])], d, spots)
+    d = d.sort_values("REFERENCE_DATE").assign(뿌리=d["TRRSRT_NM"].str.replace(r"[^가-힣A-Za-z\d]", "", regex=True)).drop_duplicates(["뿌리", "곳"], keep="last")
+    return sorted(([clean(r["TRRSRT_NM"], 30), r["곳"], r["TRRSRT_SE"], intro(r["TRRSRT_INTRCN"]), clean(r["PHONE_NUMBER"], 20), *at(r), r["REFERENCE_DATE"][:7]] for _, r in d.iterrows()), key=lambda x: (x[1], x[0]))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--spots", type=Path, required=True, help="data 브랜치의 ask/facts.json. 동네의 자리를 읽는다")
@@ -197,7 +217,7 @@ def main(argv=None):
         print(f"::warning::이 기계에서는 포털에 닿지 않음(마지막으로 받은 지 {late}일)")
         return 1
     spots = json.loads(a.spots.read_text(encoding="utf-8"))["동"]["곳"]
-    make = {"축제": lambda d: festivals(d, spots, today), "시장": lambda d: markets(d, spots), "도서관": lambda d: libraries(d, spots), "박물관": lambda d: museums(d, spots), "휴양림": lambda d: woods(d, spots)}
+    make = {"축제": lambda d: festivals(d, spots, today), "시장": lambda d: markets(d, spots), "도서관": lambda d: libraries(d, spots), "박물관": lambda d: museums(d, spots), "휴양림": lambda d: woods(d, spots), "관광지": lambda d: sights(d, spots)}
     bad, out = 0, {"visit": {"날": today.isoformat(), "판": {}}, "culture": {"날": today.isoformat(), "판": {}}}
     for k, pk in PK.items():
         side = "visit" if k in ("축제", "시장") else "culture"
