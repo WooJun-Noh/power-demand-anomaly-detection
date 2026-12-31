@@ -46,6 +46,9 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .links { display: flex; gap: 18px; font-size: min(var(--note), 4vw); }
 .links a { text-decoration: none; padding: 11px 0; white-space: nowrap; }
 .links a[aria-current] { font-weight: 600; }
+/* 「내 아침」: 휴대폰의 머리에는 자리가 없어, 첫 화면의 질문 칸 아래에 한 줄로 둔다 */
+.links .desk { display: none; } .to-morning { padding: 4px var(--side) 0; }
+@media (min-width: 1000px) { .links .desk { display: inline; } .to-morning { display: none; } }
 .gear { display: grid; place-items: center; width: 44px; margin: 0 -11px 0 -7px; } .links .gear { padding: 0; }
 .gear svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; } .gear[aria-current] svg { stroke-width: 2.1; }
 .ask { grid-column: 1 / -1; order: 3; position: relative; margin: 4px 0 0; }
