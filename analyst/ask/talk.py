@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import ahead, clear, hours, sky, spots, words
+from . import ahead, clear, far, hours, sky, spots, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -40,7 +40,7 @@ PAIR = r"비교|보다|비해|대비|차이"
 WEATHER = r"날씨|기온|온도|추[위워운웠울]|춥|더[위워운웠울]|덥|일조|햇[빛볕]"
 OTHER = r"전기|전력|수요|사용|소비|쓰|쓴|썼|써|쓸|피크|부하|관계|상관|영향|가격|SMP|smp|발전|예측|태양광"
 AHEAD = r"내일|낼|모레|글피|다음|이번\s*주말|앞으로|예보|[추더]울까|올까|(?:추워|더워)질"
-NO_FORECAST = "앞으로의 날씨는 기온과 비 올 확률을 엿새 뒤까지 답할 수 있습니다. 예: 「내일 서울 추워?」, 「내일 비 와?」"
+NO_FORECAST = "앞으로의 날씨는 기온을 두 주 뒤까지, 비 올 확률을 열흘 뒤까지 답할 수 있습니다. 예: 「내일 서울 추워?」, 「다음 주말 비 와?」"
 ENDS = r"최[저고]\s*(?:기온|온도)?|영하|영상|일교차"
 
 
@@ -524,4 +524,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
