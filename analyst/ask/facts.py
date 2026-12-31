@@ -735,7 +735,7 @@ def won_now(q, days, s, coin, unit, today):
         text += f"바로 앞 날({before.index[-1].month}월 {before.index[-1].day}일)보다 {gap(before.iloc[-1])}. ".replace("보다 그대로", "과 비교하면 그대로")
     year = [p for p in s.index if p.year == t.year - 1 and p.month == 12]
     if year:
-        text += f"지난해 마지막 날({s[year[0]]:,.1f}원)보다는 {gap(s[year[0]])}. "
+        text += f"{'지난해' if t.year == today.year else f'{t.year - 1}년'} 마지막 날({s[year[0]]:,.1f}원)보다는 {gap(s[year[0]])}. "
     if re.search(r"사도|살까|팔까|환전\S*\s*(?:할까|해도|언제)", q):
         text += "앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. "
     line = {"꼴": "선", "제목": f"최근 {coin} 환율({n})", "단위": "원", "x": [str(k.date()) for k in d.index], "값": [{"이름": coin, "y": [float(v) for v in d]}]}
@@ -901,7 +901,7 @@ def won(q, sheet, market, today, fresh=None):
     v = s[s.index.year == y] if y else s
     what = f"{y}년" if y else f"{s.index[0].year}년부터 {last.year}년까지"
     move = v.iloc[-1] - (s[v.index[0] - 1] if v.index[0] - 1 in s.index else v.iloc[0])
-    text = (f"{what} {pair} 환율은 {abs(move):,.0f}원 {'올랐습니다' if move > 0 else '내렸습니다'}. {f'{till.month}월 {till.day}일에는' if fresh and v.index[-1] == last else '그해 마지막 날은' if y else f'{last.year}년 마지막 날은'} {n1}에 {v.iloc[-1]:,.1f}원입니다. 달마다 마지막 날로 보면 가장 높았던 때는 {v.idxmax().year}년 {v.idxmax().month}월({v.max():,.1f}원), "
+    text = (f"{what} {pair} 환율은 {abs(move):,.0f}원 {'올랐습니다' if move > 0 else '내렸습니다'}. {f"{f'{till.year}년 ' if till.year != today.year else ''}{till.month}월 {till.day}일에는" if fresh and v.index[-1] == last else '그해 마지막 날은' if y else f'{last.year}년 마지막 날은'} {n1}에 {v.iloc[-1]:,.1f}원입니다. 달마다 마지막 날로 보면 가장 높았던 때는 {v.idxmax().year}년 {v.idxmax().month}월({v.max():,.1f}원), "
             f"가장 낮았던 때는 {v.idxmin().year}년 {v.idxmin().month}월({v.min():,.1f}원)입니다. {end}")
     if re.search(TOP + r"|최고|최저", q) and re.search(r"비[싸쌌싼]|높|최고|(?<!비)[싸쌌싼]|낮|최저", q):  # 언제였는지를 물었다
         low = bool(re.search(r"(?<!비)[싸쌌싼]|낮|최저", q))

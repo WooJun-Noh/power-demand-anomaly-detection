@@ -153,10 +153,10 @@ def back(today, q, last):
         n = int(m[1])
         y = today.year - (n > today.month)
         return (f"{y}년 {n}월", month(y, n)) if 1 <= n <= 12 else None
-    if m := re.search(r"(\d+|한|두|세|석|네|넉|여섯)\s*(?:달|개월)\s*전", q):
+    if m := re.search(r"(\d+|한|두|세|석|네|넉|여섯)\s*(?:달|개월)\s*(?:전|동안|새|사이|간(?=\s))", q):
         n = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "여섯": 6}.get(m[1]) or int(m[1])
         return "한 달 전" if n == 1 else f"{n}달 전", one(before(n))
-    if m := re.search(r"(\d+|한|일|두|이)\s*(?:주일?|주)\s*전", q):
+    if m := re.search(r"(\d+|한|일|두|이)\s*(?:주일?|주)\s*(?:전|동안|새|사이|간(?=\s))", q):
         n = {"한": 1, "일": 1, "두": 2, "이": 2}.get(m[1]) or int(m[1])
         return "한 주 전" if n == 1 else f"{n}주 전", one(last - timedelta(days=7 * n))
     if re.search(r"어제", q):
