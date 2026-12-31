@@ -2782,7 +2782,8 @@ class HourAndHabitTest(unittest.TestCase):
         t = pd.date_range("2026-12-01", "2027-01-01 05:00", freq="h")
         x = pd.Series([50000.0 if x.dayofweek >= 5 or (x.month, x.day) in ((12, 25), (1, 1)) else 60000.0 for x in t], index=t)
         got = habit.rest_today("오늘같은 날 전기 얼마나 덜 써 평일보다", SimpleNamespace(demand=x), date(2027, 1, 1))["답"]
-        self.assertIn("공휴일(새해 첫날)입니다. 5시까지 앞선 평일 닷새의 같은 시각보다 전기를 평균 16.7%(10,000MW) 덜 썼습니다.", got)
+        self.assertTrue(got.startswith("2027-01-01은 5시까지 앞선 평일 닷새의 같은 시각보다 전기를 평균 16.7%(10,000MW) 덜 썼습니다."), got)  # 첫 문장이 크게 보이므로 결론이 먼저다
+        self.assertIn("오늘은 공휴일(새해 첫날)입니다.", got)
         self.assertIsNone(habit.rest_today("오늘 전기 평일보다 적게 써?", SimpleNamespace(demand=x[:"2026-12-30 05:00"]), date(2026, 12, 30)))  # 평일에 물었다
         self.assertIsNone(habit.rest_today("공휴일에 전기 얼마나 덜 써", SimpleNamespace(demand=x), date(2027, 1, 1)))
 

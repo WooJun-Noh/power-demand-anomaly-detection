@@ -35,8 +35,8 @@ def rest_today(q, data, today):
     a, b = float(now.mean()), sum(float(g.mean()) for g in days) / 5
     gap = (a / b - 1) * 100
     why = f"공휴일({name(today)})" if name(today) else "주말"
-    text = (f"{today:%Y-%m-%d}은 {why}입니다. {int(now.index[-1].hour)}시까지 앞선 평일 닷새의 같은 시각" + ("과 비슷하게 전기를 썼습니다. " if abs(gap) < .5 else f"보다 전기를 평균 {abs(gap):.1f}%({abs(a - b):,.0f}MW) {'덜' if gap < 0 else '더'} 썼습니다. ")
-            + f"평균은 오늘이 {a:,.0f}MW, 평일이 {b:,.0f}MW입니다. ")
+    text = (f"{today:%Y-%m-%d}은 {int(now.index[-1].hour)}시까지 앞선 평일 닷새의 같은 시각" + ("과 비슷하게 전기를 썼습니다. " if abs(gap) < .5 else f"보다 전기를 평균 {abs(gap):.1f}%({abs(a - b):,.0f}MW) {'덜' if gap < 0 else '더'} 썼습니다. ")
+            + f"평균은 오늘이 {a:,.0f}MW, 평일이 {b:,.0f}MW입니다. 오늘은 {why}입니다. ")
     if name(today) and (usual := red_days("공휴일 전기 평일보다 얼마나 덜 써", data, today)):
         text += "하루 전체로 보면 " + re.split(r"(?<=다\.) ", usual["답"])[0]
     chart = {"꼴": "선", "제목": "오늘과 앞선 평일 닷새의 전기 사용량", "단위": "MW", "x": [f"{h}시" for h in now.index.hour], "값": [{"이름": "오늘", "y": [round(float(v)) for v in now]}, {"이름": "평일 닷새 평균", "y": [round(sum(float(g.iloc[k]) for g in days) / 5) for k in range(len(now))]}]}
