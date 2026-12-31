@@ -71,6 +71,11 @@ def load_gen(root: Path | None = None) -> pd.DataFrame:
     return pd.DataFrame({"가스": g["가스"], "석탄": g["유연탄"] + g["국내탄"], "원자력": g["원자력"], "신재생": g["신재생"], "태양광": g["태양광"], REST: g["수력"] + g["유류"]})
 
 
+def week_back(ahead: int) -> int:
+    """발전량을 아는 마지막 같은 요일이 며칠 전인가. 엿새 뒤에서 보면 지난주의 것은 아직 들어오지 않았다."""
+    return 7 * -(-(ahead + 1) // 7)
+
+
 def make_table(g: pd.DataFrame, own: pd.DataFrame, near: pd.DataFrame, ahead: int) -> pd.DataFrame:
     """own에 있는 날의 시각마다 한 줄. own은 그날의 예보, near는 지난날의 하루 뒤 예보."""
     last, days = ahead + 1, own.index  # 며칠 전까지의 발전량을 아는가
@@ -91,8 +96,8 @@ def make_table(g: pd.DataFrame, own: pd.DataFrame, near: pd.DataFrame, ahead: in
     for c in ("햇빛", "이슬점"):
         x[c + " 하루"] = np.repeat(own.filter(like=c + "_").mean(axis=1, skipna=False).to_numpy(), 24)
     was = near[names].mean(axis=1)
-    before = 7 if last <= 7 else 14  # 엿새 뒤에서 보면 지난주 같은 요일의 발전량은 아직 들어오지 않았다
-    for name, q in (("아는 날", last), ("지난주", 7)):
+    before = week_back(ahead)
+    for name, q in (("아는 날", last), ("지난주", 7 if ahead <= 7 else before)):
         x[f"기온 차이 {name}"] = x["평균 기온"] - was.reindex(day - pd.Timedelta(days=q)).to_numpy()
     full = g.assign(합=g.sum(axis=1, min_count=6))
     daily = full.resample("D").mean()
@@ -276,7 +281,7 @@ def score(folder: Path, g: pd.DataFrame, first=1) -> pd.DataFrame:
     for f in sorted(folder.glob("20*.csv")):
         p = pd.read_csv(f, index_col="시각", parse_dates=True)["비중"]
         for i, (d, q) in enumerate(p.groupby(p.index.normalize())):
-            r, last = real.reindex(q.index), real.reindex(q.index - pd.Timedelta(days=7 if i + first < 7 else 14)).set_axis(q.index)
+            r, last = real.reindex(q.index), real.reindex(q.index - pd.Timedelta(days=week_back(i + first))).set_axis(q.index)
             if r.isna().any() or last.isna().any():
                 continue
             rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": i + first, "비중 오차": round((q - r).abs().mean(), 2), "지난주와 같다면": round((last - r).abs().mean(), 2)})
@@ -305,14 +310,21 @@ def check_far(path):
                 tags.append((a, z))
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         got = list(pool.map(_part, jobs))
-    save_far(tags, got, burned(g))
+    save_scores(tags, [finish(*got[3 * i:3 * i + 3], z) for i, (_, z) in enumerate(tags)], burned(g))
 
 
-def save_far(tags, got, real):
+def keep(new: pd.DataFrame):
+    """다시 잰 날들의 점수만 바꿔 FILE에 쓴다."""
+    old = pd.read_csv(FILE, index_col="며칠 뒤")
+    pd.concat([old[~old.index.isin(new.index)], new]).sort_index().rename_axis("며칠 뒤").to_csv(FILE, encoding="utf-8")
+
+
+def save_scores(tags, answers, real):
+    """tags의 (며칠 뒤, 힌트)마다 낸 answers를 실제와 견줘 찍고 FILE에 쓴다."""
     out = []
-    for i, (a, z) in enumerate(tags):
-        week = real.reindex(z.index - pd.Timedelta(days=7 if a < 7 else 14)).set_axis(z.index)
-        out.append(pd.DataFrame({"며칠 뒤": a, "예측": burned(finish(*got[3 * i:3 * i + 3], z)), "실제": real.reindex(z.index), "지난주": week}))
+    for (a, z), p in zip(tags, answers):
+        week = real.reindex(z.index - pd.Timedelta(days=week_back(a))).set_axis(z.index)
+        out.append(pd.DataFrame({"며칠 뒤": a, "예측": burned(p), "실제": real.reindex(z.index), "지난주": week}))
     d = pd.concat(out).dropna()
     miss = d[["예측", "지난주"]].sub(d["실제"], axis=0).abs()
     by = miss.groupby([d["며칠 뒤"], np.where(d.index < KEPT[0], "고른 기간", "2026년")]).mean()
@@ -320,7 +332,7 @@ def save_far(tags, got, real):
     print(by.round(2).to_string(), day[["예측", "지난주"]].sub(day["실제"], axis=0).abs().groupby(level=0).mean().round(2).rename(columns=lambda c: f"하루 평균: {c}").to_string(), sep="\n")
     m = miss.groupby(d["며칠 뒤"]).mean()
     far = pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2)
-    pd.concat([pd.read_csv(FILE, index_col="며칠 뒤").loc[list(AHEAD)], far]).rename_axis("며칠 뒤").to_csv(FILE, encoding="utf-8")
+    keep(far)
 
 
 def check(path, folder) -> pd.DataFrame:
@@ -371,7 +383,7 @@ def report(d: pd.DataFrame) -> pd.DataFrame:
     few = d["며칠 뒤"] == 2  # 내일의 햇빛 예보는 사흘에 하루씩만 받아 두어 2026년이 스무 날도 안 된다. 두 기간을 함께 쓴다
     m = miss[test | few].groupby(d["며칠 뒤"]).mean()
     new = pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2)
-    pd.concat([new, pd.read_csv(FILE, index_col="며칠 뒤").loc[list(FAR)]]).rename_axis("며칠 뒤").to_csv(FILE, encoding="utf-8")
+    keep(new)
     return d
 
 
