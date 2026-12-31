@@ -95,6 +95,22 @@ class Price(unittest.TestCase):
         with self.assertRaises(SystemExit):
             price_live.table(self.p[self.p.index < before(1)], self.gfs, DAY)
 
+    def test_pretrained_is_mixed_only_when_there(self):
+        import learn_ways
+        import pretrained
+        hour = pd.date_range("2026-01-01", periods=24 * 10, freq="h")
+        w, = pretrained.windows(pd.Series(range(240), hour, dtype=float), [hour[24 * 5]], long=48)
+        self.assertEqual((w[0], w[-1], len(w)), (72, 119, 48))  # 그날의 값은 들어가지 않는다
+        big = pd.Series(100.0, pd.date_range(DAY, periods=24, freq="h"))
+        ways = [learn_ways.FLOW, learn_ways.PRICE_BIG]
+        with mock.patch.object(price, "START", "2026-01-10"):
+            none, some = (learn_ways.price(price_live.table(self.p, self.gfs, DAY, b), DAY, ways, None) for b in (None, big))
+        self.assertTrue(np.allclose(none[ways[0]], none[ways[1]]))
+        self.assertTrue(np.allclose(none[ways[0]], some[ways[0]]))  # 힌트로는 쓰지 않는다
+        self.assertTrue(np.allclose(some[ways[1]], .7 * some[ways[0]] + 30))
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(pretrained.load(Path(tmp), DAY))
+
     def test_range(self):
         """범위는 예측을 품고 0원 아래로 내려가지 않으며, 모자란 만큼 늘리면 열에 아홉이 들어온다."""
         import price_range

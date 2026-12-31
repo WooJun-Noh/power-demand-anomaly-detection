@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 import learn  # noqa: E402
 import learn_ways  # noqa: E402
+import pretrained  # noqa: E402
 import price  # noqa: E402
 import price_range  # noqa: E402
 import train  # noqa: E402
@@ -35,12 +36,15 @@ def all_prices(recent: pd.Series) -> pd.DataFrame:
     return pd.concat([old, new[new.index > old.index[-1]]]).asfreq("D")
 
 
-def table(p: pd.DataFrame, gfs: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
-    """day까지의 힌트 표. day와 그 뒤의 가격은 버리고 시작한다."""
+def table(p: pd.DataFrame, gfs: pd.DataFrame, day: pd.Timestamp, big: pd.Series | None = None) -> pd.DataFrame:
+    """day까지의 힌트 표. day와 그 뒤의 가격은 버리고 시작한다. big은 미리 학습된 모델이 낸 day의 24시간(없을 수 있음)."""
     p = p[p.index < day].reindex(pd.date_range(p.index[0], day, name="날짜"))
     if p.iloc[-2].isna().any() or day not in gfs.index or gfs.loc[day].isna().any():
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 전날 가격이나 예보가 아직 없음")
-    return price.make_table(p, gfs, None)
+    t = price.make_table(p, gfs, None)
+    if big is not None:
+        t.loc[[day], price.BIG] = big.to_numpy()
+    return t
 
 
 def predict(t: pd.DataFrame, day: pd.Timestamp, way: str = learn_ways.PRICE[0], errors=pd.DataFrame()) -> pd.DataFrame:
@@ -105,9 +109,10 @@ def main():
     if not path.exists():
         learn_ways.begin_price(ways)
         way = learn.turn(ways, recent, 24, day, learn_ways.PRICE_FIRST)
+        big = pretrained.load(args.store, day)
         errors = learn_ways.recent_error(ways, learn_ways.PRICE[0], day, recent)
-        predict(table(*known(args.store, recent, day), day), day, way, errors).assign(**{"만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(path, encoding="utf-8-sig")
-        print(f"예측함: {path.name} · {way}")
+        predict(table(*known(args.store, recent, day), day, big), day, way, errors).assign(**{"만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(path, encoding="utf-8-sig")
+        print(f"예측함: {path.name} · {way} · 큰 모델 {'없음' if big is None else '있음'}")
     s = score(out, recent)
     write_scores(out, s)
     print(s.round(1).to_string(index=False) if len(s) else "채점할 날이 아직 없음")

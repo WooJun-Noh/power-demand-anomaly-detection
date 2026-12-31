@@ -1,0 +1,28 @@
+name: pretrained
+# 미리 학습된 모델(part4_forecast/pretrained.py)을 고치면, 실제 실행기에서 받아 이틀을 내 보고 전에 잰 값과 같은지 본다.
+on:
+  pull_request:
+    paths: ["part4_forecast/pretrained.py", ".github/workflows/pretrained.yml"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: git fetch -q --depth 1 origin data && git worktree add store FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m venv /tmp/big && /tmp/big/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          /tmp/big/bin/pip install -q chronos-forecasting==3.0.0 scikit-learn holidays
+      - run: /tmp/big/bin/python part4_forecast/pretrained.py --store store --past 2026-12-29 2026-12-30 --out big.csv
+      - run: |
+          /tmp/big/bin/python - <<'P'
+          import pandas as pd
+          mean = pd.read_csv("big.csv", index_col="시각", parse_dates=True)["큰 모델"].resample("D").mean().round(1)
+          print(mean.to_string())
+          assert (mean - [138.2, 129.7]).abs().max() < 0.5, "전에 잰 값과 다름"
+          P
