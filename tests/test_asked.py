@@ -314,6 +314,24 @@ class AskedTest(unittest.TestCase):
         self.assertIn("원자력이 태양광보다 적었던 때가 있습니다", say("태양광보다 원전이 적은 날도 있어?")["한줄"])
         self.assertFalse(say("전기요금 10만원 넘은 적 있어?")["됨"])
 
+    def test_older_years_come_as_days(self):
+        """2023년까지는 줄여 둔 하루 값(days_<해>.csv.gz)을 잇는다. 바람 · 눈 · 안개는 시간자료가 있는 해부터 답한다."""
+        from analyst.ask import old_air
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "history").mkdir()
+            days = pd.date_range("2023-12-20", "2023-12-31")
+            pd.DataFrame({"날짜": days, "지점": "108", "평균": [None, *[-3.0] * 11], "최저": -7.0, "최고": 1.0, "아침": -7.0, "강수": 2.0, "바람": 3.0}).to_csv(Path(tmp) / "history" / "days_2023.csv.gz", index=False)
+            hours = pd.date_range("2024-01-01", "2024-01-31 23:00", freq="h", name="시각")
+            for k, v in (("기온", 1.0), ("강수", 0.0)):
+                pd.DataFrame({"108": v}, index=hours).to_csv(Path(tmp) / "history" / f"asos_2024_{k}.csv.gz")
+            self.assertEqual(past.load(tmp).index.get_level_values(0).min(), pd.Timestamp("2024-01-01"))
+            got = data.load_collected(tmp)
+        self.assertEqual(got.spots.loc[(pd.Timestamp("2023-12-31"), "서울"), ["기온", "최저", "최고", "강수"]].tolist(), [-3.0, -7.0, 1.0, 2.0])
+        self.assertNotIn(pd.Timestamp("2023-12-20"), got.weather.index)
+        self.assertEqual(got.weather.loc["2023-12-31", ["기온", "비온곳", "곳"]].tolist(), [-3.0, 1.0, 1.0])
+        d = data.unpack(json.loads(json.dumps(data.pack(got))))
+        self.assertEqual((d.spot_years, old_air.since(d)), ([2023, 2024], [2024]))
+
     def test_weather_of_past_years(self):
         """지난 해의 날씨. 시간자료를 하루로 모으고, 화면은 지난 해의 지역 날씨를 물을 때만 받는다."""
         with tempfile.TemporaryDirectory() as tmp:

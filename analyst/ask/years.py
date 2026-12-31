@@ -16,6 +16,7 @@ FULL = .95  # 이만큼의 날이 있어야 그 해로 친다. 두 달이 빠진
 EACH = rf"{YEARLY}|매\s*해(?![가-힣])|년도\s*별|점점|갈수록|(?:최근|지난|요\s*)?\s*(?:몇|\d+|[두세네])\s*(?:년|해)\s*(?:간|동안|치|사이)|추이|추세"
 WARM = r"기온|온도|더[워운웠울]\S*|덥\S*|추[워운웠울]\S*|춥\S*|따뜻\S*|따듯\S*|날씨|온난화\S*"
 WET = r"강수\S*|강우\S*|(?<![가-힣])비(?:가|는|도)?\s*(?:(?:많이|얼마나|자주|더|며칠(?:이나)?)\s*)*(?:오|온|왔|올|와|내[리린렸]|양)\S*"
+COUNT = {2: "두", 3: "세", 4: "네", 5: "다섯", 6: "여섯", 7: "일곱", 8: "여덟", 9: "아홉", 10: "열"}
 SEASON = {"봄": (3, 5), "여름": (6, 8), "가을": (9, 11), "겨울": (12, 2)}
 SMALL = (r"평균|하루|전국|우리나라|한국|연간|한\s*해|일\s*년|변화\S*|변[했하]\S*|어때\S*|어떻게\S*|어떤지|얼마\S*|알려\S*|보여\S*|비교\S*|궁금\S*|정말|진짜|날(?:수|씨)?\S*|일수|며칠\S*|양\S*"
          r"|있[어나는]\S*|되[고나]\S*|[돼됐]\S*|지고|지나|지는\S*|높아\S*|올라\S*|오르\S*|늘[어었고]\S*|줄[어었고]\S*|많[아이]\S*|적[어었]\S*|더|좀|요즘|정도|계절|때|철|월|별|의|은|는|이|가|을|를|에|도|로|랑|과|와|중")
@@ -117,6 +118,11 @@ def reply(question, data, today):
         got = day[str(a):str(b)]
         if len(got) >= FULL * ((b - a).days + 1):
             rows.append((f"{y}년" if a.year == b.year else f"{y}~{b.year}년", got[col].sum() if wet else got[col].mean(), int(rainy.reindex(got.index).sum()), got.index[-1].date(), b))
+    lack = ""
+    if m := re.search(r"(?:최근|지난|요)\s*(\d+|[두세네])\s*(?:년|해)", question):  # 「최근 3년간 기온」
+        n = {"두": 2, "세": 3, "네": 4}.get(m[1]) or int(m[1])
+        lack = f" 날씨 자료는 {rows[0][0]}부터 있습니다." if n > len(rows) > 0 else ""
+        rows = rows[-n:]
     if len(rows) < 2:
         return None
     say = lambda v: f"{v:,.0f}mm" if wet else f"{v:.1f}°C"  # noqa: E731
@@ -129,9 +135,19 @@ def reply(question, data, today):
         text += f" {rows[-1][0]}은 {end.month}월 {end.day}일까지의 값입니다."
     elif any(span(y, first, last)[0] <= today <= span(y, first, last)[1] for y in (today.year - 1, today.year)):
         text += f" 아직 끝나지 않은 {'올겨울은' if first > last else '올해는'} 넣지 않았습니다."
-    few = {2: "두", 3: "세", 4: "네"}.get(len(rows), str(len(rows)))
-    if len(rows) < 10:
+    few = COUNT.get(len(rows), f"{len(rows)}")
+    done = rows[:-1] if end < full else rows  # 덜 지난 해는 앞뒤를 견줄 때 뺀다
+    if len(done) >= 6:
+        half = len(done) // 2
+        old, new = (round(sum(r[1] for r in x) / half, 0 if wet else 1) for x in (done[:half], done[-half:]))
+        gap = new - old
+        much = abs(gap) >= (.05 * old if wet else .3)
+        text += (f" 앞의 {COUNT[half]} 해({done[0][0]}부터 {done[half - 1][0]}까지)는 평균 {say(old)}, 최근 {COUNT[half]} 해({done[-half][0]}부터 {done[-1][0]}까지)는 {say(new)}로 "
+                 + (f"{say(abs(gap))} {('많아' if wet else '높아') if gap > 0 else ('적어' if wet else '낮아')}졌습니다." if much else "거의 같습니다."))
+        text += f" 다만 {few} 해는 짧아, {'비가 늘거나 주는 흐름인지는' if wet else '이대로 계속 더워지거나 추워질지는'} 알 수 없습니다." if len(rows) < 20 else ""
+    elif len(rows) < 10:
         text += f" {few} 해의 기록뿐이라, 해가 갈수록 {'비가 늘거나 주는지는' if wet else '더워지거나 추워지는지는'} 이것만으로 알 수 없습니다."
+    text += lack
     return {"됨": True, "답": text, "읽은 뜻": f"해마다 {name} {when}{'비와 눈' if wet else '평균기온'}", "메모": ["출처: 기상청 종관기상관측(ASOS)" + ("" if said else ", 전국 97개 지점 평균") + (". 눈은 녹인 물의 양으로 재어 함께 더합니다" if wet else "")],
             "줄": [], "그래프": [{"꼴": "막대", "제목": f"해마다 {when}{'비와 눈의 양' if wet else '평균기온'}", "단위": "mm" if wet else "°C", "x": [r[0] for r in rows], "값": [{"이름": name, "y": [round(float(r[1]), 1) for r in rows]}]}],
             "예시": ["올해 비 가장 많이 온 날은?" if wet else "올해 가장 더웠던 날은?", f"{'서울 ' if not said else ''}해마다 {'평균기온' if wet else '강수량'}"]}

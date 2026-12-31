@@ -43,6 +43,11 @@ class YearsTest(unittest.TestCase):
     def test_others_answer_the_rest(self):
         for q in ("해마다 전기 사용량", "해마다 평균기온 전기 사용량", "해마다 가장 더웠던 도시", "올해 평균기온", "해마다 습도", "서울 부산 해마다 기온", "해마다 집값 추이", "내일 더워?"):
             self.assertIsNone(years.reply(q, data(), TODAY), q)
+        self.assertTrue(years.reply("최근 2년간 기온", data(), TODAY)["답"].startswith("전국 평균기온은 2025년 15.0°C, 2026년 16.0°C입니다."))
+        self.assertIn("날씨 자료는 2024년부터 있습니다.", years.reply("최근 5년간 기온", data(), TODAY)["답"])
+        r = years.reply("날씨가 갈수록 더워져?", data(first="2019-01-01"), TODAY)["답"]
+        self.assertIn("앞의 네 해(2019년부터 2022년까지)는 평균 10.5°C, 최근 네 해(2023년부터 2026년까지)는 14.5°C로 4.0°C 높아졌습니다. 다만 여덟 해는 짧아", r)
+        self.assertIn("거의 같습니다.", years.reply("해마다 강수량", data(first="2019-01-01"), TODAY)["답"])
         self.assertIsNone(years.reply("해마다 평균기온", data(first="2026-01-01"), TODAY))  # 견줄 해가 하나뿐이다
 
 

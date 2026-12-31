@@ -106,6 +106,8 @@ def reply(question, data, today):
     wet, warm = re.search(WET, q), re.search(WARM, q)
     than = bool(re.search(rf"(?:{USUAL})\s*(?:때|에|의)?\s*(?:보다|에?\s*비해|대비|이랑|하고|와|과)", q))
     typical = not than and bool(re.search(USUAL, q) or re.search(TYPICAL, q) and re.search(r"몇\s*도|기온|추[워운]|더[워운]|비\S*\s*(?:보통\s*)?얼마나", q))
+    if not than and re.search(r"(?:작년|지난해|재작년|년\s*전?|전)\s*(?:이맘때|그맘때|이때쯤)", q):  # 지난 어느 해의 그때를 묻는다
+        return None
     if data.live is None or not (than or typical) or not (wet or warm or re.search(r"평년(?:값|치)", q)) or re.search(OTHER, q) or not len(data.spots) or not FILE.exists():
         return None
     names = spots.names(data)

@@ -31,11 +31,21 @@ def load(root):
     return pd.concat(out).rename_axis(["일시", "stn"]).reindex(columns=store.SPOT)
 
 
+def older(root):
+    """2023년까지의 하루 값(part4_forecast/old_days.py가 줄여 둔 history/days_<해>.csv.gz). load()와 같은 꼴. 질문 화면의 지난 날씨에만 쓴다."""
+    out = [pd.read_csv(f, parse_dates=["날짜"], dtype={"지점": str}).set_index(["날짜", "지점"])[["평균", "최저", "최고", "강수"]] for f in sorted((Path(root) / "history").glob("days_20??.csv.gz"))]
+    if not out:
+        return store.load_spots(root)[:0]
+    t = pd.concat(out).rename(columns={"평균": "기온"})
+    return t[t["기온"].notna()].rename_axis(["일시", "stn"]).reindex(columns=store.SPOT)
+
+
 def join(root, new):
     """지난 해들의 지점별 값과 전국 평균에 매일 모은 것(new)을 이은 두 표. 겹치는 날은 매일 모은 것을 쓴다."""
-    old, nation = load(root), store.load_weather(root, new)
+    old, nation = pd.concat([t for t in (older(root), load(root)) if len(t)] or [load(root)]), store.load_weather(root, new)
     if old.empty:
         return new, nation
+    old = old[~old.index.duplicated(keep="last")]
     old = old[~old.index.get_level_values(0).isin(new.index.get_level_values(0))]
     past = store.load_weather(root, old).assign(눈쌓인곳=float("nan"))
     both = lambda a, b: pd.concat([a.astype(float), b.astype(float)]).sort_index() if len(b) else a  # noqa: E731

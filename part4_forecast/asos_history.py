@@ -25,6 +25,8 @@ def month(key, stn, first, last):
     try:
         rows = kma_asos.slim(fetch_all_pages(kma_asos.URL, params, rows=800))
     except RuntimeError as err:
+        if "NO_DATA" in str(err):  # 그때는 없던 지점
+            return pd.DataFrame(columns=["tm", *COLS, "stn"])
         print(f"못 받음: {stn} {first:%Y-%m} ({str(err)[:120]})", flush=True)
         return None
     t = pd.DataFrame(rows, columns=["tm", *COLS])

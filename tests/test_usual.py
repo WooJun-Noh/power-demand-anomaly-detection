@@ -9,7 +9,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from analyst.ask import far, usual
+from analyst.ask import far, usual, words
 from analyst.ask.live import Files
 from part4_forecast import usual_days
 
@@ -37,6 +37,14 @@ class Curve(unittest.TestCase):
             self.assertAlmostEqual(usual.values("강수", when)["서울"].mean(), 2, 1)
 
 
+class YearsAgo(unittest.TestCase):
+    def test_the_day_is_named(self):
+        """「5년 전 오늘 날씨」에 오늘 날씨로 답하던 것."""
+        for q, want in (("5년 전 오늘 날씨", "2021년 12월 31일 날씨"), ("2020년 어제 날씨", "2020년 12월 30일 날씨"), ("작년 오늘 날씨", "작년 오늘 날씨"), ("5년 전 오늘보다 추워?", "5년 전 오늘보다 추워?"), ("오늘 날씨", "오늘 날씨")):
+            self.assertEqual(words.twice_ago(q, TODAY), want)
+        self.assertIn("2024-12-25 ~ 2024-12-31", words.twice_ago("2년 전 이맘때 기온", TODAY))
+
+
 class Answer(unittest.TestCase):
     def setUp(self):
         days = pd.date_range("2026-11-01", "2026-12-30")
@@ -56,14 +64,14 @@ class Answer(unittest.TestCase):
         return usual.reply(q, self.data, TODAY)
 
     def test_past(self):
-        for q, want in (("지난달 서울 평년보다 추웠어?", "2.0°C 낮은 값"), ("이번 달 부산 예년보다 따뜻했어?", "3.0°C 높은 값"), ("어제 서울 평소보다 추웠어?", "2026년 12월 30일 서울 평균기온은"), ("요즘 서울 평년보다 추워?", "12월 24일~12월 30일")):
-            self.assertIn(want, self.ask(q)["답"], q)
+        for q, want in (("지난달 서울 평년보다 추웠어?", r"(1\.9|2\.[01])°C 낮은 값"), ("이번 달 부산 예년보다 따뜻했어?", r"(2\.9|3\.[01])°C 높은 값"), ("어제 서울 평소보다 추웠어?", "2026년 12월 30일 서울 평균기온은"), ("요즘 서울 평년보다 추워?", "12월 24일~12월 30일")):
+            self.assertRegex(self.ask(q)["답"], want, q)
         self.assertIn("추운 날은 30일, 따뜻한 날은 0일", self.ask("지난달 서울 평년보다 추웠어?")["답"])
 
     def test_ahead(self):
-        self.assertIn("4.0°C 높은 값", self.ask("내일 서울 평년보다 추워?")["답"])
+        self.assertRegex(self.ask("내일 서울 평년보다 추워?")["답"], r"(3\.9|4\.[01])°C 높은 값")
         r = self.ask("다음 주말 서울 평년보다 추워?")["답"]
-        self.assertIn("3.0°C 낮은 값", r)
+        self.assertRegex(r, r"(2\.9|3\.[01])°C 낮은 값")  # 곡선을 다시 맞추면 반올림이 달라진다
         self.assertIn("많이 바뀔 수", r)
 
     def test_no_minus_zero(self):
@@ -90,7 +98,7 @@ class Answer(unittest.TestCase):
         self.assertFalse(self.ask("어제 비 평년보다 많이 왔어?")["됨"])
 
     def test_leaves_others(self):
-        for q in ("전기 평소보다 많이 써?", "오늘 추워?", "작년보다 추워?", "요즘 미세먼지 평소보다 심해?", "바람 평소보다 세?", "서울이랑 부산 어디가 평년보다 추워?", "지하철 평소보다 붐벼?", "추위 보통 언제 풀려?", "이번 달 평년보다 제일 추운 날"):
+        for q in ("전기 평소보다 많이 써?", "오늘 추워?", "작년보다 추워?", "요즘 미세먼지 평소보다 심해?", "바람 평소보다 세?", "서울이랑 부산 어디가 평년보다 추워?", "지하철 평소보다 붐벼?", "추위 보통 언제 풀려?", "작년 이맘때 기온", "2024년 이맘때 서울 몇 도였어?", "이번 달 평년보다 제일 추운 날"):
             self.assertIsNone(self.ask(q), q)
 
 

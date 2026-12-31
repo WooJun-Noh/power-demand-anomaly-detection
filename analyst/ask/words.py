@@ -294,6 +294,14 @@ def twice_ago(q, today):
     ago = r"(?<![가-힣])(?:지지난|저저번|지난\s*지난|저번\s*저번)\s*"
     monday, first = today - timedelta(days=today.weekday() + 14), (pd.Timestamp(today).replace(day=1) - pd.DateOffset(months=2)).date()
     say = lambda d: f"{f'{d.year}년 ' if d.year != today.year else ''}{d.month}월 {d.day}일"  # noqa: E731
+    def years_ago(m):  # 「5년 전 오늘」 「2020년 이맘때」. 두면 「오늘」만 읽는다. 작년 · 재작년은 plain()이 읽는다
+        n = int(m[1]) if m[1] else today.year - int(m[2])
+        if not 0 < n < 60:
+            return m[0]
+        if m[3] in ("오늘", "이날", "어제"):
+            return say(_back(today - timedelta(days=m[3] == "어제"), n))
+        return _span(_back(today - timedelta(days=6), n), _back(today, n)) + " "
+    q = re.sub(r"(?<!\d)(?:(\d{1,2})\s*년\s*전\s*(?:의\s*)?|(20\d\d)\s*년\s*)(오늘|이날|어제|이맘때|이맘쯤|이때쯤)(?!\s*(?:보다|대비|에?\s*비해|이?랑|하고|과|와))", years_ago, q)
     q = re.sub(rf"{ago}주말|(?<![가-힣])전전주\s*주말", f"{say(monday + timedelta(days=5))}~{say(monday + timedelta(days=6))}", q)
     q = re.sub(rf"(?:{ago}주|(?<![가-힣])전전주)(?!\s*[{WD}]요일)", f"{say(monday)}~{say(monday + timedelta(days=6))}", q)
     q = re.sub(rf"{ago}(?:주\s*)?([{WD}])요일", lambda m: say(monday + timedelta(days=WD.index(m[1]))), q)
