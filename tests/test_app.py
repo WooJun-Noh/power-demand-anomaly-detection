@@ -24,7 +24,7 @@ class App(unittest.TestCase):
     def test_values_are_the_ones_the_screens_read(self):
         """첫 화면과 매일 보고가 읽는 자료의 마지막 값을 담는다"""
         kept = re.search(r"const DATA = \[(.*?)\]", read("sw.js"))[1]
-        for name in ("data/dashboard/today.json", "data/dashboard/stage.json", "data/dashboard/summary.json", "data/ask/ready.json", "now/ready.json"):
+        for name in ("data/dashboard/today.json", "data/dashboard/stage.json", "data/dashboard/finds.json", "data/dashboard/summary.json", "data/ask/ready.json", "now/ready.json"):
             self.assertIn(f'"{name}"', kept)
 
     def test_every_page_can_be_installed(self):

@@ -53,7 +53,7 @@ def since(line, f, so, most, today):
 
 
 MOVES = ("변화", "석 달 변화", "석 달 새", "차이", "하루 새", "이레")
-PRICE = re.compile(r"(?:값|[료비세]|요금|등록금|물가|코스피|코스닥)$")
+PRICE = re.compile(r"(?:값|[료비세]|요금|비용|등록금|물가|코스피|코스닥)$")
 SAY = {  # 끝맺는 말 → (「올랐습니다」, 「오른」, 폭의 이름)
     "오르": ("올랐습니다", "오른", "오름폭"), "내리": ("내렸습니다", "내린", "내림폭"), "늘": ("늘었습니다", "늘어난", "늘어난 폭"), "줄": ("줄었습니다", "줄어든", "줄어든 폭"),
     "높아지": ("높아졌습니다", "높아진", "높아진 폭"), "낮아지": ("낮아졌습니다", "낮아진", "낮아진 폭"), "떨어지": ("떨어졌습니다", "떨어진", "떨어진 폭")}
@@ -126,6 +126,6 @@ def chart(line, f, most=110):
         pick = max if f.up else min
         got = {pick(c, key=lambda i: x.iloc[i]) for c in cut if c} | {a, f.at} | ({f.then} if f.then is not None else set())
         keep = sorted(got)
-    return {"단위": line.unit, "이름": {"변화": "한 해 전보다", "석 달 변화": "석 달을 더해 한 해 전과 비교", "석 달 새": "석 달 전보다", "차이": "한 해 전보다", "하루 새": "하루 전보다", "이레": "한 해 전 같은 이레보다"}.get(line.kind, line.name),
+    return {"단위": line.unit, "자리": line.digits, "이름": {"변화": "한 해 전보다", "석 달 변화": "석 달을 더해 한 해 전과 비교", "석 달 새": "석 달 전보다", "차이": "한 해 전보다", "하루 새": "하루 전보다", "이레": "한 해 전 같은 이레보다"}.get(line.kind, line.name),
             "때": [str(t) if isinstance(t, pd.Period) else f"{t:%Y-%m-%d}" for t in x.index[keep]], "값": [round(float(v), 2) for v in x.iloc[keep]],
             "짚은": len(keep) - 1, "그때": keep.index(f.then) if f.then is not None else None}
