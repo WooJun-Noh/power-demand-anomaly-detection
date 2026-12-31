@@ -1,6 +1,6 @@
-"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 등)를 받아 작은 표 다섯으로 낸다. .github/workflows/stats.yml이 부른다.
+"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 등)를 받아 작은 표 다섯으로 낸다. 앞날 예측이 배우는 긴 값(long.json, facts/long.py)도 여기서 받는다. .github/workflows/stats.yml이 부른다.
 
-    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json
+    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json · long.json
 
 열쇠는 ECOS_KEY와 KOSIS_KEY. 하나가 없거나 못 받으면 그 표만 지난번 것을 그대로 둔다.
 KOSIS 지표 서비스(facts/figures.py)와는 다른 곳이고 열쇠도 따로다. 품목과 시군구는 그쪽에 없다.
@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from analyst.sources.base import now_kst
+from facts import long
 from part5_money.realty_fetch import scrub
 
 ECOS = "https://ecos.bok.or.kr/api/StatisticSearch"
@@ -304,7 +305,8 @@ def main(argv=None):
     a.out.mkdir(parents=True, exist_ok=True)
     today, bad = now_kst().date(), []
     load = lambda n: json.loads(f.read_text(encoding="utf-8")) if (f := a.old / f"{n}.json").exists() else {}  # noqa: E731
-    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old))}
+    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old)),
+            "long": (bank and kosis, lambda old: long.make(bank, kosis, old, today, ecos, table, num, fetch, PRICES))}
     for name, (key, make) in jobs.items():
         old = load(name)
         if not key or old.get("본 날") == today.isoformat():
@@ -314,7 +316,10 @@ def main(argv=None):
             new = make(old) | {"본 날": today.isoformat()}
         except Exception as e:  # noqa: BLE001 — 하나가 실패해도 나머지는 낸다
             bad.append(name)
-            print(scrub(f"::warning::{name}: {type(e).__name__} {e}"[:400], key), flush=True)
+            text = f"::warning::{name}: {type(e).__name__} {e}"[:400]
+            for k in filter(None, (bank, kosis)):
+                text = scrub(text, k)
+            print(text, flush=True)
             continue
         f = a.out / f"{name}.json"
         f.write_text(json.dumps(new, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

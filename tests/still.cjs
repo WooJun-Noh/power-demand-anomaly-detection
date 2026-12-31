@@ -48,7 +48,8 @@ const kit = () => {
             for (const e of document.querySelectorAll(`#view ${sel}`)) if (e.checkVisibility()) { const m = e.ownerSVGElement && e.getScreenCTM(); (px[role] ||= new Set()).add(+(parseFloat(getComputedStyle(e).fontSize) * (m ? m.a : 1)).toFixed(1)); }
           out.push({ name, text: V ? V.textContent : "", ...j, px: Object.fromEntries(Object.entries(px).map(([r, s]) => [r, [...s]])), lines: V ? Math.round(V.offsetHeight / parseFloat(getComputedStyle(V).lineHeight)) : 0, head: y(H), big: V && y(V), tools: y($("modes").parentElement), modes: $("modes").hidden ? null : y($("modes")), stage: y($("stage")), tall: H.offsetHeight });
         };
-        pickTopic(a, k); await __nap(20); await one(`${a}/${k}`);
+        pickTopic(a, k); for (let i = 0; i < 150 && LIVE(`${a}/${k}`) && !live; i++) await __nap(20);  // 지금 값이 오기 전에는 앞 갈래의 화면이 남아 있다
+        await __nap(20); await one(`${a}/${k}`);
         const M = $("modes");
         for (let i = 1; !M.hidden && i < M.children.length; i++) { M.children[i].click(); await __nap(20); await one(`${a}/${k}/${M.children[i].textContent}`); }
         return out;

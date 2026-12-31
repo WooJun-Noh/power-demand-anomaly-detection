@@ -88,7 +88,7 @@ function lineChart(el, m, color) {
   const path = (v, hop) => { let s = "", pen = 0; v.forEach((z, i) => { if (z == null) { if (!hop) pen = 0; return; } s += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(z).toFixed(1)}`; pen = 1; }); return s; };
   const tint = [color, "var(--ink)", mix(color, paper(), .45), "var(--base)", mix(color, Prefs.dark ? "#ffffff" : "#000000", .45)];
   let k = 0;
-  const S = m.s.map(([nm, v, kind]) => ({ nm, v, kind, c: kind === "g" ? "var(--faint)" : kind === "d" ? color : multi && dots ? "var(--ink)" : tint[k++ % 5] }));
+  const S = m.s.map(([nm, v, kind]) => ({ nm, v, kind, c: kind === "g" ? "var(--faint)" : kind === "d" && !m.each ? color : multi && dots && !m.each ? "var(--ink)" : tint[k++ % 5] }));
   if (S.length === 1) S[0].c = color;
   if (m.s.some(z => z[2] === "g") && !dots) S[1].c = color;
   let g = "";
@@ -144,6 +144,7 @@ function lineChart(el, m, color) {
       t += `<div><span style="color:${s.kind === "g" ? "var(--sub)" : s.c}">${esc(s.nm)}</span><b>${sun ? clock(v) : say(v, m)}</b></div>`;
       if (s.kind === "d" && m.band && m.band[0][i] != null && m.band[0][i] !== m.band[1][i]) t += `<div class="h"><span>범위</span><span>${say(m.band[0][i], m)}~${say(m.band[1][i], m)}</span></div>`;
     });
+    if (!t && m.band && m.band[0][i] != null) t = `<div><span>범위</span><b>${say(m.band[0][i], m)}~${say(m.band[1][i], m)}</b></div>`;  // 가운데를 예측하지 않고 폭만 보는 것
     tip.innerHTML = `<div class="h">${ax.at(i)}</div>${t || "자료 없음"}`;
     tip.classList.add("on");
     const w = tip.offsetWidth;
@@ -309,6 +310,22 @@ const ahead = (h, city, more) => {  // 석 달 뒤 집값의 예상과, 앞서 �
   return line(city, "%", [["실제", [...past.map(r => r[1][city][1]), null]], ["예상", guess, "d"]], { lab: [...past.map(r => r[0].replace(/^\d+년 /, "")), "앞으로"], sign: 1, zero: 1, band: [guess.map(v => v - h.폭.시도), guess.map(v => v + h.폭.시도)],
     note: "석 달마다 변할 만큼을 미리 예상한 값과 실제로 변한 값입니다. 옅은 띠는 열에 아홉이 든 폭입니다.", ...more });
 };
+/* 지난 값에 이어 앞날을 그린다. 가운데를 예측하지 않는 것은 범위의 띠만 있다. x는 analyst/ahead.py의 한 줄 */
+const future = x => {
+  const g = x.그림, L = [], P = g.지난 || [], N = P.length, F = g.앞 || [], gone = Array(N).fill(null), more = { dd: g.자리, note: esc(x.곁), card: new RegExp(x.카드 || `^${x.이름}$`) };
+  if (g.여럿) return line(g.보기, g.단위, g.여럿.map(([k, v]) => [k, v, "d"]), { ...more, each: 1, zero: 1, lab: g.여럿[0][1].map((_, i) => md(dayOf(g.첫, i))) });
+  if (g.꼴 === "month") for (let i = 0, [y, k] = g.첫.split("-").map(Number); i < N + F.length; i++) { L.push(`${y}-${String(k).padStart(2, "0")}`); if (++k > 12) { k = 1; y++; } }
+  const real = P[N - 1], join = N ? [...gone.slice(1), real] : [], at = j => [...join, ...F.map(r => r[j])], one = N ? [[x.이름, [...P, ...F.map(() => null)]]] : [];
+  return line(g.보기, g.단위, F[0][0] == null ? one : [...one, ["예상", at(0), "d"]], { ...more, band: [at(1), at(2)], ...(N ? { now: N - 1, nowt: g.지금 ? "지금" : g.꼴 === "month" ? `${+L[N - 1].slice(5)}월까지` : `${+g.첫 + N - 1}년` } : {}),
+    ...(g.꼴 === "month" ? { x: "month", lab: L } : g.꼴 === "years" ? { x: "years", first: +g.첫 } : { lab: F.map((_, i) => md(dayOf(g.첫, i))) }) });
+};
+/* 갈래마다의 보는 법에 앞날을 끼운다. 선 그래프로 시작하는 갈래는 맨 앞에, 지도나 막대로 시작하는 갈래는 둘째에 */
+function outlook(path, list, d) {
+  const box = d.앞날 && d.앞날[path], all = box ? box.줄.filter(x => x.그림).map(future).filter(Boolean) : [], k = box && box.품목;
+  if (k) all.push(bars("석 달 뒤", "%", k.값, { sign: 1, dd: 0, unit: `${k.끝}에는 지금보다 얼마나 다를지, 지난 열 해 같은 때의 움직임으로 본 값`, card: /^먹거리/ }));
+  const at = list[0] && list[0].k === "line" && list[0].x !== "hour" && list[0].x !== "year" ? 0 : 1;
+  return [...list.slice(0, at), ...all, ...list.slice(at)];
+}
 const babies = (b, n, more) => {
   if (!b) return null;
   const lab = [], N = b.값.length, pad = n ? 12 : 0;
@@ -392,6 +409,10 @@ const MODES = {
   "지금/차와 자전거": d => { const { 충전기: c, 주차장: p, 자전거: k } = d.지금 || {}; return [c && bars("빈 충전기", "대", sent(c.시도)), p && bars("주차장 빈자리", "자리", sent(p.시도), { card: /주차장/ }), k && bars("남은 자전거", "대", sent(k.도시), { card: /자전거/ })]; },
   "지금/공항": d => { const g = d.지금 && d.지금.출국장; return [g && bars("길면 기다리는 시간", "분", g.곳.map(r => [r[0], +(/(\d+)분/.exec(r[1]) || [0, 0])[1], null, r[1]]))]; },
   "지금/도서관과 민원실": d => { const { 도서관: b, 민원실: o } = d.지금 || {}, busy = o && o.곳.filter(r => r[1]); return [b && bars("남은 자리", "자리", b["많은 곳"].map(r => [r[0], r[2]])), busy && bars("민원실에서 기다리는 사람", "명", sent(busy), { card: /민원실/ })]; },
+  "예상/모든 지표": d => {
+    const all = Object.values(d.앞날 || {}).flatMap(v => v.줄).filter((x, i, a) => x.잰 && x.근거 !== "범위" && a.findIndex(y => y.이름 === x.이름) === i), gain = all.map(x => [x.이름, Math.round((1 - parseFloat(x.잰[0]) / parseFloat(x.잰[1])) * 100)]).sort((a, b) => b[1] - a[1]);
+    return [bars("얼마나 잘 맞나", "%", gain, { dd: 0, unit: "「지금 값이 그대로」라고 볼 때보다 덜 빗나간 만큼. 지난 10년을 되짚어 잰 값" })];
+  },
   "예상/내일과 이번 주": (d, s) => {
     const a = s && s.예측 && s.예측.앞, p = d.가격 && d.가격.예측, from = kst(new Date()), t = (d.날씨 && d.날씨.예상 || []).filter(r => r[0] > from), sun = (d.태양광 && d.태양광.며칠 || []).filter(r => r[0] >= from), days = r => ({ lab: r.map(x => md(dayOf(x[0]))) });
     return [a && line("전력 사용", "MW", [["예상", a.값, "d"]], { x: "hours", start: a.시작 }), p && line("도매가격", "원", [["예상", p.값, "d"]], { x: "hour", card: /도매가격/ }), sun.length > 1 && line("태양광", "MWh", [["예상", sun.map(r => r[1]), "d"]], { ...days(sun), zero: 1, band: [sun.map(r => r[2]), sun.map(r => r[3])], card: /태양광/ }),
@@ -406,7 +427,7 @@ function since(first, n) { const [, y, k] = /(\d+)년 (\d+)월/.exec(first); ret
 function heat(v) { const a = v.filter(x => x != null), mid = 3 * Math.round((Math.min(...a) + Math.max(...a)) / 6), step = Math.max(3, Math.ceil((Math.max(...a) - Math.min(...a)) / 7)); return [-2.5, -1.5, -.5, .5, 1.5, 2.5].map(k => Math.round(mid + k * step)); }
 
 const LANDS = new Set(["전기/전기차", "집값/매매", "집값/전월세", "경제/기름값", "날씨/예보", "날씨/미세먼지", "동네/인구", "동네/가게와 일자리", "동네/역과 학교", "동네/병원과 안전", "동네/밤과 휴일", "동네/축제와 장날", "동네/예산"]);  // 지도의 땅(map.json)을 받아야 하는 갈래
-const modes = (path, d, s, g) => (MODES[path](d, s, g) || []).filter(m => m && (m.k !== "map" || g && g.시군구.length === m.f[0][1].length));
+const modes = (path, d, s, g) => outlook(path, (MODES[path](d, s, g) || []).filter(m => m && (m.k !== "map" || g && g.시군구.length === m.f[0][1].length)), d);
 /* 지도의 보는 법에 맞는 카드가 없을 때, 값이 가장 높은 곳을 큰 값으로 삼는다 */
 function top(m, g) {
   if (m.top) return m.top;

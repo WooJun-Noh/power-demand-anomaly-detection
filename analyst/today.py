@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import alert, cards, store
+from . import ahead, alert, cards, store
 from .ask import data as ask_data, past, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
@@ -169,13 +169,18 @@ def build(root, now):
     demand, smp = store.load_demand(root), store.load_smp(root)
     new = updated(root, demand)
     s = score_noon(root, demand)
-    return {"갱신": now.isoformat(timespec="minutes"),
-            "문제": [{"제목": t, "설명": d} for t, d in alert.check(root, pd.Timestamp(now).tz_localize(None)).items()],
-            "수요": demand_now(demand), "예측": forecast(root, demand, smp["예측수요"], n=1),
-            "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
-            "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
-            "앞으로": week(root, now),
-            "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), "동네": towns(root), **money(root), **cards.build(root, now)}
+    out = {"갱신": now.isoformat(timespec="minutes"),
+           "문제": [{"제목": t, "설명": d} for t, d in alert.check(root, pd.Timestamp(now).tz_localize(None)).items()],
+           "수요": demand_now(demand), "예측": forecast(root, demand, smp["예측수요"], n=1),
+           "고친 예측": [[t.hour, *(_num(v) for v in r)] for t, r in zip(new.index, new.to_numpy())],
+           "고친 예측 채점": s.iloc[-1].to_dict() if len(s) else None,
+           "앞으로": week(root, now),
+           "어제": yesterday(root), "가격": prices(root, smp["SMP"]), "날씨": weather(root), "동네": towns(root), **money(root), **cards.build(root, now)}
+    try:
+        out["앞날"] = ahead.build(root, now, out)
+    except Exception as err:  # noqa: BLE001
+        print(f"::warning::갈래마다의 앞날을 만들지 못함 ({type(err).__name__}: {err})")
+    return out
 
 
 def main(argv=None):
