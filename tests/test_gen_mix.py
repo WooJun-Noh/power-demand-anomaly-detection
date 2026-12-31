@@ -32,7 +32,7 @@ class Predict(unittest.TestCase):
 
     def test_does_not_see_unknown_days(self):
         """자정에는 그제까지만 안다. 어제부터의 발전량을 바꿔도 입력이 같아야 한다."""
-        for a in (*gen_mix.AHEAD, *gen_mix.FAR):
+        for a in (*gen_mix.AHEAD, *gen_mix.FAR, 8, 13, 14, 15):
             own = self.near.loc[[self.day + pd.Timedelta(days=a - 1)]]
             changed = self.g.copy()
             changed[changed.index >= self.day - pd.Timedelta(days=1)] = 9e4
@@ -121,6 +121,18 @@ class Answer(unittest.TestCase):
         self.assertIn("가장 적을 날은 2027-01-01(15,000MW)", self.ask("이번 주 석탄 발전 예상")["답"])
         self.assertIn("2026-12-31 석탄과 가스를 가장 덜", self.ask("모레 전기 언제 쓰면 깨끗해?")["답"])
         self.assertIn("2027-01-01까지 있습니다", self.ask("닷새 뒤 석탄 발전 예상")["답"])
+
+    def test_two_weeks_ahead(self):
+        """이레 뒤부터는 지난주를 아직 모르므로 견주는 말도 바뀐다."""
+        day = self.sheet["날"]["2026-12-29"]
+        days = {f"{pd.Timestamp('2026-12-29') + pd.Timedelta(days=i):%Y-%m-%d}": day for i in range(15)}
+        self.data.live.put(gen_ahead.SHEET, json.dumps(self.sheet | {"날": days, "빗나감": [2.0] * 15, "지난주로 짐작": [3.4] * 15}))
+        r = self.ask("열흘 뒤 석탄 발전 예상")
+        self.assertIn("2027-01-08 석탄 발전은 평균 18,000MW", r["답"])
+        self.assertIn("2027-01-10 석탄 발전은", self.ask("열이틀 뒤 석탄 발전 예상")["답"])  # 「이틀 뒤」로 읽지 않는다
+        self.assertIn("2027-01-04 석탄 발전은", self.ask("엿새 뒤 석탄 발전 예상")["답"])
+        self.assertIn("두세 주 전 같은 요일과 같다고 짐작하면", r["메모"][1])
+        self.assertIn("지난주와 같다고 짐작하면", self.ask("모레 석탄 발전 얼마나 할까?")["메모"][1])
 
     def test_leaves_others_alone(self):
         for q in ("어제 석탄 발전 얼마나 했어?", "내일 전기 얼마나 쓸까?", "작년 원전 비중", "내일 가스비 오를까?", "내일 태양광 많이 나올까?", "오늘 공기 깨끗해?", "전기차 언제 사야 해?", "한국가스공사 주가 내일 오를까", "요즘 원전 비중은?", "오늘 원전 비중은?", "내일 미세먼지 어때?"):
