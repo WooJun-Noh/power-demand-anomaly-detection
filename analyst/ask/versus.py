@@ -163,12 +163,31 @@ def _one_day(q, today):
     return ([today], [old], "오늘", was), " ".join(rest.split())
 
 
+def _than_day(q, today):
+    """「크리스마스보다 새해가 더 추워?」 「12월 25일보다 내일 추워?」. 두 달 안의 지난 하루와 오늘부터 이레 안의 하루. (_one_day와 같은 꼴). 전에는 앞말을 버리고 내일만 답했다."""
+    day = r"(?:(?P<{0}절>크리스마스|성탄절)|(?<!\d)(?P<{0}월>1[0-2]|[1-9])\s*월\s*(?P<{0}일>[12]\d|3[01]|[1-9])\s*일)"
+    old = re.search(day.format("a") + r"(?:\s*(?:날|때))?\s*(?:보다|에?\s*비해서?|대비)", q)
+    if not old or re.search(r"작년|지난해|재작년|20\d\d", q):
+        return None
+    rest = f"{q[:old.start()]} {q[old.end():]}"
+    new = re.search(rf"(?:(?P<말>오늘|내일|모레)|(?P<새>새해(?:\s*첫\s*날)?|신정)|{day.format('b')})(?:에는|에|은|는|이|가)?(?=\s|$)", rest)
+    if not new or new["b절"]:
+        return None
+    mon, d = (12, 25) if old["a절"] else (int(old["a월"]), int(old["a일"]))
+    n = {"오늘": 0, "내일": 1, "모레": 2}.get(new["말"])
+    near = next((x for i in range(8) if ((x := today + timedelta(days=i)).month, x.day) == ((1, 1) if new["새"] else (int(new["b월"] or 0), int(new["b일"] or 0)))), None) if n is None else today + timedelta(days=n)
+    then = next((x for i in range(1, 62) if ((x := today - timedelta(days=i)).month, x.day) == (mon, d)), None)
+    if near is None or then is None:
+        return None
+    return ([near], [then], new["말"] or ("새해 첫날" if new["새"] else f"{near.month}월 {near.day}일"), "크리스마스" if old["a절"] else f"{mon}월 {d}일"), " ".join(f"{rest[:new.start()]} {rest[new.end():]}".split())
+
+
 FEEL = r"추[워운울]|춥|더[워운울]|덥|따뜻|따듯|쌀쌀|기온|온도|날씨"
 
 
 def weather(q, data, today):
     """며칠의 예상 기온과 지난날의 기온. 하루짜리(「내일 오늘보다 추워?」)는 talk.outlook이 견줄 날의 값까지 말하므로 지난주와 비교할 때만 맡는다."""
-    one = _one_day(q, today)
+    one = _one_day(q, today) or _than_day(q, today)
     whole, q = q, one[1] if one else q
     if not re.search(FEEL, q) or re.search(ELSE + r"|전기|전력|수요(?!일)|일교차|바람|습도|눈|(?<![가-힣])비(?!교|해)|옷", q) or re.search(PAST, q) or not len(data.outlook):
         return None

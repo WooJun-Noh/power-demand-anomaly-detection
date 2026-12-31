@@ -374,6 +374,32 @@ def bare_day(q, today):
 SKY = r"날씨|기온|온도|추[워운울]|춥|더[워운울]|덥|따뜻|따듯|몇\s*도|우산(?!동)|(?<![가-힣])(?:비|눈)(?=\s|[가는]?\s*(?:와|오|올|내))"
 
 
+def this_year(q, today):
+    """「2026년 코스피」의 2026년이 올해면 「올해」로. 주식 답은 지난 해의 이름만 알아들어 1년 변화로 답했다."""
+    if not re.search(r"코스피|코스닥|나스닥|주가|주식|증시|종목", q) or len(re.findall(r"20\d\d", q)) != 1 or re.search(r"작년|지난해|올해|부터|까지|이후|\d\s*월", q):
+        return q
+    return re.sub(rf"(?<!\d){today.year}\s*년(?:도)?(?=에|\s|[?.!]|$)", "올해", q)
+
+
+PASSED = ((r"새벽(?!\s*배송)", 6), (r"아침(?!고요)|(?<!출)출근|등[교굣]", 10), (r"오전", 12), (r"점심", 14), (r"오후|(?<![가-힣])낮에", 18), (r"퇴근(?!\s*(?:인데|이라|했|하는데|하고|중))|하[교굣]", 21), (r"저녁", 22))  # 하루의 때와, 그때가 다 지난 시각
+
+
+def coming_hour(q, now):
+    """밤에 물은 「새벽 3시 서울 몇 도야」 「아침에 추워?」는 이미 지난 오늘이 아니라 내일이다. 날을 말했거나 지난 일을 물었으면 그대로 둔다."""
+    from .hours import OCLOCK, clock
+    if not re.search(rf"{SKY}|바람|안개|미세\s*먼지|공기|체감|습도", q) or re.search(r"오늘|금일|어제|그제|내일|모레|글피|요일|주말|평일|이번|다음|지난|저번|최근|작년|올해|내년|새해|신정|첫|설(?:날|\s)|추석|크리스마스|성탄|연휴|명절|\d\s*[일월년]|봄|여름|가을|겨울|요즘|요새|평소|평년|보통|대개|원래|항상|매일|마다|아까|방금|지금|현재|보다|비교|전기|전력|도매|SMP|[썼왔았었였겼쳤렸웠했]", q):
+        return q
+    at = re.search(OCLOCK, q)
+    if at:
+        h = clock(at)
+        return f"{q[:at.start()]}내일 {q[at.start():]}" if at["때"] != "밤" and h is not None and h < now.hour else q
+    said = [(m.start(), end) for part, end in PASSED if (m := re.search(part, q))]
+    if not said or re.search(r"(?<![가-힣])밤", q) or any(end > now.hour for _, end in said):
+        return q
+    i = min(said)[0]
+    return f"{q[:i]}내일 {q[i:]}"
+
+
 def coming_day(q, today):
     """「수요일에 대구 추워?」의 요일을 날짜로. 지난 일이라고 하지 않았으면 오늘부터 가장 가까운 그 요일이다. 두면 「수요」가 전기로 읽히거나 지난주 날씨로 답한다."""
     if re.search(r"전기|전력|도매|SMP", q) and not re.search(r"요금|전기차|보다|비교|[이하]?랑\s", q):  # 「내년 1월에 전기 얼마나 쓸까」. 앞날은 예측하지 않으므로 web.coming_month가 가장 최근의 그 달로 답하고 밝힌다
