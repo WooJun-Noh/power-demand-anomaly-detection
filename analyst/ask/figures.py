@@ -550,7 +550,7 @@ def wage(q, today):
     now, said = today.year if today.year in WAGES else max(WAGES), [int(y) for y in re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", q)]
     n = re.search(r"(?<!\d)(\d{1,2}|십|오)\s*년\s*(?:간|동안|사이|새|전|만에)", q)
     n = {"십": 10, "오": 5}.get(n[1]) or max(int(n[1]), 1) if n else None
-    y = said[-1] if said else today.year + 1 if re.search(r"내년|다음\s*해", q) else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"(?:작년|지난해)(?!\s*(?:보다|대비|이랑|하고|에\s*비해))", q) and "올해" not in q else now
+    y = said[-1] if said else today.year + 1 if re.search(r"내년|다음\s*해" + (r"|새해|신년" if today.month > 6 else ""), q) else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"(?:작년|지난해)(?!\s*(?:보다|대비|이랑|하고|에\s*비해))", q) and "올해" not in q else now
     if y not in WAGES:
         return _no(f"{y}년 최저임금은 아직 정해지지 않았습니다. 다음 해 것은 해마다 8월 초까지 정해집니다. {max(WAGES)}년은 한 시간에 {WAGES[max(WAGES)]:,}원입니다." if y > max(WAGES) else f"최저임금은 {min(WAGES)}년부터 답할 수 있습니다.") | {"예시": asks}
     v, before = WAGES[y], min(said) if len(said) > 1 else y - n if n else y - 1

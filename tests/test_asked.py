@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, web, words
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, sky, spots, sun, talk, topic, town, versus, web, words
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2297,6 +2297,67 @@ class HourAndHabitTest(unittest.TestCase):
         got = topic.crowded("부평역이랑 강남역 어디가 더 붐벼", d, lambda q: {"됨": True, "답": q, "알림": ""})
         self.assertEqual(got["답"], "부평은 실시간 인구를 재는 곳이 없어 강남역만 답합니다. 지금 강남역 붐벼?")
         self.assertFalse(topic.crowded("부평역 지금 붐벼", d, None)["됨"])
+
+    def test_same_day_last_year_is_a_like_day(self):
+        """12월 31일을 364일 전인 1월 1일(공휴일)과 견주어 전기를 20% 더 쓴다고 하던 것(12/31)."""
+        for d, want in ((date(2026, 12, 31), date(2025, 12, 31)), (date(2026, 12, 30), date(2025, 12, 31)), (date(2027, 1, 1), date(2026, 1, 1)), (date(2026, 11, 18), date(2025, 11, 19))):
+            self.assertEqual(words.year_ago(d), want)
+        s = pd.Series(50000., index=pd.date_range("2024-12-01", "2026-12-31 13:00", freq="h"))
+        far = lambda q: words._than_last_year(q, date(2026, 12, 31), date(2026, 12, 31))  # noqa: E731
+        self.assertIn("2026-12-31 비교 2025-12-31", far("오늘 전기 작년보다 많이 써?"))
+        self.assertIn("2026-12-25 ~ 2026-12-31 비교 2025-12-26 ~ 2026-01-01", far("최근 일주일 전기 작년보다 많이 썼어?"))
+        self.assertIn("2026-12-04 ~ 2026-12-31", far("전기 작년보다 많이 썼어?"))
+        d = SimpleNamespace(demand=s)
+        text = lambda *a: narrator.sentence({"종류": "비교", "시작": a[0], "끝": a[1], "비교_시작": a[2], "비교_끝": a[3]}, analyses.compare(d, *a)[0], [])  # noqa: E731
+        self.assertIn("(12월 25일), 다른 쪽은 2일(12월 25일, 1월 1일)이라 그 차이도", text("2026-12-24", "2026-12-31", "2025-12-25", "2026-01-01"))
+        self.assertNotIn("공휴일", text("2026-12-04", "2026-12-31", "2025-12-05", "2026-01-01"))
+        self.assertIn("12월 25일은 공휴일이라", text("2026-12-25", "2026-12-25", "2026-12-30", "2026-12-30"))
+        self.assertNotIn("공휴일", text("2026-11-02", "2026-11-08", "2025-11-03", "2025-11-09"))
+
+    def test_today_against_a_day_last_year(self):
+        """「작년 마지막 날이랑 오늘이랑 어디가 더 추워」를 가장 추운 곳으로, 「오늘 작년보다 추워?」를 자료가 없다고 답하던 것(12/31)."""
+        day = date(2026, 12, 31)
+        for q, want in (("작년 12월 31일이랑 오늘이랑 어디가 더 추워", day.replace(year=2025)), ("오늘이 작년보다 추워?", day.replace(year=2025)), ("2024년 12월 31일보다 오늘 추워?", day.replace(year=2024)), ("12월 31일에 서울 작년보다 추워?", day.replace(year=2025)), ("오늘 작년 1월 3일보다 추워?", date(2025, 1, 3))):
+            got = versus._one_day(q, day)
+            self.assertEqual((got[0][0], got[0][1]), ([day], [want]), q)
+        self.assertEqual(versus._one_day("오늘 서울 작년 이날보다 추워?", day)[1], "서울 추워?")
+        for q in ("작년보다 추워?", "어제 작년보다 추웠어?", "오늘 추워?", "작년 오늘 추웠어?"):
+            self.assertIsNone(versus._one_day(q, day), q)
+        w = pd.DataFrame({"기온": -2.0}, index=pd.date_range("2025-12-01", "2026-12-30"))
+        d = SimpleNamespace(spots_ahead=pd.DataFrame(), sky=pd.DataFrame(), outlook=pd.DataFrame({"기온": [2.5]}, index=[pd.Timestamp(day)]), weather=w, spots=pd.DataFrame({"기온": [1.0]}, index=pd.MultiIndex.from_tuples([(pd.Timestamp("2026-12-30"), "서울")])))
+        self.assertIn("오늘은 작년 12월 31일보다 4.5°C 따뜻할 것으로 예상합니다. 전국 평균기온은 2026년 12월 31일 2.5°C쯤, 2025년 12월 31일 -2.0°C입니다.", versus.weather("오늘이 작년보다 추워?", d, day)["답"])
+
+    def test_new_year_bill_and_timetables(self):
+        """설을 앞둔 어르신과 학생의 말로 물은 것(12/31)."""
+        day = date(2026, 12, 31)
+        for q in ("새해에 전기요금 올라?", "내년에 전기요금 오를까", "1월에 전기요금 인상돼?", "전기세 앞으로 오를까"):
+            self.assertIn("2027년 1월부터 3월까지는 전기요금이 그대로입니다", bill.reply(q, day)["답"], q)
+        for q in ("전기요금 작년보다 올랐어?", "1월에 전기요금 올랐어?", "내일 전기 도매가격 오를까", "새해에 공장 전기요금 올라?"):
+            self.assertIsNone(bill.ahead(q, day), q)
+        self.assertIsNone(bill.ahead("다음 달에 전기요금 오를까", date(2027, 4, 1)))
+        self.assertIn("2027년 최저임금은", figures.wage("새해에 최저임금 받으면 월급 얼마", day)["답"])
+        for q in ("내일 지하철 몇 시까지 해", "지하철 막차 몇 시야", "버스 언제 와"):
+            self.assertIn("시간표는 자료에 없습니다", closed.reply(q, day)["답"], q)
+        self.assertIn("공휴일(새해 첫날)", closed.reply("내일 지하철 몇 시까지 해", day)["답"])
+        self.assertIn("몇 시에 열고 닫는지는", closed.reply("다이소 몇 시까지 해", day)["답"])
+        for q in ("버스 정류장 많은 동네", "지하철 요금 얼마나 올랐어", "지하철 몇 시에 제일 붐벼", "스타벅스 많은 동네", "버스 몇 대 있어"):
+            self.assertIsNone(closed.reply(q, day), q)
+
+    def test_side_talk_of_the_old_and_the_out_goers(self):
+        self.assertEqual([words.typo(q) for q in ("인구 제일 빨리 주는 데가 어디야", "사람 제일 많이 느는 구", "월급 많이 주는 회사", "상 주는 곳")],
+                         ["인구 제일 빨리 줄어든 데가 어디야", "인구 제일 많이 늘어난 구", "월급 많이 주는 회사", "상 주는 곳"])
+        d = SimpleNamespace(town=SimpleNamespace(at={"정읍": 1, "부평": 1}))
+        self.assertEqual([aside.kin(q, d) for q in ("할머니 댁이 정읍인데 거기 눈 왔어?", "집이 부평인데 추워?", "우리 동네 부평인데 치킨집 몇 개야", "집이 부평인데 직장은 강남이야")],
+                         ["정읍 눈 왔어?", "부평 추워?", "부평 치킨집 몇 개야", "집이 부평인데 직장은 강남이야"])
+        said = lambda q: {"됨": True, "답": q, "알림": "", "한줄": q, "본문": [], "줄": [], "그래프": []}  # noqa: E731
+        self.assertEqual(aside.outing("일요일 낮에 등산 가도 될까 춥나", said)["답"], "일요일 낮에 추워?")
+        self.assertEqual(aside.outing("내일 골프 쳐도 될까 추울까", said)["답"], "내일 추워?")
+        self.assertIn("서울 값으로 답합니다. 오늘 저녁에 서울 많이 추워?", aside.turned("오늘 저녁에 한강 나가려는데 많이 추워?", said)["답"])
+        for q in ("한강공원 지금 붐벼?", "한강 근처 아파트 비싸?"):
+            self.assertIsNone(aside.turned(q, said), q)
+        self.assertEqual(aside.sunrise_too("내일 정동진 해 뜨는 시간이랑 날씨", said)["답"], "내일 정동진 해 뜨는 시각 내일 정동진 날씨 어때?")
+        self.assertIsNone(aside.sunrise_too("내일 정동진 해 뜨는 시간", said))
+        self.assertIn("오전 7시 47분", sun.reply("내일 아침 서울 해 몇 시에 떠", date(2026, 12, 31))["답"])
 
 
 if __name__ == "__main__":
