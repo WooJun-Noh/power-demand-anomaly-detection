@@ -130,6 +130,24 @@ class Answer(unittest.TestCase):
         for q in ("내일 비 와?", "모레 서울 추워?", "다음 주말 바람 세?", "다음 주말 전기 얼마나 써?", "1월 9일에 비 왔어?", "다음 주 더 추워져?", "다음 주말 미세먼지 어때?", "다음 주말 눈 쌓여?"):
             self.assertIsNone(self.ask(q), q)
 
+    def test_against_this_week(self):
+        """이번 주의 지난 날은 관측으로, 다음 주의 뒤쪽은 먼 예상으로 잇는다."""
+        past = pd.MultiIndex.from_product([pd.date_range("2026-12-25", periods=6), ["서울", "부산"]])
+        self.data.spots = pd.DataFrame({"기온": [6., 12.] * 6}, index=past)
+        ask = lambda q: far.change(q, self.data, TODAY)  # noqa: E731
+        r = ask("다음 주 서울 더 추워져?")  # 이번 주: 6 · 6 · 6 · -1 · -1 · -1 · -1, 다음 주: -1 셋과 -4 넷
+        self.assertIn("이번 주보다 평균 4.7°C 낮을 것으로", r["답"])
+        self.assertIn("이번 주(12월 28일~1월 3일)에는 2.0°C, 다음 주(1월 4일~1월 10일)에는 -2.7°C", r["답"])
+        self.assertEqual(len(r["그래프"][0]["x"]), 14)
+        self.assertIn("이번 주말보다 평균 3.0°C 낮을", ask("다음 주말 서울이 이번 주말보다 추워?")["답"])
+        self.assertIn("뚜렷이 보이지 않습니다", ask("서울 추위 언제 풀려?")["답"])
+        self.assertIn("더위를 말할 때가 아닙니다", ask("더위 언제 꺾여?")["답"])
+        self.sheet["값"]["평균"] = [[3., 3.]] * 8
+        self.data.live.put(far.SHEET, json.dumps(self.sheet))
+        self.assertIn("1월 6일쯤부터 기온이 오를", ask("서울 추위 언제 풀려?")["답"])
+        for q in ("다음 주 비 더 와?", "다음 주 언제 제일 추워?", "다음 주 전기 더 많이 써?", "내일 더 추워?", "다음 주말 서울이랑 부산 어디가 더 추워?", "작년보다 추워?", "다음 주 서울 날씨"):
+            self.assertIsNone(ask(q), q)
+
     def test_too_far(self):
         r = self.ask("1월 20일 서울 날씨")
         self.assertFalse(r["됨"])

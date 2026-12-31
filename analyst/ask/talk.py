@@ -524,4 +524,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return far.change(q, data, today) or far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

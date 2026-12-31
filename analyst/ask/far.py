@@ -82,6 +82,73 @@ def reply(question, data, today):
     return out(text, chart)
 
 
+TURN = r"풀[려리릴]\S*|누그러\S*|꺾[이여일]\S*|(?:추|더)워[지질져]\S*|(?:따뜻|따듯|포근|시원|쌀쌀)해[지질져]\S*"
+LAST = r"(?:추위|더위|한파|폭염)\S*\s*(?:언제\s*까지\S*|며칠\s*(?:이나\s*)?|언제\s*끝\S*)(?:\s*(?:가|갈까|이어\S*|계속\S*)(?=\s|[?.!]|$))?"
+STEP = 2.  # 사흘 평균이 이만큼(°C) 달라지면 추위나 더위가 꺾인 것으로 본다
+
+
+def change(question, data, today):
+    """「다음 주 더 추워져?」 「다음 주말이 이번 주말보다 추워?」 「추위 언제 풀려?」 — 지금과 견주는 말. 이번 주의 지난 날은 관측으로 잇는다."""
+    q = words.spell(question)
+    if data.live is None or not len(data.sky) or not len(data.spots) or re.search(rf"{NOT}|{sky.SKY}|작년|지난|어제|평년|제일|가장|요일|(?:어느|무슨)\s*날", q):
+        return None
+    when = re.search(r"언제|며칠", q) and (re.search(TURN, q) and re.search(r"추위|더위|날씨|기온|날[이은]?\s|한파|폭염", q) or re.search(LAST, q))
+    weekend = re.search(r"다음\s*주말", q) and re.search(r"이번\s*주말", q)
+    week = not weekend and re.search(r"다음\s*주(?!\s*말)", q) and re.search(rf"이번\s*주|[더덜]\s|{TURN}", q)
+    if not when and not ((week or weekend) and re.search(rf"{WARM}|{TURN}", q)):
+        return None
+    said, rest = spots.find(q, spots.names(data))
+    from .planner import cannot
+    bare = re.sub("|".join([LAST, TURN, WARM, r"추위\S*|더위\S*|폭염\S*", r"(?:이번|다음)\s*주(?:말|에는|에|는|가|보다)*", r"(?:보다|더|덜|좀|이제|요즘|이번|이랑|랑|하고|와|과|비교\S*|비해\S*|대비|쯤)(?=\s|[?.!]|$)", FILL]), " ", rest)
+    if len(said) > 1 or re.search(rf"{spots.WHERE}|어느\s*게", rest) or re.search(r"[가-힣]{2}", bare) and cannot(bare):
+        return None
+    d = data.live.get(SHEET)
+    if not d or not d.get("날") or pd.Timestamp(d["날"][-1]) <= data.sky.index.get_level_values(0).max():
+        return None
+    name, stations = said[0] if said else ("전국", d["지점"])
+    of = lambda t: t[t.index.isin(stations, level=1)].groupby(level=0).mean(numeric_only=True)  # noqa: E731
+    t, real, made = of(table(d, data)), of(data.spots[["기온"]])["기온"], pd.Timestamp(d["만든 날"])
+    t = t[t.index >= pd.Timestamp(today)]
+    v = pd.concat([real[real.index < pd.Timestamp(today)], t["평균"]]).dropna()
+    chart = {"꼴": "선", "제목": f"{name} 하루 평균기온", "단위": "°C"}
+    if when:
+        text, x, read = thaw(v[v.index >= pd.Timestamp(today)], name, bool(re.search(r"더위|폭염|더워|시원|쌀쌀", q)), today), v[v.index >= pd.Timestamp(today)], f"{today}~{v.index[-1]:%Y-%m-%d} 기온 변화 예상"
+    else:
+        monday, word = pd.Timestamp(today) - pd.Timedelta(days=today.weekday()), "주말" if weekend else "주"
+        first, n = monday + pd.Timedelta(days=5 if weekend else 0), 2 if weekend else 7
+        now, soon = (v[(v.index >= m) & (v.index < m + pd.Timedelta(days=n))] for m in (first, first + pd.Timedelta(days=7)))
+        if len(now) < n - (0 if weekend else 2) or len(soon) < n:
+            return None
+        gap = round(soon.mean(), 1) - round(now.mean(), 1)
+        span = lambda x: f"{on(x.index[0])}~{on(x.index[-1])}"  # noqa: E731
+        text = f"다음 {word} {name} 기온은 이번 {word}" + ("와" if word == "주" else "과") + " 비슷할 것으로 예상합니다." if abs(gap) < .5 else f"다음 {word} {name} 기온은 이번 {word}보다 평균 {abs(gap):.1f}°C {'높을' if gap > 0 else '낮을'} 것으로 예상합니다."
+        text += f" 하루 평균기온이 이번 {word}({span(now)})에는 {now.mean():.1f}°C, 다음 {word}({span(soon)})에는 {soon.mean():.1f}°C쯤입니다."
+        text += "" if weekend else f" 다음 주에 가장 추울 날은 {on(soon.idxmin())}({soon.min():.1f}°C), 가장 따뜻할 날은 {on(soon.idxmax())}({soon.max():.1f}°C)입니다."
+        x, read = v[(v.index >= first) & (v.index <= soon.index[-1])], f"다음 {word}와 이번 {word}의 기온 비교".replace("말와", "말과")
+    ahead = (x.index[-1] - made).days
+    wide = d["폭"]["평균"][min(max(ahead - 7, 0), len(d["폭"]["평균"]) - 1)]
+    text += f" 먼 날일수록 많이 바뀔 수 있습니다. 지난 예보로 시험했을 때 이만큼 먼 날({on(x.index[-1])})의 평균기온은 열에 여덟이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
+    return {"됨": True, "답": text, "읽은 뜻": read, "메모": [CREDIT, HOW], "줄": [], "예시": [k for k in ASKS if k != question],
+            "그래프": [chart | {"x": [f"{k:%m-%d}" for k in x.index], "값": [{"이름": "평균기온", "점선": True, "y": [round(float(k), 1) for k in x]}]}]}
+
+
+def thaw(v, name, cool, today):
+    """추위가 풀리는(cool이면 더위가 꺾이는) 때. 앞으로 사흘의 평균에서 STEP 넘게 달라져 사흘 이어지는 첫날."""
+    three, base = v.rolling(3).mean().shift(-2).dropna(), v.iloc[:3].mean()
+    move = (base - three if cool else three - base)[1:]
+    verb = "더위가 누그러질" if cool else "기온이 오를"
+    start = f"앞으로 사흘 {name} 평균기온은 {base:.1f}°C쯤입니다."
+    if cool and base < 22 or not cool and base > 15:
+        return f"{start} 지금은 {'더위' if cool else '추위'}를 말할 때가 아닙니다."
+    if move.max() < STEP:
+        return f"{on(v.index[-1])}까지는 {name}에서 {verb} 때가 뚜렷이 보이지 않습니다. {start} 그 뒤로도 사흘 평균이 {STEP:.0f}°C 넘게 {'내려가는' if cool else '올라가는'} 때가 없습니다."
+    day = move[move >= STEP].index[0]
+    after = v[v.index > day + pd.Timedelta(days=2)]
+    again = after[(after >= base) if cool else (after <= base)]
+    text = f"{name}에서는 {on(day)}쯤부터 {verb} 것으로 예상합니다. {start} {on(day)}부터 사흘은 {three[day]:.1f}°C쯤입니다."
+    return text + (f" 다만 {on(again.index[0])}쯤({again.iloc[0]:.1f}°C)에는 다시 {'더워질' if cool else '추워질'} 수 있습니다." if len(again) else "")
+
+
 def on(x):
     return f"{x.month}월 {x.day}일"
 
