@@ -93,6 +93,8 @@ class 순위(unittest.TestCase):
         got = charts.many(d, charts.funded)[1]
         self.assertEqual((got["000001"]["하루"], got["000001"]["분배락"]), ([20, .21], 1))
         self.assertNotIn("분배락", got["000002"])
+        out = charts.mend_funds({"날": "2026-12-29", "종목": {"가 채권": ["000001", 9700, 10000, 0, -3.0]}}, d.assign(거래대금=1e6))
+        self.assertEqual(out["종목"]["가 채권"][3:], [.01, .21])  # 조금 거래된 날을 거래가 없던 날로 적지 않는다
 
 
 class 답(unittest.TestCase):

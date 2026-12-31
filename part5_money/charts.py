@@ -275,6 +275,8 @@ def mend_funds(out, d):
     for v in out["종목"].values():
         if v[0] in now.index and (r := official(now.loc[v[0]])):
             v[4] = r[1]
+            if "거래대금" in now and now.loc[v[0], "거래대금"] == now.loc[v[0], "거래대금"]:
+                v[3] = amount(now.loc[v[0], "거래대금"])  # 5천만 원이 안 되게 거래된 날이 0으로 줄면 거래가 없던 것으로 읽힌다
     return out
 
 
