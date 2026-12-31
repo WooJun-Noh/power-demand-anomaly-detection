@@ -916,6 +916,17 @@ function soonCards(d) {
     notes: [AHEAD_FROM], mini: t.length > 1 && { 값: t.map(x => x[1]), 점선: true }, body: table(["날", "평균기온 예상"], t.map(x => [short(x[0]), `${num(x[1], 1)}°C`])) });
   dustAheadCard(d["먼지 예상"], "날씨/미세먼지");
 }
+/* 모든 분야의 지금과 앞날을 한자리에. 모델이 낸 것과 지난 움직임으로 본 것을 줄마다 가려 적는다 */
+const KIND = { 모델: "모델 예상", 흐름: "지난 흐름", 범위: "범위만", 계산: "계산" };
+function everyCards(all) {
+  const seen = new Set(), by = {}, count = {};
+  for (const [path, { 줄 }] of Object.entries(all)) for (const x of 줄) if (x.앞 && !seen.has(x.이름)) { seen.add(x.이름); (by[path.split("/")[0]] ||= []).push([path, x]); count[x.근거] = (count[x.근거] || 0) + 1; }
+  card({ ai: false, title: "앞날을 함께 보이는 지표", big: `${seen.size}가지`, line: `${count.모델}가지는 직접 만든 모델이 예상합니다. ${(count.흐름 || 0) + (count.계산 || 0)}가지는 지난 흐름이나 태어난 아기 수로 계산하고, ${count.범위}가지는 움직일 범위만 봅니다.`,
+    notes: ["지난 자료로 시험해서 「지금 값이 그대로」라고 보는 것보다 덜 빗나간 지표에만 모델을 씁니다. 주가와 환율, 금값은 어떤 방법도 그보다 낫지 않아 오를지 내릴지를 예상하지 않습니다."] });
+  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}</small></td></tr>`).join("")}</tbody></table>` });
+  const none = Object.entries(all).filter(([, v]) => v.까닭);
+  card({ title: "앞날을 예상하지 않는 것", list: `<dl class="ahead">${none.map(([p, v]) => `<dt>${p.split("/")[1]}</dt><dd>${tie(esc(v.까닭))}</dd>`).join("")}</dl>` });
+}
 function farCards(h, n, f) {
   if (h) {
     const v = Object.entries(h.시도), say = ([k, x]) => `${k} ${sign(x[0])}`;
@@ -1021,6 +1032,7 @@ const NOW = {
   "지금/차와 자전거": right(["충전기", "주차장", "자전거"], "지금 남은 자리는 이렇습니다", "동네는 「수원에 빈 주차장 있어?」처럼 물어보세요.", d => rideCards(d)),
   "지금/공항": right(["출국장"], "인천공항은 지금 이렇습니다", "주차장은 「인천공항 주차장 자리 있어?」처럼 물어보세요.", d => gateCards(d)),
   "지금/도서관과 민원실": right(["도서관", "민원실"], "도서관과 민원실은 지금 이렇습니다", "다른 곳은 「성남 도서관에 자리 있어?」처럼 물어보세요.", d => deskCards(d)),
+  "예상/모든 지표": d => d.앞날 && ["모든 지표의 앞날입니다", "이름을 누르면 그 지표가 있는 곳으로 갑니다. 틀릴 수 있고, 매매 권유가 아닙니다.", () => everyCards(d.앞날)],
   "예상/내일과 이번 주": d => [`${dayName(kst(Date.now() + 864e5))}은 이럴 것으로 봅니다`, "직접 만든 모델과 기상 예보로 낸 예상입니다. 틀릴 수 있습니다.", () => soonCards(d)],
   "예상/몇 달 뒤": d => (d["집값 예상"] || d["회사 예상"] || d.생활 && d.생활["출생 예상"]) && ["몇 달 뒤는 이럴 것으로 봅니다", "직접 만든 모델의 예상입니다. 오르내리는 방향도 틀릴 수 있습니다.", () => farCards(d["집값 예상"], d.생활 && d.생활["출생 예상"], d["회사 예상"])],
   "예상/맞힌 기록": d => d.기록 && ["예상은 이만큼 맞았습니다", "빗나간 것도 그대로 적습니다. 숫자가 작을수록 잘 맞은 것입니다.", () => recordCards(d)]

@@ -316,7 +316,7 @@ const future = x => {
   if (g.여럿) return line(g.보기, g.단위, g.여럿.map(([k, v]) => [k, v, "d"]), { ...more, each: 1, zero: 1, lab: g.여럿[0][1].map((_, i) => md(dayOf(g.첫, i))) });
   if (g.꼴 === "month") for (let i = 0, [y, k] = g.첫.split("-").map(Number); i < N + F.length; i++) { L.push(`${y}-${String(k).padStart(2, "0")}`); if (++k > 12) { k = 1; y++; } }
   const real = P[N - 1], join = N ? [...gone.slice(1), real] : [], at = j => [...join, ...F.map(r => r[j])], one = N ? [[x.이름, [...P, ...F.map(() => null)]]] : [];
-  return line(g.보기, g.단위, F[0][0] == null ? one : [...one, ["예상", at(0), "d"]], { ...more, band: [at(1), at(2)], ...(N ? { now: N - 1, nowt: g.꼴 === "month" ? `${+L[N - 1].slice(5)}월까지` : `${+g.첫 + N - 1}년` } : {}),
+  return line(g.보기, g.단위, F[0][0] == null ? one : [...one, ["예상", at(0), "d"]], { ...more, band: [at(1), at(2)], ...(N ? { now: N - 1, nowt: g.지금 ? "지금" : g.꼴 === "month" ? `${+L[N - 1].slice(5)}월까지` : `${+g.첫 + N - 1}년` } : {}),
     ...(g.꼴 === "month" ? { x: "month", lab: L } : g.꼴 === "years" ? { x: "years", first: +g.첫 } : { lab: F.map((_, i) => md(dayOf(g.첫, i))) }) });
 };
 /* 갈래마다의 보는 법에 앞날을 끼운다. 선 그래프로 시작하는 갈래는 맨 앞에, 지도나 막대로 시작하는 갈래는 둘째에 */
@@ -407,6 +407,10 @@ const MODES = {
   "지금/차와 자전거": d => { const { 충전기: c, 주차장: p, 자전거: k } = d.지금 || {}; return [c && bars("빈 충전기", "대", sent(c.시도)), p && bars("주차장 빈자리", "자리", sent(p.시도), { card: /주차장/ }), k && bars("남은 자전거", "대", sent(k.도시), { card: /자전거/ })]; },
   "지금/공항": d => { const g = d.지금 && d.지금.출국장; return [g && bars("길면 기다리는 시간", "분", g.곳.map(r => [r[0], +(/(\d+)분/.exec(r[1]) || [0, 0])[1], null, r[1]]))]; },
   "지금/도서관과 민원실": d => { const { 도서관: b, 민원실: o } = d.지금 || {}, busy = o && o.곳.filter(r => r[1]); return [b && bars("남은 자리", "자리", b["많은 곳"].map(r => [r[0], r[2]])), busy && bars("민원실에서 기다리는 사람", "명", sent(busy), { card: /민원실/ })]; },
+  "예상/모든 지표": d => {
+    const all = Object.values(d.앞날 || {}).flatMap(v => v.줄).filter((x, i, a) => x.잰 && x.근거 !== "범위" && a.findIndex(y => y.이름 === x.이름) === i), gain = all.map(x => [x.이름, Math.round((1 - parseFloat(x.잰[0]) / parseFloat(x.잰[1])) * 100)]).sort((a, b) => b[1] - a[1]);
+    return [bars("얼마나 잘 맞나", "%", gain, { dd: 0, unit: "「지금 값이 그대로」라고 볼 때보다 덜 빗나간 만큼. 지난 10년을 되짚어 잰 값" })];
+  },
   "예상/내일과 이번 주": (d, s) => {
     const a = s && s.예측 && s.예측.앞, p = d.가격 && d.가격.예측, from = kst(new Date()), t = (d.날씨 && d.날씨.예상 || []).filter(r => r[0] > from), sun = (d.태양광 && d.태양광.며칠 || []).filter(r => r[0] >= from), days = r => ({ lab: r.map(x => md(dayOf(x[0]))) });
     return [a && line("전력 사용", "MW", [["예상", a.값, "d"]], { x: "hours", start: a.시작 }), p && line("도매가격", "원", [["예상", p.값, "d"]], { x: "hour", card: /도매가격/ }), sun.length > 1 && line("태양광", "MWh", [["예상", sun.map(r => r[1]), "d"]], { ...days(sun), zero: 1, band: [sun.map(r => r[2]), sun.map(r => r[3])], card: /태양광/ }),

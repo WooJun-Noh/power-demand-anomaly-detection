@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 KEEP = 120   # 폭과 빗나감을 재는 최근 달 수
 LEAST = 48   # 배우려면 있어야 하는 달 수
-SHOW = 48    # 그림에 실을 지난 달 수
+SHOW = 36    # 그림에 실을 지난 달 수
 SAME, YEAR, SEASON = "그대로", "지난 한 해만큼 또", "해마다 이맘때만큼"
 RULES = (SAME, YEAR, SEASON)
 
@@ -117,7 +117,7 @@ def ahead(s, it, more=None):
         to = (lambda v: real * np.exp(v)) if it["꼴"] == "비" else (lambda v: real + v)
         out.append([str(t + h), to(m), to(m - w), to(m + w)])
         err[h] = [float((q["답"] - q["낸 값"]).abs().mean()) * unit, float((q["답"] - q[SAME]).abs().mean()) * unit, len(q)]
-    k = min(3, it["달"])
+    k = it["달"] if it["달"] > 6 else min(3, it["달"])
     q = d[(d.h == k) & d["답"].notna()].tail(KEEP)
     return {"때": str(t), "값": float(real), "앞": out, "잰": {"달": k, "빗나감": err[k][0], "그대로": err[k][1], "번": err[k][2], "첫": str(q.t.min()), "든 비율": inside(d, k)}}
 
@@ -222,7 +222,7 @@ def load(store, brent=None):
             s = months(rates["달"][k])
             # 은행 금리는 한 달 늦게 나온다. 그래서 다음 달의 국고채 금리는 이미 안다
             out.append(({"이름": name, "길": "경제/금리"} | RATE, s, {"국고채 다음 달": b3.shift(-1) - b3, "국고채와의 틈": b3.shift(-1) - s}))
-        add("국고채 3년 금리", "경제/금리", b3, WIDE, 꼴="차", 단위="%")
+        add("국고채 3년 금리", "경제/금리", b3, WIDE, 꼴="차", 단위="%", 날마다=True)
     for k, u, d in (("실업률", "%", "차"), ("청년 실업률", "%", "차"), ("고용률", "%", "차"), ("취업자", "명", "비")):
         if k in figs:
             add(k, "경제/일과 물가" if "실업" in k else "동네/가게와 일자리", months(figs[k]["전국"]), WORK, 꼴=d, 단위=u)
@@ -236,14 +236,14 @@ def load(store, brent=None):
         add("아파트 전세가율", "집값/전월세", months(figs["전세가율"]["전국"]), WIDE, 꼴="차", 단위="%")
     for k, name in (("달러", "1달러"), ("엔", "100엔"), ("유로", "1유로"), ("위안", "1위안")):
         if k in fx:
-            add(name, "경제/환율", fx[k], WIDE, 단위="원")
+            add(name, "경제/환율", fx[k], WIDE, 단위="원", 날마다=True)
     if gold:
-        add("금 한 돈", "경제/금", months(gold["달"]) * 3.75, WIDE, 단위="원")
+        add("금 한 돈", "경제/금", months(gold["달"]) * 3.75, WIDE, 단위="원", 날마다=True)
     for k, v in market.get("지수", {}).items():
         if k in ("코스피", "코스닥"):
-            add(k, "경제/주가지수", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="")
+            add(k, "경제/주가지수", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True)
     for k, v in us.get("지수", {}).items():
-        add(k, "경제/미국 증시", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="")
+        add(k, "경제/미국 증시", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True)
     for k in ("수출", "수입"):
         if k in long.get("무역", {}):
             add(k, "경제/일과 물가", packed(long["무역"][k]), FLOW, 단위="억 달러")
@@ -277,6 +277,16 @@ def base_rate(rates, end):
     return s[s.index >= "2000-01"]
 
 
+def nearest(s, now):
+    """날마다 나오는 값은 이번 달이 끝나기 전에도 있다. 보름까지는 지금 값을 지난달 끝의 값으로 보아, 이번 달 끝을 한 달 뒤로 센다."""
+    s, t = s.dropna(), pd.Period(now.date(), "M")
+    if s.index[-1] == t and now.day <= 15:
+        s = s.copy()
+        s[t - 1] = s[t]
+        s = s.drop(t).sort_index()
+    return s.asfreq("M")
+
+
 def fold(v, unit):
     """화면에 쓸 만큼만 남긴다."""
     return round(float(v), 2 if unit == "%" else 1) if unit == "%" or abs(v) < 1000 and unit not in ("명", "건", "호") else round(float(v))
@@ -288,6 +298,7 @@ def sheet(store, brent, now):
     out, people = [], {}
     oil = read("ask/oil.json").get("나라", {})
     for it, s, more in got:
+        s = nearest(s, now) if it.get("날마다") else s
         a = ahead(s, it, more)
         if a is None:
             print(f"::warning::앞날을 내지 못함: {it['이름']}")
@@ -311,7 +322,7 @@ def sheet(store, brent, now):
         f = lambda v: fold(v, it["단위"])  # noqa: B023, E731
         line = line.asfreq("M").iloc[-SHOW:]
         flat = it["갈래"] == "범위"
-        out.append({k_: it[k_] for k_ in ("이름", "길", "갈래", "단위")} | ({"품목": True} if it.get("품목") else {}) | ({"규칙": it["규칙"]} if it["갈래"] == "흐름" else {}) | {
+        out.append({k_: it[k_] for k_ in ("이름", "길", "갈래", "단위")} | {k_: True for k_ in ("품목", "날마다") if it.get(k_)} | ({"규칙": it["규칙"]} if it["갈래"] == "흐름" else {}) | {
             "때": a["때"], "값": f(a["값"]), "앞": [[t, None if flat else f(m), f(lo), f(hi)] for t, m, lo, hi in a["앞"]],
             **({} if it.get("품목") else {"지난": [str(line.index[0]), [None if pd.isna(v) else f(v) for v in line]]}),
             "잰": a["잰"] | {"빗나감": round(float(a["잰"]["빗나감"]), 3), "그대로": round(float(a["잰"]["그대로"]), 3), "단위": "%p" if it["꼴"] == "차" or it.get("한 해") else "%"}})
@@ -350,13 +361,14 @@ def note(folder, s):
 
 
 def score(made, s):
-    """미리 낸 예측 가운데 실제 값이 나온 것: 이름마다 [번, 범위에 든 번, 평균 빗나감]."""
+    """미리 낸 예측 가운데 실제 값이 나온 것: 이름마다 [번, 범위에 든 번, 평균 빗나감]. 아직 끝나지 않은 이번 달은 세지 않는다."""
+    now = s["만든 때"][:7]
     for x in s["지표"]:
         if "앞" not in x or x.get("품목"):
             continue
         first, v = x["지난"]
         t = [str(int(first) + i) for i in range(len(v))] if len(first) == 4 else [str(pd.Period(first, "M") + i) for i in range(len(v))]
-        real = {a: b for a, b in zip(t, v) if b is not None}
+        real = {a: b for a, b in zip(t, v) if b is not None and a != now}
         m = made[(made["이름"] == x["이름"]) & made["달"].isin(real)]
         if len(m):
             y = m["달"].map(real)

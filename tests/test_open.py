@@ -70,6 +70,7 @@ class AnswerTest(unittest.TestCase):
         for k, v in ((facts.SHEET, sheet(cls.data.town)), (facts.OPEN, opened()), (rooms.SHEET, rents()), (births.AHEAD, coming_births()), (births_town.SHEET, cradle())):
             cls.data.live.put(k, json.dumps(v))
         cls.data.live.put("ask/around.json", "")
+        cls.data.live.put("ask/lines_ahead.json", "")  # 여러 지표의 앞날이 없을 때의 답을 본다. 있을 때는 test_lines_ahead.py
         cls.real, web.now_kst = web.now_kst, lambda: NOW
 
     @classmethod

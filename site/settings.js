@@ -20,7 +20,7 @@ const TREE = {
   "날씨": ["예보", "지난 날씨", "미세먼지", "해 뜨는 때", "특보와 자외선"],
   "동네": ["인구", "출생", "가게와 일자리", "역과 학교", "병원과 안전", "밤과 휴일", "축제와 장날", "예산"],
   "지금": ["붐비는 곳", "차와 자전거", "공항", "도서관과 민원실"],
-  "예상": ["내일과 이번 주", "몇 달 뒤", "맞힌 기록"]
+  "예상": ["모든 지표", "내일과 이번 주", "몇 달 뒤", "맞힌 기록"]
 };
 const rows = [...document.querySelectorAll("[data-pick]")];
 for (const row of rows) choices(row, row.dataset.pick, PICKS[row.dataset.pick], v => save(row.dataset.pick, v));

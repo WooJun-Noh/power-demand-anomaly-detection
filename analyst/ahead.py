@@ -33,7 +33,7 @@ CARD = {  # lines.py의 이름: [붙을 카드, 보는 법의 이름, 소수 자
     "소비자물가": [r"^물가, ", "앞으로 물가", 1], "실업률": [r"^실업률", "앞으로 실업률", 1], "청년 실업률": [None, None, 1], "고용률": [None, None, 1], "취업자": [None, "취업자", 0], "수출": [None, "수출", 0], "수입": [None, None, 0],
     "휘발유값": [r"^전국 휘발유값", "앞으로", 0], "경유값": [None, None, 0], "전국 땅값": [r"^전국 땅값", None, 1], "전국 미분양 주택": [r"^전국 미분양", None, 0], "아파트 전세가율": [r"^아파트 전세가율", "전세가율", 1],
     "1달러": [r"^환율", "앞으로", 0], "100엔": [r"^100엔", None, 0], "1유로": [r"^1유로", None, 0], "1위안": [r"^1위안", None, 1], "금 한 돈": [r"^금 한 돈", "앞으로", 0],
-    "코스피": [r"^코스피", "앞으로", 0], "코스닥": [r"^코스닥", None, 0], "나스닥 100": [r"^나스닥 100", "앞으로", 0], "S&P 500": [r"^S&P 500", None, 0], "다우": [r"^다우", None, 0], "필라델피아 반도체": [r"^필라델피아", None, 0],
+    "코스피": [r"^코스피(?! 200)", "앞으로", 0], "코스닥": [r"^코스닥", None, 0], "나스닥 100": [r"^나스닥 100", "앞으로", 0], "S&P 500": [r"^S&P 500", None, 0], "다우": [r"^다우", None, 0], "필라델피아 반도체": [r"^필라델피아", None, 0],
     "전국 주민등록 인구": [r"^전국 주민등록 인구", "앞으로", 0], "혼인": [r"혼인|결혼", "혼인", 0], "장바구니": [r"^먹거리 11가지", None, 0], "초등학생 수": [None, "초등학생", 0], "중학생 수": [None, "중학생", 0], "고등학생 수": [None, "고등학생", 0],
 }
 FLOW = {"해마다 이맘때만큼": "지난 열 해 동안 같은 때에 움직인 만큼을 이어 본 값", "지난 한 해만큼 또": "지난 한 해의 빠르기를 이어 본 값"}
@@ -87,7 +87,7 @@ def basis(x):
         years = max(1, round(z["번"] / 12))
         return f"모델의 예측이 아니라 지난 움직임으로 본 범위입니다. 지난 {years}년을 되짚어 보면 열에 여덟은 이만큼 안에서 움직였습니다. 여러 방법을 시험했지만 지금 값이 그대로라고 보는 것보다 잘 맞는 것이 없었습니다."
     head = "직접 만든 모델의 예상입니다." if x["갈래"] == "모델" else f"모델의 예측이 아니라 {FLOW[x['규칙']]}입니다."
-    return f"{head} 지난 10년을 석 달 앞서 되짚어 보니 평균 {gap(z['빗나감'], u)} 빗나갔습니다. 지금 값이 그대로라고 봤다면 {gap(z['그대로'], u)}입니다."
+    return f"{head} 지난 10년을 {'한 해' if z['달'] > 6 else '석 달'} 앞서 되짚어 보니 평균 {gap(z['빗나감'], u)} 빗나갔습니다. 지금 값이 그대로라고 봤다면 {gap(z['그대로'], u)}입니다."
 
 
 def pick(x, now):
@@ -126,7 +126,7 @@ def line(x, now):
     if view and "지난" in x:
         k = 1e4 if u in ("명", "호", "건") and x["값"] >= 1e5 else 1
         n = lambda v: None if v is None else round(v / k, 2 if dd or k > 1 else 1)  # noqa: E731
-        out["그림"] = {"보기": view, "꼴": "years" if len(x["때"]) == 4 else "month", "첫": x["지난"][0], "지난": [n(v) for v in x["지난"][1]], "앞": [[n(v) for v in r[1:]] for r in x["앞"]], "단위": ("만 " if k > 1 else "") + u, "자리": 1 if k > 1 else dd}
+        out["그림"] = {"보기": view, "꼴": "years" if len(x["때"]) == 4 else "month", "첫": x["지난"][0], "지난": [n(v) for v in x["지난"][1]], "앞": [[n(v) for v in r[1:]] for r in x["앞"]], "단위": ("만 " if k > 1 else "") + u, "자리": 1 if k > 1 else dd} | ({"지금": True} if x.get("날마다") else {})
     return out
 
 
@@ -164,14 +164,18 @@ def days(d, root, now):
     path = Path(root) / "ask/gen_mix.json"
     if path.exists() and d.get("발전원"):
         g = json.loads(path.read_text(encoding="utf-8"))["날"]
-        mean, rows = lambda v: sum(v) / len(v), [k for k in sorted(g) if k >= today][:7]  # noqa: E731
+        rows = [k for k in sorted(g) if k >= today][:7]
+
+        def part(k, n):  # 석탄 · 가스 · 원자력은 GW, 「비중」은 석탄과 가스가 모두에서 차지하는 몫(%)이다. 둘로 그 시각의 모두를 되짚는다
+            v = g[k]
+            return 100 * sum(v[n]) / sum((c + s) / p * 100 for c, s, p in zip(v["석탄"], v["가스"], v["비중"]))
         if rows:
             k = rows[1] if len(rows) > 1 else rows[0]
-            one = {n: mean(g[k][n]) for n in ("석탄", "가스", "원자력")}
+            one = {n: part(k, n) for n in ("석탄", "가스", "원자력")}
             top = max(one, key=one.get)
             was = {r[0]: r[1] for r in d["발전원"]["비중"]}
             put("전기/발전원", "전기를 만드는 것", r"무엇으로 만들었나", f"{day(k)}에는 " + ", ".join(f"{n} {v:.0f}%" for n, v in sorted(one.items(), key=lambda r: -r[1])) + "로 봅니다. 나머지는 태양광과 바람, 물입니다.", "직접 만든 모델의 예상입니다. 석탄과 가스를 더한 몫은 시간마다 평균 1.4%p쯤 빗나갑니다.",
-                was.get(top) and f"{top} {was[top]:.0f}%", f"{top} {one[top]:.0f}%", day(k), len(rows) > 1 and {"보기": "앞으로 며칠", "꼴": "days", "첫": rows[0], "여럿": [[n, [round(mean(g[r][n]), 1) for r in rows]] for n in one], "단위": "%", "자리": 0})
+                was.get(top) and f"{top} {was[top]:.0f}%", f"{top} {one[top]:.0f}%", day(k), len(rows) > 1 and {"보기": "앞으로 며칠", "꼴": "days", "첫": rows[0], "여럿": [[n, [round(part(r, n), 1) for r in rows]] for n in one], "단위": "%", "자리": 0})
     h = d.get("집값 예상")
     if h:
         say = lambda v: "지금과 비슷할" if abs(v) < .3 else f"{abs(v):.1f}% {'오를' if v > 0 else '내릴'}"  # noqa: E731
@@ -183,8 +187,11 @@ def days(d, root, now):
         put("동네/출생", "태어나는 아기", r"^태어난 아기|아기", f"앞으로 열두 달에는 약 {n[1]:,}명으로 봅니다. 지난 열두 달보다 {abs(n[2])}% {'많습니다' if n[2] > 0 else '적습니다'}.", f"직접 만든 모델의 예상입니다. 열에 아홉은 {e['폭']}%p 안으로 빗나가, 늘지 줄지도 틀릴 수 있습니다.", None, f"{n[1]:,}명", e["끝"] + "까지")
     f = d.get("회사 예상")
     if f:
+        price = {r[0]: r[1] for r in (d.get("종목") or {}).get("종목", [])}
         for r in f["곳"]:
-            put("경제/회사 주가", r[0], rf"^{r[0]}, " if r is not f["곳"][0] else rf"^(?:{r[0]}|시가총액이 큰)", f"한 달 뒤에는 지금보다 {r[1]:.0f}% 낮은 값과 {r[2]:.0f}% 높은 값 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.".replace("-", ""), "직접 만든 모델이 본 움직일 폭입니다. 열에 여덟쯤이 이 안에 듭니다. 사거나 팔라는 뜻이 아닙니다.", None, f"−{abs(r[1]):.0f}%~+{r[2]:.0f}%", "한 달 뒤")
+            if r[0] in price:
+                a, b = (f"{round(price[r[0]] * (1 + v / 100), -2):,.0f}" for v in r[1:3])
+                put("경제/회사 주가", r[0], rf"^{r[0]}, " if r is not f["곳"][0] else rf"^(?:{r[0]}|시가총액이 큰)", f"{'' if r is not f['곳'][0] else r[0] + ' 주가는 '}한 달 뒤에는 {a}~{b}원 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.", "직접 만든 모델이 본 움직일 폭입니다. 열에 여덟쯤이 이 안에 듭니다. 사거나 팔라는 뜻이 아닙니다.", *((f"{price[r[0]]:,}원", f"{a}~{b}원", "한 달 뒤") if r is f["곳"][0] else ()))  # 나머지는 고를 때만 보인다
     w = d.get("날씨") or {}
     t = [r for r in w.get("예상") or [] if r[0] > today]
     if t:
@@ -207,6 +214,9 @@ def build(root, now, d):
         if x["이름"] in CARD:
             out.setdefault(x["길"], {"줄": []})["줄"].append(line(x, now))
     by = {x["이름"]: x for x in rows}
+    order = list(CARD)
+    for v in out.values():
+        v["줄"].sort(key=lambda x: order.index(x["이름"]) if x["이름"] in order else -1)
     home = by.get("주택담보대출 금리")
     if home and d.get("대출"):
         t, _, lo, hi = pick(home, now)
