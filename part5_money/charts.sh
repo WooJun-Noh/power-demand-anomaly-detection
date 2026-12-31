@@ -6,7 +6,12 @@ if [ -z "$STORE_TOKEN" ]; then echo "::notice::STORE_TOKEN이 없어 건너뜀";
 if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ]; then echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1; fi
 pip install -q pyarrow
 rm -rf box && git clone -q --depth 1 -b charts "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" box
-python part5_money/charts.py --store box --out out/chart --mend out
+# 포털이 잠깐 끊기면 답이 읽는 5년과 올해의 변화가 하루 동안 빠지므로, 1분 쉬었다 두 번 더 해 본다
+for n in 1 2 3; do
+  python part5_money/charts.py --store box --out out/chart --mend out && break
+  if [ "$n" = 3 ]; then exit 1; fi
+  sleep 60
+done
 cd box && rm -rf out
 git checkout -q --orphan new
 git add -A
