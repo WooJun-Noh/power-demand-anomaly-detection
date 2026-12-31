@@ -2414,13 +2414,13 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual([words.typo(q) for q in ("인구 젤 많은 구", "카페 제일 만은 동네", "나만은 추워")], ["인구 제일 많은 구", "카페 제일 많은 동네", "나만은 추워"])
 
         def turn(q):
-            for t in aside.TURN[-5:]:
+            for t in aside.TURN[39:44]:
                 q = re.sub(t[0], t[1], q)
             return " ".join(q.split())
         self.assertEqual([turn(q) for q in ("밤에 애가 열나는데 수원에 문 연 데 있어?", "아이가 아픈데 부평구 병원 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 공장 쉬면 전기 얼마나 줄어?", "공장 많은 동네", "연말에 서울에서 제일 안 붐비는 데")],
                          ["밤에 수원에 문 연 소아과 있어?", "부평구 문 연 소아과 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 전기 얼마나 줄어?", "공장 많은 동네", "지금 서울에서 제일 안 붐비는 데"])
 
-        self.assertIn(("요즘 기름값 올랐어?", "내일 부산 날씨 어때?"), [tuple(re.sub(t[0], t[1], q) for q, t in zip(("요즘 유가 올랐어?", "내일 부산 등산하기 좋은 날씨야?"), (aside.TURN[-1], aside.TURN[-2])))])
+        self.assertIn(("요즘 기름값 올랐어?", "내일 부산 날씨 어때?"), [tuple(re.sub(t[0], t[1], q) for q, t in zip(("요즘 유가 올랐어?", "내일 부산 등산하기 좋은 날씨야?"), (aside.TURN[43], aside.TURN[42])))])
         d = {"날": "2026-12-29", "출처": "", "종목": {"삼성전자": ["KOSPI", 181100, 10587611, 1.1, -33.5, 51.5, 130.7]}, "주": {"시작": "2026-12-28", "지난주 끝": "2026-12-24", "그 앞 주 끝": "2026-12-18", "변화": {"삼성전자": [-1.4, 2.0]}}}
         late = "자료는 12월 29일까지 있고, 그 뒤의 값은 하루나 이틀 뒤에 들어옵니다. "
         self.assertTrue(facts.stock("삼성전자 오늘 올랐어?", d)["답"].startswith("삼성전자는 이번 주 들어 12월 29일까지 1.4% 떨어졌습니다. " + late))
@@ -2732,6 +2732,7 @@ class HourAndHabitTest(unittest.TestCase):
         got = facts.won("엔화 지금 사도 돼? 작년보다 싸?", {}, None, date(2027, 1, 1), fresh)["답"]
         self.assertTrue(got.startswith("엔 환율은 2025년 12월 마지막 날("), got)
         self.assertIn("엔화는 지금 싼 편입니다.", got)
+        self.assertIn("엔 환율은 11월 마지막 날(994.0원)보다 172.0원", facts.won("엔화 많이 내렸어?", {}, None, date(2027, 1, 1), fresh)["답"])  # 이번 달 값이 없다고 2019년부터의 변화를 말하던 것
 
     def test_rates_this_year_and_pump_price(self):
         self.assertTrue(bill.ahead("올해 전기요금 오를까", date(2027, 1, 1))["답"].startswith("3월까지는 전기요금이 그대로입니다"))

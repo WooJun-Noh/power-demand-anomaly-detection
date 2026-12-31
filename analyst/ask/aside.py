@@ -655,7 +655,7 @@ def long_sky(q, today, ask):
 
 def share(q, data, sure=False):
     """「삼성전기 얼마야?」를 주가로 읽는다. 상장된 회사인지는 주가 자료의 이름으로 본다."""
-    if data.live is None or not worth_a_look(q) or not (sure or re.search(r"[가-힣]전기(?![가-힣]*차)", q)):
+    if getattr(data, "live", None) is None or not worth_a_look(q) or not (sure or re.search(r"[가-힣]전기(?![가-힣]*차)", q)):
         return q
     d = data.live.get(STOCKS)
     return as_share(q, d["종목"], sure) if d else q
@@ -678,7 +678,7 @@ def answer(q, data, ask, plain, today):
     if m and r["됨"] and re.search(SKY, m["뒤"]) and not re.search(SKY, m["말"]) and not re.search(r"기상청|예보", r.get("출처", "")) and (sky := alone(q, data, ask)):  # 「할머니 혼자 사시는데 제천 많이 춥나요」는 혼자 사는 집의 통계를 물은 것이 아니다
         return sky
     lost = re.findall(r"「([^」]+)」", next((s for s in re.findall(r"[^.]+\.", r.get("알림", "")) if "넣지 못했습니다" in s), ""))
-    if not r["됨"] and (bare := share(q, data, True)) != q and (a := ask(bare))["됨"]:
+    if not r["됨"] and re.search(r"모르는 말|알아듣지|때문에 이 질문에는", r["답"]) and (bare := share(q, data, True)) != q and (a := ask(bare))["됨"]:
         return a
     if not m or r["됨"] and not any(w in m["말"] for w in lost):
         return r if r["됨"] else heating(q, ask) or cooling(q, ask) or r

@@ -805,9 +805,10 @@ def won(q, sheet, market, today, fresh=None):
             start, now = today - timedelta(days=today.weekday()), max(fresh["날"])
             before = max((d for d in fresh["날"] if d < start.isoformat() and fresh["날"][d].get(coin)), default=None)
             week = re.search(r"이번\s*주", q) and before and now >= start.isoformat()
-            if this - 1 in s.index and s.index[-1] == this and (week or not re.search(r"이번\s*주", q)):
-                was, base = (fresh["날"][before][coin], f"지난주 마지막 날({fresh['날'][before][coin]:,.1f}원)") if week else (s[this - 1], f"지난달 마지막 날({s[this - 1]:,.1f}원)")
-                gap, a = s[this] - was, won_now("환율", fresh["날"], s, coin, unit, today)
+            end = s.index[-1]  # 매달 1일이나 새해 연휴에는 이번 달 값이 아직 없다. 그때는 지난달을 그 앞 달과 견준다
+            if end - 1 in s.index and end in (this, this - 1) and (week or not re.search(r"이번\s*주", q)):
+                was, base = (fresh["날"][before][coin], f"지난주 마지막 날({fresh['날'][before][coin]:,.1f}원)") if week else (s[end - 1], f"{'지난달' if end == this else f'{(end - 1).month}월'} 마지막 날({s[end - 1]:,.1f}원)")
+                gap, a = s[end] - was, won_now("환율", fresh["날"], s, coin, unit, today)
                 how = "과 거의 같습니다" if abs(gap) < .1 else f"보다 {abs(gap):,.1f}원({abs(gap / was) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다"
                 why = bool(re.search(r"왜|이유|때문", q))
                 return a | {"됨": not why, "답": ("환율이 왜 움직였는지는 이 자료로 알 수 없습니다. " if why else "") + f"{coin} 환율은 {base}{how}. " + a["답"]}
