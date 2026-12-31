@@ -22,25 +22,41 @@ function seen(els, f) {
   }
 }
 
-/* 숫자가 아래에서 한 자리씩 올라와 앉는다. 중간에 틀린 값을 보이지 않고, 끝나면 보통 글로 되돌린다 */
+/* 숫자가 아래에서 한 자리씩 올라와 앉는다. 중간에 틀린 값을 보이지 않고, 끝나면 보통 글로 되돌린다.
+   글자를 하나씩 상자에 담으면 이웃한 글자끼리 당겨 붙는 간격(커닝)이 사라져 폭이 달라지고, 되돌리는 순간 글이 옆으로 당겨진다(우준 12/31).
+   그래서 담기 전에 글자마다의 자리를 재어 두고, 담은 뒤에 같은 자리로 맞춘다. 단위처럼 작게 적은 것(small)은 움직이지 않는다 */
 function digits(el) {
-  const text = el.firstChild;
-  if (!on() || !text || text.nodeType !== 3 || !/\d/.test(text.data)) return;
-  const box = document.createElement("span");
-  let i = 0, last = null;
-  let word = null;  // 숫자를 하나씩 상자에 담으면 그 사이에서도 줄이 바뀐다. 올라오는 동안에도 「23만 원」이 갈라지지 않게 띄어 쓴 데까지 묶는다
-  for (const c of text.data) {
-    if (c === " ") { box.append(c); word = null; continue; }
-    if (!word) { word = document.createElement("span"); word.style.whiteSpace = "nowrap"; box.append(word); }
-    if (!/\d/.test(c)) { word.append(c); continue; }
-    const s = document.createElement("span");
-    s.textContent = c;
-    s.style.display = "inline-block";
-    word.append(s);
-    last = go(s, [{ transform: "translateY(100%)", clipPath: "inset(0 0 100% 0)" }, { transform: "none", clipPath: "inset(0)" }], 520, 60 + 45 * Math.min(i++, 9));
+  if (!on() || !el) return;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), texts = [], r = document.createRange();
+  for (let n; (n = walk.nextNode());) if (/\d/.test(n.data) && !n.parentElement.closest("small")) texts.push(n);
+  if (!texts.length) return;
+  const runs = texts.map(text => ({ text, box: document.createElement("span"), chars: [...text.data].map((c, i) => { r.setStart(text, i); r.setEnd(text, i + 1); return { c, was: r.getBoundingClientRect() }; }) }));
+  for (const { box, chars } of runs) {
+    let word = null;  // 숫자를 하나씩 상자에 담으면 그 사이에서도 줄이 바뀐다. 올라오는 동안에도 「23만 원」이 갈라지지 않게 띄어 쓴 데까지 묶는다
+    for (const q of chars) {
+      if (q.c === " ") { box.append(q.c); word = null; continue; }
+      if (!word) { word = document.createElement("span"); word.style.whiteSpace = "nowrap"; box.append(word); }
+      q.el = document.createElement("span");
+      q.el.textContent = q.c;
+      if (/\d/.test(q.c)) q.el.style.display = "inline-block";
+      word.append(q.el);
+    }
   }
-  text.replaceWith(box);
-  last.finished.then(() => box.replaceWith(text), () => box.replaceWith(text));
+  for (const { text, box } of runs) text.replaceWith(box);
+  for (const { chars } of runs) for (const q of chars) if (q.el) q.now = q.el.getBoundingClientRect();
+  const level = (a, b) => Math.abs(a.top + a.bottom - b.top - b.bottom) < a.height;  // 같은 줄인가. 숫자의 상자와 쉼표의 상자는 높이가 달라 가운데로 견준다
+  let i = 0, last = null;
+  for (const { chars } of runs) {
+    let p = null;
+    for (const q of chars) {
+      if (!q.el) continue;
+      if (p && level(p.was, q.was) && level(p.now, q.now)) q.el.style.marginLeft = `${(q.was.left - p.was.left) - (q.now.left - p.now.left)}px`;
+      p = q;
+    }
+    for (const q of chars) if (q.el && /\d/.test(q.c)) last = go(q.el, [{ transform: "translateY(100%)", clipPath: "inset(0 0 100% 0)" }, { transform: "none", clipPath: "inset(0)" }], 520, 60 + 45 * Math.min(i++, 9));
+  }
+  const back = () => { for (const { text, box } of runs) box.replaceWith(text); };
+  last.finished.then(back, back);
 }
 
 /* 새로 나온 것이 차례로 올라온다. x를 주면 옆에서 들어온다(탭을 넘긴 쪽) */
@@ -68,6 +84,12 @@ function fly(el, from) {
 }
 /* 위에 새것이 끼어 밀려난 것들이, 있던 자리에서 미끄러져 내려온다 */
 const push = (els, dy) => { if (on()) for (const el of els) go(el, [{ transform: `translateY(${-dy}px)` }, { transform: "none" }], 460); };
+/* f가 자리를 바꿔 놓은 것들이, 한순간에 튀지 않고 있던 높이에서 미끄러져 온다 */
+function glide(els, f) {
+  const was = on() && [...els].map(e => e.offsetTop);
+  f();
+  if (was) [...els].forEach((e, i) => { if (e.offsetTop !== was[i]) push([e], e.offsetTop - was[i]); });
+}
 
-return { on, seen, enter, digits, play, fly, push, scroll: () => on() ? "smooth" : "auto" };
+return { on, seen, enter, digits, play, fly, push, glide, scroll: () => on() ? "smooth" : "auto" };
 })();

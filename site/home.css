@@ -14,13 +14,20 @@
 
 /* 큰 값 */
 .page { padding: 6px var(--side) 40px; overflow-x: clip; min-height: 100vh; container: page / inline-size; }
-.head .t { font-size: var(--note); color: var(--sub); line-height: 1.45; margin: 0; }
-.big { font-size: clamp(2.75rem, 13.5vw, 4.75rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.08; margin: 4px 0 8px; }
-.big small { font-size: .42em; font-weight: 500; letter-spacing: -.01em; margin-left: .12em; }
-.big.mid { font-size: clamp(2rem, 9vw, 3.25rem); letter-spacing: -.03em; line-height: 1.16; }
-.head .d { font-size: 1.0625rem; max-width: 34em; margin: 0; }
-.head .sk { max-width: 360px; margin: 10px 0; } .head .sk:nth-child(2) { height: 3.4rem; } .head .sk:nth-child(1) { width: 40%; }
-.modes { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 12px 0 0; min-height: 44px; }
+/* 어느 갈래에서나 같은 크기다. --big은 가장 긴 값(「서울 10억 9,000만 원」, 글자 크기의 6배)이 가장 좁은 자리(휴대폰, 지도 옆 23rem)에 한 줄로 들어가는 크기다. 갈래나 값에 따라 따로 줄이지 않는다 */
+.head { --big: min(3.25rem, 14.5vw); --d: 1.0625rem; }
+.head .t { font-size: var(--note); color: var(--sub); line-height: 1.45; margin: 0; min-height: var(--t, 0); display: grid; align-content: end; }
+.big { font-size: var(--big); font-weight: 600; letter-spacing: -.035em; line-height: 1.08; margin: 4px 0 8px; } .big > span { white-space: nowrap; }
+.big small { font-size: .42em; font-weight: 500; letter-spacing: -.01em; } .big span > small { margin-left: .12em; }
+.said { font-size: 1.3rem; font-weight: 600; line-height: 1.4; margin: 0; }
+.head .d { font-size: var(--d); max-width: 34em; margin: 0; min-height: 3.1em; }  /* 두 줄 자리. 한 줄인 갈래에서도 아래가 올라오지 않는다 */
+/* 기다리는 동안의 빈 자리도 올 것과 같은 높이로 둔다. 그림 자리는 화면만큼 비워, 자료가 오며 아래의 것이 밀려나는 것이 보이지 않게 한다 */
+.head:has(> .sk) { display: grid; align-content: start; min-height: calc(var(--note) * 1.45 + var(--big) * 1.08 + 12px + var(--d) * 3.1); }
+.head .sk { max-width: 360px; height: .9rem; margin: 5px 0 0; } .head .sk:nth-child(1) { width: 40%; } .head .sk:nth-child(2) { height: calc(var(--big) * .86); margin: 12px 0 8px; }
+.stage:has(> .sk) { min-height: 90vh; }
+/* 보는 법과 내 동네. 둘 다 없는 갈래에서도 자리는 둔다. 그래야 갈래를 옮길 때 그래프가 오르내리지 않는다 */
+.tools { display: flex; flex-wrap: wrap; gap: 0 28px; margin: 12px 0 0; min-height: 44px; }
+.modes { display: flex; flex-wrap: wrap; gap: 0 18px; min-height: 44px; }
 .modes button { min-height: 44px; font-size: var(--note); color: var(--sub); }
 .modes button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 .modes button[aria-pressed="true"]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 1px; }
@@ -124,7 +131,7 @@
   .side .st { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 0 0 28px; font-size: var(--note); position: relative; white-space: nowrap; } .side .st::before { content: ""; position: absolute; left: 3.5px; top: 15.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
   .side .st span { color: var(--sub); font-size: var(--small); font-variant-numeric: tabular-nums; } .side .st[aria-current="true"] { font-weight: 600; } .side .st[aria-current="true"] span { color: var(--ink); font-weight: 500; }
   .side .car { position: absolute; left: 0; top: 0; width: 13px; height: 13px; margin-left: -.5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--bg); z-index: 1; }
-  .page { padding: 10px 40px 56px; } .page > * { max-width: 1260px; } .head .d { font-size: 1.125rem; } .big { font-size: 5.25rem; } .big.mid { font-size: 3.5rem; } .stage { margin-top: 14px; min-height: 320px; }
+  .page { padding: 10px 40px 56px; } .page > * { max-width: 1260px; } .head { --big: 3.75rem; --d: 1.125rem; } .stage { margin-top: 14px; min-height: 320px; }
   .bars { max-width: 860px; }
   .low { margin-top: 40px; } .more { margin: 0; } .from { padding-left: calc(var(--menu) + 40px); }
 }
@@ -132,10 +139,10 @@
 @container page (min-width: 36rem) { .more { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } .more > :not(.fact) { grid-column: 1 / -1; } }
 @container page (min-width: 62rem) { .low { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 48px; align-items: start; } .asks { margin: 0; } }
 @container page (min-width: 43rem) {
-  .view.hasmap { display: grid; grid-template-columns: 21rem minmax(0, 1fr); column-gap: min(56px, 5cqw); grid-template-rows: auto auto auto auto auto 1fr auto; }
+  .view.hasmap { display: grid; grid-template-columns: 23rem minmax(0, 1fr); column-gap: min(56px, 5cqw); grid-template-rows: auto auto auto auto auto 1fr auto; }
   .hasmap .stage, .hasmap .mapbox { display: contents; } .hasmap > *, .hasmap .aside { grid-column: 1; } .hasmap .aside { margin-top: 14px; }
   .hasmap .mapcol { grid-column: 2; grid-row: 1 / span 6; } .hasmap .map { position: sticky; top: 12px; width: min(100%, max(600px, 100vh - 130px) * var(--r)); margin: 0 auto; } .hasmap .low { grid-column: 1 / -1; }
-  .hasmap .aside { grid-row: 3; } .hasmap .lead { grid-row: 4; } .hasmap .status { grid-row: 5; } .hasmap .low { grid-row: 7; } .hasmap .big { font-size: 4.5rem; } .hasmap .big.mid { font-size: 2.3rem; margin-bottom: 10px; } .hasmap .head .d { font-size: 1.0625rem; }
+  .hasmap .head { grid-row: 1; } .hasmap .tools { grid-row: 2; } .hasmap .aside { grid-row: 3; } .hasmap .lead { grid-row: 4; } .hasmap .status { grid-row: 5; } .hasmap .low { grid-row: 7; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .fields .run, .stops .run { transition: transform .38s var(--out), background-color .3s; } .side .car { transition: transform .42s var(--out), background-color .3s; } .side .f > div { transition: grid-template-rows .36s var(--out); }

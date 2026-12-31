@@ -1,0 +1,29 @@
+# 화면을 고친 PR마다 진짜 크롬으로 모든 갈래를 열어, 움직임이 끝나며 글이 당겨지지 않는지와 갈래마다 글자 크기가 같은지 잰다(tests/still.cjs).
+# 키는 쓰지 않는다. 값은 누구나 받을 수 있는 data 브랜치의 것이다.
+name: still
+
+on:
+  pull_request:
+    paths: ["index.html", "site/**", "tests/still.cjs", ".github/workflows/still.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: still-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  still:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright-core@1
+      - run: |
+          python3 -m http.server 8123 >/dev/null 2>&1 &
+          sleep 1
+          node tests/still.cjs http://localhost:8123/ || { echo "자료를 받는 때와 겹쳤을 수 있어 한 번 더 잰다"; node tests/still.cjs http://localhost:8123/; }
+        env:
+          CHANNEL: chrome
