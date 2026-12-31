@@ -59,7 +59,7 @@ def table(raw):
     return d.dropna(subset=["종가", "대비"]).drop_duplicates(["날", "코드"]).sort_values(["코드", "날"])
 
 
-def history(key, get=http_get_json, since=None, workers=5):
+def history(key, get=http_get_json, since=None, workers=10):
     """since부터 오늘까지 모든 ETF의 날마다. 두 달씩 나눠 한꺼번에 받는다. endBasDt의 날은 들지 않는다."""
     now = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None).normalize() + pd.Timedelta(days=1)
     cut = [*pd.date_range(since, now, freq="60D"), now]
@@ -93,14 +93,16 @@ COLUMNS = ["코드", "종가", "순자산", "거래", "하루", "주", "1달", "
 
 def one(d, days, at):
     """한 ETF의 값들(COLUMNS의 차례)."""
-    d = d.set_index("날")
+    d, last = d.set_index("날"), days[-1]
+    if d.index[-1] != last:
+        return None  # 없어진 ETF
     price, whole = joined(d)
-    x, last = d.iloc[-1], days[-1]
+    x = d.iloc[-1]
     year = price[price.index > at["1년"]]
     ends = [[round(float(year[t])), str(t.date())] for t in (year.idxmax(), year.idxmin())] if price.index[0] <= at["1년"] else [None, None]
     amount = lambda v: None if v is None or pd.isna(v) else round(v / 1e8)  # noqa: E731
     return [x["코드"], round(x["종가"]), amount(x["순자산"]), amount(x["거래"]), change(price, days[-2], 2), change(price, at["주"]), *(change(price, at[k]) for k in ("1달", "3달", "올해", "1년", "3년")),
-            *(change(whole, at[k]) for k in ("1년", "3년")), x["지수"], *ends] if d.index[-1] == last else None
+            *(change(whole, at[k]) for k in ("1년", "3년")), x["지수"], *ends]
 
 
 def build(d):

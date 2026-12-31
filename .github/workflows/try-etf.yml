@@ -25,7 +25,7 @@ jobs:
           keep = {}
           real = etf.history
           def hist(*a, **k):
-              t = time.time(); d = real(*a, **k); print("받는 데", round(time.time() - t), "초"); keep["d"] = d; return d
+              t = time.time(); d = real(*a, **k); print("받는 데", round(time.time() - t), "초"); keep["d"] = d; import os; os.makedirs("out", exist_ok=True); d.to_csv("out/raw.csv.gz", index=False); return d
           etf.history = hist
           etf.main(["--out", "out"])
           d = keep["d"]
@@ -37,5 +37,6 @@ jobs:
           P
           python /tmp/look.py
           ls -la out
-      - uses: actions/upload-artifact@v4
+      - if: always()
+        uses: actions/upload-artifact@v4
         with: { name: etf, path: out }
