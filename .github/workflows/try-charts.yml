@@ -28,3 +28,4 @@ jobs:
           cp -r out box/out && cd box && git checkout -q --orphan new && git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm charts
           git push -q --force origin new:charts
+# 둘째 번
