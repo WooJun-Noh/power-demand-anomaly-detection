@@ -58,7 +58,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .ask button { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; display: grid; place-items: center; }
 .ask svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
 /* 좁은 화면에서는 머리에 둘만 두고, 요금 진단은 맨 아래 줄에 둔다 */
-.from .near { display: none; } @media (max-width: 519px) { .links .far { display: none; } .from .near { display: inline-flex; margin-left: 20px; } }
+.from .near { display: none; } @media (max-width: 519px) { .links .far { display: none; } .from .near { display: inline-flex; } }
 @media (max-width: 379px) { .home i { height: 26px; } .links { gap: 13px; } }
 @media (min-width: 1000px) {
   :root { --side: 32px; }
@@ -76,7 +76,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 @media (min-width: 1000px) { .doc { padding: 34px 40px 80px var(--menu); } }
 .panel { border-top: 1px solid var(--line); padding: 22px 0 6px; margin-top: 26px; }
 /* 화면 맨 아래의 링크 한 줄. 출처는 자료 출처(sources.html)에 모아 두고 여기에 늘어놓지 않는다(우준 12/30) */
-.from { padding: 0 var(--side) 24px; font-size: var(--note); color: var(--sub); } .from a { display: inline-flex; align-items: center; min-height: 44px; }
+.from { padding: 0 var(--side) 24px; font-size: var(--note); color: var(--sub); } .from a { display: inline-flex; align-items: center; min-height: 44px; } .from a:not(:last-child) { margin-right: 20px; }
 @media (min-width: 1000px) { .from { padding-left: var(--menu); } }
 
 /* 표 · 범례 · 펼치는 줄 */
