@@ -7,6 +7,7 @@
 import re
 from datetime import date
 
+from .closed import us as us_open
 from .facts import won_big
 from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, moved, peak, since, week)
 
@@ -455,8 +456,8 @@ def reply(q, data, today):
     maybe = re.search(r"(?<![가-힣A-Za-z])(?i:RISE|ACE|SOL|PLUS|KIWOOM|TIME|1Q|KoAct|마이티|라이즈|에이스|쏠|플러스|키움|하나로|아리랑|히어로즈)\s*[0-9A-Za-z가-힣&]", q) and re.search(rf"{SHARE}|얼마|{UP}|{DOWN}|분배금|배당|가격|순자산|어때", q) or re.search(r"(?<![\dA-Za-z])\d{4}[0-9A-Z]\d(?![\dA-Za-z])", q)
     if not (what or fund or sure or wall_ or ours or away or other or firm or maybe) or re.search(r"금리|환율|(?<!원)전력|SMP|채용|취업|본사|여행|항공|유학|이민|축제|맛집|날씨", re.sub(r"CD\s*금리|금리\s*(?=(?i:ETF)|액티브)|전력\s*(?:기기|인프라|설비|핵심|망|(?=(?i:ETF)))", "", q)):
         return None
-    if re.search(rf"문\s*(?:을\s*)?(?:여[나니는]|열)|(?:여[나니]|열어|열려|쉬[나니어는]|휴장|개장|쉴까)(?:요)?\s*[?.!]*$|휴장", q) and (wall_ or ours):
-        return _no("미국 주식시장이 쉬는 날은 자료에 없습니다. 한국 시간으로는 보통 밤 11시 30분부터 이튿날 아침 6시까지 열리고, 3월 중순부터 11월 초까지는 한 시간씩 빠릅니다.") | {"예시": ASKS}
+    if (wall_ or ours) and not (fund or sure) and re.search(r"문\s*(?:을\s*)?(?:여[나니는]|열)|(?:여[나니]|열어|열려|열리나|쉬[나니어는]|개장|쉴까)(?:요)?\s*[?.!]*$|휴장|쉬는\s*날|개장\s*시[간각]|(?:몇\s*시|언제)\S*\s*(?:여[나니는]|열|시작|개장|끝나|닫|마감)|(?:오늘|내일|모레|요일|\d\s*일)(?:에|은|도|에도|에는)?\s*(?:하나|하니|하냐|해|합니까)(?:요)?\s*[?.!]*$", q):
+        return us_open(q, today)
     if what or fund or sure or maybe or away or other:
         d = data.live.get(ETFS)
         if not d:

@@ -368,7 +368,7 @@ const sign = v => v == null ? "–" : `${v > 0 ? "+" : ""}${num(v, 1)}%`;
 const ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? "이" : "가");
 const day = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()], short = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${wd(d)})`;
-const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${/^\d+\/\d+\(.\)$|^[\d,.억만조 ]+원$/.test(c) ? ' class="date"' : ""}>${tie(esc(c)).replace(/(일|:\d\d)~/g, "$1~\u200b")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${/^\d+\/\d+\(.\)$|^[\d,.억만조 ]+원$/.test(c) ? ' class="date"' : ""}>${tie(esc(c)).replace(/(일|:\d\d|\(.\))~/g, "$1~\u200b")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
 const eok = v => [v >= 1e4 && `${num(Math.floor(v / 1e4))}억`, v % 1e4 && `${num(v % 1e4)}만`].filter(Boolean).join(" ") + " 원";
 let homeAt = "인천", homeSaid = "";  // 집값에서 보고 있는 시도. 설정한 동네가 바뀌면 그 시도부터 본다
@@ -703,7 +703,7 @@ function careCards({ 응급실: e, 범죄: c }) {
     notes: ["표에 없는 갈래도 있어 더해도 전체와 같지 않습니다. 이 자료로는 어느 동네가 위험한지 알 수 없습니다. 출처: 경찰청 범죄 발생 지역별 통계, 행정안전부 주민등록 인구"], body: table(["갈래", "건수", "1,000명에"], c.갈래.map(r => [r[0], num(r[1]), num(r[2], 1)])) });
 }
 function collegeCard(u) {
-  card({ title: `4년제 대학 취업률, ${u.해}년 공시`, big: `${num(u.전국, 1)}%`, line: `지역마다 합치면 ${u.지역[0][0]}(${num(u.지역[0][1], 1)}%)이 가장 높고 ${u.지역[u.지역.length - 1][0]}(${num(u.지역[u.지역.length - 1][1], 1)}%)이 가장 낮습니다.`,
+  card({ title: `4년제 대학 취업률, ${u.해}년 공시`, big: `${num(u.전국, 1)}%`, line: `지역마다 합치면 ${u.지역[0][0]}(${num(u.지역[0][1], 1)}%)${ga(u.지역[0][0]).slice(-1)} 가장 높고 ${u.지역[u.지역.length - 1][0]}(${num(u.지역[u.지역.length - 1][1], 1)}%)${ga(u.지역[u.지역.length - 1][0]).slice(-1)} 가장 낮습니다.`,
     notes: ["졸업생 가운데 진학하거나 입대한 사람 등을 뺀 취업 대상자에서 취업한 사람의 몫입니다. 대학은 「인하대 취업률은?」처럼 물어보세요. 출처: 한국대학교육협의회 대학알리미"], body: table(["지역", "취업률", "대학"], u.지역.map(r => [r[0], `${num(r[1], 1)}%`, `${num(r[2])}곳`])) });
 }
 

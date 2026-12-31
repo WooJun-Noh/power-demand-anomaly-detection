@@ -7,6 +7,8 @@
 import re
 from datetime import date, timedelta
 
+import holidays
+
 from . import days
 from .live import eun
 from .sun import when
@@ -66,6 +68,52 @@ def state(d, today):
     name = days.name(d)
     kind = f"공휴일({name})입니다" if name else "주말입니다" if off(d) else "공휴일이 아닌 평일입니다"
     return f"{eun(word)} {full}이고, {kind}. " if word in ("오늘", "내일", "모레") else f"{full}은 {kind}. "
+
+
+US_DAYS = {"New Year's Day": "새해 첫날", "Martin Luther King Jr. Day": "마틴 루서 킹의 날", "Washington's Birthday": "대통령의 날", "Good Friday": "성금요일", "Memorial Day": "메모리얼 데이", "Juneteenth National Independence Day": "노예 해방 기념일",
+           "Independence Day": "독립기념일", "Labor Day": "노동절", "Thanksgiving Day": "추수감사절", "Christmas Day": "크리스마스"}
+
+
+def us_off(d):
+    """미국 주식시장이 쉬는 날이면 까닭. 날짜는 미국 날짜이고, 한국에서는 그날 밤에 열린다."""
+    name = holidays.financial_holidays("NYSE", years=d.year).get(d)
+    if not name:
+        return OFF.get("월화수목금토일"[d.weekday()], "")
+    said = US_DAYS.get(name.replace(" (observed)", ""), "휴장일")
+    return f"{said} 대신 쉬는 날" if "observed" in name else said
+
+
+def us_hours(d):
+    """그날의 (여는 때, 닫는 때). 3월 둘째 일요일부터 11월 첫째 일요일 전까지는 서머타임이고, 일찍 닫는 날은 세 시간 이르다."""
+    nth = lambda m, n: next(x for k in range(1, 8) if (x := date(d.year, m, k)).weekday() == 6) + timedelta(days=7 * (n - 1))  # noqa: E731
+    summer = nth(3, 2) <= d < nth(11, 1)
+    end = (5 if summer else 6) - (3 if holidays.financial_holidays("NYSE", years=d.year, categories=("half_day",)).get(d) else 0)
+    return f"밤 {10 if summer else 11}시 30분", f"이튿날 {'아침' if end > 4 else '새벽'} {end}시"
+
+
+def us(q, today):
+    """「미국 증시 내일 열려?」 「미국 증시 몇 시에 열려?」 「나스닥 언제 쉬어?」. etf.py가 미국 시장을 물은 것일 때만 부른다."""
+    d, lists = day_of(q, today), re.search(r"휴장|쉬는\s*날|언제\s*쉬|며칠", q)
+    named = re.search(rf"오늘|내일|모레|글피|요일|\d\s*일|이브|{'|'.join(HOLIDAY)}", q)
+    rest = [x for n in range(400) if (x := today + timedelta(days=n)).weekday() < 5 and us_off(x)][:3]
+    coming = f"앞으로 쉬는 평일은 {', '.join(f'{x.month}월 {x.day}일({days.W[x.weekday()]}, {us_off(x)})' for x in rest)}입니다. "
+    note = "미국 날짜라서 한국에서는 그날 밤에 쉬는 셈입니다. "
+    if d is None or d < today or lists and not named:
+        text = "미국 주식시장은 주말과 미국의 공휴일에 쉽니다. " + coming + note
+    elif not named and re.search(r"몇\s*시|언제|시간", q):
+        (a, b), turn = us_hours(d), next(x for n in range(1, 366) if us_hours(x := d + timedelta(days=n))[0] != us_hours(d)[0])
+        text = f"미국 주식시장은 한국 시간으로 {a}에 열어 {b}에 닫습니다. {turn.month}월 {turn.day}일부터는 미국의 서머타임이 {'끝나' if '10시' in a else '시작돼'} 한 시간 {'늦어' if '10시' in a else '빨라'}집니다. " + coming
+    else:
+        shut, (word, full) = us_off(d), call(d, today)
+        if shut:
+            nxt = following(d, us_off)
+            near, bare = "월" not in word, full[:-3]  # 「내일」, 「2027년 1월 1일」
+            why = (f"{eun(word)} {bare}, " if near else f"{bare}은 ") + shut if shut in OFF.values() else (f"{eun(word)} {full}이고, " if near else f"{full}은 ") + f"뉴욕증권거래소가 쉬는 날({shut})"
+            text = f"미국 주식시장은 {word} 쉽니다. {why}입니다. 다음으로 여는 날은 {days.said(nxt, False)}이고, 한국 시간으로 {us_hours(nxt)[0]}에 엽니다. "
+        else:
+            a, b = us_hours(d)
+            text = f"미국 주식시장은 {word} 엽니다. 한국 시간으로 {'오늘' if d == today else f'{d.month}월 {d.day}일'} {a}에 열어 {b}에 닫습니다. " + ("이날은 평소보다 세 시간 일찍 닫습니다. " if "새벽" in b else "") + coming
+    return days.out(text, "미국 주식시장이 여는 때") | {"메모": ["출처: 뉴욕증권거래소 휴장일 달력(갑자기 정해지는 휴장은 없을 수 있습니다)"], "예시": ["나스닥 얼마야?", "내일 주식시장 열려?", "S&P 500 1년 수익률은?"]}
 
 
 def timetable(q, today):

@@ -549,8 +549,8 @@ def emergency(q, town, sheet, opened):
         big = [h[0] for h in inside if h[1].startswith("권역응급")]
         lines = _table(["병원", "등급", "곳"], [(h[0], h[1], h[3]) for h in inside + minor])
         if level == "동":
-            r = d.iloc[0]
-            text = f"{name}에서 가장 가까운 응급실은 {r['병원']}이고, 곧은 거리로 {r['거리']:.1f}km입니다. " + how
+            r, most = d.iloc[-1], d["거리"].max()  # 송도처럼 동이 여럿이면 가장 가까운 동에서 가장 먼 동까지(living.where와 같은 말)
+            text = f"{name}에서 가장 가까운 응급실은 {r['병원']}이고, 곧은 거리로 {r['거리']:.1f}km" + (f"에서 {most:.1f}km 떨어져 있습니다. " if most - r["거리"] > .3 else "입니다. ") + how
         elif not inside:
             r = d.iloc[-1]
             text = f"{name} 안에는 응급의료기관이 없습니다. 가장 가까운 곳은 {show(r['어디'])}에 있는 {r['병원']}입니다. "
@@ -965,6 +965,18 @@ def week_of(k, x, d, q):
     return start + (f"지난주에는 {say(last)}. " if last is not None else "")
 
 
+def day_move(k, x, d, q):
+    """「SK하이닉스 오늘 올랐어?」의 첫 문장. 가장 새 거래일이 그 앞 거래일보다 얼마나 움직였는지. 그 값이 없으면 이번 주의 변화, 그것도 없으면 빈 글."""
+    if not re.search(r"오늘|어제|하루(?!에\s*(?:제일|가장))|전날", q) or re.search(r"오를까|내릴까|왜|이유|\d\s*(?:년|달|개월)|[한두석세]\s*달", q):
+        return ""
+    late, one = f"자료는 {month_day(d['날'])}까지 있고, 그 뒤의 값은 하루나 이틀 뒤에 들어옵니다. ", d.get("하루") or {}
+    v = (one.get("변화") or {}).get(k)
+    if v is None:
+        week = week_of(k, x, d, "이번 주")
+        return week and week.split("지난주에는")[0] + late
+    return f"{josa(k, '은', '는')} {month_day(d['날'])}에 그 앞 거래일보다 " + (f"{abs(v):.1f}% {'올라' if v > 0 else '떨어져'} {x[1]:,}원으로 마쳤습니다. " if v else f"움직이지 않아 {x[1]:,}원으로 마쳤습니다. ") + late
+
+
 def won_big(v):
     """1,811만 원, 1억 8,110만 원처럼. 만 원보다 작은 자리는 적은 돈일 때만 쓴다."""
     if v < 1_000_000:
@@ -1026,7 +1038,7 @@ def stock(q, d, power=None):
         return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
     k = names[0]
     x = all_[k]
-    if first := year_ends(k, x, d, q) or week_of(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
+    if first := year_ends(k, x, d, q) or week_of(k, x, d, q) or day_move(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
         front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
         if "최고가" in first and re.search(r"역대|통틀어|사상|상장|(?:[2-9]|두|세|삼|오|십)\s*년|20\d\d", q):
             front += "날마다의 값은 지난 1년 치만 있어 그 안에서 찾아 답합니다. "

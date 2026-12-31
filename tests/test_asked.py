@@ -2359,6 +2359,37 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(aside.sunrise_too("내일 정동진 해 뜨는 시간", said))
         self.assertIn("오전 7시 47분", sun.reply("내일 아침 서울 해 몇 시에 떠", date(2026, 12, 31))["답"])
 
+    def test_last_night_of_the_year(self):
+        """12월 31일 저녁에 자취생, 부모, 투자자의 말로 물은 것."""
+        day = date(2026, 12, 31)
+        typo = lambda q: bill.reply(words.typo(q), day)  # noqa: E731
+        for q in ("한 달에 전기 200 쓰면 얼마야", "혼자 사는데 한 달 전기 200 쓰면 요금 얼마", "전기 한 달 200 정도 쓰면 얼마"):
+            self.assertIn("200kWh를 쓰면 전기요금은", typo(q)["답"], q)
+        for q in ("2024년에 전기 얼마나 썼어?", "작년에 전기 2024 썼어?", "전기 2025 쓰면 얼마"):
+            self.assertEqual(words.typo(q), q)
+        self.assertEqual([words.typo(q) for q in ("인구 젤 많은 구", "카페 제일 만은 동네", "나만은 추워")], ["인구 제일 많은 구", "카페 제일 많은 동네", "나만은 추워"])
+
+        def turn(q):
+            for t in aside.TURN[-5:]:
+                q = re.sub(t[0], t[1], q)
+            return " ".join(q.split())
+        self.assertEqual([turn(q) for q in ("밤에 애가 열나는데 수원에 문 연 데 있어?", "아이가 아픈데 부평구 병원 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 공장 쉬면 전기 얼마나 줄어?", "공장 많은 동네", "연말에 서울에서 제일 안 붐비는 데")],
+                         ["밤에 수원에 문 연 소아과 있어?", "부평구 문 연 소아과 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 전기 얼마나 줄어?", "공장 많은 동네", "지금 서울에서 제일 안 붐비는 데"])
+
+        self.assertIn(("요즘 기름값 올랐어?", "내일 부산 날씨 어때?"), [tuple(re.sub(t[0], t[1], q) for q, t in zip(("요즘 유가 올랐어?", "내일 부산 등산하기 좋은 날씨야?"), (aside.TURN[-1], aside.TURN[-2])))])
+        d = {"날": "2026-12-29", "출처": "", "종목": {"삼성전자": ["KOSPI", 181100, 10587611, 1.1, -33.5, 51.5, 130.7]}, "주": {"시작": "2026-12-28", "지난주 끝": "2026-12-24", "그 앞 주 끝": "2026-12-18", "변화": {"삼성전자": [-1.4, 2.0]}}}
+        late = "자료는 12월 29일까지 있고, 그 뒤의 값은 하루나 이틀 뒤에 들어옵니다. "
+        self.assertTrue(facts.stock("삼성전자 오늘 올랐어?", d)["답"].startswith("삼성전자는 이번 주 들어 12월 29일까지 1.4% 떨어졌습니다. " + late))
+        d["하루"] = {"앞 거래일": "2026-12-28", "변화": {"삼성전자": 0.6}}
+        self.assertTrue(facts.stock("삼성전자 어제 올랐어?", d)["답"].startswith("삼성전자는 12월 29일에 그 앞 거래일보다 0.6% 올라 181,100원으로 마쳤습니다. " + late))
+        for q in ("삼성전자 내일 오를까?", "삼성전자 주가 얼마야?", "삼성전자 한 달 하루도 안 빠지고 올랐어?"):
+            self.assertNotIn(late, facts.stock(q, d)["답"], q)
+
+        d = SimpleNamespace(town=SimpleNamespace(at={"부천": 1}))
+        said = lambda q: {"됨": True, "답": q, "알림": "", "한줄": q, "본문": [], "줄": [], "그래프": []}  # noqa: E731
+        self.assertEqual(aside.answer("새해에 이사 가는데 부천 아파트 전세 얼마야", d, said, said, day)["답"], "부천 아파트 전세 얼마야")
+        self.assertEqual(web._said_once({"답": "전국 평균은 -0.0°C이고 부산은 -0.4°C, 변화는 -0.0%입니다."})["답"], "전국 평균은 0.0°C이고 부산은 -0.4°C, 변화는 0.0%입니다.")
+
 
 if __name__ == "__main__":
     unittest.main()
