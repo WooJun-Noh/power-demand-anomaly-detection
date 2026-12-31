@@ -24,7 +24,7 @@ class Data:
     model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 매일 자정에 낸 우리 모델의 예측(MW)
     price_model: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # 전날 오전에 낸 SMP 예측(원/kWh)
     fixed: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘 남은 시간을 지금까지의 실제 값으로 고친 예측(예측 · 범위 아래 · 범위 위)
-    week: pd.DataFrame = field(default_factory=pd.DataFrame)  # 내일부터 엿새의 수요 예측(예측 · 오차율(%) · 최대 폭(%))
+    week: pd.DataFrame = field(default_factory=pd.DataFrame)  # 내일부터 두 주 뒤까지의 수요 예측(예측 · 오차율(%) · 최대 폭(%))
     outlook: pd.DataFrame = field(default_factory=pd.DataFrame)  # 오늘부터 엿새 뒤까지 전국 평균기온 예상(기온 · 폭)
     spots_ahead: pd.DataFrame = field(default_factory=pd.DataFrame)  # 날짜 × 지점 이름 → 오늘부터 엿새 뒤까지 하루 평균기온 예상
     spots_width: pd.DataFrame = field(default_factory=pd.DataFrame)  # 같은 모양의 폭(열에 아홉이 들어온 차이)
@@ -94,7 +94,7 @@ def load_collected(root):
     from part4_forecast import outlook, spots_ahead, spots_sky, week_top
     demand, (spots, weather) = store.load_demand(root), past.join(root, store.load_spots(root))
     return Data(demand, weather, store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root), margin=store.load_margin(root), price_range=load_price_range(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root, far=True), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root), margin=store.load_margin(root), price_range=load_price_range(root))
 
 
 def named(spots):

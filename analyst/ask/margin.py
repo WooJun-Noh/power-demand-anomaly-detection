@@ -97,7 +97,7 @@ def reply(q, data, today, now):
         text = nuclear(data, days) if re.search(r"멈추|멈춘|멈출|없으면|없어|없애|끄|꺼|중단|고장|탈원전", q) else None
         return text and _ok(text, "원전이 모두 멈출 때 남는 전기", _chart(days), _table(days))
     if re.search(r"내년|다음\s*달|(?:올|내년|다음)\s*(?:봄|여름|가을)|앞으로\s*몇", q):
-        return _no("전기를 얼마나 쓸지는 엿새 뒤까지만 예측해, 그 뒤에 모자랄지는 답하지 못합니다. 내일 모자랄지는 답할 수 있습니다.")
+        return _no("전기를 얼마나 쓸지는 두 주 뒤까지만 예측해, 그 뒤에 모자랄지는 답하지 못합니다. 내일 모자랄지는 답할 수 있습니다.")
     try:
         ps = _periods(q, today, today)
     except ValueError:
@@ -108,7 +108,7 @@ def reply(q, data, today, now):
     ahead = [today + timedelta(days=n) for n, w in ((1, r"내일"), (2, r"모레"), (3, r"글피")) if re.search(w, q)] or [date(today.year + 1, 1, 1)] * bool(re.search(r"새해\s*첫\s*날|신정", q)) or [a for a, _ in ps if a > today]
     if ahead:
         text = coming(data, ahead[0], days)
-        return _ok(front + text, f"{ahead[0]} 전력 여유", _chart(days), _table(days)) if text else _no("전기를 얼마나 쓸지는 엿새 뒤까지만 예측합니다. 그날의 예측은 아직 없습니다.")
+        return _ok(front + text, f"{ahead[0]} 전력 여유", _chart(days), _table(days)) if text else _no("전기를 얼마나 쓸지는 두 주 뒤까지만 예측합니다. 그날의 예측은 아직 없습니다.")
     seen = {d: r for d, r in days.items() if not ps or str(ps[0][0]) <= d <= str(ps[0][1])}
     high = re.search(r"(?:제일|가장)\s*(?:높|많|넉넉|여유)|최고|최대", q)
     front += "가장 높았던 때는 자료가 없어, 가장 낮았던 때로 답합니다. 날마다 가장 빠듯했던 때의 값만 모으고 있습니다. " if high else ""

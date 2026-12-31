@@ -176,7 +176,7 @@ def heat(data, town, today):
 
 
 def peak_season(data, today, summer, record=False):
-    """해마다 겨울(여름)에 전기를 가장 많이 쓴 때. 앞날의 최대는 엿새 뒤까지만 예측이 있어 지난 기록으로 답한다."""
+    """해마다 겨울(여름)에 전기를 가장 많이 쓴 때. 앞날의 최대는 두 주 뒤까지만 예측이 있어 지난 기록으로 답한다."""
     s, name = data.demand.dropna(), "여름" if summer else "겨울"
     rows = []
     for y in range(s.index[0].year, today.year + 1):
@@ -198,7 +198,7 @@ def peak_season(data, today, summer, record=False):
     if len(now) and (today.month in (12, 1, 2)) == (not summer):
         text += f"올{name}은 {now.index[0]:%Y-%m-%d}부터 있는 자료에서 {now.idxmax():%Y-%m-%d %H}시의 {now.max():,.0f}MW가 가장 높습니다. "
     text += "추운 날일수록 전기를 많이 쓰므로 한파가 언제 오느냐에 달려 있습니다. " if not summer else "더운 날일수록 전기를 많이 쓰므로 폭염이 언제 오느냐에 달려 있습니다. "
-    text += "수요 예측은 엿새 뒤까지만 있습니다."
+    text += "수요 예측은 두 주 뒤까지만 있습니다."
     return out(text, f"{name}마다 전력수요가 가장 높았던 때", "한국전력거래소", _table([name, "가장 많이 쓴 때", "수요"], [(k, f"{t:%Y-%m-%d %H}시", f"{v:,.0f}MW") for k, t, v in rows]),
                [_bar(f"{name}마다 가장 높았던 전력수요", "MW", [(k, round(v)) for k, _, v in rows])], ["내일 전기 얼마나 쓸까?", "앞으로 일주일 전력수요 예측은?"])
 

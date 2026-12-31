@@ -274,7 +274,7 @@ def coming_month(q, steps, today):
     ends = [pd.Timestamp(st["끝"]) for st in steps if st["종류"] in ("요약", "가격", "비교")]
     if not m or not re.search(COMING, q) or re.search(r"[썼왔았었였겼쳤렸웠했]|작년|지난|저번|20\d\d|\d\s*일", q) or not ends or max(ends) >= pd.Timestamp(today) or max(ends).month != int(m[1]):
         return ""
-    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 엿새 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
+    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 두 주 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
 
 
 def _power(question, data, today):
