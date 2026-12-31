@@ -52,6 +52,8 @@
 .stage .tip { opacity: 0; } .stage .tip.on { opacity: 1; } .stage .tip b { font-weight: 600; } .stage .tip div { display: flex; gap: 16px; justify-content: space-between; } .stage .tip .h { color: var(--sub); }
 
 /* 주식의 오르내림(trend.js): 기간마다의 변화를 나란히 두고, 누른 기간을 그린다 */
+.next { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; margin: 10px 0 0; font-size: var(--note); line-height: 1.5; max-width: 40em; } .next svg { width: 26px; height: 8px; margin-top: .52em; } .next small { display: block; font-size: var(--small); color: var(--sub); }
+.next.none { display: block; color: var(--sub); } .fact .next { margin: 6px 0 2px; } .head .next { font-size: var(--d); } .head .next.none { font-size: var(--note); }
 .up { color: var(--up); } .down { color: var(--down); } .head .d:is(.up, .down) { font-weight: 600; }
 .trend { display: grid; gap: 26px; container: trend / inline-size; } .trend > * { min-width: 0; }
 .spans { display: grid; grid-template-columns: repeat(5, 1fr); margin: 0 0 12px; border-bottom: 1px solid var(--line); } .spans.n6 { grid-template-columns: repeat(6, 1fr); } .spans.n4 { grid-template-columns: repeat(4, 1fr); } .spans:is(.n1, .n2, .n3) { grid-template-columns: repeat(3, 1fr); }

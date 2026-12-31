@@ -255,12 +255,21 @@ function details({ say, notes = [], lines, unit, digits, body = "", to }, drawn)
   if (lines && !drawn) d.addEventListener("toggle", () => chart(d.lastElementChild.lastElementChild, lines, unit, digits), { once: true });
   return d;
 }
+/* 지금 값 바로 아래에 적는 앞날. analyst/ahead.py가 갈래마다 낸 줄 가운데 이 카드의 것을 찾는다. 점선은 그래프의 예상 선과 같은 뜻이다.
+   모델이 낸 값인지, 지난 움직임으로 본 범위인지를 늘 함께 적는다. 낼 수 없는 갈래는 첫 카드에 그 까닭을 적는다 */
+const KIN = { 모델: "직접 만든 모델의 예상", 흐름: "모델이 아니라 지난 흐름을 이어 본 값", 범위: "모델이 아니라 지난 움직임으로 본 범위", 계산: "이미 태어난 아기 수로 계산한 값" };
+const DOTS = '<svg viewBox="0 0 26 8" aria-hidden="true"><path d="M2 4H25" stroke="var(--c)" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 5.6"/></svg>';
+const later = path => got && got.앞날 && got.앞날[path] || { 줄: [] };
+const soon = c => c.ai ? null : c.next || later(where()).줄.find(x => x.카드 && new RegExp(x.카드).test(c.title));
+const next = x => x ? `<p class="next">${DOTS}<span><b class="sr">앞날</b>${tie(esc(x.글))} <small>${KIN[x.근거]}</small></span></p>` : "";
 function card(c) {
   if (only) return only.push(c);
+  const x = soon(c);
+  if (x) c = { ...c, next: x, notes: [...(c.notes || []), x.곁] };
   const s = document.createElement("section"), more = details(c);
   s.className = "fact";
   s.card = c;
-  s.innerHTML = `<h3>${named(c)}</h3>${c.big ? `<p class="v">${tie(esc(c.big))}</p>` : ""}${c.mini ? spark(c.mini) : ""}${c.line ? `<p class="l">${tie(esc(c.line))}</p>` : ""}${c.list || ""}`;
+  s.innerHTML = `<h3>${named(c)}</h3>${c.big ? `<p class="v">${tie(esc(c.big))}</p>` : ""}${c.mini ? spark(c.mini) : ""}${c.line ? `<p class="l">${tie(esc(c.line))}</p>` : ""}${next(x)}${c.list || ""}`;
   if (more) s.append(more);
   deck.append(s);
   if (c.mini) Motion.play(s);
@@ -1027,10 +1036,15 @@ function cards() {
   if (stale) warn(navigator.onLine ? "새 자료를 받지 못했습니다." : "인터넷에 연결되어 있지 않습니다.", instant ? `${live ? "마지막으로 받은 값이라 지금과 다를 수 있습니다. " : ""}연결되면 새로 받습니다.` : `${fresh(d)}를 보여 드립니다. 연결되면 새로 받습니다.`);
   else if (old > 120 && !instant) warn("새 자료가 들어오지 않고 있습니다.", `아래는 ${num(Math.floor(old / 60))}시간 전 자료라 지금과 다를 수 있습니다.`);
   if (["전기", "날씨", "예상"].includes(big)) for (const p of d.문제) warn(p.제목, p.설명);
-  if (now) now[2]();
+  if (now) { now[2](); alone(path); }
   show();
   Motion.enter([...deck.children].filter(x => !x.hidden && x.offsetHeight), side);
   if (View.wide.matches) menu(d);
+}
+/* 앞날은 있는데 붙을 카드가 없는 지표는 제 카드를 갖는다 */
+function alone(path) {
+  const has = [...deck.children].map(s => s.card && s.card.next);
+  for (const x of later(path).줄) if (x.지금 && !has.includes(x)) card({ title: x.이름, big: x.지금, next: x });
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
 function show(again) {
@@ -1092,7 +1106,7 @@ function pick(i) {
   const s = my || (other ? null : m && m.card && rest.find(x => m.card.test(x.card.title)) || rest[0]);
   return { s, c: other ? View.top(m, land) : s && s.card };
 }
-const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d${c.way ? ` ${c.way}` : ""}">${tie(esc(c.line || ""))}</p>`;
+const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d${c.way ? ` ${c.way}` : ""}">${tie(esc(c.line || ""))}</p>${next(soon(c)) || (c.ai || !later(where()).까닭 ? "" : `<p class="next none">${tie(esc(later(where()).까닭))}</p>`)}`;
 /* 보는 법을 바꿔도 큰 값과 고르는 단추가 제자리에 있게, 이 갈래에서 가장 높은 머리의 자리를 미리 잡아 둔다 */
 function level() {
   const h = $("head"), v = $("view"), map = v.classList.contains("hasmap"), pen = h.cloneNode(false), w = {};
