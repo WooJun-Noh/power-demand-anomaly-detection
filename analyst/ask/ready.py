@@ -83,13 +83,22 @@ def reader(files, *folders):
     return take
 
 
+def found(folder):
+    """「오늘의 발견」에서 이어 물을 질문(dashboard/finds.json). 날마다 달라진다. 파일이 없거나 깨졌으면 없는 것으로 둔다."""
+    try:
+        d = json.loads((Path(folder) / "dashboard/finds.json").read_text(encoding="utf-8"))
+        return [f["물음"] for f in [*d["오늘"], *d["요즘"], *(f for fs in d["동네"].values() for f in fs)]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def build(data, now, folder=None):
     """folder는 data 브랜치를 받아 둔 곳. 기름값 · 환율 · 월세처럼 물을 때 받는 파일(ask/*.json)을 여기서 읽는다."""
     out = {}
     if folder:
         data.live = live.Files()
     take = reader(data.live, folder) if folder else lambda f: f()
-    for q in ASKED:
+    for q in dict.fromkeys([*ASKED, *(found(folder) if folder else [])]):
         try:
             out[q] = take(lambda: reply(q, data, now.date()))  # noqa: B023 — 그 자리에서 부른다
             if home.mine(q) and not (data.town and data.town.find(q)[0]):

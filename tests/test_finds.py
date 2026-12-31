@@ -16,6 +16,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from analyst.ask import ready  # noqa: E402
 from analyst.finds import homes, run, words  # noqa: E402
 from analyst.finds.judge import look  # noqa: E402
 from analyst.finds.lines import Line, day_full, ended, week  # noqa: E402
@@ -129,6 +130,16 @@ class Flow(unittest.TestCase):
         self.go([line(self.HIGH)])
         self.assertEqual(len(self.go([line(self.HIGH)], 1.2)[0]["오늘"]), 1)
         self.assertEqual(self.go([line(np.r_[self.HIGH[:-1], 99])], 2)[0]["오늘"], [])
+
+    def test_next_question(self):
+        """이어 묻는 질문을 고치면 이미 말한 것에도 새 질문이 붙고, 그 질문은 미리 셈할 목록에 든다."""
+        x = [line(self.HIGH)]
+        self.go(x)
+        self.go(x, 1.2)
+        x[0].ask = "고친 질문?"
+        self.assertEqual(self.go(x, 2)[0]["오늘"][0]["물음"], "고친 질문?")
+        self.assertEqual(ready.found(self.root), ["고친 질문?"])
+        self.assertEqual(ready.found(self.root / "없음"), [])
 
     def test_rebased(self):
         """기준이 바뀌어 지난 값이 모두 달라진 줄은 사흘 동안 쉰다."""

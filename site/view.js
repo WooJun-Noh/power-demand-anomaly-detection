@@ -95,11 +95,11 @@ function lineChart(el, m, color) {
     if (I.length > 1) g += `<path class="draw" d="M${I.map(i => `${x(i).toFixed(1)} ${y(b[i]).toFixed(1)}`).join("L")}L${[...I].reverse().map(i => `${x(i).toFixed(1)} ${y(a[i]).toFixed(1)}`).join("L")}Z" fill="${mix(color, paper(), .84)}"/>`;
   }
   if (sun) g += `<path class="draw" d="${path(S[0].v)}L${[...S[1].v.keys()].reverse().map(i => `${x(i).toFixed(1)} ${y(S[1].v[i]).toFixed(1)}`).join("L")}Z" fill="${mix(color, paper(), .9)}"/>`;
-  if (m.now != null) g += `<line x1="${x(m.now)}" x2="${x(m.now)}" y1="${T - 8}" y2="${H - B}" stroke="var(--ink)" stroke-dasharray="2 3"/><text x="${x(m.now) + (m.now > n * .8 ? -6 : 6)}" y="${T - 10}" text-anchor="${m.now > n * .8 ? "end" : "start"}" style="fill:var(--ink)">${m.nowt || "지금"}</text>`;
+  if (m.now != null) g += `<line x1="${x(m.now)}" x2="${x(m.now)}" y1="${T - 8}" y2="${H - B}" stroke="var(--ink)" stroke-dasharray="2 3"/>`;
   g += `<g class="draw">${[...S].sort((a, b) => (a.kind === "g" ? 0 : 1) - (b.kind === "g" ? 0 : 1)).map(s => `<path d="${path(s.v, s.kind === "d")}" fill="none" stroke="${s.c}" stroke-width="${s.kind === "g" ? 1.6 : n > 300 ? 1.8 : 2.4}" stroke-linejoin="round" stroke-linecap="round"${s.kind === "d" && (n < 200 || s.v.filter(z => z != null).length < 3) ? ' stroke-dasharray="1 5"' : ""}/>`).join("")}</g>`;
   for (const v of Y) g += `<text x="${G - 9}" y="${y(v) + 4.5}" text-anchor="end">${yl(v)}</text>`;
   if (m.u) g += `<text x="${G}" y="${T - 12}"${m.now != null && x(m.now) < G + 60 ? ' visibility="hidden"' : ""}>${m.u}</text>`;
-  let end = -99;
+  let end = -99, high = false;  // high: 선의 이름이 「지금」과 같은 높이에 적혔는지
   for (const [i, t] of ax.t) {  // 가로 눈금의 글이 서로 겹치면 뒤의 것을 뺀다
     const X = x(i), w = wideOf(t), an = X < G + 14 ? 0 : X > W - R - 14 ? 1 : .5;
     if (X - w * an < end + 8) continue;
@@ -110,9 +110,14 @@ function lineChart(el, m, color) {
     const L = S.map(s => { const i = s.v.findLastIndex(v => v != null); return { s, i, x: x(i), y: y(s.v[i]) }; }).sort((a, b) => a.y - b.y);
     for (let i = 1; i < L.length; i++) if (L[i].y - L[i - 1].y < 18) L[i].y = L[i - 1].y + 18;
     for (const l of L) {
-      const near = l.x > W - R - 8 || !dots ? [] : S.flatMap(q => [1, 2, 3].map(j => q.v[l.i + j])).filter(v => v != null), up = near.length && near.reduce((a, b) => a + b, 0) / near.length < l.s.v[l.i];
-      g += `<text class="nm" x="${l.x + 9}" y="${l.y + (near.length ? up ? -9 : 19 : 4.5)}" style="fill:${l.s.kind === "g" ? "var(--sub)" : l.s.c}">${esc(l.s.nm)}</text>`;
+      const near = l.x > W - R - 8 || !dots ? [] : S.flatMap(q => [1, 2, 3].map(j => q.v[l.i + j])).filter(v => v != null), up = near.length && near.reduce((a, b) => a + b, 0) / near.length < l.s.v[l.i], Y = l.y + (near.length ? up ? -9 : 19 : 4.5);
+      if (l.i === m.now && Y < T + 7) high = true;
+      g += `<text class="nm" x="${l.x + 9}" y="${Y}" style="fill:${l.s.kind === "g" ? "var(--sub)" : l.s.c}">${esc(l.s.nm)}</text>`;
     }
+  }
+  if (m.now != null) {
+    const left = m.now > n * .8 || high;
+    g += `<text x="${x(m.now) + (left ? -6 : 6)}" y="${T - 10}" text-anchor="${left ? "end" : "start"}" style="fill:var(--ink)">${m.nowt || "지금"}</text>`;
   }
   const last = S.find(s => !s.kind) || S[0], li = last.v.findLastIndex(v => v != null);
   if (S.length < 4 && n < 500 && !sun) g += `<circle class="pop" cx="${x(li)}" cy="${y(last.v[li])}" r="4.5" fill="${last.c}" stroke="var(--bg)" stroke-width="2"/>`;

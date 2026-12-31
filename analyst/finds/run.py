@@ -109,6 +109,7 @@ def check(log, lines, today):
         line = at.get(x["열쇠"].rsplit("|", 1)[0])
         if line is None:
             continue
+        x["물음"] = line.ask  # 이어 묻는 질문을 고치면 이미 말한 것도 새 질문으로 보인다
         days = [stamp(t) for t in line.x.index]
         if x["때값"] not in days:
             continue
