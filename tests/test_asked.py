@@ -2824,6 +2824,50 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("설날 연휴는 2월 6일(토)부터 2월 8일(월)까지이고, 2월 9일(화)은 대체공휴일입니다. 추석 연휴는 9월 14일(화)부터 9월 16일(목)까지입니다.", got)
         self.assertIn("2월 9일(화)은 대체공휴일", days.reply("설날 대체공휴일 있어?", date(2027, 1, 1))["답"])
 
+    def test_won_against_years_ago(self):
+        """「2년 전보다 달러 비싸졌어?」에 자료의 첫 달부터의 변화를 말하던 것(내렸는데 올랐다고 함)."""
+        fresh = {"달": {str(m): {"달러": 1000.0 + i} for i, m in enumerate(pd.period_range("2019-01", "2026-11", freq="M"))}, "날": {"2026-12-30": {"달러": 1052.0}, "2026-12-31": {"달러": 1050.0}}}
+        won = lambda q: facts.won(q, {}, None, date(2027, 1, 1), fresh)["답"]  # noqa: E731
+        self.assertTrue(won("2년 전보다 달러 얼마나 비싸졌어").startswith("달러 환율은 2024년 12월 마지막 날(1,071.0원)보다 21.0원(2.0%) 내렸습니다."), won("2년 전보다 달러 얼마나 비싸졌어"))
+        self.assertIn("2026년 7월 마지막 날(1,090.0원)보다 40.0원", won("다섯 달 전보다 달러 올랐어?"))
+        self.assertIn("2023년 12월 마지막 날(1,059.0원)보다 9.0원", won("달러 3년 동안 얼마나 올랐어"))
+        self.assertTrue(won("10년 전보다 달러 올랐어?").startswith("달러 환율은 2019년 1월 값부터 있어, 그때와 비교해 답합니다."))
+
+    def test_two_indexes_in_a_past_year(self):
+        """「코스닥이 코스피보다 작년에 더 올랐어?」에 최근 1년과 한 달로만 답하던 것."""
+        one = lambda a, b, day: {"날": "2026-12-29", "종가": b, "달마다": {"2025-12": a, "2026-10": a, "2026-11": a * 1.1, "2026-12": b}}  # noqa: E731
+        m = {"지수": {"코스피": one(4000, 5000, 1), "코스닥": one(900, 720, 1)}}
+        got = money.both_then(m, "코스닥이 코스피보다 작년에 더 올랐어?", date(2027, 1, 1))["답"]
+        self.assertTrue(got.startswith("2026년에는 코스피가 더 올랐습니다. 코스피는 4,000.00에서"), got)
+        self.assertIn("25.0% 올랐습니다. 코스닥은 900.00에서", got)
+        self.assertIn("20.0% 내렸습니다.", got)
+        self.assertIsNone(money.both_then(m, "코스피랑 코스닥 요즘 어때?", date(2027, 1, 1)))
+
+    def test_best_day_off(self):
+        """「연차 언제 쓰면 길게 쉬어?」"""
+        got = days.reply("연차 언제 쓰면 길게 쉬어", date(2027, 1, 1))["답"]
+        self.assertIn("추석에 붙여 9월 13일(월)에 쓸 때 가장 길게 쉽니다. 9월 11일(토)부터 9월 16일(목)까지 엿새를", got)
+        self.assertIn("이틀을 쓴다면 9월 13일(월)과 9월 17일(금)에 쓸 때 9월 11일(토)부터 9월 19일(일)까지 9일을", got)
+        self.assertIn("2027년 1월에 연차를 하루만 쓴다면 새해 첫날에 붙여 1월 4일(월)에", days.reply("이번달에 연차 하루 쓰면 언제가 좋아", date(2027, 1, 1))["답"])
+        self.assertIn("2027년 11월에는 연차를 붙여 길게 쉴 공휴일이 없습니다.", days.reply("11월에 연차 언제 쓰는 게 좋아", date(2027, 1, 1))["답"])
+        for q in ("연차수당 얼마야", "여름 휴가 언제 가는 게 좋아", "휴가 때 날씨 좋아?"):
+            self.assertIsNone(days.reply(q, date(2027, 1, 1)), q)
+
+    def test_groups_of_stocks_and_other_turns(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        for q, want in (("반도체 주식 요즘 어때", "KODEX 반도체 요즘 어때"), ("2차전지주 많이 떨어졌어?", "KODEX 2차전지산업 많이 떨어졌어?"), ("방산 관련주 올해 올랐어?", "PLUS K방산 올해 올랐어?"), ("은행주 1년 동안 얼마나 올랐어", "KODEX 은행 1년 동안 얼마나 올랐어"),
+                        ("청년 취업률 어때 요즘", "청년 고용률 어때 요즘"), ("1월에 눈 제일 많이 오는 도시", "1월에 눈 제일 많이 온 도시")):
+            self.assertTrue(aside.turned(q, ask)["됨"], q)
+            self.assertEqual(seen[-1], want)
+        for q in ("반도체 주식 사도 돼?", "반도체 관련주 추천해줘", "은행 주말에 열어?", "자동차 주차 어디 해"):  # 무엇을 살지는 답하지 않는다
+            self.assertIsNone(re.search(aside.GROUP + r"(?=.*(?:어때|올랐))", q), q)
+        for q, want in (("시어머니 모시고 온천 가는데 내일 아산 추워?", "내일 아산 추워?"), ("퇴사하고 카페 차릴 건데 카페 적은 동네 수원", "카페 차리려는데 카페 적은 동네 수원"), ("새해 첫 해 봤는데 내일은 몇 시에 떠", "내일 해 몇 시에 떠")):
+            self.assertEqual(words.typo(q), want)
+
 
 if __name__ == "__main__":
     unittest.main()

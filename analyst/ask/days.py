@@ -26,6 +26,7 @@ DATE = re.compile(rf"(?:(?P<해>20\d\d)년\s*)?(?P<달>\d{{1,2}})월\s*(?P<일>\
 LONG = re.compile(rf"{YEAR}(?:에\s*)?(?:(?:제일|가장|젤)\s*)?(?:긴\s*(?:연휴|휴일)|(?:황금|징검다리)\s*연휴|연휴\s*(?:가|는|이|중에|중)?\s*(?:(?:제일|가장|젤)\s*)?(?:긴|길)\S*)\s*(?:거|건|것|게|때|날)?\s*(?:은|는|이|가)?\s*(?:언제|며칠|뭐|있|알려|몇)?\S*{END}")
 THIS = re.compile(rf"(?:이번|새해|신정|다가오는|다음)\s*연휴\s*(?:은|는|이|가)?\s*(?:{WHEN}|언제\s*(?:까지|끝\S*|시작\S*)|며칠(?:까지|간|동안)?){END}")
 FIRST_WORK = re.compile(rf"(?:새해|내년|신년|올해)?\s*첫\s*(?:출근|평일|근무)(?:하는)?\s*(?:날|일)?\s*(?:은|는|이)?\s*(?:{WHEN}){END}")
+LEAVE = re.compile(rf"(?=.*(?:언제|며칠|추천|길게|오래|길어|좋|날))(?!.*(?:수당|남은|몇\s*개|발생|규정|병가))(?!.*(?:날씨|비\s|눈\s|추[워운울웠]|더[워운울웠]|축제|전기|(?:여름|겨울|봄|가을)\s*휴가)){YEAR}(?:에\s*)?.*(?<![가-힣])(?:연차|월차|휴가)(?:는|를|을)?(?=\s|[하이]|$).*(?:길게|오래|이어|붙여|붙이|쓰면|써야|쓸까|쓰는|내면|낼까|좋|추천).*[?.!]*")
 W = "월화수목금토일"
 COUNT = {3: "사흘을", 4: "나흘을", 5: "닷새를", 6: "엿새를", 7: "이레를"}
 CALL = {"설날": "설날", "추석": "추석", "기독탄신일": "크리스마스", "부처님오신날": "부처님 오신 날", "신정연휴": "새해 첫날"}
@@ -70,6 +71,42 @@ def year_of(w, today):
 
 LEFT = r"\s*(?:이제\s*)?(?:며칠|몇\s*일|얼마나|얼마)(?:이나)?\s*"
 YEAR_END = re.compile(rf"(?:(?:올해|올\s*한\s*해|금년)(?:가|는|이|도|\s*들어)?{LEFT}(?:남|지났|지난|됐|흘렀)|(?:내년|새해)까지{LEFT}(?:남|걸리)?)\S*(?:\s*(?:있|거)\S*)?\s*[?.!~]*")
+
+
+def leave(year, today, month=None):
+    """「연차 언제 쓰면 길게 쉬어?」. 주말과 공휴일 사이의 평일에 하루나 이틀을 쓸 때, 이어서 쉬는 날이 가장 긴 때를 찾는다."""
+    red = dict(r for y in (year - 1, year, year + 1) for r in calendar(y))
+    free = lambda d, used: d in red or d.weekday() > 4 or d in used  # noqa: E731
+    def run(used):
+        a = b = used[0]
+        while free(a - timedelta(days=1), used):
+            a -= timedelta(days=1)
+        while free(b + timedelta(days=1), used):
+            b += timedelta(days=1)
+        return a, b, (b - a).days + 1
+    days = [d for n in range(366) if (d := date(year, 1, 1) + timedelta(days=n)).year == year and d > today and not free(d, ()) and month in (None, d.month)]
+    best = {}
+    for k in (1, 2):
+        for i in range(len(days) - k + 1):
+            used = days[i:i + k]
+            a, b, n = run(used)
+            names = [x for d, x in sorted(red.items()) if a <= d <= b and not re.search("대체|전날|다음날", x)]
+            if names and b >= used[-1] and n > best.get((k, names[0]), (0,))[0]:  # 주말에만 붙인 사흘은 어느 주에나 되므로 공휴일이 든 때만 본다
+                best[k, names[0]] = (n, used, a, b, names[0])
+    one, two = (sorted((r for (n, _), r in best.items() if n == k), key=lambda r: (-r[0], r[1])) for k in (1, 2))
+    when = f"{year}년{f' {month}월' if month else ''}"
+    if not one:
+        return out(f"{when}에는 연차를 붙여 길게 쉴 공휴일이 {'더 ' if (year, month or today.month) == (today.year, today.month) else ''}없습니다. 금요일이나 월요일에 쓰면 주말까지 사흘을 이어서 쉽니다. ", f"{when}에 연차를 쓰면 길게 쉬는 때") if days else None
+    say = lambda r: "과 ".join(said(d, False) for d in r[1])  # noqa: E731
+    long = lambda r: f"{said(r[2], False)}부터 {said(r[3], False)}까지 {COUNT.get(r[0], f'{r[0]}일을')} 이어서 쉽니다"  # noqa: E731
+    text = f"{when}에 연차를 하루만 쓴다면 {one[0][4]}에 붙여 {say(one[0])}에 쓸 때 가장 길게 쉽니다. {long(one[0])}. "
+    if len(one) > 1:
+        text += f"그다음은 {', '.join(f'{r[1][0].month}월 {r[1][0].day}일({r[4]}, {r[0]}일)' for r in one[1:4])}입니다. "
+    if two and two[0][0] > one[0][0] + 1:
+        text += f"이틀을 쓴다면 {say(two[0])}에 쓸 때 {long(two[0])}. "
+    text += "토요일과 일요일, 공휴일에 쉬는 직장을 기준으로 했고, 이미 지난 날은 뺐습니다. "
+    rows = [r for r in one if r[0] > 3] + [r for r in two if r[0] > 5]
+    return out(text, f"{when}에 연차를 쓰면 길게 쉬는 때", _table(["연차", "쉬는 때", "며칠"], [(say(r), f"{said(r[2], False)}~{said(r[3], False)}", f"{r[0]}일") for r in rows]))
 
 
 def reply(q, today):
@@ -123,6 +160,10 @@ def reply(q, today):
         show = lambda r: f"{r[3]}{' 연휴' if r[3] in ('설날', '추석') else ''}({said(r[0], False)}부터 {said(r[1], False)}까지)"  # noqa: E731
         text = f"{year}년에 가장 긴 연휴는 {', '.join(show(r) for r in long[:3])}{f' 등 {len(long)}번' if len(long) > 3 else ''}이고, {COUNT.get(top, f'{top}일을')} 이어서 쉽니다. 주말까지 이어 사흘 이상 쉬는 때는 모두 {len(rows)}번입니다. "
         return out(text, f"{year}년의 긴 연휴", _table(["언제", "며칠", "휴일"], [(f"{said(a, False)}~{said(b, False)}", f"{n}일", w) for a, b, n, w in rows]))
+    if m := LEAVE.fullmatch(q):
+        year, w = year_of(m["해"], today), re.search(r"(이번|이|다음)\s*달|(?<!\d)(1[0-2]|[1-9])\s*월", q)
+        month = None if not w else int(w[2]) if w[2] else (today.month - 1 + (w[1] == "다음")) % 12 + 1
+        return leave(year or today.year + (month < today.month if month else today.month == 12), today, month)
     if NEXT.fullmatch(q):
         rows = [(d, n) for y in (today.year, today.year + 1) for d, n in calendar(y) if d > today]
         week = [r for r in rows if r[0].weekday() < 5]

@@ -113,13 +113,15 @@ def build(data, now, folder=None):
 
 def build_now(folder, now, *more):
     """「지금」 질문들의 답과 첫 화면 「지금」 탭의 재료. more는 data 브랜치의 파일(ask/dust.json)을 받아 둔 곳."""
-    files, out = live.Files(), {}
+    files, out, off = live.Files(), {}, []
     take = reader(files, folder, *more)
     for q in [*LIVE_ASKS, "태풍 와?", "꽃가루 심해?"]:
         r = finish(take(lambda: warn.reply(q, SimpleNamespace(town=None, live=files), now) or live.reply(q, files, now)), q)  # noqa: B023 — 그 자리에서 부른다
         if r["됨"]:
             out[q] = r | ({"지역마다": True} if home.mine(q) and not HERE.search(q) else {})
-    return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "답": out, "지금": take(lambda: live.board(files, now))}
+        else:
+            off.append(q)  # 화면이 눌러 볼 질문에서 뺀다. 주차장 자료가 이틀째 끊긴 동안에도 「수원에 빈 주차장 있어?」를 권하던 것
+    return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "답": out, "못 함": off, "지금": take(lambda: live.board(files, now))}
 
 
 def main(argv=None):

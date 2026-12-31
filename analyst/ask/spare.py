@@ -106,6 +106,8 @@ def parking(q, files, now):
         return no
     names = files.get("ev/places.json") if files else None
     d, t = fresh(files, "parking.json", now)
+    if names and not d:  # 자료를 주는 서버가 며칠씩 느리거나 멈춘다. 「잠시 뒤에」라고 하면 헛되이 다시 묻게 한다
+        return _no("주차장의 빈자리를 지금은 알 수 없습니다. 자료를 주는 한국교통안전공단의 서버에서 값이 들어오지 않고 있습니다. 다시 들어오면 바로 답할 수 있습니다.") | {"예시": ["인천공항 출국장 지금 얼마나 기다려?"] if "공항" in q else ["송도에 빈 충전기 있어?", "여의도에 자전거 남아 있어?"]}
     if not d or not names:
         return _no(FAIL)
     rows = d["곳"]

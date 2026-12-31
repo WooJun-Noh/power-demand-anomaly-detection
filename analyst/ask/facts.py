@@ -770,6 +770,10 @@ def won_level(days, s, coin, unit):
 CHEAP = r"(?:비싸|비싼|(?<!비)싸|(?<!비)싼)(?:가|지|나|니|요|냐)?(?:요)?[?]*$|(?:비[싸싼]|(?<!비)[싸싼쌀]|높|낮)\S*\s*(?:편|때|거야|건가|축|시기)|살\s*때|사도\s*(?:돼|될|되|괜찮)|(?:바꾸|환전하|사)면\s*(?:싸|좋|이득|유리)|(?:바꾸|환전하)기\s*(?:좋|괜찮)|바꿀\s*때|환전할\s*때|바꿔도\s*(?:돼|될|되|괜찮)"
 
 
+HOW_MANY = {"한": 1, "일": 1, "두": 2, "이": 2, "세": 3, "석": 3, "삼": 3, "네": 4, "넉": 4, "다섯": 5, "여섯": 6}
+AGO = rf"(?<![\d가-힣])(\d{{1,2}}|{'|'.join(HOW_MANY)})\s*(년|해|달|개월)"
+
+
 def won(q, sheet, market, today, fresh=None):
     """fresh는 ask/open.json의 「환율」(한국수출입은행, 날마다). 없으면 2025년까지의 달러 값(sheet)으로만 답한다."""
     if re.search(OTHER, q):
@@ -790,6 +794,25 @@ def won(q, sheet, market, today, fresh=None):
                     a = b
                 rest = a["답"] if t.month != 12 else re.sub(r"(?:지난해|\d{4}년) 마지막 날\([\d,.]+원\)보다는 .*?습니다\. ", "", a["답"])  # 같은 비교를 두 번 말하지 않는다
                 return a | {"답": f"{coin} 환율은 {t.year}년 {t.month}월 마지막 날({s[t]:,.1f}원)보다 {abs(gap):,.1f}원({abs(gap / s[t]) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다. " + rest}
+        if (ago := re.search(rf"{AGO}\s*전\s*(?:이맘때|이때)?\s*(?:보다|대비|에\s*비해|이랑|하고|과|와)|{AGO}\s*(?:사이|동안|새|만에|전부터)", q)) and not re.search(r"최고|최저|제일|가장|언제|평균", q):
+            s = won_months(fresh, coin, more)  # 「3년 전보다 달러 올랐어?」에 자료의 첫 달부터의 변화로 답하던 것
+            n, unit_ = (ago[1], ago[2]) if ago[1] else (ago[3], ago[4])
+            n = int(n) if n.isdigit() else HOW_MANY[n]
+            t = s.index[-1] - n * (12 if unit_ in ("년", "해") else 1)
+            front = ""
+            if t < s.index[0]:
+                front, t = f"{coin} 환율은 {s.index[0].year}년 {s.index[0].month}월 값부터 있어, 그때와 비교해 답합니다. ", s.index[0]
+            if n and t in s.index:
+                gap, a = s.iloc[-1] - s[t], won_now("환율", fresh["날"], s, coin, unit, today)
+                how = "과 거의 같습니다" if abs(gap) < .1 else f"보다 {abs(gap):,.1f}원({abs(gap / s[t]) * 100:.1f}%) {'올랐' if gap > 0 else '내렸'}습니다"
+                part = s[t:]
+                text = f"{front}{coin} 환율은 {t.year}년 {t.month}월 마지막 날({s[t]:,.1f}원){how}. "
+                if len(part) > 6:
+                    hi, lo = part.idxmax(), part.idxmin()
+                    text += f"그사이 달마다 마지막 날로 보면 가장 높았던 때는 {hi.year}년 {hi.month}월({part[hi]:,.1f}원), 가장 낮았던 때는 {lo.year}년 {lo.month}월({part[lo]:,.1f}원)입니다. "
+                name = f"{unit}{coin}" if unit > 1 else f"1{coin}"
+                line = {"꼴": "선", "제목": f"달마다 마지막 날의 {coin} 환율({name})", "단위": "원", "x": [f"{k}-01" for k in part.index], "값": [{"이름": coin, "y": [float(v) for v in part]}]}
+                return a | {"답": text + a["답"], "읽은 뜻": f"{t.year}년 {t.month}월부터의 {coin} 환율", "그래프": [line]}
         q = re.sub(r"(?:지난|저번)\s*주\s*(?:보다|대비|에\s*비해)", "이번주", q)
         if re.search(r"(?:지난|저번)\s*주(?!말)", q) and not re.search(r"\d|년|월|왜", q):  # 「지난주 달러 올랐어?」. 그 앞 주의 마지막 날과 비교한다
             monday = today - timedelta(days=today.weekday())

@@ -21,6 +21,7 @@ WILL = r"예상|예측|전망|까(?:요)?(?=$|[\s?.!])|될|나올"
 OTHER = r"주가|주식|종목|관련주|요금|가격|도매|SMP|smp|(?:가스|석탄|기름)\s*(?:비(?!중|율)|값)|도시\s*가스|전기\s*(?:차|세|료)|공기|미세|설치|보일러|태양광|풍력|공사|배출권"
 PAST = r"어제|그제|지난|작년|재작년|올해|해마다|년|이번\s*달|\d+\s*월|계절|보통|평소|요즘|최근"
 FAR = r"모레|글피|다음\s*주|이번\s*주|주말(?!마다|에는\s*보통)|요일(?!별|마다|에는\s*보통)|앞으로|(?:" + "|".join(words.COUNTED) + rf"|{words.N})\s*(?:뒤|후)"
+ALWAYS = r"(?:주말|요일)(?:에는|에도|에|은|이)?\s[^?]*(?:평일|주중|비[중율])\S*\s*(?:보다|대비)?\s*(?:더\s*|많이\s*)?(?:높|낮|늘|줄|올라|떨어|많|적|커|작)|(?:평일|주중)(?:보다|에\s*비해|이랑|과)"  # 「주말에 원자력 비중 높아져?」는 다가오는 주말이 아니라 늘 그런지를 묻는 말이다
 CREDIT = "출처: 한국전력거래소(발전량), 미국 해양대기청의 예보"
 ASKS = ["오늘 전기 언제 쓰면 깨끗해?", "내일 석탄 발전 많이 할까?", "내일 태양광 많이 나올까?"]
 AWAKE = range(8, 23)  # 밤늦게가 가장 낮은 날에는 깨어 있는 시간의 답도 함께 준다
@@ -108,6 +109,8 @@ def reply(question, data, today, now=None):
     ahead = re.search(r"내일", q) or re.search(r"오늘", q) and (re.search(WILL, q) or what == "비중") or re.search(FAR, q)
     mix = re.search(WHAT, q) and re.search(rf"{POWER}", q)
     if clean and what and re.search(r"발전\S*\s*(?:제일|가장)\s*\S+\s*(?:시간|때)", q) and not re.search(rf"오늘|내일|{FAR}|{WILL}|깨끗|친환경|탄소|{USE}|쓰", q):  # 「가스 발전 제일 적은 시간」은 늘 그런 때를 묻는 말이다. fuel_hours.py가 최근 4주로 답한다
+        return None
+    if re.search(ALWAYS, q) and not re.search(rf"{WILL}|이번|다음|내일|모레|글피|돌아오는|다가오는", q):  # fuel_hours.py가 최근 4주로 답한다
         return None
     if not (clean or ahead and (what and re.search(rf"{POWER}|비중|비율|{WILL}|돌[리려]", q) or mix)):
         return None

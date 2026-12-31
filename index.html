@@ -998,7 +998,7 @@ const LATER = "지금 값을 받지 못했습니다. 잠시 뒤에 다시 눌러
 const SHUT = { "지금/도서관과 민원실": () => { const h = new Date(Date.now() + 324e5).getUTCHours(); return (h >= 22 || h < 8) && "도서관과 민원실이 문을 닫는 밤이라 보여 드릴 값이 없습니다. 도서관은 아침 8시, 민원실은 평일 아침 9시부터 나옵니다."; } };
 const right = (names, title, more, draw) => d => {  // 지금 값. 받은 때를 함께 적는다
   const at = names.map(k => d.지금 && d.지금[k] && d.지금[k].때).filter(Boolean).sort(), from = at[0], to = at[at.length - 1];
-  return from && [title, `${from.slice(0, 16) === to.slice(0, 16) ? stamped(from) : `${stamped(from)}에서 ${from.slice(0, 10) < to.slice(0, 10) && to.slice(0, 10) === kst(new Date()) ? "오늘 " : ""}${stamped(to)} 사이`}의 값입니다. ${more}`, () => draw(d.지금)];
+  return from && [title, `${from.slice(0, 16) === to.slice(0, 16) ? stamped(from) : `${stamped(from)}에서 ${from.slice(0, 10) < to.slice(0, 10) && to.slice(0, 10) === kst(new Date()) ? "오늘 " : ""}${stamped(to)} 사이`}의 값입니다. ${typeof more === "function" ? more(d.지금) : more}`, () => draw(d.지금)];
 };
 const NOW = {
   "전기/사용량": d => (d.수요 || d.예측) && ["오늘 전기는 이렇습니다", fresh(d), () => {
@@ -1044,8 +1044,8 @@ const NOW = {
   "동네/축제와 장날": d => d["축제와 장날"] && ["축제와 장날은 이렇습니다", "다른 때와 곳은 「1월에 강원도 축제 뭐 있어?」처럼 물어보세요. 「강릉 가볼 만한 곳」도 답합니다.", () => { outCards(d["축제와 장날"]); sightCard(d.관광지); }],
   "동네/예산": d => d.예산 && ["구와 시의 예산은 이렇습니다", "다른 곳은 「수원시 예산 얼마야?」처럼 이름을 넣어 물어보세요.", () => purseCards(d.예산)],
   "지금/붐비는 곳": right(["서울"], "서울은 지금 이렇습니다", "다른 곳은 「잠실 붐벼?」처럼 물어보세요.", d => crowdCards(d)),
-  "지금/차와 자전거": right(["충전기", "주차장", "자전거"], "지금 남은 자리는 이렇습니다", "동네는 「수원에 빈 주차장 있어?」처럼 물어보세요.", d => rideCards(d)),
-  "지금/공항": right(["출국장"], "인천공항은 지금 이렇습니다", "주차장은 「인천공항 주차장 자리 있어?」처럼 물어보세요.", d => gateCards(d)),
+  "지금/차와 자전거": right(["충전기", "주차장", "자전거"], "지금 남은 자리는 이렇습니다", v => `동네는 「${v.주차장 ? "수원에 빈 주차장" : "송도에 빈 충전기"} 있어?」처럼 물어보세요.`, d => rideCards(d)),
+  "지금/공항": right(["출국장"], "인천공항은 지금 이렇습니다", v => v.주차장 ? "주차장은 「인천공항 주차장 자리 있어?」처럼 물어보세요." : "공항 주차장의 빈자리는 지금 들어오지 않고 있습니다.", d => gateCards(d)),
   "지금/도서관과 민원실": right(["도서관", "민원실"], "도서관과 민원실은 지금 이렇습니다", "다른 곳은 「성남 도서관에 자리 있어?」처럼 물어보세요.", d => deskCards(d)),
   "예상/모든 지표": d => d.앞날 && ["모든 지표의 앞날입니다", "이름을 누르면 그 지표가 있는 곳으로 갑니다. 틀릴 수 있고, 매매 권유가 아닙니다.", () => everyCards(d.앞날)],
   "예상/내일과 이번 주": d => [`${dayName(kst(Date.now() + 864e5))}은 이럴 것으로 봅니다`, "직접 만든 모델과 기상 예보로 낸 예상입니다. 틀릴 수 있습니다.", () => soonCards(d)],
@@ -1152,6 +1152,12 @@ function level() {
   pen.remove();
   h.style.cssText = `--t:${t}px;min-height:${tall}px`;
 }
+/* 그림 아래에 이미 적힌 설명은 펼친 표 밑에서 되풀이하지 않는다 */
+function once(m) {
+  const bare = t => t.replace(/[\s\u2060]/g, ""), said = m && m.note && bare(m.note);
+  for (const p of $("lead").querySelectorAll(".body > .note")) p.hidden = bare(esc(p.textContent)) === said;
+  for (const d of $("lead").children) d.hidden = [...d.lastElementChild.children].every(x => x.hidden);
+}
 /* 보는 법에 맞는 카드를 큰 값으로 올린다 */
 function face(again) {
   const m = modes[mode], was = lead;
@@ -1159,13 +1165,14 @@ function face(again) {
   [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === mode)));
   const { s, c } = pick(mode);
   if (s) s.hidden = true;
-  if (again || c && was && c.title === was.title && c.big === was.big && c.line === was.line && $("head").querySelector(".big")) return;  // 같은 값이면 다시 움직이지 않는다
+  if (again || c && was && c.title === was.title && c.big === was.big && c.line === was.line && $("head").querySelector(".big")) return once(m);  // 같은 값이면 다시 움직이지 않는다
   lead = c;
   $("lead").textContent = "";
   if (!c) { $("head").innerHTML = got ? `<p class="t"><span>&nbsp;</span></p><p class="big">${esc(small)}</p><p class="d"></p>${later(where()).까닭 ? `<p class="next none">${tie(esc(later(where()).까닭))}</p>` : ""}` : ""; return; }
   $("head").innerHTML = headed(c);
   const more = s && details(c, !!m);
   if (more) $("lead").append(more);
+  once(m);
   Motion.enter($("head").children, side);
   Motion.digits($("head").querySelector(".big"));
 }
@@ -1219,7 +1226,8 @@ function fits(text) {  // 칸보다 길어 끝이 잘리는 질문은 보기로 
 async function hint(topics) {
   const me = ++hinting, q = $("q"), nap = ms => new Promise(r => setTimeout(r, ms));
   for (const t of topics) {
-    const [a, b] = t.split("/"), all = TREE[a][b], text = [all[t === "전기/사용량" ? 1 : 0], ...all, ...Object.values(TREE[a]).flat()].find(fits);  // 이 갈래의 질문이 모두 길면 같은 분야의 것을 적는다
+    if (LIVE(t)) { await Ask.now(); if (me !== hinting) return; }  // 끊긴 자료의 질문은 보기로 쓰지 않는다
+    const [a, b] = t.split("/"), all = TREE[a][b], text = [all[t === "전기/사용량" ? 1 : 0], ...all, ...Object.values(TREE[a]).flat()].find(x => fits(x) && !Ask.off(x));  // 이 갈래의 질문이 모두 길면 같은 분야의 것을 적는다
     if (!text) continue;
     if (!Motion.on()) { q.placeholder = `예: ${text}`; return; }
     for (let i = 1; i <= text.length; i++) {
