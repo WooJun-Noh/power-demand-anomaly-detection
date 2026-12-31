@@ -20,7 +20,7 @@ class Sources(unittest.TestCase):
     def test_one_line_below(self):
         """화면 아래에는 링크 한 줄만 둔다(우준 12/30)"""
         for page in PAGES:
-            if page not in ("site/settings.html", "site/sources.html"):
+            if page not in ("site/settings.html", "site/sources.html", "site/updates.html"):
                 up = "site/" if page == "index.html" else ""
                 self.assertIn(f'<footer class="from"><a href="{up}sources.html">자료 출처</a>', read(page), page)
         self.assertIn('href="sources.html"', read("site/settings.html"))

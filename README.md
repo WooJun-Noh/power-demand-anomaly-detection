@@ -4,6 +4,8 @@
 
 **바로 써 보기: https://www.siriusnaut.com/**
 
+거의 날마다 고치고 넓힙니다. 언제 무엇이 달라졌는지는 [업데이트 기록](https://github.com/WooJun-Noh/power-demand-anomaly-detection/tree/updates)에 저절로 쌓입니다.
+
 | 분야 | 지금 되는 것 | 자세히 |
 |---|---|---|
 | 전력 | 이상탐지, 내일 수요와 도매가격 예측, 매일 채점, 전기요금 진단 | 아래 「전력 수요 이상탐지」, [part2_building](part2_building/README.md), [part3_tool](part3_tool/README.md), [part4_forecast](part4_forecast/README.md) |

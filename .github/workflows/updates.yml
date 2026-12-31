@@ -1,0 +1,33 @@
+# main에 PR이 합쳐질 때마다 업데이트 기록을 새로 만들어 updates 브랜치에 올린다(파일 몇 개뿐인 커밋 하나).
+# 글은 PR 제목에서 온다. 화면은 site/updates.html, 깃허브에서는 updates 브랜치의 첫 화면에 보인다. main에는 아무것도 적지 않아 다른 PR과 부딪히지 않는다.
+name: updates
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: updates
+  cancel-in-progress: false
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - run: |
+          python3 site/updates.py out
+          cd out && git init -q -b updates && git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "업데이트 기록 (${GITHUB_SHA::7})"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" updates
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
