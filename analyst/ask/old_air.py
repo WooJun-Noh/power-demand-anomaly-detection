@@ -14,6 +14,7 @@ from .spots import short
 SNOW = r"(?<![가-힣])(?:첫\s*)?(?:함박)?눈(?:이|은|도)?(?=\s|$|[?.!])|눈\s*(?=쌓)|쌓\S*|적설\S*|첫눈\S*|폭설\S*|대설\S*"
 CAME = r"[왔온]\S*|내[렸린리]\S*|많[았이은]\S*|며칠\S*|몇\s*(?:번|일|cm|센티\S*)\S*|\d*\s*(?:cm|센티\S*|센치\S*)|깊\S*|양(?=\s|$|[은이?])"
 EVER = r"역대|지금까지|여태\S*|그동안|통틀어|전체\s*기간"
+FIRST = 2024
 MONTH = r"(?:몇\s*월|(?:어느|무슨|어떤)\s*달|(?<=[가-힣])(?<!지난)(?<!저번)(?<!이번)(?<!다음)\s*달(?=[은이?]|\s*(?:언제|$)))\S*"
 CREDIT = "출처: 기상청 종관기상관측(ASOS)"
 ASKS = ["작년에 바람이 가장 셌던 날은?", "2025년 7월 서울 습도는?", "작년에 눈이 가장 많이 쌓인 곳은?"]
@@ -31,9 +32,14 @@ def _no(text):
     return {"됨": False, "답": text, "예시": ASKS}
 
 
+def since(data):
+    """바람 · 습도 · 눈 · 볕 · 안개가 있는 해들. 기온과 비는 그보다 앞의 해(2019년부터)도 있다."""
+    return [y for y in data.spot_years if y >= FIRST]
+
+
 def table(data, col, a, b):
     """a~b의 (날짜 × 지점). 아직 안 받은 해가 있으면 모두 한꺼번에 받게 한다."""
-    paths = [f"ask/air_{y}.json" for y in range(a.year, b.year + 1) if y in data.spot_years]
+    paths = [f"ask/air_{y}.json" for y in range(a.year, b.year + 1) if y in since(data)]
     if need := [p for p in paths if p not in data.live.got]:
         raise live.Missing(*need)
     out = [pd.DataFrame(d["칸"][col], pd.date_range(d["시작"], periods=len(d["칸"][col])), d["지점"], dtype=float) for p in paths if (d := data.live.get(p))]
@@ -97,8 +103,8 @@ def first_snow(q, data, today, said):
     m = re.search(r"(20\d\d)\s*년", q)
     y = int(m[1]) if m else today.year - 1 if re.search(r"작년|지난해|지난\s*겨울", q) else today.year - 2 if "재작년" in q else today.year - (today.month < 10)
     y = today.year - 2 if "재작년" in q else y
-    if y not in data.spot_years:
-        return _no(f"쌓인 눈 자료는 {min(data.spot_years)}년부터 있습니다.")
+    if y not in since(data):
+        return _no(f"쌓인 눈 자료는 {min(since(data))}년부터 있습니다.")
     t = table(data, "새눈", date(y, 10, 1), min(date(y + 1, 4, 30), today))
     if t.empty:
         return _no(f"{y}년 가을부터의 눈 자료가 아직 없습니다.")
@@ -122,7 +128,7 @@ def first_snow(q, data, today, said):
 
 def last_snow(data, today, last, said):
     """「마지막으로 눈 온 게 언제야?」"""
-    t = table(data, "새눈", date(max(min(data.spot_years), last.year - 1), 1, 1), last)
+    t = table(data, "새눈", date(max(min(since(data)), last.year - 1), 1, 1), last)
     names = [(k, s) for k, v in said if (s := [x for x in v if x in t])]
     if t.empty or said and not names:
         return _no(f"{said[0][0]}에는 쌓인 눈을 재는 곳이 없습니다." if said else "눈 자료를 받지 못했습니다.")
@@ -157,10 +163,10 @@ def reply(q, kind, data, today):
     if data.live is None or not data.spot_years or not len(data.spots):
         return None
     if re.search(r"평년|예년|평소|보통", q):
-        return _no(f"평년값(지난 서른 해의 평균)은 자료에 없습니다. {min(data.spot_years)}년부터의 값은 답할 수 있습니다.")
+        return _no(f"평년값(지난 서른 해의 평균)은 자료에 없습니다. {min(since(data))}년부터의 값은 답할 수 있습니다.")
     if re.search(r"(?:작년|지난해)\s*(?:보다|대비|에\s*비)", q) and not re.search(r"올해|금년|지난\s*[달주]|이번|올\s*[여겨가봄]|\d", q):  # 「습도 작년보다 높아?」의 이쪽은 올해다. 두면 작년 하나만 답한다
         q = "올해 " + q
-    first, last = date(min(data.spot_years), 1, 1), data.spots.index.get_level_values(0).max().date()
+    first, last = date(min(since(data)), 1, 1), data.spots.index.get_level_values(0).max().date()
     names = spots.names(data)
     said, rest = spots.find(q, names)
     if kind == "눈" and re.search(r"첫\s*눈|눈\S*\s*처음|처음\S*\s*눈", q):

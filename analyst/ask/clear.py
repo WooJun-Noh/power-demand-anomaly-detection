@@ -254,8 +254,8 @@ def years(q, data, today, fog=False):
     if not data.spot_years or not len(data.spots):
         return None
     if re.search(r"평년|예년|평소|보통", q):
-        return _no(f"평년값(지난 서른 해의 평균)은 자료에 없습니다. {min(data.spot_years)}년부터의 값은 답할 수 있습니다.")
-    first, last = date(min(data.spot_years), 1, 1), data.spots.index.get_level_values(0).max().date()
+        return _no(f"평년값(지난 서른 해의 평균)은 자료에 없습니다. {min(old_air.since(data))}년부터의 값은 답할 수 있습니다.")
+    first, last = date(min(old_air.since(data)), 1, 1), data.spots.index.get_level_values(0).max().date()
     said, rest = spots.find(q, spots.names(data))
     where, month = bool(re.search(spots.WHERE, rest)), re.search(old_air.MONTH, rest)
     bare = re.sub(rf"{FOG if fog else ASK}|{old_air.MONTH}|{old_air.EVER}|며칠\S*|몇\s*(?:번|일)\S*|(?<![가-힣])날\S*", " ", rest)
@@ -286,7 +286,7 @@ def years(q, data, today, fog=False):
         return _no(f"{' · '.join(k for k, _ in said if k not in dict(here))}에는 그 값을 재는 곳이 없습니다.")
     total = not fog and re.search(r"일조|몇\s*시간|시간", q)
     kind = "안개" if fog else "흐림" if re.search(r"흐[린릴려림리]|구름|나쁘|나빴|궂", q) else "맑음"
-    lat = {} if fog else {s: x for y in data.spot_years if (d := data.live.get(f"ask/air_{y}.json")) for s, x in zip(d["지점"], d.get("위도", []))}
+    lat = {} if fog else {s: x for y in old_air.since(data) if (d := data.live.get(f"ask/air_{y}.json")) for s, x in zip(d["지점"], d.get("위도", []))}
     share = ts if fog else [_percent(t, lat) for t in ts]
     hit = [(t > 0 if kind == "안개" else t >= SUNNY if kind == "맑음" else t < DARK).astype(float).where(t.notna()) for t in share]
     word = WORDS[kind]
