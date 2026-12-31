@@ -114,6 +114,23 @@ def write(line, f, today):
     return f"{at} {josa(n, '이가')} {ago} 가장 {was}", f"{josa(line.what, '은는')} {value}입니다. {tail}"
 
 
+CUT = {"오르": "상승", "내리": "하락", "늘": "증가", "줄": "감소", "높아지": "상승", "낮아지": "하락", "떨어지": "하락"}
+BRIEF = {"하루 중 전기를 가장 많이 쓴 때의 사용량": "하루 최대 전기 사용량", "하루 중 전기를 가장 적게 쓴 때의 사용량": "하루 최소 전기 사용량", "온라인쇼핑으로 산 돈": "온라인쇼핑", "실업급여를 받은 사람": "실업급여 받은 사람"}
+
+
+def brief(line, f):
+    """휴대폰의 한 줄에 들어갈 짧은 제목. 「월세 한 해 새 1.9% 상승」 「달러 환율 2년 만에 최고」."""
+    n, v = BRIEF.get(line.name, line.name).replace("에서 팔린 아파트", " 아파트 거래"), float(line.x.iloc[f.at])
+    if line.kind in MOVES and (v > 0) == f.up:
+        if line.kind == "이레":
+            return f"지난 이레 전기 사용 {num(abs(v), line.digits)}% {'증가' if v > 0 else '감소'}"
+        did = next(k for k, x in SAY.items() if x == moved(line, v))
+        return f"{n} {'하루 새' if line.kind == '하루 새' else '석 달 새' if line.kind == '석 달 새' else '한 해 새'} {num(abs(v), line.digits)}{line.unit} {CUT[did]}"
+    if line.kind in MOVES:
+        return f"{n} {moved(line, v)[2]} {years(line, f)} 최소"
+    return f"{n} {years(line, f)} {'최고' if f.up else '최저'}"
+
+
 def chart(line, f, most=110):
     """근거 그래프. 마지막으로 이만했던 때보다 조금 앞부터 지금까지. 길면 칸마다 가장 튀는 값을 남겨, 줄여도 「이후 가장」이 그림에서 맞게 한다."""
     x = line.x

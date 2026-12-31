@@ -1,8 +1,9 @@
 "use strict";
-/* 오늘의 발견. 받은 자료를 모두 훑어 찾은 평소와 다른 일(analyst/finds → data 브랜치 dashboard/finds.json)을 첫 화면 맨 위에서 근거 그래프와 함께 말한다.
-   맨 앞의 하나만 펼쳐 보이고 나머지는 접어 둔다. 오늘 찾은 것이 없으면 없다고 밝히고 가장 최근의 것을 날짜와 함께 둔다. 자료를 받지 못하면 자리째 비운다 */
+/* 오늘의 발견. 받은 자료를 모두 훑어 찾은 평소와 다른 일(analyst/finds → data 브랜치 dashboard/finds.json)을 근거 그래프와 함께 말한다.
+   넓은 컴퓨터에서는 오른쪽 자리에 두고, 그보다 좁으면 맨 위에 한 줄로 두었다가 누르면 펼친다(우준 12/31 「맨 위에 생각보다 크게 있어서」).
+   오늘 찾은 것이 없으면 없다고 밝히고 최근의 것을 날짜와 함께 둔다. 자료를 받지 못하면 자리째 비운다 */
 const Finds = (() => {
-const URL_FINDS = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/finds.json", MOST = 8;
+const URL_FINDS = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/finds.json", MOST = 6;
 const box = document.getElementById("finds");
 let had = "";
 
@@ -49,52 +50,94 @@ function plot(el, g, source) {
   svg.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
 }
 
-/* 근거 글 · 그래프 · 이어서 할 일 둘(물어보기, 그 갈래로 가기) */
-function fill(el, f, title) {
-  el.innerHTML = `<div>${title ? `<p class="say">${keep(f.제목)}</p>` : ""}<p class="why">${keep(f.글)}</p><div class="acts"><button type="button" class="ask-it">${esc(f.물음)}</button><button type="button" class="go-it">「${esc(f.갈래.split("/")[1])}」 보기</button></div></div><div class="plot"></div><div class="got" hidden></div>`;
-  el.classList.add("one");
-  el.querySelector(".ask-it").addEventListener("click", e => { const a = el.querySelector(".got"); e.target.disabled = true; a.hidden = false; Ask.show(a, f.물음, mine); });
-  el.querySelector(".go-it").addEventListener("click", () => { pickTopic(...f.갈래.split("/")); (View.wide.matches ? $("view") : $("tabs")).scrollIntoView({ block: "start", behavior: Motion.scroll() }); });
-  el.draw = () => plot(el.querySelector(".plot"), f.그래프, f.출처);
-  el.draw();
+/* 근거 글 · 그래프 · 이어서 할 일 둘(물어보기, 그 갈래로 가기). 오른쪽 자리는 좁으므로 거기서 물은 것의 답은 넓은 가운데에 편다 */
+function fill(el, f) {
+  el.innerHTML = `<p class="why">${keep(f.글)}</p><div class="plot"></div><div class="acts"><button type="button" class="ask-it">${esc(f.물음)}</button><button type="button" class="go-it">「${esc(f.갈래.split("/")[1])}」 보기</button></div><div class="got" hidden></div>`;
+  el.querySelector(".ask-it").addEventListener("click", e => {
+    rest();
+    if (rail.matches) return mine(f.물음);
+    const a = el.querySelector(".got"); e.target.disabled = true; a.hidden = false; Ask.show(a, f.물음, mine);
+  });
+  el.querySelector(".go-it").addEventListener("click", () => { rest(); pickTopic(...f.갈래.split("/")); (View.wide.matches ? $("view") : $("tabs")).scrollIntoView({ block: "start", behavior: Motion.scroll() }); });
+  plot(el.querySelector(".plot"), f.그래프, f.출처);
 }
 const day = f => dayGap(f.날) === 0 ? "오늘" : dayName(f.날);
 
-/* 맨 앞의 것과, 접어 둘 나머지. 동네를 정한 사람에게는 그 동네의 것을 나머지의 맨 앞에 둔다 */
+/* 보일 차례. 오늘 찾은 것, 고른 동네의 것, 지난 두 주의 것 순서다 */
 function sort(d) {
   const h = Prefs.home, side = h && h.side, keys = h ? [h.name, side, ...(/^(광주|전남)$/.test(side) ? ["전남광주"] : [])] : [];
   const all = [...d.오늘, ...d.요즘], near = [...new Set(keys)].flatMap(k => d.동네[k] || []), seen = new Set();
-  const today = all.filter(f => dayGap(f.날) === 0), rest = [...all.slice(1).filter(f => today.includes(f)), ...near, ...all.slice(1)];
-  const lead = all[0] || near[0];
-  if (lead) seen.add(lead.열쇠);
-  return { lead, fresh: today.length > 0, near, rest: rest.filter(f => !seen.has(f.열쇠) && seen.add(f.열쇠)).slice(0, MOST) };
+  const today = all.filter(f => dayGap(f.날) === 0);
+  return { fresh: today.length > 0, near, list: [...today, ...near, ...all].filter(f => !seen.has(f.열쇠) && seen.add(f.열쇠)).slice(0, MOST) };
+}
+
+/* 하나씩 차례로 펼친다. 직접 고르거나 멈추면 그대로 두고, 읽는 중(포인터나 초점이 안에 있을 때)이거나 화면을 내려 다른 것을 볼 때는 기다린다.
+   움직임을 줄인 사람에게는 저절로 넘기지 않는다. 휴대폰에서는 접힌 한 줄의 글만 바뀐다 */
+const rail = matchMedia("(min-width: 1280px)"), PACE = [12, 8, 5];  // 하나를 보이는 초: 느리게 · 보통 · 빠르게(설정)
+const PLAY = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1l12 7-12 7z" fill="currentColor"/></svg>', STOP = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1h4v14H1zM9 1h4v14H9z" fill="currentColor"/></svg>';
+let items = [], spot = 0, held = false, timer = 0, over = false;
+const open = () => rail.matches || box.classList.contains("open");
+const going = () => !held && !Prefs.calm && items.length > 1;
+function face() {
+  const b = box.querySelector(".play");
+  if (!b) return;
+  b.hidden = items.length < 2 || !rail.matches;
+  b.innerHTML = going() ? STOP : PLAY;
+  b.setAttribute("aria-label", going() ? "차례로 넘기기 멈춤" : "차례로 넘기기");
+}
+function wait() {
+  clearTimeout(timer);
+  if (going()) timer = setTimeout(() => {
+    const busy = document.hidden || over || box.contains(document.activeElement) && document.activeElement.matches(":focus-visible") || scrollY > innerHeight / 2 || !rail.matches && open();
+    if (!busy) turn((spot + 1) % items.length);
+    wait();
+  }, (PACE[Prefs.get("pace")] || PACE[1]) * 1000);
+}
+function rest() { held = true; clearTimeout(timer); face(); }
+function turn(i, first) {
+  spot = i;
+  box.querySelectorAll(".says > span").forEach((e, k) => { e.classList.toggle("on", k === i); e.setAttribute("aria-hidden", String(k !== i)); });
+  box.querySelectorAll(".list > li").forEach((li, k) => {
+    const on = k === i && open(), el = li.lastElementChild;
+    li.classList.toggle("on", on);
+    li.firstElementChild.setAttribute("aria-expanded", String(on));
+    el.hidden = !on;
+    if (!on) el.replaceChildren();
+    else if (!el.firstChild) { fill(el, items[k]); if (!first) Motion.enter([el]); Motion.play(el.querySelector(".chart")); }
+  });
+  const li = rail.matches && box.querySelector(".list > .on");  // 낮은 화면에서는 오른쪽 자리가 따로 밀리므로, 펼친 것이 보이게 민다
+  if (li && !first) { const top = li.offsetTop, end = top + li.offsetHeight; box.scrollTo({ top: end > box.scrollTop + box.clientHeight || top < box.scrollTop ? Math.max(0, Math.min(top - 12, end - box.clientHeight + 24)) : box.scrollTop, behavior: Motion.scroll() }); }
 }
 function draw(d) {
-  const { lead, fresh, near, rest } = sort(d), many = Number(d["훑은 수"]).toLocaleString("ko-KR"), key = JSON.stringify([lead, rest, fresh, many]);
+  const { fresh, near, list } = sort(d), many = Number(d["훑은 수"]).toLocaleString("ko-KR"), key = JSON.stringify([list, fresh, many]);
   if (key === had) return;
-  if (had && box.querySelector("details[open], .got:not([hidden])")) return;  // 읽는 중이면 그대로 둔다
+  if (had && (box.classList.contains("open") || box.querySelector(".got:not([hidden])"))) return;  // 읽는 중이면 그대로 둔다
+  const was = items[spot];
   had = key;
+  items = list;
   box.hidden = false;
   box.classList.remove("wait");
-  const head = fresh ? `자료 ${many}가지를 살펴 찾았습니다.` : lead ? `자료 ${many}가지를 살폈지만 오늘은 새로 찾은 것이 없습니다. 아래는 ${near.includes(lead) ? "내 동네에서 이어지고 있는 일입니다." : `${day(lead)}${/일$/.test(day(lead)) ? "에" : ""} 찾은 것입니다.`}` : `자료 ${many}가지를 살폈습니다. 평소와 크게 다른 것은 없습니다.`;
-  box.innerHTML = `<h2><b>오늘의 발견</b>${head}</h2>`;
-  if (!lead) return;
-  const one = document.createElement("div");
-  box.append(one);
-  fill(one, lead, true);
-  Motion.play(one.querySelector(".chart"));
-  if (!rest.length) return;
-  const more = document.createElement("details");
-  more.className = "rest";
-  more.innerHTML = `<summary>다른 발견 ${rest.length}개</summary>${rest.map(f => `<details class="row"><summary>${keep(f.제목)}<small>${near.includes(f) ? "내 동네" : `${day(f)} 찾음`}</small></summary><div class="in"></div></details>`).join("")}`;
-  more.querySelectorAll(".row").forEach((r, i) => r.addEventListener("toggle", () => { if (r.open && !r.done) { r.done = true; fill(r.lastElementChild, rest[i]); Motion.play(r.querySelector(".chart")); } }));
-  box.append(more);
+  const when = f => near.includes(f) ? "내 동네" : `${day(f)} 찾음`, name = f => near.includes(f) ? "내 동네" : dayGap(f.날) === 0 ? "오늘의 발견" : "최근 발견";
+  const head = !list.length ? `자료 ${many}가지를 살폈습니다. 평소와 크게 다른 것은 없습니다.` : fresh ? `자료 ${many}가지를 살펴 찾았습니다.` : `자료 ${many}가지를 살폈지만 오늘은 새로 찾은 것이 없습니다.`;
+  box.innerHTML = `${list.length ? `<button type="button" class="line" aria-expanded="false" aria-controls="findsAll"><span class="says">${list.map(f => `<span><b>${name(f)}</b> <i>${keep(f.짧게 || f.제목)}</i></span>`).join("")}</span><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M1 1l6 6 6-6"/></svg></button>` : ""}
+    <div class="all" id="findsAll"><div class="cap"><h2>오늘의 발견</h2><button type="button" class="play"></button></div><p class="how">${head}</p>
+    <ol class="list">${list.map(f => `<li><button type="button" aria-expanded="false"><span>${keep(f.제목)}</span><small>${when(f)}</small></button><div class="in" hidden></div></li>`).join("")}</ol></div>`;
+  const line = box.querySelector(".line");
+  if (line) line.addEventListener("click", () => { const on = box.classList.toggle("open"); line.setAttribute("aria-expanded", String(on)); turn(spot); if (!on) wait(); });
+  box.querySelector(".play").addEventListener("click", () => { if (going()) return rest(); held = false; face(); if (going()) { turn((spot + 1) % items.length); wait(); } else turn((spot + 1) % items.length); });
+  box.querySelectorAll(".list > li > button").forEach((b, i) => b.addEventListener("click", () => { rest(); if (i !== spot || !b.parentElement.classList.contains("on")) turn(i); }));
+  if (list.length) turn(Math.max(0, was ? list.findIndex(f => f.열쇠 === was.열쇠) : 0), true);
+  face();
+  wait();
 }
+box.addEventListener("pointerenter", e => { over = e.pointerType === "mouse"; });
+box.addEventListener("pointerleave", () => { over = false; });
 let last = null;
 const load = () => take(URL_FINDS).then(([d]) => { last = d; draw(d); }).catch(() => { if (!last) box.hidden = true; });
+/* 폭이나 글자 크기가 바뀌면 펼친 것의 그래프를 다시 그린다. 답을 펼쳐 둔 것은 그래프만 바꾼다 */
 let width = innerWidth;
-const again = () => box.querySelectorAll(".one").forEach(e => { if (e.draw && e.offsetWidth) e.draw(); });
+const again = () => { if (!items.length) return; const p = box.querySelector(".in:not([hidden]) .plot"); if (p && open()) plot(p, items[spot].그래프, items[spot].출처); else turn(spot, true); face(); };
 addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
-Prefs.on(() => { if (last) { draw(last); again(); } });
+Prefs.on(() => { if (last) { draw(last); again(); wait(); } });
 return { load };
 })();
