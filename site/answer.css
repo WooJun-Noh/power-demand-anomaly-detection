@@ -14,6 +14,7 @@
 .a details { margin: 6px 0; }
 .a summary { padding: 11px 0; width: max-content; }
 .a table { margin: 8px 0; }
+.a td.long { white-space: normal; min-width: 9em; word-break: keep-all; overflow-wrap: anywhere; }  /* 글로 된 칸(관광지 소개)은 옆으로 밀지 않고 줄을 바꾼다 */
 .a .facts { margin: 0 0 14px; }
 .a .facts li { margin: 0 0 6px; }
 /* 기사와 공시의 제목. 링크가 여럿이라 밑줄 대신 줄 간격으로 가르고, 손가락으로 누를 높이를 둔다 */

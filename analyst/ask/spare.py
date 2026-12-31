@@ -96,7 +96,7 @@ def lost_no(a):
 
 
 def parking(q, files, now):
-    if not re.search(PARK, q) or re.search(r"집값|아파트|전세|매매|단속|위반|딱지|세대", q):
+    if not re.search(PARK, q) or re.search(r"집값|아파트|전세|매매|단속|위반|딱지|세대", q) or re.search(r"관광지|명소|볼\s*거리|(?:가\s*볼|갈)\s*만\s*한", q) and not re.search(r"자리|빈|비[었어]|남[았은]|지금|요금", q):
         if re.search(r"주차\s*(?:요금|비)", q):
             return _no("주차 요금 자료는 없습니다. 주차장에 지금 빈자리가 있는지는 답할 수 있습니다.")
         return None

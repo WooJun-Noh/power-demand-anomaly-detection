@@ -188,12 +188,40 @@ def ahead(q, today):
     return {"됨": True, "답": text, "읽은 뜻": "앞으로의 전기요금", "메모": ["출처: 한국전력 2027년 1분기 연료비 조정단가 발표(2026년 12월 21일)"], "줄": [], "그래프": [], "예시": ["전기요금 작년보다 올랐어?", ASKS[0], ASKS[2]]}
 
 
+HUNGRY = r"(?:전기|전력)(?:를|을|세|요금|료)?\s*(?:(?:제일|가장|젤)\s*)?(?:많이|마니)\s*(?:먹는|쓰는|드는|나오는|잡아먹는|나가는|소비하는)\s*(?:(?:집|집안)\s*)?(?:가전\S*|전자\s*제품|전기\s*제품|제품|기기|기계|물건)|(?:가전\s*(?:제품|기기)?|전자\s*제품|전기\s*제품|집안\s*기기)(?:\s*(?:중에서?|가운데|중))?[^?]*(?:전기|전력)\S*\s*(?:(?:제일|가장|젤)\s*)?많이\s*(?:먹|쓰|써|드|잡아)"
+
+
+def hungry(q, today):
+    """「전기 많이 먹는 가전 뭐야」. 소비전력과 켜는 시간을 이 파일이 두는 값(TYPICAL)으로 셈해 한 달치를 견준다."""
+    if not re.search(HUNGRY, q) or re.search(WORK, q):
+        return None
+    mon, summer, winter = season(q, today)
+    more = lambda k: cost(300 + k, summer, winter)["청구"] - cost(300, summer, winter)["청구"]  # noqa: E731
+    rows = sorted(((name, w, h, w / 1000 * h * 30) for _, name, w, h in TYPICAL), key=lambda r: -r[3])
+    long = lambda h: f"{h * 60:.0f}분" if h < 1 else f"{h:g}시간"  # noqa: E731
+    first = [r for r in rows if r[3] == rows[0][3]]
+    text = (f"집에서 쓰는 제품 가운데 {', '.join(r[0] for r in first)}처럼 열을 내는 것이 전기를 많이 씁니다. {first[0][1]:,}W를 하루 {long(first[0][2])}씩 켜면 한 달에 {first[0][3]:,.0f}kWh를 쓰고, 300kWh 쓰던 집의 {mon}월 요금은 {more(first[0][3]):,}원쯤 늘어납니다. "
+            f"그다음은 {', '.join(f'{r[0]}({r[3]:,.0f}kWh)' for r in rows[len(first):len(first) + 3])}입니다. 흔한 소비전력과 켜는 시간을 두고 계산한 값이라 제품과 쓰는 법에 따라 다릅니다. "
+            "에어컨과 냉장고, 건조기는 스스로 껐다 켜거나 한 번에 쓰는 양이 달라 넣지 않았습니다. 여름의 에어컨은 이보다 많이 쓸 수 있습니다. ")
+    return out(text + stale(today), "전기를 많이 쓰는 가전", _table(["제품", "소비전력", "하루에", "한 달 전기", "늘어나는 요금"], [(n, f"{w:,}W", long(h), f"{k:,.0f}kWh", f"{more(k):,}원") for n, w, h, k in rows]),
+               [_bar("한 달에 쓰는 전기", "kWh", [(r[0], round(r[3], 1)) for r in rows])], ["1500W 히터 하루 5시간 켜면 전기요금 얼마 나와?", ASKS[0], ASKS[2]])
+
+
+def day_off(q, today):
+    """「새해 첫날 전기요금 할인돼?」 「공휴일에 전기세 싸?」."""
+    if re.search(WORK, q) or not re.search(BILL, q) or not re.search(r"공휴일|휴일|명절|설날|설\s*연휴|추석|연휴|새해|신정|크리스마스|주말|일요일|토요일", q) or not re.search(r"할인|깎아|싸(?:지|게|\s*[?.!]*$|[요다])|싼|저렴|감면|면제|공짜|무료", q) or re.search(r"도매|SMP|smp|전기차|충전", q):
+        return None
+    summer, winter = season(q, today)[1:]
+    text = f"집 전기요금은 공휴일이나 주말이라고 할인되지 않습니다. {ANYTIME}공장처럼 시간대별 요금을 내는 곳은 다릅니다. 일요일과 공휴일에는 하루 내내 가장 싼 시간의 값이 붙습니다. "
+    return out(text + stale(today), "공휴일의 전기요금", table(summer, winter), (), [ASKS[0], "공장 전기요금 제일 싼 시간은?", "내일 도매가격 제일 싼 시간은?"])
+
+
 def reply(q, today):
     if r := ahead(q, today):
         return r
-    if r := bands(q, today) or against(q):
+    if r := bands(q, today) or against(q) or hungry(q, today):
         return r
-    if r := when(q, today):
+    if r := when(q, today) or day_off(q, today):
         return r
     if re.search(SAVE, q) and not re.search(NOT, q):
         return save(q, today)

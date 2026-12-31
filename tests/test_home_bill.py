@@ -65,6 +65,14 @@ class HomeBillTest(unittest.TestCase):
             self.assertTrue(say(q).startswith("보통의 주택용"), q)
         self.assertTrue(say("가게 하는데 전기 언제 싸?").startswith("작은 가게가 많이 쓰는 일반용(갑)Ⅰ 요금제는 언제 써도"))
 
+    def test_holidays_and_hungry_appliances(self):
+        say = lambda q: (bill.reply(q, TODAY) or {}).get("답", "")  # noqa: E731
+        for q in ("새해 첫날 전기요금 할인돼?", "추석에 전기세 감면돼?"):
+            self.assertTrue(say(q).startswith("집 전기요금은 공휴일이나 주말이라고 할인되지 않습니다."), q)
+        for q in ("전기 많이 먹는 가전 뭐야", "가전제품 중에 전기 제일 많이 먹는 거"):
+            self.assertIn("온풍기, 전기히터처럼 열을 내는 것이 전기를 많이 씁니다.", say(q), q)
+        self.assertNotIn("집 전기요금은", say("공장 전기요금 주말에 싸?"))
+
     def test_when_factories_pay_most(self):
         """시간대와 단가는 「내 전기요금 진단」(part3_tool/bill.py)과 같아야 한다."""
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "part3_tool"))
