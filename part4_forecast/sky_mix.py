@@ -298,10 +298,10 @@ def plain_width(t, base, times):
     return t.index.get_level_values("지점").map(base).to_numpy(float) * t.index.get_level_values("며칠 뒤").map(times).to_numpy(float)
 
 
-def tune_spread(d):
-    """d: (며칠 뒤, 지점, 날짜)마다의 예상 · 실제 · 갈림. 한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 계수를 저장한다."""
+def tune_spread(d, keys=KEYS):
+    """d: (며칠 뒤, 지점, 날짜)마다의 예상 · 실제 · 갈림. 한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 (지점의 폭, 며칠 뒤마다의 배, 계수)를 돌려준다."""
     out = {}
-    for key in KEYS:
+    for key in keys:
         t = d[[key, f"실제 {key}", f"{key} 갈림"]].dropna()
         day = t.index.get_level_values("날짜")
         for year in sorted(set(day.year)):
@@ -311,8 +311,8 @@ def tune_spread(d):
             new = plain * np.exp((spread_hints(test[f"{key} 갈림"], days) * w.loc[test.index.get_level_values("며칠 뒤")].to_numpy()).sum(axis=1))
             points = lambda x: (2 * x + 20 * np.maximum(e - x, 0)).mean()  # noqa: E731, B023
             print(f"{key} {year}년: 폭의 점수(°C, 작을수록 좋음) {points(plain):.2f} → {points(new):.2f}, 든 비율 {(e <= plain).mean():.1%} → {(e <= new).mean():.1%}, 폭의 가운데 80% ±{np.quantile(new, .1):.1f} ~ {np.quantile(new, .9):.1f}")
-        out[key] = fit_spread(t, key, np.ones(len(t), bool))[2]
-    pd.concat(out, names=["값", "며칠 뒤"]).round(4).to_csv(SPREAD, encoding="utf-8")
+        out[key] = fit_spread(t, key, np.ones(len(t), bool))
+    return out
 
 
 def amount_score(d):
@@ -409,7 +409,7 @@ def tune(folder, real_folder):
     near = d.loc[1]
     pd.DataFrame({k: (near[k] - near[f"실제 {k}"]).abs().groupby(level="지점").quantile(.9) for k in KEYS} | {MEAN: miss.loc[1].abs().quantile(.9)}).rename_axis("지점").round(2).to_csv(WIDTH, encoding="utf-8")
     print(score.round(3).T.to_string())
-    tune_spread(d)
+    pd.concat({k: w for k, (*_, w) in tune_spread(d).items()}, names=["값", "며칠 뒤"]).round(4).to_csv(SPREAD, encoding="utf-8")
     amount_score(d)
     return d
 

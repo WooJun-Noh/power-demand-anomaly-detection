@@ -49,6 +49,12 @@ def note(r):
     return f" 이 최저기온은 아침이 아니라 {when} 나올 것으로 봅니다. 아침에는 {r[MORNING]:.1f}°C쯤입니다." if when else ""
 
 
+def width(by, cells, ahead):
+    """열에 아홉이 드는 폭(°C). cells는 답에 나온 (날, 칸)들이고 가장 넓은 것을 말한다. 2027-01-01까지의 예보에는 폭이 없어 전국의 폭(MISS)을 쓴다."""
+    got = [by.at[d, f"{k}폭"] if f"{k}폭" in by else float("nan") for d, k in cells]
+    return max(got) if not pd.isna(got).any() else MISS[MORNING if {k for _, k in cells} == {MORNING} else "시각"][min(ahead, 6)]
+
+
 def at(by, day, h):
     """그날 h시의 기온. 세 시간마다의 값 사이는 곧은 선으로 잇는다. 21시 뒤는 이튿날 0시로 잇고, 없으면 21시 값."""
     a, day = h // 3 * 3, pd.Timestamp(day)
@@ -120,7 +126,6 @@ def reply(q, data, today):
     h = clock(hour) if hour else None
     if hour and h is None:
         return None
-    sure = lambda key: f" 지난 예보로 시험했을 때 열에 아홉은 {MISS[key][min(ahead, 6)]:.1f}°C 넘게 빗나가지 않았습니다."  # noqa: E731
     more = {"메모": [sky.CREDIT, HOW]}
     if where:
         if which or part == "밤":
@@ -134,6 +139,7 @@ def reply(q, data, today):
         return None
     by, place, when = here.groupby(level=0).mean(numeric_only=True), spots.label(*said[0]) if said else "전국", f"{day:%Y-%m-%d}"
     r, past = by.loc[now], now - pd.Timedelta(days=1)
+    sure = lambda *cells: f" 지난 예보로 시험했을 때 열에 아홉은 {width(by, cells, ahead):.1f}°C 넘게 빗나가지 않았습니다." if said else ""  # noqa: E731
     than = lambda key, name: "" if past not in by.index else (lambda gap: f" {past:%Y-%m-%d} {name}({by.at[past, key]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}."))(r[key] - by.at[past, key])  # noqa: E731
     if which:
         hot = re.search(r"더[워운울]|덥|따뜻|따듯", rest)
@@ -145,11 +151,11 @@ def reply(q, data, today):
             text = f"{when} {place}에서 가장 {'추울' if r['최저'] < 15 else '선선할'} 때는 아침 {k} 무렵입니다. 최저기온은 {r['최저']:.1f}°C쯤으로 예상합니다."
         else:
             text = f"{when} {place}에서 가장 추울 때는 아침이 아니라 {late(r).replace('밤늦게', '밤늦은 때')}입니다. 최저기온은 {r['최저']:.1f}°C쯤으로 예상합니다. 아침에는 {r[MORNING]:.1f}°C쯤입니다."
-        text += sure(MORNING) if said else ""
+        text += sure((now, k if hot else MORNING))
     elif part == "아침":
         text = f"{when} {place} 아침 최저기온은 {r[MORNING]:.1f}°C쯤으로 예상합니다. 9시에는 {r['9시']:.1f}°C쯤입니다." + than(MORNING, "아침")
         text += f" 하루 가운데 가장 추울 때는 {late(r).replace('밤늦게', '밤늦은 때')}이고, 그때는 {r['최저']:.1f}°C까지 내려갈 것으로 봅니다." if late(r) else ""
-        text += sure(MORNING) if said else ""
+        text += sure((now, MORNING))
     elif part == "밤":
         after = now + pd.Timedelta(days=1)
         if after not in by.index:
@@ -158,7 +164,7 @@ def reply(q, data, today):
         low = min(float(r["21시"]), float(n["0시"]), float(n[MORNING]))
         text = f"{when} 밤 {place} 기온은 21시 {r['21시']:.1f}°C, 자정 {n['0시']:.1f}°C쯤으로 예상합니다."
         text += f" 이튿날 아침까지 가장 낮게는 {low:.1f}°C까지 내려갈 것으로 봅니다." if low < min(r["21시"], n["0시"]) - .2 else " 이튿날 아침까지 이보다 더 내려가지는 않을 것으로 봅니다."
-        text += sure("시각") if said else ""
+        text += sure((now, "21시"), (after, "0시"), (after, MORNING))
     else:
         hs = AT[part] if part else (h,)
         name = {"출근": "등교 시간 " if re.search("등[교굣]", q) else "출근 시간 ", "퇴근": "하교 시간 " if re.search("하[교굣]", q) else "퇴근 시간 ", "점심": "점심시간 "}.get(part, f"{part} " if part else "")
@@ -166,7 +172,7 @@ def reply(q, data, today):
             text = f"{when} {place} {name}기온은 " + ", ".join(f"{x}시 {at(by, now, x):.1f}°C" for x in hs) + "쯤으로 예상합니다." + than(f"{hs[0]}시", f"{hs[0]}시")
         else:
             text = f"{when} {h}시 {place} 기온은 {min(max(at(by, now, h), r['최저']), r['최고']):.1f}°C쯤으로 예상합니다. 이날 최저기온은 {r['최저']:.1f}°C, 최고기온은 {r['최고']:.1f}°C쯤입니다."
-        text += sure("시각") if said else ""
+        text += sure(*((now, f"{x // 3 * 3}시") for x in hs))
     if "영하" in q and not which:
         low = min(r[MORNING], r["9시"]) if part == "아침" else min(float(r["21시"]), float(n["0시"]), float(n[MORNING])) if part == "밤" else min(at(by, now, x) for x in hs)
         then = {"출근": "등교 시간" if re.search("등[교굣]", q) else "출근 시간", "퇴근": "하교 시간" if re.search("하[교굣]", q) else "퇴근 시간", "점심": "점심시간"}.get(part, part or f"{h}시")
