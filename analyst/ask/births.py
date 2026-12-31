@@ -87,12 +87,12 @@ def this_year(d, kind, side, said, front):
     a, b, one, old = sum(now), sum(was), s[last], s[f"{int(y) - 1}{last[4:]}"]
     where = "" if side == "전국" else f"{side}의 "
     what = NAME[kind]
-    text = (f"{y}년 {where}{eun(what)} 1월부터 {n}월까지 {show(kind, a)}입니다. 지난해 같은 때({show(kind, b)})보다 {move(a, b)}. " if a != b else f"{y}년 {where}{eun(what)} 1월부터 {n}월까지 {show(kind, a)}로 지난해 같은 때와 같습니다. ").replace("보다 거의 같습니다", "와 거의 같습니다")
-    text += f"{n}월만 보면 {show(kind, one)}이고, 지난해 {n}월은 {show(kind, old)}입니다. 올해 값은 잠정치라 뒤에 조금 바뀔 수 있습니다. "
+    text = (f"{y}년 {where}{eun(what)} 1월부터 {n}월까지 {show(kind, a)}입니다. {int(y) - 1}년 같은 때({show(kind, b)})보다 {move(a, b)}. " if a != b else f"{y}년 {where}{eun(what)} 1월부터 {n}월까지 {show(kind, a)}로 {int(y) - 1}년 같은 때와 같습니다. ").replace("보다 거의 같습니다", "와 거의 같습니다")
+    text += f"{n}월만 보면 {show(kind, one)}이고, {int(y) - 1}년 {n}월은 {show(kind, old)}입니다. {y}년 값은 잠정치라 뒤에 조금 바뀔 수 있습니다. "
     if kind == "합계출산율":
         text += said
     xs = sorted(s)
-    return out(front + text, f"{y}년 {where}{what}, 지난해 같은 때와 비교", _table(["달", what], [(month(m), show(kind, s[m])) for m in reversed(xs)]), [line(f"{where}달마다 {what}", kind, [(what, s)])])
+    return out(front + text, f"{y}년 {where}{what}, 한 해 전과 비교", _table(["달", what], [(month(m), show(kind, s[m])) for m in reversed(xs)]), [line(f"{where}달마다 {what}", kind, [(what, s)])])
 
 
 def one_month(d, kind, side, ym, front):
@@ -102,7 +102,7 @@ def one_month(d, kind, side, ym, front):
         return _no(f"달마다의 {what} 수는 {month(min(s))}부터 {month(max(s))}까지 있습니다.") | {"예시": [f"{month(max(s))} {'출생아 수' if kind == '출생아' else what + ' 건수' if kind in ('혼인', '이혼') else '사망자 수'}", *ASKS[:1]]}
     was = s.get(f"{int(ym[:4]) - 1}{ym[4:]}")
     text = f"{month(ym)} {where}{eun(what)} {show(kind, s[ym])}입니다. " + (f"한 해 앞 같은 달({show(kind, was)})보다 {move(s[ym], was)}. ".replace("보다 거의 같습니다", "과 거의 같습니다") if was else "")
-    return out(front + text + ("올해 값은 잠정치입니다. " if ym[:4] == max(s)[:4] else ""), f"{month(ym)} {where}{what}", _table(["달", what], [(month(m), show(kind, s[m])) for m in sorted(s, reverse=True)[:24]]), [line(f"{where}달마다 {what}", kind, [(what, s)])])
+    return out(front + text + (f"{ym[:4]}년 값은 잠정치입니다. " if ym[:4] == max(s)[:4] else ""), f"{month(ym)} {where}{what}", _table(["달", what], [(month(m), show(kind, s[m])) for m in sorted(s, reverse=True)[:24]]), [line(f"{where}달마다 {what}", kind, [(what, s)])])
 
 
 def per_head(rows, kind, low, town):

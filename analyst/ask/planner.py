@@ -93,7 +93,16 @@ def _month_range(y, m):
 
 def _periods(q, today, last):
     """질문에서 기간을 나온 순서대로 뽑는다. 해를 말하지 않으면 앞에서 말한 해, 그것도 없으면 자료의 마지막 해."""
-    return [(a, b) for a, b, _ in _periods_marked(q, today, last)]
+    out = []
+    for a, b, guess in _periods_marked(q, today, last):
+        if guess and a > max(today, last) + timedelta(days=16) and not re.search(LATER, q):  # 1월에 물은 「12월」 「여름」은 다가올 것이 아니라 지난 것이다. 두 주 안의 날은 예보가 답한다
+            b = b.replace(day=28) if (b.month, b.day) == (2, 29) else b
+            a, b = a.replace(year=a.year - 1), b.replace(year=b.year - 1)
+        out.append((a, b))
+    return out
+
+
+LATER = r"내년|다음|앞으로|예보|예상|예측|전망|미래|[가-힣]까(?:요)?\s*[?.!]*\s*$"  # 앞날을 묻는 말
 
 
 IMPLIED = {"day_range", "day", "week", "month_range", "quarter", "half", "month", "season"}  # 해를 안 말하면 해를 짐작하는 꼴
@@ -152,7 +161,7 @@ def _periods_marked(q, today, last):
             else:
                 out.append((mon, today))
         elif kind == "rel_month":
-            t = last.replace(day=1) - timedelta(days=1) if g["rm"].startswith("지난") else last
+            t = today.replace(day=1) - timedelta(days=1) if g["rm"].startswith("지난") else today  # 자료의 마지막 날로 세면 매달 1일에 「지난달」이 두 달 전이 된다
             out.append(_month_range(t.year, t.month))
         elif kind == "recent":
             n = int(g["n"]) * {"일": 1, "주": 7, "개월": 30, "달": 30}[g["u"]]

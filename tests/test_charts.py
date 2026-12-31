@@ -3,7 +3,9 @@
 import copy
 import re
 import unittest
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -115,6 +117,12 @@ class 답(unittest.TestCase):
         self.assertIn("1년 사이 가장 많이 오른 종목은", self.ask("1년 동안 가장 많이 오른 종목"))
         for q in ("쪼갠회사 1년 최고가", "쪼갠회사 주가 어때?", "쪼갠회사 10주 얼마"):
             self.assertEqual(self.ask(q).count("종가는 20,000원"), 1, q)
+
+    def test_새해_첫_거래일_전의_올해는_지난해로_밝힌다(self):
+        data = SimpleNamespace(live={facts.STOCKS: self.out}, town=None, money=None)
+        a = facts.reply("삼성전자 말고 쪼갠회사 주가 올해 얼마나 올랐어?", data, date(2027, 1, 2))["답"]
+        self.assertRegex(a, r"^올해 거래된 값은 아직 자료에 없어 지난해로 답합니다. 쪼갠회사는 2026년 들어 \d")
+        self.assertNotIn("올해 들어", a)
 
     def test_새_칸이_없는_옛_자료로도_답한다(self):
         d = copy.deepcopy(self.out)

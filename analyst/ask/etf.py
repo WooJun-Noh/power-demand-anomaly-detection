@@ -9,7 +9,7 @@ from datetime import date
 
 from .closed import us as us_open
 from .facts import won_big
-from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, moved, peak, runs, since, together, week)
+from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, last_year, moved, peak, runs, since, together, week)
 
 ETFS, US = "dashboard/etf.json", "dashboard/us.json"
 WAIT = "ETF와 미국 지수의 자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
@@ -474,7 +474,7 @@ def reply(q, data, today):
         if not d:
             return _no(WAIT) if what or fund or sure or away or other else None
         if r := funds(q, d, data, today, fund, sure, away, other):
-            return r
+            return last_year(r, d["날"], today)
         if fund or sure or away:
             return _no("그 ETF를 찾지 못했습니다. 상장된 이름이나 여섯 자리 코드를 적어 주세요. 국내에 상장된 ETF만 자료에 있습니다.") | {"예시": ASKS[1:4]}
     if not (ours or wall_ or firm):
@@ -489,8 +489,8 @@ def reply(q, data, today):
         ours = ["S&P 500", "나스닥 100"]
     if both or len(ours) > 1:
         sides = [s for k in (*both, *ours) if (s := index_side(k, us, (data.money or {}).get("market"), today))]
-        return versus(q, sides, us["출처"] + (", 금융위원회 지수시세정보" if both else ""), rows_of(sides))
-    return index(q, ours, us, today) if ours else wall(q, us, today)
+        return last_year(versus(q, sides, us["출처"] + (", 금융위원회 지수시세정보" if both else ""), rows_of(sides)), us["날"], today)
+    return last_year(index(q, ours, us, today) if ours else wall(q, us, today), us["날"], today)
 
 
 def funds(q, d, data, today, fund, sure, away, other):
