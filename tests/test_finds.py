@@ -260,6 +260,12 @@ class News(unittest.TestCase):
     def test_old_value(self):
         self.assertEqual(news.pick([move(5, end="2026-12-27")], [], self.TODAY), [])
         self.assertEqual(len(news.pick([move(5, end="2026-12-28", gap=5)], [], self.TODAY)), 1)
+        self.assertEqual(news.pick([move(5, end="2027-01-01")], [], self.TODAY), [])  # 아직 오지 않은 날
+
+    def test_question_day(self):
+        """소식은 하루 더 걸려 있으므로 「어제」가 아니라 날짜로 묻는다."""
+        x, = news.pick([move(5, ask="어제 날씨 어땠어?")], [], self.TODAY)
+        self.assertEqual(x["물음"], "12월 30일 날씨 어땠어?")
 
     def test_not_again(self):
         """한 갈래에서 하나씩, 어제와 그제 말한 것은 쉰다."""
