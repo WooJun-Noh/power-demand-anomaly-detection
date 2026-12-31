@@ -5,6 +5,7 @@
 """
 
 import calendar
+import itertools
 import re
 from datetime import date, timedelta
 
@@ -1359,10 +1360,10 @@ def pandemic(q, m):
 def back_then(name, x, q, today):
     """「코스피 작년에 얼마나 올랐어?」 「코스피 작년 3월에 떨어졌어?」. 지난 해나 달의 변화를 달 끝 값으로 계산한다. 자료가 없거나 올해 전체를 물었으면 None."""
     from .closed import no_trade
-    s = x["달마다"]
+    s = (x["달마다"] if x.get("옛 값은 평균") else (x.get(OLD) or {}) | x["달마다"])
     if re.search(rf"(?:작년|지난해|전년|20\d\d\s*년|월)\s*(?:보다|대비|에\s*비|이랑|하고|부터|까지|과|와)|언제|최고|최저|고점|저점|바닥|이맘때|\d\s*일|겨울|여름|봄(?![가-힣])|가을|규칙|사고\s*팔|샀|벌|{AHEAD}", q):
         return None
-    ys, ms = re.findall(r"(20\d\d)\s*년", q), re.findall(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
+    ys, ms = re.findall(r"((?:19|20)\d\d)\s*년", q), re.findall(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
     if len(ys) > 1 or len(ms) > 1:
         return None
     y = int(ys[0]) if ys else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) else None
@@ -1544,15 +1545,15 @@ def _stock(q, m, today=None):
                     [_bar("한 해 수익률", "%", [("보유", hold["한 해(%)"])] + [(k[:4], v["한 해(%)"]) for k, v in ru.items()])], "주식")
     if r := year_end(name, x, q, today or now_kst().date()):
         return _out(r, f"{name}의 한 해 마지막 거래일", [], [], "주식")
-    text = (f"{name}{'은' if name == '코스닥' else '는'} 한 달 사이 {moved(x['1달(%)'])}. {x['날']} 종가는 {x['종가']:,.2f}이고, 하루 전보다 {moved(x['하루(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. "
+    text = (f"{name}의 {x['날']} 종가는 {x['종가']:,.2f}{'이' if x['하루(%)'] is not None else '입니다'}{'고, 하루 전보다 ' + moved(x['하루(%)']) if x['하루(%)'] is not None else ''}. {runs(x)}"
             f"지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     key, said = ("올해(%)", "올해") if re.search(r"올해|금년|연초", q) else ("1년(%)", "1년") if re.search(r"(?:작년|지난해)\s*(?:보다|대비|에\s*비)", q) else asked_span(q, x)
     when = "올해 들어" if key == "올해(%)" else {"3달(%)": "석 달", "1달(%)": "한 달"}.get(key, (key or "")[:-3]) + " 사이"
     if (dated := from_month(name, x, q, today or now_kst().date())) and not ("코스피" in q and "코스닥" in q):
         text = dated
-    elif key and x[key] is not None and key != "1달(%)" and not ("코스피" in q and "코스닥" in q):
+    elif key and x[key] is not None and not ("코스피" in q and "코스닥" in q):
         text = (f"{name}{'은' if name == '코스닥' else '는'} {when} {moved(x[key])}. {x['날']} 종가는 {x['종가']:,.2f}입니다. "
-                f"한 달 전보다는 {moved(x['1달(%)'])}. 지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
+                f"{runs(x, skip=(when[:-3],))}지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     elif not said and x.get("주 시작") and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q) and not ("코스피" in q and "코스닥" in q):
         text = week(name, x, q, today or now_kst().date())
     elif not said and re.search(r"오늘|어제|하루", q) and not ("코스피" in q and "코스닥" in q):
@@ -1630,7 +1631,8 @@ def from_month(name, x, q, today):
     y, mo = divmod(year * 12 + month - 1 - began, 12)
     if (year, month) > (today.year, today.month):
         return ""
-    was, it = x["달마다"].get(f"{y}-{mo + 1:02d}"), f"{name}{'은' if name == '코스닥' else '는'}"
+    key = f"{y}-{mo + 1:02d}"
+    was, it = x["달마다"].get(key) or (None if x.get("옛 값은 평균") else (x.get(OLD) or {}).get(key)), f"{name}{'은' if name == '코스닥' else '는'}"
     first = min(x["달마다"])
     if not was:
         return (f"{year}년{f' {month}월' if m[3] else ''}의 값은 자료에 없어 {int(first[:4])}년 {int(first[5:])}월부터 답합니다. {it} 그때보다 {moved((x['종가'] / x['달마다'][first] - 1) * 100)}. "
@@ -1638,6 +1640,36 @@ def from_month(name, x, q, today):
     when = f"{year}년{f' {month}월' if m[3] else ''}" + ("부터" if began else " 말보다")
     return (f"{it} {when} {moved((x['종가'] / was - 1) * 100)}. {y}년 {mo + 1}월의 마지막 종가는 {was:,.2f}이고, {x['날']} 종가는 {x['종가']:,.2f}입니다. "
             f"지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
+
+
+OLD = "옛 달마다"  # 2019년까지의 달마다의 값(part5_money/charts.py가 붙인다). 코스피와 코스닥은 달의 마지막 종가, S&P 500은 달 평균이다
+
+
+def runs(x, skip=()):
+    """「한 달 사이에는 6.6%, 1년 사이에는 24.1% 올랐습니다. 」 재어 둔 기간을 짧은 것부터. 같은 쪽으로 움직인 것끼리 묶는다."""
+    now = lambda k: (x["종가"] / v - 1) * 100 if (v := then(x, k)[0]) else None  # noqa: E731
+    rows = [("한 달", x.get("1달(%)")), ("1년", x.get("1년(%)")), ("5년", x.get("5년(%)", now(60))), ("10년", x.get("10년(%)", now(120)))]
+    return together([(w, v) for w, v in rows if v is not None and w not in skip])
+
+
+def together(rows):
+    """[(「한 달」, 6.6), …] → 오른 것끼리, 내린 것끼리 묶은 문장."""
+    if not rows:
+        return ""
+    way = lambda v: 0 if round(v, 1) == 0 else 1 if v > 0 else -1  # noqa: E731
+    said = {1: " 올랐", -1: " 내렸", 0: " 그대로였"}
+    part = [(k, list(g)) for k, g in itertools.groupby(rows, key=lambda r: way(r[1]))]
+    return ", ".join(", ".join(f"{w} 사이에는 {abs(v):,.1f}%" if k else f"{w} 사이에는" for w, v in g) + said[k] + ("습니다" if i == len(part) - 1 else "고") for i, (k, g) in enumerate(part)) + ". "
+
+
+def then(x, months):
+    """마지막 값에서 months달 앞의 (값, 「2016-12」, 달 평균인지). 2020년 앞이면 옛 달마다에서 찾는다."""
+    end = max(x["달마다"]) if x.get("달마다") else x["날"][:7]
+    at = int(end[:4]) * 12 + int(end[5:]) - 1 - months
+    key = f"{at // 12}-{at % 12 + 1:02d}"
+    if v := (x.get("달마다") or {}).get(key):
+        return v, key, False
+    return (x.get(OLD) or {}).get(key), key, bool(x.get("옛 값은 평균"))
 
 
 def ago(x, said):
@@ -1651,7 +1683,7 @@ def ago(x, said):
     end = max(x["달마다"])
     at = int(end[:4]) * 12 + int(end[5:]) - 1 - months
     key = f"{at // 12}-{at % 12 + 1:02d}"
-    return months, key, x["달마다"].get(key)
+    return months, key, x["달마다"].get(key) or then(x, months)[0]
 
 
 def since(name, x, said):
@@ -1665,7 +1697,7 @@ def since(name, x, said):
     if was:
         year, month = divmod(months, 12)
         when = " ".join(filter(None, [f"{year}년" if year else "", {2: "두 달", 4: "넉 달"}.get(month, f"{month}개월") if month and not year else f"{month}개월" if month else ""]))
-        return f"{it} {when} 사이 {moved((x['종가'] / was - 1) * 100)}. {int(key[:4])}년 {int(key[5:])}월의 마지막 종가는 {was:,.2f}이고, {now} {more}"
+        return f"{it} {when} 사이 {moved((x['종가'] / was - 1) * 100)}. {int(key[:4])}년 {int(key[5:])}월의 {'평균은' if then(x, months)[2] else '마지막 종가는'} {was:,.2f}{'이었' if then(x, months)[2] else '이'}고, {now} {more}"
     if x["1년(%)"] is None:
         return ""
     return (f"{' '.join(said.split())} 전의 값은 자료에 없어 1년 사이로 답합니다. {it} 1년 사이 {moved(x['1년(%)'])}. {now} "

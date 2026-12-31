@@ -74,6 +74,16 @@ jobs:
         if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
         run: python part5_money/etf.py --out out
 
+      # 회사와 ETF의 2020년부터의 종가를 비공개 저장소의 charts 브랜치에 두고 새 날만 더해, 한 달부터 10년까지의 흐름을 만든다.
+      # 앞의 세 단계가 낸 파일도 액면분할을 이어 붙인 값으로 고친다. 실패하면 화면의 그래프는 어제 것이 그대로 쓰인다.
+      - name: 기간마다의 흐름
+        if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
+        env:
+          STORE: ${{ github.repository_owner }}/business-data
+          STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+        run: bash part5_money/charts.sh
+
       # 집값을 다 받는 데 네 시간쯤 걸려서, 먼저 받은 지수와 주가는 여기서 올린다.
       - name: 지수와 주가 먼저 올리기
         if: always() && steps.reach.outputs.blocked == 'false' && env.MODE == 'all' && hashFiles('out/*.json') != ''

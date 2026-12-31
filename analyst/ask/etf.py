@@ -9,7 +9,7 @@ from datetime import date
 
 from .closed import us as us_open
 from .facts import won_big
-from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, last_year, moved, peak, since, week)
+from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, last_year, moved, peak, runs, since, together, week)
 
 ETFS, US = "dashboard/etf.json", "dashboard/us.json"
 WAIT = "ETF와 미국 지수의 자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
@@ -140,8 +140,10 @@ def index(q, names, us, today):
         text = fix(long, name, us, today) + " "
     elif said and said[2] != "하루(%)" and x.get(said[2]) is not None:
         text = f"{eun(name)} {said[0]} {moved(x[said[2]])}. {more}" + ", ".join(f"{w} 전보다는 {signed(x[k])}" for w, k in (("한 달", "1달(%)"), ("1년", "1년(%)")) if k != said[2]) + "입니다. "
+    elif key and not said and x.get(key) is not None:  # 5년 · 10년
+        text = f"{eun(name)} {key[:-3]} 사이 {moved(x[key])}. {more}{runs(x, skip=(key[:-3],))}" + ("2020년 7월까지의 값은 달마다의 평균입니다. " if key == "10년(%)" and x.get("옛 값은 평균") else "")
     else:
-        text = f"{eun(name)} {at}에 {x['종가']:,.2f}로 끝났습니다. 바로 앞 거래일보다 {moved(x['하루(%)'])}. 한 달 사이에는 {moved(x['1달(%)'])}. 1년 사이에는 {moved(x['1년(%)'])}. 지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. "
+        text = f"{name}의 {at} 종가는 {x['종가']:,.2f}이고, 하루 전보다 {moved(x['하루(%)'])}. {runs(x)}지난 1년 최고({x['1년 최고']:,.2f})보다는 {abs(x['최고에서(%)']):.1f}% 낮습니다. "
         text = text.replace("보다는 0.0% 낮습니다", "가 이 값입니다")
     return out(front + text + rate(name, x) + LATE, f"{name} 흐름", index_table(us), chart, us["출처"], ASKS[:1] + ASKS[4:] + ASKS[1:2])
 
@@ -320,6 +322,11 @@ def single(q, name, d, today, front=""):
         text = f"{name}의 순자산은 {size(v[2])}이고, 국내 ETF {len(d['종목']):,}개 가운데 {n:,}번째로 큽니다. {price}"
     if not text and x and (dated := from_month(name, x, q_, today) if not (said and said[1] == 9 and not re.search(r"월|부터", q_)) else ""):
         text = won(fix(dated, name, d, today)) + " "
+    far = (d.get("길게") or {}).get(name) or [None, None, ""]  # [5년 사이의 변화, 2020년부터(그 뒤 상장했으면 그날부터)의 변화, 첫날]
+    if not text and far[2] and re.search(r"(?<!\d)(?:[5-9]|1\d|20)\s*년(?!\s*[채만])|(?:오|십|다섯|열)\s*(?:년|해)|상장\S*\s*(?:때|후|뒤|이후|부터)|(?:전체|모든)\s*기간|역대|지금까지", q_):
+        five = far[0] is not None and re.search(r"(?<!\d)5\s*년|오\s*년|다섯\s*해", q_)
+        text = (f"{is_} 5년 사이 {moved(far[0])}. " if five else ("" if far[2] > "2020-01-10" else "ETF의 값은 2020년부터만 있어 그때부터의 변화로 답합니다. ") + f"{is_} {'자료가 처음 있는 ' if far[2] > '2020-01-10' else ''}{md(far[2], today)}부터 {at}까지 {moved(far[1])}. ")
+        text += price + together([(a, p) for a, p in (("한 달", v[6]), ("1년", v[9]), ("3년", v[10]), *(() if five else (("5년", far[0]),))) if p is not None])
     if not text and x and words_[1] and not words_[0] and (long := since(name, x, words_[1])):
         text = won(fix(long, name, d, today)) + " "
     if not text and words_[1] and not words_[0]:
@@ -327,8 +334,10 @@ def single(q, name, d, today, front=""):
     if not text and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q_):
         text = f"{is_} {md(d['비교한 날']['주'], today)}보다 {moved(v[5])}. {price}" if v[5] is not None else ""
     if not text:
-        w, n, _ = said or ("1년 사이", 9, "")
-        if v[n] is None:
+        w, n, _ = said or ("하루 사이", 4, "")
+        if not said:  # 기간을 말하지 않았으면 하루의 변화를 먼저, 그다음 짧은 기간부터
+            text = f"{name}의 {at} 종가는 {v[1]:,}원이고, 하루 전보다 {moved(v[4])}. " if v[4] is not None else f"{name}의 {price}"
+        elif v[n] is None:
             text = f"{name}의 {price}{w}의 변화는 그때 상장하지 않아 비교하지 못합니다. "
         elif n == 4:
             text = f"가장 최근 거래일인 {at}에 {is_} {moved(v[4])}. 종가는 {v[1]:,}원입니다. "
@@ -337,8 +346,8 @@ def single(q, name, d, today, front=""):
         if n in (9, 10):
             gain = v[11 if n == 9 else 12]
             whole = f"나눠 준 분배금으로 같은 ETF를 다시 샀다고 치면 {w} {signed(gain)}입니다. " if gain is not None and abs(gain - v[n]) >= .1 else ""
-        rest = [(a, v[i]) for a, i in (("한 달", 6), ("1년", 9), ("3년", 10)) if i != n and v[i] is not None]
-        text += whole + (", ".join(f"{a} 사이에는 {signed(p)}" for a, p in rest) + "입니다. " if rest else "")
+        rest = [(a, p) for a, i, p in (("한 달", 6, v[6]), ("1년", 9, v[9]), ("3년", 10, v[10]), ("5년", 0, far[0])) if i != n and p is not None]
+        text += whole + together(rest)
     if re.search(r"분배금|배당", q_) and "분배금" not in text and v[11] is not None and v[9] is not None:
         text = payout(name, v) + text
     elif re.search(r"분배금|배당", q_) and v[17] is not None:
@@ -354,6 +363,8 @@ def single(q, name, d, today, front=""):
 def versus(q, sides, credit, rows, front=""):
     """여럿을 같은 기간의 변화로 비교한다. sides: [(이름, {칸: 값}, 날)]."""
     w, _, key = asked(q) or ("1년 사이", 9, "1년(%)")
+    if (m := re.search(r"(?<!\d)(5|10)\s*년", q)) and all(s[1].get(f"{m[1]}년(%)") is not None for s in sides):
+        w, key = f"{m[1]}년 사이", f"{m[1]}년(%)"
     front += NOT_AHEAD if ahead(q) else ""
     fell = bool(re.search(DOWN, q)) and not re.search(r"오른|올랐|올라", q)
     if any(s[1].get(key) is None for s in sides) and key == "3년(%)" and all(s[1].get("1년(%)") is not None for s in sides):
@@ -493,7 +504,7 @@ def funds(q, d, data, today, fund, sure, away, other):
     if names:
         beside = [k for k, pat in {**KOREA, **INDEX}.items() if re.search(pat, left)] if re.search(r"보다|비교|중에?\s|어느|뭐가|차이|[이하]?랑\s|하고\s|[와과]\s|vs", q) else []
         if len(names) > 1 or beside:
-            sides = [(k, {KEYS[n]: all_[k][n] for n in KEYS}, md(d["날"], today)) for k in names]
+            sides = [(k, {KEYS[n]: all_[k][n] for n in KEYS} | {"5년(%)": ((d.get("길게") or {}).get(k) or [None])[0]}, md(d["날"], today)) for k in names]
             us = data.live.get(US) if any(k in INDEX for k in beside) else {"지수": {}}
             sides += [s for k in beside if (s := index_side(k, us or {"지수": {}}, (data.money or {}).get("market"), today))]
             if len(sides) > 1:
