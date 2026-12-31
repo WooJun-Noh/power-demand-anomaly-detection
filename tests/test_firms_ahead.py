@@ -158,6 +158,15 @@ class Answer(unittest.TestCase):
         with self.assertRaises(live.Missing):
             firm_ahead.reply("에코프로 앞으로 어떨까?", empty, last=True)
 
+    def test_which_moves_less(self):
+        """「뭐가 더 안정적이야」는 한 달 사이 움직일 폭이 좁은 쪽을 말한다."""
+        s = {"날": "2026-12-30", "회사": {}}
+        with mock.patch.object(firm_ahead, "of", side_effect=lambda n, s: {"가전자": [-10, 12], "나화학": [-20, 25]}[n]):
+            got = firm_ahead.calm(["나화학", "가전자"], s, "나화학이랑 가전자 중 뭐가 더 안정적이야")["답"]
+            self.assertTrue(got.startswith("주가가 더 적게 움직일 것으로 보는 회사는 가전자입니다."), got)
+            self.assertIn("더 크게 움직일 것으로 보는 회사는 나화학입니다.", firm_ahead.calm(["나화학", "가전자"], s, "나화학이랑 가전자 중 뭐가 더 위험해")["답"])
+        self.assertNotRegex(got, r"사세요|파세요|추천|유망|매수|매도")
+
     def test_no_sheet(self):
         self.data.live.put(firm_ahead.SHEET, "")
         self.assertIsNone(self.ask("삼성전자 오를까?"))

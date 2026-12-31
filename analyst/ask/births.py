@@ -46,7 +46,7 @@ def sides(q, town):
     got = [SIDES[m] for m in re.findall(rf"(?<![가-힣])({'|'.join(sorted(SIDES, key=len, reverse=True))})(?:도|시|특별시|광역시|특별자치시|특별자치도)?(?=$|[\s,·?은는이가의에랑와과하보도])", rest)]
     if got:
         small = re.search(r"\s([가-힣]{1,4}[구군])(?=$|[\s?은는이가의에])", rest) if len(set(got)) == 1 else None
-        return list(dict.fromkeys(got)), small[1] if small and small[1] not in ("시군구", "자치구") else ""
+        return list(dict.fromkeys(got)), small[1] if small and small[1] not in ("시군구", "자치구", "가구", "인구") else ""
     found = town.find(q)[0] if town else []
     if isinstance(found, str) or not found or found[0][0][0] == "나라":
         return [], ""
