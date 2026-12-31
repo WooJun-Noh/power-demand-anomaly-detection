@@ -1,0 +1,33 @@
+/* 「내 아침」 한 장(morning.html). 머리글이 가장 크고, 그 아래 하루의 기온을 어제의 선 위에 겹쳐 그린다 */
+body { --c: var(--날씨); }
+.when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 18px; min-height: 44px; }
+.days { display: flex; gap: 18px; } .days button { min-height: 44px; min-width: 2.6em; font-size: 1.1875rem; font-weight: 600; color: var(--sub); }
+.days button[aria-pressed="true"] { color: var(--ink); }
+.days button[aria-pressed="true"]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 2px; }
+.sheet { container: sheet / inline-size; min-height: 80vh; }
+.sheet > .sk { height: 2.6rem; margin: 14px 0; } .sheet > .sk:nth-child(2) { width: 60%; } .sheet > .sk.tall { height: 240px; margin-top: 30px; }
+.sheet .date { font-size: var(--note); color: var(--sub); margin: 14px 0 6px; }
+.sheet h1 { font-size: clamp(1.875rem, 8.2vw, 3rem); line-height: 1.24; letter-spacing: -.035em; margin: 0 0 14px; } .sheet h1 span { display: inline-block; }
+.take { margin: 0; max-width: 34em; }
+.warn { border-left: 3px solid var(--hot); padding-left: 13px; margin: 0 0 16px; max-width: 36em; }
+.sky { margin: 26px 0 0; } .sky .note { margin: 12px 0 0; } .sky > svg { display: block; width: 100%; overflow: visible; }
+.sky text { font-size: .8125rem; fill: var(--sub); } .sky .deg { font-size: 1.0625rem; font-weight: 600; fill: var(--ink); } .sky .part { font-size: .875rem; }
+.sky text { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.sheet h2 { margin: 34px 0 2px; }
+.rows { margin: 0; }
+.rows div { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rows dt { flex: 0 0 5.6em; color: var(--sub); font-size: var(--note); } .rows dd { margin: 0; font-variant-numeric: tabular-nums; }
+.rows .v { flex: 1 0 auto; white-space: nowrap; font-size: 1.1875rem; font-weight: 600; } .rows .m { white-space: nowrap; font-size: var(--note); text-align: right; }
+.rows .g { flex: 0 0 100%; min-width: 0; margin-top: 3px; font-size: var(--note); color: var(--sub); }
+.news { list-style: none; padding: 0; margin: 0; } .news li { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.news .note { display: block; }
+.sheet .base { margin: 22px 0 0; font-size: var(--small); }
+.pick .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px; margin: 22px 0 10px; max-width: 34rem; }
+.pick select, .pick .line { width: 100%; max-width: 34rem; height: 48px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; font-size: min(1rem, 5.2vw); } .pick select { padding: 0 10px; }
+.pick .line { display: block; text-align: center; margin-bottom: 14px; } .pick .note { max-width: 34rem; }
+/* 넓으면 그림 옆에 값을 둔다 */
+@media (min-width: 1000px) { .doc > .when, .doc > .sheet { max-width: 68rem; } .when { justify-content: flex-start; gap: 0 34px; } }
+@container sheet (min-width: 50rem) {
+  .halves { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 clamp(36px, 6cqw, 72px); align-items: start; }
+  .halves > :nth-child(2) > h2 { margin-top: 20px; }
+}

@@ -53,6 +53,7 @@ try {
     <h1 class="sr" id="now">무엇이 궁금하세요?</h1>
     <div id="mine" aria-live="polite"></div>
     <div id="bad"></div>
+    <p class="town" id="morning"><a href="site/morning.html">우리 동네의 아침 한 장 보기</a></p>
     <div class="view" id="view">
       <p class="town" id="town" hidden></p>
       <div class="head" id="head"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
@@ -1140,6 +1141,10 @@ go(...(here() || first() || ["전기"]));
 if ((performance.getEntriesByType("navigation")[0] || {}).type === "back_forward") for (const q of (history.state || {}).asked || []) mine(q, true);
 requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); fit(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
+/* 「내 아침」(morning.html)으로 가는 한 줄. 동네를 정했으면 그 이름으로 부른다 */
+const toMorning = () => { const h = Prefs.home; $("morning").firstElementChild.textContent = h ? `${h.gu || h.side}의 아침 한 장 보기` : "우리 동네의 아침 한 장 보기"; };
+toMorning();
+Prefs.on(toMorning);
 Where.follow();
 setTimeout(() => { if (!hinting && document.activeElement !== $("q")) hint(["지금/붐비는 곳", "집값/매매", "날씨/예보", "동네/인구"]); }, 1600);
 /* 자료를 받는다. 처음 열 때와, 열어 둔 채로 십 분이 지났거나 끊겼던 연결이 돌아왔을 때(App.again) 부른다 */
