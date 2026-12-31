@@ -83,8 +83,8 @@ def answer(z: np.ndarray, y: np.ndarray, now: np.ndarray, groups, w: pd.Series) 
     return _near(now, z, *model, size) @ cho_solve(cho_factor(_near(z, z, *model, size) + w[MODEL[2]] * np.eye(len(z))), y)
 
 
-def predict_days(t: pd.DataFrame, days, step: int = 1) -> pd.Series:
-    """days를 step일씩 묶어, 묶음마다 그 앞의 날로만 배워 예측한다. 힌트가 빈 날은 답이 없다."""
+def predict_days(t: pd.DataFrame, days, step: int = 1, steady: float = 1) -> pd.Series:
+    """days를 step일씩 묶어, 묶음마다 그 앞의 날로만 배워 예측한다. 힌트가 빈 날은 답이 없다. steady는 우연으로 볼 몫을 몇 배로 하나."""
     from threadpoolctl import threadpool_limits
     x, y, unit, groups = by_day(t)
     full = x.notna().all(axis=1)
@@ -97,16 +97,17 @@ def predict_days(t: pd.DataFrame, days, step: int = 1) -> pd.Series:
                 continue
             z = _scaled(x, known)
             middle, size = y[known].mean(), y[known].std().mean()
-            got = answer(z[known], ((y[known] - middle) / size).to_numpy(), z[now], groups, load(days[i])) * size + middle.to_numpy()
+            w = load(days[i])
+            got = answer(z[known], ((y[known] - middle) / size).to_numpy(), z[now], groups, w.where(w.index != MODEL[2], w * steady)) * size + middle.to_numpy()
             out.append(pd.DataFrame(got, x.index[now], range(24)).mul(unit[now], axis=0).stack())
     s = pd.concat(out)
     return s.set_axis(pd.DatetimeIndex(s.index.get_level_values(0) + pd.to_timedelta(s.index.get_level_values(1), unit="h")))
 
 
-def fit_predict(past: pd.DataFrame, rows: pd.DataFrame) -> pd.Series:
+def fit_predict(past: pd.DataFrame, rows: pd.DataFrame, steady: float = 1) -> pd.Series:
     """past로 배워 rows의 날들을 예측한다."""
     days = rows.index.normalize().unique()
-    return predict_days(pd.concat([past, rows]), days, len(days)).reindex(rows.index)
+    return predict_days(pd.concat([past, rows]), days, len(days), steady).reindex(rows.index)
 
 
 # ---------- 무게 정하기 ----------
