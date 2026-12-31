@@ -1,4 +1,5 @@
 # 지난 해의 지점별 시간 기온 · 강수 · 바람 · 습도 · 쌓인 눈 · 햇빛 · 시정 · 구름을 한 번 받아 data 브랜치 history/에 둔다(part4_forecast/asos_history.py).
+# 2023년까지는 하루 값으로 줄여 둔다(part4_forecast/old_days.py, history/days_<해>.csv.gz). 한 해에 요청이 1,164번이라 하루에 다섯 해까지만 시킬 것.
 # 이미 받은 달은 건너뛰므로, 포털에 닿지 않는 실행기를 만나 실패하면 다시 돌리면 된다.
 
 name: asos-history
@@ -32,7 +33,7 @@ jobs:
           git fetch --depth 1 origin data
           git worktree add store FETCH_HEAD
           pip install -q pandas numpy
-      - run: python -m part4_forecast.asos_history ${{ matrix.year }} store/history
+      - run: python -m part4_forecast.${{ matrix.year < 2024 && 'old_days' || 'asos_history' }} ${{ matrix.year }} store/history
       - name: data 브랜치에 올리기
         if: always()
         run: |
@@ -40,7 +41,7 @@ jobs:
           for i in 1 2 3 4 5 6; do
             git -C store fetch -q --depth 1 origin data  # FETCH_HEAD는 작업 폴더마다 따로라 store 안에서 받는다
             git -C store checkout -qf FETCH_HEAD
-            mkdir -p store/history && cp /tmp/got/asos_${{ matrix.year }}_* store/history/
+            mkdir -p store/history && cp /tmp/got/*_${{ matrix.year }}[_.]* store/history/
             git -C store add history
             git -C store diff --cached --quiet && exit 0
             git -C store -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
