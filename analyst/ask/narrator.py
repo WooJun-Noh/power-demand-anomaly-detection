@@ -167,7 +167,8 @@ def sentence(st, f, lines):
                         f"지난 자료로 시험했을 때는 시간마다 평균 {top['시험 오차(%)']}% 빗나갔습니다.")
             if "지난주 최대" in top:
                 gap = round((top["최대"] / top["지난주 최대"] - 1) * 100, 1)
-                many += f"일주일 전 같은 요일의 최대({_mw(top['지난주 최대'])})" + ("와 거의 같습니다. " if abs(gap) < .5 else f"보다 {abs(gap)}% {'많' if gap > 0 else '적'}습니다. ")
+                many = (f"{top['날']}은 공휴일({top['공휴일']})이라 평일보다 전기를 덜 쓸 것으로 봅니다. {many.removeprefix(top['날']).strip()} " if "공휴일" in top and gap < -.5 else many)
+                many += f"{top.get('견준 날', '일주일 전 같은 요일')}의 최대({_mw(top['지난주 최대'])})" + ("와 거의 같습니다. " if abs(gap) < .5 else f"보다 {abs(gap)}% {'많' if gap > 0 else '적'}습니다. ")
             return (many + f"가장 적게 쓸 때는 {top['가장 적게 쓸 시각']}시({_mw(top['최소'])})입니다. "
                     f"지난 자료로 시험했을 때는 시간마다 평균 {top['시험 오차(%)']}% 빗나갔습니다.")
         return (many + f"{d[0]['날']}부터 {d[-1]['날']}까지의 예측이고, 이 가운데 최대 사용량이 가장 적은 날은 {low['날']}, {_mw(low['최대'])}입니다. "

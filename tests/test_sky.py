@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analyst.ask import data, web
+from analyst.ask import data, ever, web
 from part4_forecast import sky_mix, spots_sky
 from tests.test_ask_page import TODAY, full
 
@@ -138,6 +138,17 @@ class SkyTest(unittest.TestCase):
             self.assertIn(want, self.say(q)["한줄"], q)
         self.assertIn("최저기온이 2.0°C, 최고기온이 2.5°C 넘게 빗나가지", self.say("내일 서울 최저기온")["답"])
         self.assertIn("최저기온은 -8.0°C, 최고기온은 1.0°C쯤입니다", self.say("내일 서울 추워?")["답"])
+
+    def test_places_past_a_number(self):
+        """「이번 주 영하 10도 이하로 내려가는 날 있어?」에 지난 기록으로 답하거나 알아듣지 못하던 것."""
+        said = lambda q: self.say(q)["답"]  # noqa: E731
+        self.assertIn("기상청 지점 3곳 가운데 1곳입니다. 대관령(-14.0°C)입니다.", said("내일 영하 10도 아래로 내려가는 곳 어디야"))
+        self.assertIn("한 곳도 없습니다. 가장 낮을 곳은 대관령(-14.0°C)입니다.", said("내일 영하 20도 아래로 내려가는 곳 있어?"))
+        self.assertIn("서울은 12월 27일 최저기온이 영하 8도 아래로 내려갈 것으로 예상합니다", said("내일 서울 영하 8도 아래로 내려가?"))
+        self.assertIn("영하 12도 아래로 내려가지 않을 것으로", said("모레 서울 영하 12도 이하로 내려가?"))
+        self.assertIn("부산(10.0°C)", said("내일 10도 넘는 곳 어디야"))
+        self.assertIsNone(ever.coming("지난주에 영하 10도 아래로 내려간 곳 있어?", self.d, TODAY))
+        self.assertIsNone(ever.coming("내일 체감온도 영하 10도 아래인 곳", self.d, TODAY))
 
     def test_not_taken(self):
         for q in ("열흘 뒤 비 와?", "내일 강남구 비 와?", "내일 비 오면 전기 덜 써?", "내일 습도 높아?"):

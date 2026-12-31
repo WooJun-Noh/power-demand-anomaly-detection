@@ -444,11 +444,15 @@ def day_of(q, now):
     if re.search(r"평일", q):
         return None, 1, "평일", at
     d = p[0] if p and p[0] == p[1] else today
+    if p and p[2].endswith("연휴"):  # 「설날에 도서관 열어?」를 오늘로 읽던 것
+        d = p[0] + timedelta(days=1)
+    elif p and p[2].startswith("크리스마스"):
+        d = p[1]
     word = "내일" if d == today + timedelta(days=1) else "오늘" if d == today else ""
     live = re.search(r"지금|현재|문\s*연|열려\s*있|열었", q) and d == today
     if live:
         at = now.hour * 100 + now.minute
-    word = "지금" if live else f"{word}({d.month}월 {d.day}일 {W[d.weekday()]}요일)" if word else f"{d.month}월 {d.day}일({W[d.weekday()]})"
+    word = "지금" if live else f"{word}({d.month}월 {d.day}일 {W[d.weekday()]}요일)" if word else f"{x}({d.month}월 {d.day}일 {W[d.weekday()]}요일)" if (x := calendar.name(d)) and not x.startswith("대체") else f"{d.month}월 {d.day}일({W[d.weekday()]})"
     return d, 7 if calendar.name(d) else d.weekday(), word, at
 
 
@@ -558,6 +562,16 @@ def culture(q, data, now):
             what = f"공공{noun}" if kind == "도서관" and "작은" not in q else noun
             text = f"{where[0] + '에서 ' if where else ''}{_ga(what)} 가장 {'적은' if few else '많은'} 곳은 {top[0][0]}({top[0][1]}곳)입니다. 그다음은 {', '.join(f'{k}({v}곳)' for k, v in top[1:4])}입니다. " + ("아파트나 주민센터에 있는 작은도서관은 뺐습니다. " if what.startswith("공공") else "")
             return out(text + "지자체가 올린 곳만 셌습니다. ", f"{where[0] if where else '전국'}에서 {_ga(noun)} 많은 곳", kind, day, _table(["곳", noun], [(k, f"{v}곳") for k, v in top[:30]]), [_bar(f"{noun}, {'적은' if few else '많은'} 곳부터", "곳", top[:12])], asks)
+    if not where and timed and d and at is None and (no == 7 or re.search(r"새해|설|추석|크리스마스|신정", q)):  # 「새해 첫날 도서관 열어?」는 곳을 몰라도 대개 여는지 답할 수 있다
+        main = [r for r in all_ if kind != "도서관" or r[2] != "작"]
+        seen = [state(r, kind, d, no)[0] for r in main]
+        yes, dark = sum(x is True for x in seen), sum(x is None for x in seen)
+        sure = len(main) - dark
+        if sure > 100:
+            what = "공공도서관" if kind == "도서관" else "박물관과 미술관"
+            most = f"{eun(what)} 대부분 쉽니다" if yes < .2 * sure else f"{eun(what)} 대부분 엽니다" if yes >= .8 * sure else f"문을 여는 {eun(what)} 절반{'이 안 됩니다' if yes < .5 * sure else '이 넘습니다'}"
+            return out(f"{upon(word)} {most}. 여는지 알 수 있는 {sure:,}곳 가운데 {yes:,}곳이 문을 엽니다. "
+                       + (f"{dark:,}곳은 자료로 알 수 없어 뺐습니다. " if dark else "") + "구나 시 이름을 넣어 물어보시면 여는 곳을 찾아 드립니다. ", f"{word} 전국의 {noun}", kind, day, asks=[f"새해 첫날 서울에 여는 {noun}" if (d.month, d.day) == (1, 1) else asks[0], *asks[:2]])
     if not where:
         return _no(f"어느 지역의 {noun}인지 알 수 없습니다. 「부평구」처럼 구나 시 이름을 넣어 물어보세요.") | {"예시": asks}
     in_, label = inside(data.town, where), where[0]

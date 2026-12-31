@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import air, apply, around, basket, bill, births, births_town, budget, clear, closed, college, company, days, doors, dust_days, facts, figures, fog, fuel, gen_ahead, gold, living, loan, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, visit, warn, wind
+from . import air, apply, around, basket, bill, births, births_town, budget, clear, closed, college, company, days, doors, dust_days, facts, figures, fog, fuel, gen_ahead, gold, living, loan, mix, oil, old_air, people, prices, rates, rooms, solar_ahead, sun, visit, warn, wind, woods
 from .live import BUSY, CALM, CHARGE, SAY
 from .live import SIDO as CODES
 from .live import places as seoul_places
@@ -58,6 +58,7 @@ NONE = [  # (이런 말이 있으면, 없는 것과 대신 답할 수 있는 것
     (r"(?<!인천)(?<!인천 )(?<!김포)(?<!김포 )(?:국제)?공항(?=[^?]*(?:붐|혼잡|한산|줄|사람\s*많|대기|기다))(?![^?]*(?:주차|날씨|추|비\s*와))", "공항에 지금 사람이 얼마나 많은지는 인천공항 출국장과 김포공항만 자료가 있습니다. 김해, 제주, 대구, 청주처럼 다른 공항은 주차장 빈자리를 답할 수 있습니다.", ["김해공항 주차장에 자리 있어?", "인천공항 출국장 지금 얼마나 기다려?"]),
     (r"빈집|공실", "빈집 자료는 없습니다. 인구가 얼마나 줄었는지는 답할 수 있습니다.", ["인구가 가장 많이 줄어든 도시는?", "우리나라 인구 1년 사이 얼마나 줄었어?"]),
     (r"배당|\bPER\b|\bPBR\b|영업\s*이익", "어느 회사인지 상장된 이름을 그대로 적어 주세요. 최근 세 해의 배당과 매출, 영업이익, 순이익을 답할 수 있습니다.", ["삼성전자 배당 얼마야?", "한국전력 영업이익은?"]),
+    (r"(?:눈\s*)?썰매장|스키장|스케이트장|빙상장|놀이\s*공원|테마\s*파크|워터\s*파크|키즈\s*카페|동물원|수족관|아쿠아리움|(?<![가-힣])수영장(?!\s*(?:많|몇))", "썰매장과 스키장, 놀이공원처럼 놀러 가는 시설이 어디 있는지는 아직 자료에 없습니다. 축제 일정, 박물관과 도서관이 여는 시간, 자연휴양림, 그곳의 날씨는 답할 수 있습니다.", ["이번 주말 축제 어디서 해?", "서울에 월요일에 여는 박물관은?", "가평에서 가까운 휴양림은?"]),
 ]
 
 # (이런 말을, 이렇게 바꾸어 묻고, 이렇게 밝힌다). 밝히는 말은 「…답합니다.」로 끝나야 화면이 알림으로 가른다(easy.NOTICE)
@@ -386,7 +387,7 @@ def reply(question, data, today, now, again):
     for pat, to, say in WORTH:
         if re.search(pat, bare) and (r := facts.reply(re.sub(pat, to, bare), data, today)):
             return r | {"답": say + r["답"]}
-    r = (days.reply(bare, today) or closed.reply(bare, today) or warn.reply(q, data, now) or doors.reply(q, data, now) or visit.reply(q, data, now) or apply.reply(q, data, today) or gold.reply(bare, data, today) or basket.reply(q, data, today) or bill.reply(q, today) or loan.reply(q, data, today) or around.reply(q, data) or people.reply(q, data) or around.mixed(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.rain(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data, again) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
+    r = (days.reply(bare, today) or closed.reply(bare, today) or warn.reply(q, data, now) or doors.reply(q, data, now) or visit.reply(q, data, now) or woods.reply(q, data) or apply.reply(q, data, today) or gold.reply(bare, data, today) or basket.reply(q, data, today) or bill.reply(q, today) or loan.reply(q, data, today) or around.reply(q, data) or people.reply(q, data) or around.mixed(q, data) or living.reply(q, data) or clear.sunrise(bare, sun.reply(bare, today, data.town), data, today) or solar_ahead.reply(bare, data, today) or gen_ahead.reply(bare, data, today, now) or dust_days.power(bare, data) or dust_days.rain(bare, data) or dust_days.reply(bare, data, now) or old_air.snow(bare, data, today) or wind.reply(bare, data, today) or fog.reply(bare, data, today) or clear.reply(bare, data, today) or idea(q, data.money or {}) or births_town.reply(bare, data, today) or births.reply(bare, data, today) or rates.reply(bare, data, today) or prices.reply(bare, data, today) or college.reply(bare, data, today) or budget.reply(bare, data, today) or company.reply(bare, data, today) or figures.reply(bare, data, today) or rooms.reply(bare, data, today) or air.reply(bare, data.live, now) or facts.reply(bare, data, today) or oil.reply(bare, data, today) or power(q, data, today) or none(q) or cars(q, data) or charger_town(bare, data, again) or crowded(q, data, again) or outing(q, data, again) or hot(q, data, today) or places(q, data) or rainy_season(bare, today, again) or mountain(bare, again) or bigger(bare, data, again) or swap(bare, again))
     if r:
         return r
     return again(bare) if bare != question.strip() else None

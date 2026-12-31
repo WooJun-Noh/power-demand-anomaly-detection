@@ -1,5 +1,5 @@
-# 축제 일정 · 전통시장의 장날 · 도서관과 박물관이 여는 시간을 받아 data 브랜치 ask/visit.json · ask/culture.json에 낸다(facts/visit.py).
-# 포털의 전국 표준데이터 넷이고 열쇠가 들지 않는다. 이레에 한 번이면 넉넉하다. 포털에 안 닿는 실행 기계가 있어 다섯 번까지 기계를 바꾼다.
+# 축제 일정 · 전통시장의 장날 · 도서관과 박물관이 여는 시간 · 자연휴양림을 받아 data 브랜치 ask/visit.json · ask/culture.json에 낸다(facts/visit.py).
+# 포털의 전국 표준데이터 다섯이고 열쇠가 들지 않는다. 이레에 한 번이면 넉넉하다. 포털에 안 닿는 실행 기계가 있어 다섯 번까지 기계를 바꾼다.
 
 name: visit
 
@@ -69,4 +69,4 @@ jobs:
 
       - name: 못 받은 것이 있으면 알린다
         if: steps.go.outputs.go == 'true' && env.bad == '1'
-        run: echo "::error::네 자료 가운데 받지 못한 것이 있어 옛것을 그대로 둠" && exit 1
+        run: echo "::error::다섯 자료 가운데 받지 못한 것이 있어 옛것을 그대로 둠" && exit 1
