@@ -586,6 +586,9 @@ def home(q, nation, town=None):
         left = [w for w in left if not re.search(r"거래|줄|^준$|늘|정도|군데|비교|^갈$", w)]
     if a["됨"] and re.search(r"전세(?!가율)", q) and "전세" not in a["답"]:
         a["답"] += " 전세가 얼마나 올랐는지는 구 이름을 함께 적어 물어보세요."
+    if a["됨"] and "전세" in q and "전세는 1년 사이" in a["답"] and "1년 변화로 대신" not in a["답"] and re.search(r"(?<!\d)(?:[2-9]|1\d)\s*년(?=\s*(?:동안|간|사이|새|전|내내|만에))|(?<!\d)\d\s*(?:개월|달)(?=\s*(?:동안|간|사이|새|전|만에))|반\s*년", q):  # 「강남구 전세 5년 동안 얼마나 올랐어」에 말없이 1년의 변화로 답하던 것
+        a["답"] = "전세의 변화는 1년 사이의 것만 계산해 두어 그 값으로 답합니다. " + a["답"]
+    left = [w for w in left if w != "지난" or not re.search(r"지난\s*\d", q)]
     many = a.pop("여러 시도", False)
     if a.pop("전국으로", False):
         many, cut = True, len(NOT_AHEAD) if a["답"].startswith(NOT_AHEAD) else 0
@@ -1277,6 +1280,15 @@ def worth(p, name):
     return f"{name} 아파트는 1㎡에 {m2:,}만 원입니다. 최근 1년 동안 팔린 값의 중간값입니다. " if m2 else ""
 
 
+def apart(p):
+    """84㎡의 두 중간값을 나눈 것과 전세가율이 크게 어긋나면 그 까닭. 팔린 집과 전세로 나온 집이 서로 달라 전세가 매매보다 비싸게 나오는 구도 있다."""
+    sale, lease, rate = p.get("84㎡(만원)"), p.get(LEASE), p.get("전세가율(%)")
+    if not (sale and lease and rate) or abs(lease / sale * 100 - rate) < 20 and lease <= sale:
+        return ""
+    return (" 84㎡의 중간값은 " + ("전세가 매매보다 높습니다. " if lease > sale else f"전세가 매매의 {lease / sale * 100:.0f}%입니다. ")
+            + "팔린 집과 전세로 나온 집이 서로 달라 생긴 차이입니다. " + f"{rate:.0f}%는 같은 단지, 같은 크기의 집끼리 비교한 값입니다.")
+
+
 def _dong(d, r, lease=False, priced=False):
     if d["구"] in ("동구", "서구", "남구", "북구", "중구", "강서구") and r.get("지역"):  # 여러 도시에 있는 이름이라 어느 도시인지 함께 적는다
         d = d | {"구": f"{r['지역']} {d['구']}"}
@@ -1294,6 +1306,7 @@ def _dong(d, r, lease=False, priced=False):
     if lease and d.get("전세 84㎡(만원)"):
         text = (f"{d['구']} {d['동']} 아파트 전세금은 84㎡ 안팎의 중간값이 {eok(d['전세 84㎡(만원)'])}입니다. 최근 1년 동안 새로 맺은 전세 계약으로 계산했고, 갱신한 계약은 뺐습니다."
                 + (f" 매매가의 {d['전세가율(%)']:.0f}%쯤입니다." if d["전세가율(%)"] is not None else "") + (f" 매매가는 84㎡ 안팎의 중간값이 {eok(d['84㎡(만원)'])}입니다." if d["84㎡(만원)"] else ""))
+    text += apart(d) if lease else ""
     peers = [x for x in r["동"] if x["구"] == d["구"] and x["1년(%)"] is not None]
     rows = sorted(((x["동"].split()[-1], x["1년(%)"]) for x in peers), key=lambda x: -x[1])[:12]
     return _out(text, f"{d['구']} {d['동']} 아파트 집값", _dong_table(peers), [_bar(f"{d['구']} 동별 1년 변화", "%", rows)] if rows else [], "집")
@@ -1346,6 +1359,7 @@ def _gu(g, r, lease=False, priced=False):
         text = f"{g['구']} 아파트 전세금은 84㎡ 안팎의 중간값이 {eok(g['전세 84㎡(만원)'])}입니다. " + text
     elif priced and not lease:
         text = worth(g, g["구"]) + text
+    text += apart(g) if priced and lease else ""
     return _out(text, f"{g['구']} 아파트 집값", _gu_table(r), [_line("집값 흐름(마지막 달 = 100)", "", {g["구"]: g["지수"], r["지역"]: r["지수"]})], "집")
 
 

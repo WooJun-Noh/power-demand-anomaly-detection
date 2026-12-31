@@ -11,7 +11,7 @@ from . import around
 from .births import AHEAD_SAY, SIDES, TOP, WAIT, i, move
 from .births_town import OLD, UNIT, WHO, spots
 from .facts import asked
-from .money import _bar, _no, _table
+from .money import _bar, _ga, _no, _table
 from .town import eun
 
 SHEET = "ask/town_stats.json"
@@ -78,7 +78,7 @@ def ranking(q, x, n, y, side, unit, front):
                 f"{side + ' 전체는' if side else '전국은'} {per(kind, base, words)}입니다. 수로는 {top(0)}{i(one)[-1]} 가장 {much}습니다. ")
     else:
         text = f"{where}{i(name)} 가장 {much}은 {what}{josa} {top(0)}입니다. 그다음은 {rest(0, 5)}입니다. {'집이' if share else '어린이가' if kind == '어린이집' else '사람이'} 많은 곳일수록 많게 나오는 수입니다. "
-        text += f"전체 집 가운데의 비율은 {top(1)}가 가장 {high}고, 그다음은 {rest(1, 3)}입니다. " if share else f"{against}{'많은' if not low else '적은'} 곳은 {top(1)}이고, 그다음은 {rest(1, 3)}입니다. {words[0]}몇 {words[1][0]}인지로 비교했습니다. "
+        text += f"전체 집 가운데의 비율은 {top(1)}{_ga(order[1][0][0])[-1]} 가장 {high}고, 그다음은 {rest(1, 3)}입니다. " if share else f"{against}{'많은' if not low else '적은'} 곳은 {top(1)}이고, 그다음은 {rest(1, 3)}입니다. {words[0]}몇 {words[1][0]}인지로 비교했습니다. "
     if any(k.endswith(("인천 서구", "인천 중구", "인천 동구")) or side == "인천" for k, _ in order[j][:5]):
         text += "인천은 2026년 7월에 구가 나뉘기 전의 이름입니다. "
     names = [k for k, _ in order[j]]
@@ -195,6 +195,8 @@ def reply(q, data, today):
     if kind == "오래된 집" and "아파트" in q:
         front += "아파트만 따로 센 값은 없어 모든 집으로 답합니다. "
         note = ""
+        if re.search(r"동네|단지|(?:어느|무슨|어떤|오래된|낡은)\s*(?:동|곳|데|아파트)(?![가-힣]*구)", q) and small and "마다 나눈 값" not in front:
+            front += "동네나 단지마다 나눈 값은 없어 시군구의 값으로 답합니다. "
     x = (kind, name, one, words, note, at, single)
     if twin:  # 「서구」. 이름이 같은 구를 나란히 보인다
         same = [k for k in at if k.endswith(" " + twin[1])]

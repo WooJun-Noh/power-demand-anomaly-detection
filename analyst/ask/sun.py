@@ -67,7 +67,7 @@ def span(minutes):
 def when(q, today, gone=0):
     """(날, 때를 뺀 질문). gone은 해를 말하지 않은 날짜가 며칠 전까지면 지난 그날로 볼지. 때를 말하지 않았으면 오늘. 읽지 못하는 때(3월, 지난주)는 말로 남아 뒤에서 걸린다."""
     q = re.sub(r"(?:크리스마스|성탄절?)\s*이브", "12월 24일", q)
-    q = re.sub(r"크리스마스|성탄절", "12월 25일", re.sub(r"(?:(?:내년|신년|새해)\s*)?(?:새해|신정|신년)(?:\s*첫\s*(?:날|해(?!\s*(?:돋|가|뜨|뜰|떠)))?)?|내년\s*첫\s*날|(?<!\d)1월\s*첫\s*날|첫\s*해(?=\s|$)", "1월 1일", q))
+    q = re.sub(r"크리스마스|성탄절", "12월 25일", re.sub(r"(?:(?:내년|신년|새해)\s*)?(?:새해|신정|신년)(?:\s*첫\s*(?:날|해(?!\s*(?:돋|가|(?:\S+\s+){0,3}(?:뜨|뜰|떠|떴|뜬))))?)?|내년\s*첫\s*날|(?<!\d)1월\s*첫\s*날|첫\s*해(?=\s|$)", "1월 1일", q))
     for pat, n in ((r"그저께|그제", -2), (r"어제", -1), (r"글피", 3), (r"내일\s*모레|모레", 2), (r"내일", 1), (r"오늘|지금|요즘|현재", 0)):
         if re.search(pat, q):
             return today + timedelta(days=n), re.sub(rf"(?:{pat})(?:은|는|의|에)?", " ", q)
@@ -210,7 +210,8 @@ def reply(question, today, town=None):
         late = re.search(r"늦", q)
         pool = got if len(said) > 1 else {k: times(day, *v) for k, v in AT.items()}
         v = sorted(pool.items(), key=lambda kv: -kv[1][i] if late else kv[1][i])
-        text = f"{at} 해가 가장 {'늦게' if late else '먼저'} {word}는 곳은 {v[0][0]}입니다({clock(v[0][1][i])}). " if len(v) > 2 else f"{at} 해는 {v[0][0]}에서 {'더 늦게' if late else '먼저'} {'뜹' if i == 0 else '집'}니다({clock(v[0][1][i])}). "
+        gone = day < today or day == today and re.search(r"[떴졌]", q)
+        text = f"{at} 해가 가장 {'늦게' if late else '먼저'} {('뜬' if i == 0 else '진') if gone else word + '는'} 곳은 {v[0][0]}입니다({clock(v[0][1][i])}). " if len(v) > 2 else f"{at} 해는 {v[0][0]}에서 {'더 늦게' if late else '먼저'} {'뜹' if i == 0 else '집'}니다({clock(v[0][1][i])}). "
         text += "그다음은 " + ", ".join(f"{k}({clock(t[i])})" for k, t in v[1:5]) + "입니다."
         text += "" if len(said) > 1 else f" 이름난 해돋이 자리와 주요 도시 {len(pool)}곳을 비교했습니다."
         return _out(front + text, f"{at} 해 {word}는 때 비교", asks, table if len(said) > 1 else [])

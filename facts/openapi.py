@@ -77,12 +77,17 @@ def people(key, get=http_get, long=None):
 
 # ── 전국 응급의료기관(국립중앙의료원) ──
 
+def short(name):
+    """앞에 붙은 법인 이름을 뗀 병원 이름. 「(의료법인 한성의료재단)동의병원」은 동의병원이다."""
+    return re.sub(r"\s+", " ", re.sub(r"^\(.*\)\s*(?=\S)|^(?:의료법인|재단법인|학교법인|사회복지법인)\s*|\S*의료재단\)?\s*", "", name)).strip() or name
+
+
 def hospitals(key, get=http_get):
     """[이름, 등급, 곳, 구나 시의 이름, 경도, 위도]"""
     items, total = parse(get(ER, {"serviceKey": key, "pageNo": 1, "numOfRows": 2000}))
     out, lost = [], []
     for i in items:
-        w, name = i.get("dutyAddr", "").split(), re.sub(r"\s+", " ", re.sub(r"^\(.*\)\s*(?=\S)|^(?:의료법인|재단법인|학교법인|사회복지법인)\s*|\S*의료재단\s*", "", i["dutyName"])).strip() or i["dutyName"]
+        w, name = i.get("dutyAddr", "").split(), short(i["dutyName"])
         try:
             x, y = float(i["wgs84Lon"]), float(i["wgs84Lat"])
         except (KeyError, ValueError):

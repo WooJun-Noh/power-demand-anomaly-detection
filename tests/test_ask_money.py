@@ -71,6 +71,13 @@ class MoneyAskTest(unittest.TestCase):
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["읽은 뜻"], q)
 
+    def test_deposit_over_years_it_does_not_have(self):
+        """「강남구 전세 5년 동안 얼마나 올랐어」에 말없이 1년의 변화로 답하던 것."""
+        said = "전세의 변화는 1년 사이의 것만 계산해 두어 그 값으로 답합니다."
+        for q, want in (("강남구 전세 5년 동안 얼마나 올랐어?", True), ("강남구 전세 1년 동안 얼마나 올랐어?", False), ("강남구 전세 얼마야?", False)):
+            self.assertEqual(said in self.ask(q)["답"], want, q)
+        self.assertNotIn("「지난」", self.ask("지난 5년 동안 집값 제일 많이 오른 구")["답"])
+
     def test_never_predicts_or_picks(self):
         for q in ("인천 집값 내년에 오를까?", "어디 아파트 사야 해?", "청라동 아파트 사도 돼?", "코스피 내년 전망은?", "지금 주식 사도 될까?"):
             self.assertTrue(self.ask(q)["답"].startswith("앞으로 오를지"), q)

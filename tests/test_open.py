@@ -23,6 +23,12 @@ from tests.test_town import fake as towns
 SIDES = ["서울", "부산", "대구", "인천", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "경북", "경남", "제주"]
 
 
+class HospitalNameTest(unittest.TestCase):
+    def test_name_without_its_foundation(self):
+        for name, want in (("의료법인 (한성의료재단)동의병원", "동의병원"), ("의료법인한성의료재단 동의병원", "동의병원"), ("의료법인 길의료재단 길병원", "길병원"), ("(의)한성재단 한성병원", "한성재단 한성병원"), ("서울대학교병원", "서울대학교병원")):
+            self.assertEqual(openapi.short(name), want)
+
+
 def people():
     years = [str(y) for y in range(2000, 2026)]
     down = lambda top, step: {y: round(top - step * i, 3) for i, y in enumerate(years)}  # noqa: E731

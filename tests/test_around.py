@@ -39,6 +39,16 @@ class AroundTest(unittest.TestCase):
                         ("어른동에서 제일 가까운 지하철역 어디야?", "가장 가까운 역은 젊은역(1호선, 인천 1호선)이고, 곧은 거리로 2.5km"), ("강릉 지하철역 있어?", "지하철역이 없습니다."), ("강릉 공원 몇 개?", "답하지 못합니다")):
             self.assertIn(want, self.ask(q)["답"], q)
 
+    def test_share_of_people_nearby(self):
+        for q, want in (("역세권에 사는 사람 몇 퍼센트", "지하철역에서 1km 안에 있는 동네에 사는 주민은 전국의 "), ("인천 지하철역 가까이 사는 사람 비율", "동네에 사는 주민은 인천의 "), ("강릉 역세권에 사는 사람 비율", "강원 강릉시에는 지하철역에서 1km 안에 있는 동네가 없습니다.")):
+            r = self.ask(q)
+            self.assertIn(want, r["답"], q)
+            self.assertNotIn("넣지 못했습니다", r["답"], q)
+        one = around.close(self.data.town, self.data.town.t.index, around.RAIL, 1.0)
+        self.assertIn(f"전국의 {one:.1f}%입니다", self.ask("역세권에 사는 사람 몇 퍼센트")["답"])
+        for q in ("인천 청년 인구 비율 역세권", "인천 지하철역 가까이 사는 사람 많은 동네"):
+            self.assertNotIn("주민은 인천의", (self.ask(q) or {"답": ""})["답"], q)
+
     def test_ranking(self):
         for q, want in (("인천에서 지하철역 가까운 동네는?", "2곳이 지하철역에서 1km 안에 있습니다. 동네 한가운데에서 지하철역까지 가장 가까운 곳은 아이동(아이역 400m), 젊은동(젊은역 500m)"), ("공원 많은 동네는?", "인천에서 공원이 가장 많은 곳은 아이동(9곳)입니다."),
                         ("인천 역세권 동네 어디?", "2곳이 지하철역에서 1km 안에")):

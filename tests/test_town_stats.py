@@ -47,7 +47,7 @@ class TownStatsTest(unittest.TestCase):
         self.assertIn("전체 집의 6.7%로, 전국(8.5%)보다 낮고, 인천 안의 4곳 가운데 가장 낮습니다. 2024년(710채)보다 1.4% 줄었습니다. 10년 전(2015년)에는 1,400채, 전체 집의 7.7%였습니다.", got)
 
     def test_what_is_missing_is_said_first(self):
-        for q, said in (("송도동 어린이집 몇 개", "동마다 나눈 값은 없어 인천 연수구 전체로"), ("서해구 빈집 몇 채야", "인천의 중구와 동구, 서구는 2026년 7월에"), ("오래된 아파트 많은 동네", "아파트만 따로 센 값은 없어 모든 집으로 답합니다. 동마다 나눈 값은 없어")):
+        for q, said in (("송도동 어린이집 몇 개", "동마다 나눈 값은 없어 인천 연수구 전체로"), ("서해구 빈집 몇 채야", "인천의 중구와 동구, 서구는 2026년 7월에"), ("수원에서 제일 오래된 아파트 동네", "아파트만 따로 센 값은 없어 모든 집으로 답합니다. 동네나 단지마다 나눈 값은 없어 시군구의 값으로"), ("오래된 아파트 많은 동네", "아파트만 따로 센 값은 없어 모든 집으로 답합니다. 동마다 나눈 값은 없어")):
             self.assertTrue(self.ask(q)["답"].startswith(said), f"{q}: {self.ask(q)['답']}")
         with mock.patch.object(town_stats, "asked", return_value=None), mock.patch.dict(stats.LIFE):
             self.assertTrue(self.ask("부평구 빈집 몇 채") is None)  # 이름이 같은 곳이 하나뿐이면 답하지 않는다
