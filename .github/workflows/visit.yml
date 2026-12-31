@@ -32,7 +32,7 @@ jobs:
           TRY: ${{ matrix.try }}
         run: |
           git fetch -q --depth 1 origin data
-          if [ "$TRY" != 1 ] && git show FETCH_HEAD:ask/visit.json 2>/dev/null | grep -q "\"날\":\"$(TZ=Asia/Seoul date +%F)\""; then exit 0; fi
+          if [ "$TRY" != 1 ] && git show FETCH_HEAD:ask/visit.json 2>/dev/null | grep -q "\"실행\":\"$GITHUB_RUN_ID\""; then exit 0; fi
           mkdir -p old
           for f in facts visit culture; do git show "FETCH_HEAD:ask/$f.json" > "old/$f.json" 2>/dev/null || rm -f "old/$f.json"; done
           if python3 -c "from places import portal; raise SystemExit(not portal.reachable())"; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi

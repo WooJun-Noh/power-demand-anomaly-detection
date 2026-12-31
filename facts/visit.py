@@ -8,6 +8,7 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import date, timedelta
@@ -238,6 +239,7 @@ def main(argv=None):
                 out[side][k], out[side]["판"][k] = was[k], was["판"].get(k, "")
     for n, d in out.items():
         if len(d) > 2:
+            d["실행"] = os.environ.get("GITHUB_RUN_ID", "")  # 다음 기계가 이 실행에서 이미 받았는지 본다. 날짜로 보면 같은 날 손으로 다시 돌린 것이 건너뛰어진다
             (a.out / f"{n}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             print(n, f"{(a.out / f'{n}.json').stat().st_size:,}바이트")
     return int(bad > 0)
