@@ -72,6 +72,17 @@ class Crowd(unittest.TestCase):
         self.assertIn("가장 한산한 곳은 여의도한강공원", say("한강공원 중에 한산한 곳은?"))
         self.assertIn("홍대 관광특구가 더 붐빕니다", say("홍대랑 강남역 중에 어디가 더 붐벼?"))
 
+    def test_board_tells_later(self):
+        """첫 화면의 앞날은 서울시가 낸 예상 그대로다. 지난 때의 예상은 말하지 않고, 예상이 없으면 비운다."""
+        now, p = datetime(2026, 12, 27, 16, 10), lambda *a: ["성수카페거리", "붐빔", 30000, 32000, "2026-12-27 16:00", [["2026-12-27 16:00", "붐빔", 90000, 92000], *a]]
+        self.assertEqual(live._later(p(["2026-12-27 18:00", "붐빔", 34000, 36000], ["2026-12-27 19:00", "보통", 9000, 9500]), now), "성수카페거리는 오후 6시에 3만 4,000~3만 6,000명으로 가장 많을 것으로 봅니다.")
+        self.assertEqual(live._later(p(["2026-12-28 01:00", "여유", 900, 1000]), now), "성수카페거리는 사람이 줄어 내일 오전 1시에는 900~1,000명쯤일 것으로 봅니다.")
+        self.assertEqual(live._later(p(), now), "")
+        self.assertEqual(live._flow([["", 9], ["2026-12-27 17:00", 12]], now), "오후 5시에는 붐비는 곳이 12곳으로 늘 것으로 봅니다.")
+        self.assertEqual(live._flow([["", 9], ["2026-12-27 17:00", 0]], now), "오후 5시에는 붐비는 곳이 없을 것으로 봅니다.")
+        self.assertIn("늘지 않을", live._flow([["", 9], ["2026-12-27 17:00", 9]], now))
+        self.assertEqual(live._flow([["", 9]], now), "")
+
     def test_same_number_everywhere(self):
         """그래프와 첫 화면 표가 같은 수를 쓴다. 앞날은 점선이다."""
         files = live.Files()

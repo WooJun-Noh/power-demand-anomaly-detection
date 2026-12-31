@@ -522,6 +522,29 @@ def wide(q, st, names, side, t, now, front):
     return _ok(front + text, f"{where}의 빈 충전기", CENTER, _table(["곳", "빈 충전기"], [(k, f"{x:,}대") for k, x in v]), [_bar("지금 비어 있는 충전기", "대", v[:10])] if len(v) > 2 else [], LIVE_ASKS)
 
 
+def _later(p, now):
+    """가장 붐비는 곳의 앞날. 서울시가 함께 주는 열두 시간의 예상 가운데 사람이 가장 많을 때(더 늘지 않으면 가장 적을 때)를 말한다. 없으면 빈 문자열."""
+    rest = [x for x in hours(p) if x[0] > now]
+    if not rest:
+        return ""
+    top, low = max(rest, key=lambda x: x[3]), min(rest, key=lambda x: x[3])
+    if top[3] > p[3]:
+        return f"{eun(p[0])} {clock(top[0], now)}에 {men(top[2], top[3])}으로 가장 많을 것으로 봅니다."
+    return f"{eun(p[0])} 사람이 줄어 {clock(low[0], now)}에는 {men(low[2], low[3])}쯤일 것으로 봅니다." if low[3] < p[2] else ""
+
+
+def _flow(flow, now):
+    """붐비는 곳의 수가 앞으로 어떻게 될지. 없으면 빈 문자열."""
+    rest = [(datetime.strptime(t, "%Y-%m-%d %H:%M"), n) for t, n in flow[1:]]
+    rest = [r for r in rest if r[0] > now]
+    if not rest:
+        return ""
+    (up, most), (down, least), have = max(rest, key=lambda r: r[1]), min(rest, key=lambda r: r[1]), flow[0][1]
+    if most > have:
+        return f"{clock(up, now)}에는 붐비는 곳이 {most}곳으로 늘 것으로 봅니다."
+    return f"{clock(down, now)}에는 붐비는 곳이 {f'{least}곳으로 줄' if least else '없을'} 것으로 봅니다." if least < have else "앞으로 몇 시간 동안은 붐비는 곳이 늘지 않을 것으로 봅니다."
+
+
 def board(files, now):
     """첫 화면 「지금」 탭의 재료. 받지 못한 것은 뺀다."""
     out, now = {}, now.replace(tzinfo=None)
@@ -537,6 +560,7 @@ def board(files, now):
                      "붐비는 곳": [[p[0], p[1], mid(p)] for p in top],
                      "사람 많은 곳": [[p[0], p[1], mid(p)] for p in sorted(rows, key=mid, reverse=True)[:8]],  # 단계는 평소와 견준 것이라 붐비는 곳과 다르다
                      "흐름": [["", busy(p[1] for p in rows)]] + [[t, busy(v)] for t, v in sorted(ahead.items()) if len(v) > .9 * len(rows)]}
+        out["서울"]["앞날"] = [_later(top[0], now), _flow(out["서울"]["흐름"], now)]
     st, names = files.get("ev/state.json"), files.get("ev/places.json")
     if st and names and now - datetime.fromisoformat(st["때"]).replace(tzinfo=None) < timedelta(hours=3):
         by = {}
