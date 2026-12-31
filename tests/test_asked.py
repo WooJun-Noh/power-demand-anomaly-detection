@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, versus, web, words, years
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, usual, versus, web, words, years
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -2584,6 +2584,48 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(aside.long_sky("이번 달 날씨 어때", date(2027, 1, 20), ask))  # 지난 날이 있으면 그것으로 답한다
         for q, want in (("내일 날씨 어떨까", "내일 날씨 어때"), ("다음 주 부산 날씨 어떨 것 같아", "다음 주 부산 날씨 어때"), ("서울 집값 어떨까?", "서울 집값 어떻게 될까?"), ("삼성전자 앞으로 어떨까?", "삼성전자 앞으로 어떨까?")):
             self.assertEqual(words.typo(q), want)
+
+    def test_when_spring_comes(self):
+        """「봄 언제 와」에 지난봄의 전기 사용량으로 답하던 것."""
+        jan = date(2027, 1, 1)
+        r = usual.season("봄 언제 와?", self.data, jan)
+        self.assertRegex(r["답"], r"^봄은 보통 [23]월 \d+일 무렵에 시작됩니다\. 오늘부터 \d+일쯤 남았습니다")
+        self.assertIn("5°C 이상으로 올라가", r["답"])
+        self.assertRegex(usual.season("겨울 언제 끝나?", self.data, jan)["답"], r"^겨울은 보통 [23]월 \d+일 무렵에 끝나고 봄이 시작됩니다")
+        self.assertIn("지금은 이미 겨울입니다", usual.season("겨울 언제 와", self.data, jan)["답"])
+        self.assertIn("20°C 아래로 내려가", usual.season("여름 언제 끝나", self.data, jan)["답"])
+        self.assertNotIn("지금은 이미", usual.season("가을 언제 와", self.data, date(2027, 8, 1))["답"])
+        for q in ("봄 전기 언제 제일 적게 써", "겨울에 언제 제일 추워?", "지난봄 언제 제일 더웠어", "봄 되면 전기 덜 써?", "축제 언제 해"):
+            self.assertIsNone(usual.season(q, self.data, jan), q)
+
+    def test_new_year_greeting(self):
+        for q in ("새해 복 많이 받아", "새해 복 많이 받으세요!", "안녕 새해 복 많이 받아", "해피 뉴 이어"):
+            self.assertIn("새해 복 많이 받으세요", talk.reply(q, self.data, date(2027, 1, 1))["답"], q)
+        self.assertIn("성탄", talk.reply("메리 크리스마스", self.data, date(2026, 12, 25))["답"])
+
+    def test_home_of_someone_and_after_the_break(self):
+        """「할머니 댁 전주 내일 길 미끄러울까」에 예순 넘은 사람 수로 답하던 것."""
+        towns = SimpleNamespace(town=SimpleNamespace(at={"전주": 1, "광주": 1, "부산": 1}))
+        for q, want in (("할머니 댁 전주 내일 길 미끄러울까", "전주 내일 길 미끄러울까"), ("시댁 광주 내일 눈 와?", "광주 내일 눈 와?"), ("친정 집값 올랐어?", "친정 집값 올랐어?"),
+                        ("내일 부산 어때?", "내일 부산 날씨 어때?"), ("부산 이번 주말 어떨까", "이번 주말 부산 날씨 어때?"), ("부산 어때?", "부산 어때?"), ("내일 코스피 어때?", "내일 코스피 어때?")):
+            self.assertEqual(aside.kin(q, towns), want)
+        jan = date(2027, 1, 1)
+        for q, want in (("연휴 끝나고 월요일 출근길 추워?", "월요일 출근길 추워?"), ("연휴 끝나고 추워?", "1월 4일 추워?"), ("설 연휴 끝나고 추워?", "설 연휴 끝나고 추워?")):
+            self.assertEqual(words.this_break(q, jan), want)
+
+    def test_month_said_with_the_heating_bill(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        aside.heating("2월 난방비 걱정인데 추워?", ask)
+        self.assertEqual(seen[-1], "2월 추워?")
+        self.assertIn("두 주보다 먼", aside.far_month("2월 추워?", date(2027, 1, 1), ask)["답"])
+        self.assertEqual(seen[-1], "2026년 2월 평균기온은?")
+        self.assertIsNone(aside.far_month("8월에 더워?", date(2027, 1, 1), ask))
+        for q in ("2026년에 문 닫은 회사 많아?", "요즘 망하는 회사 많아?"):
+            self.assertIn("문을 닫았는지는 자료에 없습니다", planner.cannot(q)[1] if isinstance(planner.cannot(q), tuple) else str(planner.cannot(q)), q)
 
     def test_dearest_day_on_new_years_day(self):
         """1월 1일에 「올해 휘발유 제일 비쌌던 때」를 물으면 고를 값이 없어 멈추던 것. 답을 못 하면 web이 지난해로 다시 묻는다."""

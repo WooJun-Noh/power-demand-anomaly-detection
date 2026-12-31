@@ -283,6 +283,10 @@ def this_break(q, today):
     """「이번 연휴 평창 추워?」를 날짜로. 주말과 공휴일이 사흘 넘게 이어지는 가장 가까운 때이고, 엿새 안에 시작할 때만 읽는다. 두면 지난 날씨로 답한다."""
     if re.search(FORESEEN, q) and not re.search(r"혼잡|한산|붐|추천|장소|어디", q):  # 「내일 등산 갈건데 추워?」 「스키장 갈건데 평창 추워?」의 가는 일은 물음이 아니다
         q = re.sub(r"(?<![가-힣])(?:(?:등산|산행|캠핑|나들이|소풍|낚시|(?<=\s)여행)(?:을|를|하러)?\s*|(?<=스키장\s)|(?<=스키장에\s))갈\s*건데(?:요)?[,.]?\s+(?=\S)", "", q)
+    over = re.search(r"(?<![가-힣])(?:이번\s*|새해\s*|신정\s*)?연휴(?:가|는)?\s*(?:끝나고|끝나면|끝난\s*(?:뒤|다음)|지나고|지나면|다음\s*날|뒤|후)(?:에는|에|엔|는|나서|나면)?\s+(?=\S)", q)
+    if over and re.search(FORESEEN, q) and not re.search(r"설|추석|명절|작년|지난|저번|전기|전력", q) and (near := near_break(today)) and (near[1] - today).days < 12:  # 「연휴 끝나고 월요일 출근길 추워?」
+        after = near[1] + timedelta(days=1)
+        return q[:over.start()] + ("" if re.search(rf"[{WD}]요일|\d\s*일|내일|모레|글피|주말", q) else f"{after.month}월 {after.day}일 ") + q[over.end():]
     m = re.search(r"(?<![가-힣])(?:이번\s*|다가오는\s*|새해\s*|신정\s*)?연휴(?:\s*(?:때|동안|기간|내내))?(?:에는|에|엔|은|는)?(?=\s)", q)
     if not m or not re.search(FORESEEN + r"|미세\s*먼지", q) or re.search(r"설|추석|명절|작년|지난|저번|[왔였했었았겼렸웠]|전기|전력|크리스마스", q):
         return q

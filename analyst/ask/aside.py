@@ -93,6 +93,8 @@ def heating(q, ask):
         return None
     rest = " ".join(re.sub(rf"{HEATING}(?:\s*(?:또|많이|더|얼마나|엄청|덜|적게|좀))*(?:\s*(?:나[오올왔]|걱정|들|올[라랐]|무섭|아끼|줄)\S*)?(?:\s*(?:것|거|수)\s*\S+)?", " ", q).split())
     rest = m[1] if (m := re.match(rf"[^?]*?{HEATING}[^?]*?(?:인데|는데|은데|니까|라서)(?:요)?[,.]?\s+(\S.*)$", q)) and re.search(SKY, m[1]) else rest  # 「난방비 때문에 걱정인데 다음 주 더 추워지나」
+    if (mon := re.match(r"\s*(?:올해\s*|내년\s*)?(1[0-2]|[1-9])월(?!\s*\d)", q)) and not re.search(rf"{WHEN}|\d", rest):  # 「2월 난방비 걱정인데 추워?」의 달은 추위에도 걸린다
+        rest = f"{mon[1]}월 {rest}"
     if re.search(SKY, rest) and (r := ask(rest))["됨"]:
         front = "가스비나 난방비가 얼마나 나올지는 자료에 없어 날씨로만 답합니다. "
         return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()}
@@ -447,13 +449,15 @@ FAR = r"(?:(?:내년|올해|다가오는|돌아오는)\s*)?(?<!\d)(1[0-2]|[1-9])
 
 
 def far_month(q, today, ask):
-    """「내년 1월에 많이 추울까」. 엿새보다 먼 날씨는 예상하지 않으므로 가장 최근의 그 달이 어땠는지로 답한다."""
+    """「내년 1월에 많이 추울까」 「2월에 추워?」. 두 주보다 먼 날씨는 예상하지 않으므로 가장 최근의 그 달이 어땠는지로 답한다."""
     m = re.search(FAR, q)
+    if not m and (near := re.fullmatch(r"\s*(1[0-2]|[1-9])월(?:에는|에|은)?\s*(?:(?:많이|얼마나|또|엄청)\s*)*(?:추워|더워|따뜻해|춥나|덥나)(?:요)?\s*[?.!]*", q)) and 0 < (int(near[1]) - today.month) % 12 < 4:  # 곧 올 달이면 앞날을 물은 것이다
+        m = near
     if not m or int(m[1]) == today.month or re.search(r"\d\s*일|전기|전력|가격|발전", q):
         return None
     year = today.year - (int(m[1]) > today.month)
     r = ask(" ".join(f"{q[:m.start()]} {year}년 {m[1]}월 평균기온은?".split()))
-    front = f"엿새보다 먼 날씨는 예상하지 않아, 가장 최근의 {m[1]}월이 어땠는지로 답합니다. "
+    front = f"두 주보다 먼 날씨는 예상하지 않아, 가장 최근의 {m[1]}월이 어땠는지로 답합니다. "
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
@@ -536,6 +540,11 @@ def kin(q, data):
         return f"{m[1]} {q[m.end():]}"
     if (m := re.match(r"(?:(?:우리|저희|내가\s*사는|제가\s*사는|사는)\s*)?동네(?:가|는|은)?\s+([가-힣]{2,5}?)(?:인데|이라서?|라서|이거든|거든|이고)(?:요)?[,.]?\s+(?=\S)", q)) and data.town is not None and m[1] in data.town.at:  # 「우리 동네 부평인데 치킨집 몇 개야」
         return f"{m[1]} {q[m.end():]}"
+    if data.town is not None and (m := re.match(rf"(?:(?:우리|저희)\s*)?(?:(?:{KIN})\s*(?:댁|집|네)|시댁|친정|처가|외가|본가|고향|시골)\s+([가-힣]{{2,5}}?)(?:에|에는|은|는)?(?=\s+\S)", q)) and m[1] in data.town.at:  # 「할머니 댁 전주 내일 길 미끄러울까」
+        q = q[m.start(1):]
+    day = r"(?P<{}>오늘|내일|모레|글피|이번\s*주말|다음\s*주말?)(?:은|는|에|에는)?"
+    if data.town is not None and (m := re.fullmatch(rf"(?:{day.format('앞')}\s+)?(?P<곳>[가-힣]{{2,5}}?)(?:은|는)?(?:\s+{day.format('뒤')})?\s+(?:어때|{WILL})(?:요)?\s*[?.!]*", q)) and (m["앞"] or m["뒤"]) and m["곳"] in data.town.at:  # 「내일 부산 어때」. 앞날의 어떠냐는 날씨다
+        return f"{m['앞'] or m['뒤']} {m['곳']} 날씨 어때?"
     home = re.match(r"(?:\S+\s+){0,2}?(?:\S*(?:댁|집|네)|고향|본가|친정|시댁|처가|외가|시골)(?:이|은|는|가)?\s*([가-힣]{2,5}?)(?:쪽)?(?:인데|이라서?|라서|이거든|거든|이고)(?:요)?[,.]?\s+(?P<거기>(?:거기|거긴|그쪽|그\s*동네)(?:는|에|은|도)?\s+)?(?=(?P<뒤>\S.*))", q)
     if home and data.town is not None and home[1] in data.town.at and (home["거기"] or re.search(SKY, home["뒤"])):  # 「할머니 댁이 정읍인데 거기 눈 왔어?」
         return f"{home[1]} {home['뒤']}"

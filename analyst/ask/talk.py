@@ -10,6 +10,7 @@ from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
 THANKS = r"(?:(?:정말|너무|진짜|아주|잘|덕분에)\s*)*(?:고마\S*|고맙\S*|감사\S*|땡큐|thanks?|수고\S*|최고(?:야|예요|네\S*)|(?:봤|썼|알겠|알았)(?:어|습니다|네)\S*)"
+GREET = r"(?:(?:새해|명절|설|설날|추석)\S*\s*)?(?:복|새해\s*복)(?:을)?\s*(?:많이|마니|듬뿍)?\s*(?:받\S*|바[다드]\S*)(?:\s*주세요)?|해피\s*뉴\s*이어|happy\s*new\s*year|(?:행복한|즐거운)\s*(?:새해|한\s*해)\S*(?:\s*(?:되|보내)\S*)?|메리\s*크리스마스|merry\s*christmas"
 MADE = r"(?:이거|이건|여기|여긴|너|넌|너는|이\s*(?:사이트|화면|앱))?\s*(?:누가|누구가|어디서|언제)\s*(?:만들|만든|운영)\S*(?:\s*(?:거|것)\S*)?"
 NAME = r"(?:시리우스\s*넛|siriusnaut)(?:이?라는\s*(?:게|건|것은|곳은))?(?:이|가|은|는|을|를)?"  # 화면에는 Siriusnaut로만 쓰지만 한글로 물어도 알아듣는다
 SITE = rf"(?:{NAME}\s*(?:(?:뭐|뭔|무슨|무엇|어떤|알려|설명|소개)\S*(?:\s*(?:하는|뜻|말|곳|데|거|사이트|앱|서비스|줘|해)\S*)*)?|이\s*(?:사이트|화면|앱)\S?\s*(?:뭐|뭔|무슨|무엇|어떤|설명|소개)\S*(?:\s*(?:하는|곳|데|거|사이트|앱|줘|해)\S*)*)"
@@ -506,6 +507,9 @@ def reply(question, data, today):
     q = question.strip()
     if re.fullmatch(rf"(?:{THANKS})(?:[\s,.!~]+(?:{THANKS}))*[\s.!~]*", q, re.I):
         return _ok("도움이 됐다니 다행입니다. 더 궁금한 것이 있으면 이어서 물어보세요.", "인사", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
+    if re.fullmatch(rf"(?:(?:{HELLO}|시리우스\s*넛\S*)[\s,.!~]+)?(?:{GREET})[\s.!~]*", q, re.I):
+        wish = "즐거운 성탄 보내세요." if re.search("크리스마스|christmas", q, re.I) else "새해 복 많이 받으세요."
+        return _ok(f"고맙습니다. {wish} 궁금한 것이 있으면 편하게 물어보세요.", "인사", ["내일 추워?", HOME_ASKS[0], STOCK_ASKS[0]])
     if re.fullmatch(rf"(?:{HELLO}|{CAN})(?:[\s,.!~]+(?:{HELLO}|{CAN}))*[\s?.!~]*", q, re.I):
         return _ok("전기, 집값, 동네, 주가, 날씨를 물어보세요. 서울 어디가 붐비는지, 빈 전기차 충전기가 있는지도 지금 값으로 답합니다. 기름값, 환율, 월세, 미세먼지, 출산율, 응급실도 물어보실 수 있습니다. 공공데이터로 직접 계산해서 답하고, 자료에 없는 것은 없다고 말씀드립니다. 아래 질문을 눌러 보셔도 됩니다.",
                    "쓰는 법", [POWER_ASKS[0], HOME_ASKS[0], STOCK_ASKS[0]])
@@ -525,4 +529,4 @@ def reply(question, data, today):
         if re.fullmatch(rf"(?:{name}){MEAN}", q):
             return _ok(text, "낱말 뜻", asks, 풀이=[])
     q = re.sub(r"신정|새해\s*첫\s*날|(?<!년\s)1월\s*첫\s*날", "1월 1일", q)
-    return usual.reply(q, data, today) or far.change(q, data, today) or far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)
+    return usual.season(q, data, today) or usual.reply(q, data, today) or far.change(q, data, today) or far.reply(q, data, today) or sky.rain(q, data, today) or swing_ahead(q, data, today) or outlook(q, data, today) or spots.swing(q, data, today) or spots.reply(q, data, today) or rain(q, data, today) or weather(q, data, today)

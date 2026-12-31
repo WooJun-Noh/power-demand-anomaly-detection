@@ -5,7 +5,7 @@
 """
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -195,6 +195,55 @@ def peak(q, name, stations):
     k = "최고" if hot else "최저"
     x = float(values(k, [day], stations).mean(axis=1).iloc[0])
     return _out(f"{name}에서 한 해 가운데 가장 {'더운' if hot else '추운'} 때는 보통 {day.month}월 {day.day}일 무렵입니다. 그맘때 하루 평균기온은 {v[day]:.1f}°C, {k}기온은 {x:.1f}°C쯤입니다. {_years()}이라 해마다 며칠에서 몇 주까지 다를 수 있습니다.", f"{name}의 보통 가장 {'더운' if hot else '추운'} 때")
+
+
+SEASONS = {"봄": (5, True), "여름": (20, True), "가을": (20, False), "겨울": (5, False)}
+SEASON = r"(?:(?P<해>올해|이번|올|내년|보통|평년|원래)\s*)?(?P<철>봄|여름|가을|겨울)(?:이|은|는|철|날씨)?\s*(?:보통\s*)?"
+COMES = r"언제\s*(?:쯤|부터|면|나)?(?:\s*(?:이야|야|와|오|올|시작|되|돼|될)\S*)*|(?:오|되|시작하)려면\s*(?:아직\s*)?(?:멀었\S*|(?:며칠|얼마나?|몇\s*[일달]\S*)(?:\s*(?:더|남|기다|있|걸)\S*)*)|(?:시작|오는)\S*\s*언제\S*"
+ENDS = r"언제\s*(?:쯤|까지|면)?\s*(?:끝\S*|가(?:요|나|니|려나)?|지나\S*|야|이야|예요)?(?:\s*(?:거|것)\S*)?|끝나는\s*(?:때|날|게|건)\S*\s*언제\S*"
+
+
+def begins(name, stations=None, year=2025):
+    """그 철이 시작하는 날(month, day). 9일 이동평균한 하루 평균기온이 5°C · 20°C를 넘거나 내려가는 첫날이라는 기상청의 정의를 그맘때 곡선에 댄다. 그런 날이 없으면 None(제주의 겨울)."""
+    line, up = SEASONS[name]
+    v = values("평균", pd.date_range(f"{year}-01-01", periods=365), stations).mean(axis=1)
+    on = (v >= line) if up else (v < line)
+    hits = v.index[on & ~on.shift(1, fill_value=bool(on.iloc[-1]))]
+    return (hits[0].month, hits[0].day) if len(hits) else None
+
+
+def season(question, data, today):
+    """「봄 언제 와?」 「겨울 언제 끝나?」. 전기 사용량으로 답하던 것."""
+    names = spots.names(data)
+    said, rest = spots.find(question, names)
+    q = " ".join(rest.split())
+    m = re.fullmatch(rf"(?:도대체\s*|대체\s*)?{SEASON}(?:(?P<끝>{ENDS})|(?P<와>{COMES}))\s*[?.!~]*", q)
+    if not m or len(said) > 1 or not len(data.spots) or not FILE.exists():
+        return None
+    name, stations = said[0] if said else ("전국", None)
+    over = bool(m["끝"]) and bool(re.search(r"끝|까지|지나|언제\s*가", q))
+    order = list(SEASONS)
+    which = order[(order.index(m["철"]) + over) % 4]
+    line, up = SEASONS[which]
+    day = begins(which, stations)
+    if day is None:
+        return _out(f"{name}에서는 하루 평균기온이 5°C 아래로 내려가 머무는 때가 보통은 없습니다. 그래서 계절을 기온으로 나누면 겨울과 봄이 시작하는 날을 정할 수 없습니다.", f"{name}의 계절") | {"예시": ["여름 언제 와?", "1월 제주 보통 몇 도야?"]}
+    when = date(today.year, *day)
+    text = f"{'' if stations is None else name + '의 '}{m['철']}은 보통 {day[0]}월 {day[1]}일 무렵에 {f'끝나고 {which}이 시작됩니다' if over else '시작됩니다'}. "
+    after = begins(order[(order.index(which) + 1) % 4], stations)
+    now = (today.month, today.day)
+    on = bool(after) and (day <= now < after if day < after else now >= day or now < after)
+    if on:
+        text += f"보통의 날짜로 보면 지금은 이미 {which}입니다. "
+    elif 0 < (when - today).days <= 180:
+        text += f"오늘부터 {(when - today).days}일쯤 남았습니다. "
+    text += f"하루 평균기온이 {line}°C{' 이상으로 올라가 다시 내려가지' if up else ' 아래로 내려가 다시 올라가지'} 않는 첫날을 {which}의 시작으로 봅니다. "
+    if stations is None:
+        some = sorted((d, n) for n in ("부산", "서울", "대관령") for got in spots.find(n, names)[0][:1] if (d := begins(which, got[1])))
+        text += f"곳마다 달라 {', '.join(f'{n} {a}월 {b}일' for (a, b), n in some)} 무렵입니다. " if some else ""
+    if not on and not 0 < (when - today).days <= 14:
+        text += "이번에 이보다 빠를지 늦을지는 두 주보다 먼 날씨라 예상하지 않습니다."
+    return _out(text, f"{name}의 보통 {which} 시작", memo=["계절을 나누는 기준은 기상청의 것입니다. 하루 평균기온은 앞뒤 아흐레를 평균해 봅니다."]) | {"예시": [f"서울 {which} 언제 와?", *ASKS[:2]]}
 
 
 def plain(rest, data, today, key, name, stations):
