@@ -5,6 +5,8 @@
 const Mine = (() => {
 const SIDES = { 광주: ["광주", "전남과 광주"], 전남: ["전남", "전남과 광주"] };  // 자료마다 합친 이름과 나눈 이름이 섞여 있다
 const pick = (rows, h) => { for (const n of SIDES[h.side] || [h.side]) { const r = (rows || []).find(r => r[0] === n); if (r) return r; } return null; };
+/* 실거래가 자료의 시군구. 설정의 「성남시 분당구」를 여기서는 「성남 분당구」로 적고, 세종은 「세종시」 하나다 */
+const ward = (rows, h) => { const n = h.gu ? h.gu.replace(/시 (?=\S+구$)/, " ") : `${h.side}시`; return (rows || []).find(r => r[0] === n); };
 /* 몇 번째인지. 가운데보다 아래면 반대쪽에서 센다 */
 function order(v, i, [high, low], what, side, say) {  // side: 1이면 늘 위에서, -1이면 늘 아래에서 센다
   const all = v.filter(x => x != null).sort((a, b) => b - a), up = all.indexOf(v[i]) + 1, down = all.length - all.lastIndexOf(v[i]), top = side ? side > 0 : up <= down;
@@ -52,11 +54,11 @@ const ALL = " 그래프는 전국의 값입니다.";
 const named = (modes, n) => modes.findIndex(m => m.n === n);
 const MORE = {
   "집값/매매": (d, s, h) => {
-    const all = homes(d.집값)[h.side], g = all && (all.구 || []).find(r => r[0] === h.gu);
+    const all = homes(d.집값)[h.side], g = all && ward(all.구, h);
     return [g && { title: `${h.name} 아파트값`, big: `1년 사이 ${ended(g[1])}`, line: `전세는 ${ended(g[2])}.`, notes: ["같은 단지, 같은 면적끼리 비교한 값입니다. 출처: 국토교통부 실거래가"] },
       all && all["1년(%)"] != null && { title: `${h.side} 아파트값`, big: `1년 사이 ${ended(all["1년(%)"])}`, line: all["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(all["3달(%)"])}.`, mini: all.흐름 && { 값: all.흐름 } }];
   },
-  "집값/전월세": (d, s, h) => { const g = ((homes(d.집값)[h.side] || {}).구 || []).find(r => r[0] === h.gu); return [g && g[3] != null && { title: `${h.name}의 전세금`, big: `집값의 ${num(g[3])}%`, line: `1년 사이 전세가 ${ended(g[2])}.`, notes: ["이 비율이 높으면 집값이 내릴 때 전세금을 다 돌려받지 못할 위험이 커집니다. 출처: 국토교통부 실거래가"] }]; },
+  "집값/전월세": (d, s, h) => { const g = ward((homes(d.집값)[h.side] || {}).구, h); return [g && g[3] != null && { title: `${h.name}의 전세금`, big: `집값의 ${num(g[3])}%`, line: `1년 사이 전세가 ${ended(g[2])}.`, notes: ["이 비율이 높으면 집값이 내릴 때 전세금을 다 돌려받지 못할 위험이 커집니다. 출처: 국토교통부 실거래가"] }]; },
   "집값/청약": (d, s, h) => {
     if (!d.청약) return [];
     const L = d.청약.값.filter(r => (SIDES[h.side] || [h.side]).includes(r[1].split(" ")[0])), when = r => r[3] === r[4] ? day(r[3]) : `${day(r[3])}~${day(r[4])}`, a = L[0], n = (pick(d.청약.시도, h) || [0, 0])[1];  // 목록은 전국에서 이른 스무 건뿐이라 수는 시도의 표에서 읽는다
@@ -64,7 +66,7 @@ const MORE = {
   },
   "경제/장바구니": (d, s, h) => { const r = d.장바구니 && pick(d.장바구니.달걀, h), all = r && d.장바구니.고기.find(x => x[0] === "달걀"); return [r && { title: `${h.side}의 달걀 한 판(30개)`, big: `${num(r[1])}원`, line: all ? `전국 평균은 ${num(all[2])}원입니다.` : "", notes: ["조사한 가게가 많지 않아 날마다 크게 바뀔 수 있습니다. 다른 먹거리는 전국의 값만 있습니다. 출처: 축산물품질평가원"] }]; },
   "집값/앞으로": (d, s, h, i, modes) => {
-    const p = d["집값 예상"], v = p.시도[h.side], g = v && (p.구[h.side] || []).find(r => r[0] === h.gu), say = x => Math.abs(x) < .3 ? "거의 그대로" : `${num(Math.abs(x), 1)}%쯤 ${x > 0 ? "오름" : "내림"}`, risk = (x, w) => Math.abs(x) < w ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "";
+    const p = d["집값 예상"], v = p.시도[h.side], g = v && ward(p.구[h.side], h), say = x => Math.abs(x) < .3 ? "거의 그대로" : `${num(Math.abs(x), 1)}%쯤 ${x > 0 ? "오름" : "내림"}`, risk = (x, w) => Math.abs(x) < w ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "";
     return [g && { at: modes.findIndex(m => m.n === h.side), ai: true, title: `${h.name} 아파트값, 앞으로 석 달`, big: say(g[1]), line: `${risk(g[1], p.폭.구)} 그래프는 ${h.side} 전체입니다.`.trim(), notes: [`${p.앞}에 팔린 값과 ${p.뒤}에 팔릴 값을 비교한 예상입니다. 열에 아홉은 실제와의 차이가 ${p.폭.구}%p 안이었습니다. 사거나 팔라는 뜻이 아닙니다.`] }];
   },
   "경제/일과 물가": (d, s, h, i, modes) => {

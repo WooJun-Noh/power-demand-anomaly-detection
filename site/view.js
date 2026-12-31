@@ -155,7 +155,7 @@ function lineChart(el, m, color) {
   box.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); put(now < 0 ? li : now + d); } };
 }
 
-/* ── 지도. f: [[이름, 시군구 256곳의 값, 날]]. 때가 여럿이면 넘겨 볼 수 있다. zoom은 수도권만 있는 자료 ── */
+/* ── 지도. f: [[이름, 시군구 256곳의 값, 날]]. 때가 여럿이면 넘겨 볼 수 있다. gray는 값이 없는 곳을 부르는 말 ── */
 const CITY = { 서울: "서울 중구", 인천: "인천 미추홀구", 대전: "대전 서구", 대구: "대구 중구", 광주: "광주 서구", 울산: "울산 남구", 부산: "부산 연제구", 제주: "제주 제주시", 강릉: "강원 강릉시" };
 const NEARBY = ["인천 부평구", "경기 수원시 영통구", "경기 고양시 일산동구", "경기 남양주시", "경기 용인시 처인구", "경기 파주시", "경기 김포시"];
 const FULL = [158, 0, 830, 1350], NEAR = [312, 82, 338, 356], NEAR_TALL = [306, -10, 350, 569.3];  // 보는 자리(왼쪽, 위, 너비, 높이)
@@ -175,12 +175,12 @@ function mapView(el, m, color, g) {
   pace = PACE[Prefs.get("pace")] ? Prefs.get("pace") : 1;
   const home = Prefs.home, mine = home ? g.시군구.indexOf(home.name) : -1;  // 설정한 동네. 수도권이면 수도권부터 보인다
   if (picked == null && mine >= 0) picked = mine;
-  let at = m.at ?? m.f.length - 1, near = !!m.zoom || !m.sky && mine >= 0 && ["서울", "인천", "경기"].includes(home.side), low = false, box = near ? NEAR : FULL;
+  let at = m.at ?? m.f.length - 1, near = !m.sky && mine >= 0 && ["서울", "인천", "경기"].includes(home.side), low = false, box = near ? NEAR : FULL;
   const C = cuts(m), K = m.kind === "temp" ? TEMP() : m.kind === "both" ? BOTH() : ramp(color, C.length + 1), hue = v => v == null ? "var(--soft)" : K[C.filter(c => v >= c).length];
   const many = m.f.length > 1, names = g.시군구, part = C.every(Number.isInteger) ? 0 : 1, vals = () => m.f[at][1];
   const stamp = (f, i) => m.years ? (m.f.length <= 8 ? f[0] : i % 5 === 0 ? "’" + f[0].slice(2) : "") : f[0].endsWith("낮") ? "" : f[0].split("/")[1].split("(")[0] + "일";
   el.innerHTML = `<div class="mapbox"><div class="mapcol"><div class="map" style="--r:${box[2] / box[3]}"><svg class="base" viewBox="${box.join(" ")}" role="img" aria-label="시군구 지도. ${esc(m.n)}. 값은 옆의 목록에 있습니다"><g class="land">${g.길.map((d, i) => `<path data-i="${i}" d="${d}"/>`).join("")}</g><g>${g.시도.map(d => `<path class="sd" d="${d}"/>`).join("")}</g><path class="pick" d=""/></svg><svg class="pins" aria-hidden="true"></svg><div class="tip"></div></div></div>
-    <div class="aside">${m.zoom ? "" : `<div class="zoom" role="group" aria-label="지도 범위"><button type="button" aria-pressed="${!near}">전국</button><button type="button" aria-pressed="${near}">수도권</button></div>`}<p class="unit">${esc(m.unit || m.n)}${m.u ? `, ${m.u}` : ""}${m.f[m.f.length - 1][1].some(z => z == null) ? ". 옅은 회색은 자료 없음" : ""}</p>
+    <div class="aside"><div class="zoom" role="group" aria-label="지도 범위"><button type="button" aria-pressed="${!near}">전국</button><button type="button" aria-pressed="${near}">수도권</button></div><p class="unit">${esc(m.unit || m.n)}${m.u ? `, ${m.u}` : ""}${m.f[m.f.length - 1][1].some(z => z == null) ? `. 옅은 회색은 ${m.gray || "자료 없음"}` : ""}</p>
     <div class="scale">${K.map((k, i) => `<span style="--k:${k}"><i>${i ? say(C[i - 1], { ...m, dd: part }, true) : ""}</i></span>`).join("")}</div>
     ${many ? `<div class="time"><button type="button" class="play"></button><div class="stops">${m.f.map((f, i) => `<button type="button" aria-label="${f[0]}" aria-pressed="false">${stamp(f, i)}</button>`).join("")}<i class="run"></i></div></div><div class="when"><p></p><div class="pace" role="group" aria-label="넘어가는 속도">${["느리게", "보통", "빠르게"].map((t, i) => `<button type="button" aria-pressed="${i === pace}">${t}</button>`).join("")}</div></div>` : ""}<div class="rank"></div></div></div>`;
   const one = q => el.querySelector(q), svg = one("svg"), land = [...svg.querySelectorAll(".land path")], map = one(".map"), pins = one(".pins"), tip = one(".tip"), pick = one(".pick"), rank = one(".rank");
@@ -249,7 +249,7 @@ function mapView(el, m, color, g) {
   rank.onpointerover = e => { const b = e.target.closest("[data-i]"); if (b && e.pointerType === "mouse") show(+b.dataset.i); };
   rank.onpointerleave = hide;
   const zoom = one(".zoom");
-  if (zoom) zoom.onclick = e => {
+  zoom.onclick = e => {
     const b = e.target.closest("button");
     if (!b || b.getAttribute("aria-pressed") === "true") return;
     for (const q of zoom.children) q.setAttribute("aria-pressed", String(q === b));
@@ -317,6 +317,8 @@ const babies = (b, n, more) => {
   return line("열두 달 동안 태어난 아기", "만 명", n ? [one, ["예상", [...Array(N - 1).fill(null), real[N - 1], ...Array(11).fill(null), b.예상[0] / 100], "d"]] : [one], { x: "month", lab, zero: 1, ...more });
 };
 const sent = (r, n = 12) => r.slice(0, n).map(x => [x[0].replace("·", ", "), x[1]]);
+/* 집값 지도의 회색. 거래를 다 모으지 못한 시도가 있으면 어디이고 언제 채우는지 적는다 */
+const thin = h => { const no = h["모으는 곳"] || [], by = h["다 모을 날"]; return !no.length ? "거래가 적은 곳" : `거래가 적은 곳이거나 아직 모으고 있는 곳(${no.join(", ")})입니다.${by ? ` ${+by.slice(5, 7)}월 ${+by.slice(8)}일까지 채웁니다.` : ""}`; };
 const MODES = {
   "전기/사용량": (d, s) => {
     const f = d.예측, out = [], fortnight = s && two(s.수요, 14);
@@ -337,7 +339,7 @@ const MODES = {
     d.태양광 && (d.태양광.며칠 || []).length > 1 && line("앞으로의 태양광", "MWh", [["예상", d.태양광.며칠.map(r => r[1]), "d"]], { lab: d.태양광.며칠.map(r => md(dayOf(r[0]))), zero: 1, band: [d.태양광.며칠.map(r => r[2]), d.태양광.며칠.map(r => r[3])], card: /태양광/ })],
   "전기/요금": d => [d.전기요금 && bars("한 달 요금", "만 원", d.전기요금.값.map(r => [`${r[0]}kWh`, r[1] / 1e4]), { unit: `${d.전기요금.달}월에 쓴 양마다의 요금(저압)`, dd: 1 }), d.전기요금 && bars("1kWh의 값", "원", d.전기요금.단계.map((r, i) => [[`${d.전기요금.구간[0]}까지`, d.전기요금.구간.join("~"), `${d.전기요금.구간[1]} 넘게`][i], parseFloat(r[2])]), { unit: "한 달에 쓴 양(kWh)마다 1kWh의 값(저압, 세금 빼고)", dd: 1, card: /^누진세/ })],
   "전기/전기차": (d, s) => [s && s.전기차 && map("주민 100명에", "대", s.전기차.값)],
-  "집값/매매": (d, s) => [s && s.집값 && { n: "84㎡ 아파트 중간값", k: "map", u: "억 원", zoom: 1, years: 1, cuts: [3, 4, 6, 9, 14], f: s.집값.해.map((y, j) => [y, Array.from({ length: s.시군구.length }, (_, i) => { const v = s.집값.값[i] && s.집값.값[i][j]; return v == null ? null : v / 1e4; })]) }],
+  "집값/매매": (d, s) => [s && s.집값 && { n: "84㎡ 아파트 중간값", k: "map", u: "억 원", years: 1, cuts: [2, 3, 4, 6, 9, 14], gray: thin(s.집값), f: s.집값.해.map((y, j) => [y, Array.from({ length: s.시군구.length }, (_, i) => { const v = s.집값.값[i] && s.집값.값[i][j]; return v == null ? null : v / 1e4; })]) }],
   "집값/전월세": (d, s) => s && s.월세 ? Object.entries(s.월세.값).map(([k, v]) => map(`${k} 월세`, "만 원", v, k === "오피스텔" ? { card: /^원룸 크기 오피스텔/ } : { head: `${k} 월세 중간값이 가장 비싼 곳`, low: "싼" })) : [],
   "집값/대출": d => [d.대출 && bars("값의 절반을 빌리면", "만 원", d.대출.시도.map(r => [r[0], Math.round(r[2] / 1e4)]), { unit: "84㎡ 아파트값의 절반을 30년 동안 갚을 때 한 달에", dd: 0 }), d.대출 && bars("빌린 돈마다", "만 원", d.대출["빌린 돈"].map(r => [`${r[0]}억 원`, Math.round(r[2] / 1e4)]), { unit: "30년 동안 갚을 때 한 달에", dd: 0, card: /^3억 원을/ })],
   "집값/청약": d => { const c = d.청약; if (!c) return []; const price = c.값.filter(r => r[7] && /^8[45]/.test(r[6])).sort((a, b) => b[7] - a[7]).slice(0, 12);

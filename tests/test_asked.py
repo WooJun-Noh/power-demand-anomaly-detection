@@ -139,7 +139,7 @@ class AskedTest(unittest.TestCase):
         s = pd.Series([100., 300, 200, 150], index=pd.to_datetime(["2025-12-30", "2026-03-02", "2026-11-20", "2026-12-23"]))
         x = market.state(s)
         m = {"market": {"지수": {"코스피": x, "코스닥": x}}}
-        say = lambda q: money.reply(q, m)["답"]  # noqa: E731
+        say = lambda q: money.reply(q, m, date(2026, 12, 26))["답"]  # noqa: E731
         self.assertIn("가장 높았던 날은 2026-03-02, 300.00", say("코스피 최고점이 언제야?"))
         self.assertIn("가장 낮았던 날은 2025-12-30", say("주가 바닥이 언제였어?"))
         self.assertTrue(say("코스피 올해 얼마나 올랐어?").startswith("코스피는 올해 들어 50.0% 올랐습니다"))
@@ -877,6 +877,19 @@ def two_sidos():
     return n
 
 
+def many_sidos():
+    """시도 일곱 곳이 찬 때. 김해시 안동과 안동시, 구미시 거의동, 고령군이 있다."""
+    n = two_sidos()
+    base = n["서울"]
+    gu = lambda name, up, rate=60: base["구"][0] | {"구": name, "1년(%)": up, "전세가율(%)": rate, "1년 거래": 500, "안": [name]}  # noqa: E731
+    dong = lambda g, name: base["동"][0] | {"구": g, "동": name}  # noqa: E731
+    for k, up, gus, dongs in (("부산", .3, [gu("해운대구", 2.0), gu("연제구", 2.9)], []), ("대구", -3.0, [gu("수성구", -2.0), gu("남구", -5.0)], []),
+                              ("경남", 2.3, [gu("김해시", -9.0), gu("거제시", 1.0)], [dong("김해시", "안동"), dong("김해시", "내동")]),
+                              ("경북", -.4, [gu("안동시", 2.6, 80), gu("구미시", 1.0), gu("고령군", -1.0)], [dong("구미시", "거의동"), dong("구미시", "옥계동")])):
+        n[k] = base | {"지역": k, "1년(%)": up, "구": gus, "동": dongs}
+    return n
+
+
 class NationAskedTest(unittest.TestCase):
     """경기 집값이 들어온 날(12/28) 「부천 집값」 「수원 집값」에 인천 값을 답하던 것."""
 
@@ -926,6 +939,37 @@ class NationAskedTest(unittest.TestCase):
         self.assertFalse(a["됨"])
         self.assertIn("부산 집값 자료는 아직", a["답"])
         self.assertIsNone(self.say("서울이랑 인천 중에 인구 어디가 더 많이 올랐어"))
+
+    def test_no_place_means_the_nation(self):
+        """시도가 여섯 넘게 찼는데도 「집값 어때?」에 인천으로만 답하던 것(우준 12/31 「집값은 수도권만 적용되어있는 거 같은데」)."""
+        n = many_sidos()
+        for q in ("요즘 집값 어때?", "전국 집값"):
+            a = self.say(q, n)["답"]
+            self.assertTrue(a.startswith("전국 집값은 아직 다 모으지 못해, 대전·세종·울산·광주·충남·충북·강원·전북·전남·제주를 뺀 7개 시도로 답합니다. 1년 사이 시도 7곳 가운데 5곳에서"), a)
+            self.assertIn("가장 많이 오른 곳은 서울(+15.2%)이고", a)
+            self.assertIn("가장 많이 내린 곳은 대구(-3.0%)입니다", a)
+            self.assertNotIn("인천으로 답합니다", a)
+        self.assertIn("전세가율이 가장 높은 시·군·구는 경북 안동시(80%)", self.say("전세가율 높은 곳", n)["답"])
+        self.assertIn("매매가 가장 많은 시·군·구는", self.say("아파트 거래 제일 많은 곳", n)["답"])
+        self.assertIn("가장 많이 내린 시·군·구는 경남 김해시", self.say("안 오른 구", n)["답"])
+        self.assertTrue(self.say("인천 집값", n)["답"].startswith("인천 "))
+        self.assertTrue(self.say("요즘 집값 어때?")["답"].startswith("지역 이름이 없어 인천으로 답합니다."))  # 몇 곳만 찼을 때는 그대로
+        full_ = {k: n.get(k) or n["대구"] | {"지역": k} for k in money.SIDO}
+        self.assertTrue(self.say("요즘 집값 어때?", full_)["답"].startswith("지역 이름이 없어 전국으로 답합니다. 1년 사이 시도 17곳"))
+
+    def test_tried_but_not_predicted(self):
+        self.assertTrue(self.say("부산 집값 오를까?", many_sidos())["답"].startswith("부산은 앞날을 예상해 봐도 「지금 그대로일 것」이라고"))
+        self.assertTrue(self.say("부산 집 사도 될까?", many_sidos())["답"].startswith("앞으로 오를지 내릴지는"))
+
+    def test_town_names_that_are_words(self):
+        """새 시도의 동 이름이 흔한 말이거나 더 이름난 시군과 같아 엉뚱한 곳으로 답하던 것."""
+        n = many_sidos()
+        self.assertTrue(self.say("안동 집값", n)["답"].startswith("안동시 "))
+        self.assertTrue(self.say("김해 안동 집값", n)["답"].startswith("김해시 안동 "))
+        self.assertNotIn("거의동", self.say("집값 거의 안 오른 동네는?", n)["답"].replace("경북 구미시 거의동", ""))
+        self.assertIn("고령군", self.say("고령 집값", n)["답"])
+        for q in ("고령 인구 많은 동네 집값", "고령자 많은 동네 집값"):
+            self.assertNotIn("고령군", self.say(q, n)["답"][:120], q)
 
     def test_new_town_names(self):
         self.assertTrue(self.say("광교 집값")["답"].startswith("광교는 이의동, 하동에 걸쳐 있어, 거래가 가장 많은 수원 영통구 이의동으로 답합니다."))
