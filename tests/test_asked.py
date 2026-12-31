@@ -139,7 +139,7 @@ class AskedTest(unittest.TestCase):
         s = pd.Series([100., 300, 200, 150], index=pd.to_datetime(["2025-12-30", "2026-03-02", "2026-11-20", "2026-12-23"]))
         x = market.state(s)
         m = {"market": {"지수": {"코스피": x, "코스닥": x}}}
-        say = lambda q: money.reply(q, m)["답"]  # noqa: E731
+        say = lambda q: money.reply(q, m, today=date(2026, 12, 24))["답"]  # noqa: E731. 해가 바뀌면 「올해」의 답이 달라지므로 날을 정해 둔다
         self.assertIn("가장 높았던 날은 2026-03-02, 300.00", say("코스피 최고점이 언제야?"))
         self.assertIn("가장 낮았던 날은 2025-12-30", say("주가 바닥이 언제였어?"))
         self.assertTrue(say("코스피 올해 얼마나 올랐어?").startswith("코스피는 올해 들어 50.0% 올랐습니다"))
