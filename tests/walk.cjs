@@ -30,6 +30,7 @@ const log = (...a) => console.log(...a);
   for (const [name, path] of [["보고", "site/dashboard.html"], ["진단", "site/"], ["질문", "site/ask.html"], ["설정", "site/settings.html"], ["출처", "site/sources.html"], ["아침", "site/morning.html"], ["만약에", "site/whatif.html"], ["첫화면", ""]]) {
     await p.goto(base + path, { waitUntil: "networkidle", timeout: 90000 }).catch(e => log("[열기]", name, e.message.split("\n")[0]));
     await p.screenshot({ path: `${out}/${name}.png`, fullPage: true, scale: "css" });
+    await p.waitForTimeout(900);  // 숫자가 움직이는 동안 재면 겹쳤다고 잘못 안다
     await wide(name);
     log(`\n===== ${name}\n` + (await p.innerText("body")).replace(/\n{2,}/g, "\n").slice(0, 5000));
   }
@@ -55,6 +56,7 @@ const log = (...a) => console.log(...a);
     for (let k = 0; k < 400 && still < 4; k++) { await p.waitForTimeout(150); const x = await a.innerText(); still = x === last && !/준비하고 있|다시 받고 있|읽고 있|계산하고 있/.test(x) && x.length > q.length + 5 ? still + 1 : 0; last = x; }
     log(`\n### ${i + 1}. ${last.replace(/\n{2,}/g, "\n")}\n(${((Date.now() - t) / 1000).toFixed(1)}초)`);
     if (i < 3) await a.screenshot({ path: `${out}/답${i + 1}.png` });
+    await p.waitForTimeout(900);
     await wide(q);
   }
   await b.close();

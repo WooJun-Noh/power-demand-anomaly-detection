@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from analyst import cards
+from analyst.ask import closed
 from analyst.ask import etf as ask
 from analyst.ask.live import Files
 from part5_money import etf
@@ -127,9 +128,20 @@ class 답(unittest.TestCase):
         self.assertIn("무엇을 살지는 답하지 않습니다", self.say("ETF 뭐 사야 돼?")["답"])
 
     def test_없는_것은_없다고_한다(self):
-        for q in ("애플 주가 얼마야?", "KODEX 떡볶이 수익률", "떡볶이 ETF 있어?", "ETF 수수료 제일 싼 거", "엔비디아 얼마야?", "1월 1일에 미국 증시 열어?"):
+        for q in ("애플 주가 얼마야?", "KODEX 떡볶이 수익률", "떡볶이 ETF 있어?", "ETF 수수료 제일 싼 거", "엔비디아 얼마야?"):
             with self.subTest(q):
                 self.assertFalse(self.say(q)["됨"])
+
+    def test_미국_시장이_여는_때(self):
+        for q, want in (("1월 1일에 미국 증시 열어?", ["쉽니다", "새해 첫날"]), ("미국 증시 몇 시에 열려?", ["밤 11시 30분에 열어 이튿날 아침 6시에 닫습니다", "3월 14일부터는", "빨라"]),
+                        ("미국 증시 휴장일 언제야?", ["앞으로 쉬는 평일은", "1월 18일(월"]), ("나스닥 1월 5일에 하나", ["엽니다", "1월 5일 밤 11시 30분"])):
+            with self.subTest(q):
+                r = self.say(q)
+                self.assertTrue(r["됨"])
+                for w in want:
+                    self.assertIn(w, r["답"])
+        self.assertEqual(closed.us_hours(date(2026, 7, 6)), ("밤 10시 30분", "이튿날 아침 5시"))
+        self.assertEqual(closed.us_hours(date(2027, 11, 26)), ("밤 11시 30분", "이튿날 새벽 3시"))  # 추수감사절 다음 날은 세 시간 일찍 닫는다
 
     def test_다른_질문은_건드리지_않는다(self):
         for q in ("코스피 요즘 어때?", "삼성전자 주가 얼마야?", "미국 금리 지금 몇 퍼센트야?", "다우기술 주가", "애플 매장 어디 있어", "에이스 침대 매장", "부평구 카페 몇 개야", "120000 원으로 살 수 있는 것", "타이거 우즈 누구야", "오늘 전기 얼마나 써?", "하나로마트 문 열어?", "달러 환율 얼마야?", "플러스 되는 동네"):

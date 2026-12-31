@@ -202,7 +202,7 @@ def reply(question, data, today, now=None, home=""):
 def _said_once(r):
     """「…답에 넣지 못했습니다. 나머지만 답합니다.」가 두 번 이어지면 하나로 묶는다. 앞말과 뒷말을 따로 떼어 냈을 때 그렇게 된다."""
     r = _old_names(r)
-    one = lambda t: re.sub(r"(?<=」)[은는] 답에 넣지 못했습니다\. 나머지만 답합니다\. (?=「[^.]*답에 넣지 못했습니다)", ", ", t)  # noqa: E731
+    one = lambda t: re.sub(r"(?<=」)[은는] 답에 넣지 못했습니다\. 나머지만 답합니다\. (?=「[^.]*답에 넣지 못했습니다)", ", ", re.sub(r"(?<![\d.])-(0(?:\.0+)?)(?=°C|%)", r"\1", t))  # noqa: E731 — 「-0.0°C」는 0.0°C로
     return r | {k: one(r[k]) for k in ("답", "알림") if isinstance(r.get(k), str)}
 
 

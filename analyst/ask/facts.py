@@ -549,8 +549,8 @@ def emergency(q, town, sheet, opened):
         big = [h[0] for h in inside if h[1].startswith("권역응급")]
         lines = _table(["병원", "등급", "곳"], [(h[0], h[1], h[3]) for h in inside + minor])
         if level == "동":
-            r = d.iloc[0]
-            text = f"{name}에서 가장 가까운 응급실은 {r['병원']}이고, 곧은 거리로 {r['거리']:.1f}km입니다. " + how
+            r, most = d.iloc[-1], d["거리"].max()  # 송도처럼 동이 여럿이면 가장 가까운 동에서 가장 먼 동까지(living.where와 같은 말)
+            text = f"{name}에서 가장 가까운 응급실은 {r['병원']}이고, 곧은 거리로 {r['거리']:.1f}km" + (f"에서 {most:.1f}km 떨어져 있습니다. " if most - r["거리"] > .3 else "입니다. ") + how
         elif not inside:
             r = d.iloc[-1]
             text = f"{name} 안에는 응급의료기관이 없습니다. 가장 가까운 곳은 {show(r['어디'])}에 있는 {r['병원']}입니다. "

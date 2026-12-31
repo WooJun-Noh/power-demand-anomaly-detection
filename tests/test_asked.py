@@ -2359,6 +2359,28 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(aside.sunrise_too("내일 정동진 해 뜨는 시간", said))
         self.assertIn("오전 7시 47분", sun.reply("내일 아침 서울 해 몇 시에 떠", date(2026, 12, 31))["답"])
 
+    def test_last_night_of_the_year(self):
+        """12월 31일 저녁에 자취생, 부모, 투자자의 말로 물은 것."""
+        day = date(2026, 12, 31)
+        typo = lambda q: bill.reply(words.typo(q), day)  # noqa: E731
+        for q in ("한 달에 전기 200 쓰면 얼마야", "혼자 사는데 한 달 전기 200 쓰면 요금 얼마", "전기 한 달 200 정도 쓰면 얼마"):
+            self.assertIn("200kWh를 쓰면 전기요금은", typo(q)["답"], q)
+        for q in ("2024년에 전기 얼마나 썼어?", "작년에 전기 2024 썼어?", "전기 2025 쓰면 얼마"):
+            self.assertEqual(words.typo(q), q)
+        self.assertEqual([words.typo(q) for q in ("인구 젤 많은 구", "카페 제일 만은 동네", "나만은 추워")], ["인구 제일 많은 구", "카페 제일 많은 동네", "나만은 추워"])
+
+        def turn(q):
+            for t in aside.TURN[-3:]:
+                q = re.sub(t[0], t[1], q)
+            return " ".join(q.split())
+        self.assertEqual([turn(q) for q in ("밤에 애가 열나는데 수원에 문 연 데 있어?", "아이가 아픈데 부평구 병원 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 공장 쉬면 전기 얼마나 줄어?", "공장 많은 동네", "연말에 서울에서 제일 안 붐비는 데")],
+                         ["밤에 수원에 문 연 소아과 있어?", "부평구 문 연 소아과 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 전기 얼마나 줄어?", "공장 많은 동네", "지금 서울에서 제일 안 붐비는 데"])
+
+        d = SimpleNamespace(town=SimpleNamespace(at={"부천": 1}))
+        said = lambda q: {"됨": True, "답": q, "알림": "", "한줄": q, "본문": [], "줄": [], "그래프": []}  # noqa: E731
+        self.assertEqual(aside.answer("새해에 이사 가는데 부천 아파트 전세 얼마야", d, said, said, day)["답"], "부천 아파트 전세 얼마야")
+        self.assertEqual(web._said_once({"답": "전국 평균은 -0.0°C이고 부산은 -0.4°C, 변화는 -0.0%입니다."})["답"], "전국 평균은 0.0°C이고 부산은 -0.4°C, 변화는 0.0%입니다.")
+
 
 if __name__ == "__main__":
     unittest.main()

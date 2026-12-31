@@ -113,6 +113,13 @@ class LifeTest(unittest.TestCase):
         self.assertIsNotNone(say("태풍 예비특보 있어?"))
         self.assertIsNone(say("지금 전력 예비율 얼마야?"))
 
+    def test_warning_words(self):
+        """12월 31일 저녁의 실제 특보로 고친 것. 바다의 긴 이름에 땅의 대설이 묻혔다."""
+        self.assertEqual(warn.day_said("01월 01일 새벽(00시~06시)"), "1월 1일 새벽(0시~6시)")
+        self.assertEqual(warn.day_said("12월 10일 밤(18시~24시)"), "12월 10일 밤(18시~24시)")
+        self.assertTrue(gold.reply("금값 작년보다 올랐어?", self.data(), TODAY)["답"].startswith("금값은 1년 전보다 20.0% 내렸습니다."))
+        self.assertTrue(gold.reply("금값 지난달보다 올랐어?", self.data(), TODAY)["답"].startswith("금값은 한 달 전보다 6.7% 올랐습니다."))
+
     def test_cards_say_the_same_as_the_answers(self):
         g = cards.groceries(BASKET)
         self.assertEqual(g["합"], [sum(r[2] for r in g["값"]), sum(r[3] for r in g["값"])])

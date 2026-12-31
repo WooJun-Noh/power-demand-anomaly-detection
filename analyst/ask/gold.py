@@ -88,6 +88,10 @@ def reply(q, data, today):
             text = f"{y}년 {int(k[5:])}월 말 금값은 {amount}에 {won(months[k] * grams)}이었습니다. {md(last, today)}에는 {won(v * grams)}으로, {against('그때', v, months[k])}습니다. "
     else:
         back = [(w, x[1]) for w, d in (("일주일", 7), ("한 달", 30), ("1년", 365)) if (x := at(days, base - timedelta(days=d)))]
+        if back and re.search(r"작년|지난\s*해|올[랐라]|내[렸려]|떨어[졌져]|변[했화]", q):  # 물은 것부터. 때를 말하지 않으면 1년 전과 비교한다
+            word = "일주일" if re.search(r"(?:지난|저번)\s*주|일주일", q) else "한 달" if re.search(r"(?:지난|저번)\s*달|한\s*달", q) else "1년"
+            if x := dict(back).get(word):
+                text, back = f"금값은 {against(word + ' 전', v, x)}습니다. " + text, [b for b in back if b[0] != word]
         text += ", ".join(f"{against(w + ' 전', v, x)}{'고' if n < len(back) - 1 else '습니다. '}" for n, (w, x) in enumerate(back))
         d, top = s["최고"]
         text += f"{min(months)[:4]}년 뒤로 가장 비쌌던 날은 {md(d, today)}({won(top * grams)})입니다. " if d != last else f"{min(months)[:4]}년 뒤로 가장 비싼 값입니다. "

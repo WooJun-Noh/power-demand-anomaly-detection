@@ -38,8 +38,14 @@ def side(name):
     return SIDO.get(name) or SIDO.get(name[:2]) or {"경상북도": "경북", "경상남도": "경남", "전라북도": "전북", "전라남도": "전남", "충청북도": "충북", "충청남도": "충남"}.get(name) or next((s for s in ("서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "제주", "전북") if name.startswith(s) and not name.endswith("바다")), "")
 
 
+def day_said(t):
+    """기상청이 적은 때 「01월 01일 새벽(00시~06시)」을 「1월 1일 새벽(0시~6시)」로."""
+    return re.sub(r"(?<!\d)0(\d)(?=\s*[월일시])", r"\1", t)
+
+
 def place(area):
     name, inside, cut = area
+    inside = [x.replace(".", ", ") for x in inside]  # 「백령도.대청도」
     return name + (f"({', '.join(inside)}{' 제외' if cut else ''})" if inside else "")
 
 
@@ -79,21 +85,26 @@ def warnings(q, data, now, d):
     kind = (re.search(KIND, q) or [""])[0]
     name, sides, towns, _ = spots(q, data)
     keep = lambda rows, n: [(r, a) for r in rows if (not kind or kind in r[0]) and (a := [x for x in r[n] if not sides or covers(x, sides, towns)])]  # noqa: E731
-    on, soon = keep(w["지금"], 1), keep(w["예비"], 2)
+    on, soon = keep(w["지금"], 1), [((r[0], day_said(r[1])), a) for r, a in keep(w["예비"], 2)]
     at = f"{when(w['발표'], now)}에 나온 기상청 발표를 보면, "
     what = f"{kind} 특보" if kind else "기상특보"
     where = f"{name}에 " if name else ""
+    wet = lambda areas: [x for x in areas if "바다" in x[0]]  # noqa: E731
+    sea = lambda areas: len(wet(areas)) * 2 > len(areas)  # noqa: E731
+    short = lambda areas: places(areas) if len(wet(areas)) < 4 else ", ".join(filter(None, [places([x for x in areas if x not in wet(areas)]), f"바다 {len(wet(areas))}곳"]))  # noqa: E731 — 긴 바다 이름은 표에만
     if on:
         if name:
             text = at + f"{where}내려져 있는 특보는 {', '.join(r[0] for r, _ in on)}입니다. " + " ".join(f"{r[0]} 구역은 {places(a)}입니다." for r, a in on) + " "
         else:
-            text = at + f"지금 내려져 있는 {what}는 {', '.join(r[0] for r, _ in on)}입니다. " + " ".join(f"{r[0]}는 {places(a)}에 내려져 있습니다." for r, a in on) + " "
+            text = at + f"지금 내려져 있는 {what}는 {', '.join(r[0] for r, _ in on)}입니다. " + " ".join(f"{r[0]}는 {short(a)}에 내려져 있습니다." for r, a in sorted(on, key=lambda x: sea(x[1]))) + " "
     else:
         text = at + f"지금 {where}내려진 {what}는 없습니다. "
         if kind and not name and w["지금"]:
             text += f"다른 특보로는 {', '.join(r[0] for r in w['지금'])}가 있습니다. "
     if soon:
-        text += " ".join(f"{r[1]}에는 {places(a)}에 {r[0]}가 내려질 수 있다고 미리 알렸습니다." if "예비" not in r[0] else f"{r[0]}는 {places(a)}에 {r[1]}부터 내려질 수 있다고 미리 알렸습니다." for r, a in soon[:3]) + " "
+        first = sorted(soon, key=lambda x: sea(x[1]))[:3]  # 바다의 풍랑이 여럿이면 땅의 대설이 밀려나 빠지던 것
+        text += " ".join(f"{r[1]}에는 {short(a)}에 {r[0]}가 내려질 수 있다고 미리 알렸습니다." if "예비" not in r[0] else f"{r[0]}는 {short(a)}에 {r[1]}부터 내려질 수 있다고 미리 알렸습니다." for r, a in first) + " "
+        text += "미리 알린 것은 더 있고, 모두 표에 있습니다. " if len(soon) > len(first) else ""
     elif re.search(r"내일|모레|글피|앞으로|예정|예비|내려[질지]|내릴", q):
         text += f"앞으로 내리겠다고 미리 알린 {what}도 없습니다. "
     if towns and on and any(not x[1] for _, a in on for x in a):
@@ -244,7 +255,7 @@ def board(files, now):
     d, out = files.get(SHEET) or {}, {}
     if w := d.get("특보"):
         at = w["발표"].replace("T", " ")
-        out["특보"] = {"때": at, "지금": [[n, places(a, 30)] for n, a in w["지금"]], "예비": [[n, t, places(a, 30)] for n, t, a in w["예비"]], "태풍": [[s["이름"], s["지금"]["곳"]] for s in (d.get("태풍") or {}).get("태풍", [])] if "태풍" in d else None}
+        out["특보"] = {"때": at, "지금": [[n, places(a, 30)] for n, a in w["지금"]], "예비": [[n, day_said(t), places(a, 30)] for n, t, a in w["예비"]], "태풍": [[s["이름"], s["지금"]["곳"]] for s in (d.get("태풍") or {}).get("태풍", [])] if "태풍" in d else None}
     if s := d.get("자외선"):
         t0, day = datetime.fromisoformat(s["발표"]), now.date() + timedelta(days=now.hour >= 17)
         hours = [i for i in range(26) if (t0 + timedelta(hours=3 * i)).date() == day]
