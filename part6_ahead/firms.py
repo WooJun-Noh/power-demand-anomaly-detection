@@ -125,8 +125,7 @@ class Width:
 
 NAMES = {"매출액": "rev", "수익(매출액)": "rev", "영업수익": "rev", "매출": "rev", "영업이익": "op", "영업이익(손실)": "op", "자산총계": "assets", "부채총계": "debt", "자본총계": "equity"}
 SEE = {1: "05-20", 2: "08-20", 3: "11-20", 4: "04-05"}  # 그 분기의 보고서가 거의 다 나온 날. 이날 다음 분기를 예측한다
-EARN = ["d0", "d1", "d2", "d3", "ago", "ago2", "now", "now1", "now2", "over", "g0", "g1", "g2", "g3", "lev", "opm", "size", "dilu", "all", "allg", "quarter"]
-LOGIT = ["d0", "d1", "ago", "over"]
+EARN = ["d0", "d1", "d2", "d3", "ago", "ago2", "now", "now1", "now2", "over", "gap", "gap1", "g0", "g1", "g2", "g3", "lev", "opm", "size", "dilu", "all", "allg", "quarter"]
 TREE = dict(n_estimators=300, learning_rate=.03, num_leaves=15, min_child_samples=100, subsample=.7, subsample_freq=1, colsample_bytree=.5, reg_lambda=5, verbose=-1, n_jobs=-1, seed=1)
 
 
@@ -164,6 +163,7 @@ def clues(k):
     x["ago"], x["ago2"], x["now"], x["now1"], x["now2"] = back(k, "op", 3) / a, back(k, "op", 7) / a, k["op"] / a, back(k, "op", 1) / a, back(k, "op", 2) / a
     year, sold = sum(back(k, "op", n) for n in range(4)), sum(back(k, "rev", n) for n in range(4))
     x["over"] = x["ago"] - year / 4 / a
+    x["gap"], x["gap1"] = x["now"] - x["ago"], x["now1"] - x["ago"]  # 지난 분기만큼 벌면 한 해 전보다 얼마나 느는가. 하나만 쓴다면 이것이 가장 세다
     x["lev"], x["opm"] = (k["debt"] / k["equity"].where(k["equity"] > 0)).clip(0, 20), (year / pd.Series(sold, k.index).where(sold > 0)).clip(-3, 1)
     x["size"], x["dilu"] = np.log(a), growth(k["equity"].to_numpy(), back(k, "equity", 4))
     t = k.index.get_level_values(1)
@@ -178,7 +178,7 @@ def clues(k):
 
 
 class Profit:
-    """다음 분기 영업이익이 한 해 전 같은 분기보다 늘 확률."""
+    """다음 분기 영업이익이 한 해 전 같은 분기보다 늘 확률. 견줄 규칙은 「지난 분기만큼 번다」이고, 한 줄은 그 차이의 크기까지 본 로지스틱이다."""
 
     def __init__(self, x, t):
         import lightgbm as lgb
@@ -186,14 +186,15 @@ class Profit:
         old = x[(x.index.get_level_values(1) < t) & x["up"].notna() & x["d0"].notna() & x["known"]]
         self.tree = lgb.LGBMClassifier(**TREE).fit(old[EARN], old["up"])
         self.line = LogisticRegression().fit(self.squash(old), old["up"])
-        self.same = old["up"].groupby(old["d0"] > 0).mean()
+        self.same = old["up"].groupby(old["gap"] > 0).mean()
 
     @staticmethod
     def squash(x):
-        return pd.concat([np.sign(x[LOGIT]) * np.log1p(x[LOGIT].abs() * 100), x[["all"]], (x[["d0", "d1"]] > 0).astype(float).add_suffix("+")], axis=1).fillna(0)
+        g = x["gap"].fillna(0)
+        return pd.DataFrame({"gap": np.sign(g) * np.log1p(g.abs() * 100), "+": (g > 0).astype(float), "all": x["all"]})
 
     def __call__(self, x):
-        return pd.DataFrame({"p": self.tree.predict_proba(x[EARN])[:, 1], "한 줄": self.line.predict_proba(self.squash(x))[:, 1], "규칙": (x["d0"] > 0).map(self.same)}, index=x.index)
+        return pd.DataFrame({"p": self.tree.predict_proba(x[EARN])[:, 1], "한 줄": self.line.predict_proba(self.squash(x))[:, 1], "규칙": (x["gap"] > 0).map(self.same)}, index=x.index)
 
 
 # ── 남기고 채점하기 ──────────────────────────────────

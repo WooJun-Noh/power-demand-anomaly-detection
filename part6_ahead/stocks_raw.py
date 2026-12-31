@@ -85,14 +85,15 @@ def filings(key, begin, end, workers=6):
     cut = [*pd.date_range(begin, end, freq="80D"), end + pd.Timedelta(days=1)]
 
     def part(ab):
-        out, page = [], 1
-        while True:
+        out, seen = [], set()
+        for page in range(1, 400):
             ask = dict(bgn_de=f"{ab[0]:%Y%m%d}", end_de=f"{ab[1] - pd.Timedelta(days=1):%Y%m%d}", pblntf_ty="A", page_no=page, page_count=100)
             r = patient(lambda: rows("list.json", key, **ask))  # noqa: B023
-            out += r
-            if len(r) < 100:
+            new = [x for x in r if x["rcept_no"] not in seen]
+            out, seen = out + new, seen | {x["rcept_no"] for x in new}
+            if len(r) < 100 or not new:  # 마지막 쪽이 꼭 100건이면 그다음 쪽을 물었을 때 같은 것이 다시 올 수 있다
                 return out
-            page += 1
+        raise RuntimeError(f"정기보고서 목록이 끝나지 않음: {ab[0]:%Y-%m-%d}")
 
     with ThreadPoolExecutor(workers) as ex:
         got = [x for p in ex.map(part, list(zip(cut, cut[1:]))) for x in p]
