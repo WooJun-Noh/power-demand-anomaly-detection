@@ -150,7 +150,7 @@
   .low { margin-top: 40px; } .more { margin: 0; } .from { padding-left: calc(var(--menu) + 40px); }
 }
 /* 자리가 넉넉할 때만 나란히 둔다. 폭이 아니라 글자 크기에 견준 폭(rem)으로 정해, 글자를 키우거나 화면 배율이 커도 칸이 비좁아지지 않는다 */
-@container page (min-width: 36rem) { .more { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } .more > :not(.fact) { grid-column: 1 / -1; } }
+@container page (min-width: 36rem) { .more { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } .more > :is(:not(.fact), .fact:has(> .news)) { grid-column: 1 / -1; } .fact > .news { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } }
 @container page (min-width: 62rem) { .low { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 48px; align-items: start; } .asks { margin: 0; } }
 @container page (min-width: 43rem) {
   .view.hasmap { display: grid; grid-template-columns: 23rem minmax(0, 1fr); column-gap: min(56px, 5cqw); grid-template-rows: auto auto auto auto auto 1fr auto; }

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import store
-from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit
+from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, firm_news, gold as ask_gold, homes_ahead, living, loan, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -135,6 +135,22 @@ def firms_ahead(s, stocks):
     """시가총액이 큰 열 회사마다 [이름, 한 달 사이 아래(%), 위(%), 다음 분기 영업이익이 늘 가능성(%)]. 차례는 시가총액이고, 예상으로 줄 세우지 않는다."""
     top = [n for n in sorted(stocks["종목"], key=lambda n: -stocks["종목"][n][2]) if n in s["회사"]][:10]
     return {"날": s["날"], "분기": s["분기"] and firm_ahead.profit(s), "곳": [[n, *s["회사"][n]] for n in top], "채점": s["점수"].get("폭", [])}
+
+
+PRICED = re.compile(r"목표\s*(?:가|주가)|특징주|증시|급등|급락|상한가|하한가|매수|매도|장\s*(?:초반|중|마감)")  # 주가를 두고 하는 말은 뺀다. 기사가 주가의 까닭처럼 읽힌다
+
+
+def headlines(s, stocks, n=6):
+    """시가총액이 큰 차례로 회사마다 이레 안의 가장 새 기사 하나 [회사, 날, 언론사, 제목, 주소]. 제목이 그 회사 이름으로 시작하는 것만 골라, 다른 회사 이야기에 이름만 나온 기사를 피한다."""
+    out, seen, since = [], set(), str(pd.Timestamp(s["만든 때"][:10]) - pd.Timedelta(days=7))[:10]
+    for name in sorted(stocks["종목"], key=lambda n: -stocks["종목"][n][2]):
+        got = next((r for r in s["기사"].get(name, []) if r[0] >= since and r[2].startswith(name) and not PRICED.search(r[2]) and r[2] not in seen), None)
+        if got:
+            seen.add(got[2])
+            out.append([name, *got])
+        if len(out) == n:
+            break
+    return {"때": s["만든 때"][:16], "곳": out} if out else None
 
 
 def rooms_er(town, sheet, opened):
@@ -517,7 +533,7 @@ def build(root, now):
             "전기차": safe("전기차", cars, town, sheet.get("전기차")), "기록": safe("기록", record, root), "태양광": safe("태양광", lambda s: solar(s, now.date()), read(solar_ahead.SHEET)),
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)), "ETF": safe("ETF", etfs, read(ask_etf.ETFS)), "미국": safe("미국", america, read(ask_etf.US)),
-            "회사 예상": safe("회사 예상", firms_ahead, read(firm_ahead.SHEET), read(facts.STOCKS)), "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
+            "회사 예상": safe("회사 예상", firms_ahead, read(firm_ahead.SHEET), read(facts.STOCKS)), "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "회사 기사": safe("회사 기사", headlines, read(firm_news.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
             "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
             "장바구니": safe("장바구니", groceries, read(ask_basket.SHEET)), "금": safe("금", nugget, read(ask_gold.SHEET)), "청약": safe("청약", lambda d: homes_open(d, now.date()), read(ask_apply.SHEET)), "밤과 휴일": safe("밤과 휴일", lambda t: after_hours(root, t), town), "축제와 장날": safe("축제와 장날", lambda d: outings(d, now.date()), read(ask_visit.SHEET)), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "맞춘 동네": safe("맞춘 동네", lambda t: ask_people.card(t, SimpleNamespace(get=read), read("dashboard/nation.json") or {}), town),
