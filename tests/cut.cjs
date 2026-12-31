@@ -74,7 +74,7 @@ if (require.main === module) (async () => {
         const mine = await p.$(".whole"); if (mine) await p.evaluate(() => document.querySelector(".whole").click());
         await look1(at);
         if (![320, 390, 1280].includes(w) || (w === 390) === size > 1) continue;  // 펼친 것은 네 가지로만 본다
-        await p.evaluate(() => { for (const e of document.querySelectorAll("main details")) e.open = true; }); await p.waitForTimeout(250);  // 표와 예시 질문의 답까지
+        await p.evaluate(() => { for (const e of document.querySelectorAll(".finds details, main details")) e.open = true; }); await p.waitForTimeout(250);  // 표와 예시 질문의 답까지
         await look1(`${at} 펼침`);
       }
     }

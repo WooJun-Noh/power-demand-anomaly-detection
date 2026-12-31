@@ -1,6 +1,7 @@
 """품목마다의 물가 답: 얼마나 올랐는지가 먼저이고, 다른 분야의 질문을 가로채지 않는지 본다."""
 
 import json
+import re
 import unittest
 from datetime import date
 from types import SimpleNamespace
@@ -55,6 +56,14 @@ class PricesTest(unittest.TestCase):
             got = self.ask(q)["답"]
             self.assertTrue(got.startswith(said), f"{q}: {got}")
             self.assertTrue(easy.NOTICE.search(got.split(". ")[0] + "."), q)  # 화면이 알림으로 가른다
+
+    def test_words_inside_other_words(self):
+        """「돈가스값」을 가스 요금으로, 「소금값」을 금값으로 읽던 것."""
+        at = {k: ("AAAA", [], []) for k in ("돈가스", "도시가스", "소금")}
+        for q, k in (("돈가스값 올랐어?", "돈가스"), ("가스값 올랐어?", "도시가스"), ("도시가스 요금 올랐어?", "도시가스"), ("소금값 올랐어?", "소금")):
+            self.assertEqual([a for a, _ in prices.named(q, at)], [k], q)
+        self.assertIsNone(re.search(prices.NOT, "소금값 올랐어?"))
+        self.assertTrue(re.search(prices.NOT, "금값 올랐어?"))
 
     def test_other_fields_keep_their_questions(self):
         for q in ("물가 작년보다 얼마나 올랐어?", "휘발유값 올랐어?", "부평에 치킨집 몇 개야?", "전기요금 얼마야?", "내일 전기 요금 싸?", "전기요금 왜 이렇게 많이 나와?", "가스비 많이 나오겠네", "수원 주차 요금 얼마야?", "인하대 등록금 얼마야?", "인천 집값 올랐어?", "월급 많이 올랐어?", "금값 올랐어?",

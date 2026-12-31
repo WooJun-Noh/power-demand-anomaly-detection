@@ -18,6 +18,8 @@ from .. import store
 from ..ask import data as ask_data, facts, past, prices, rates
 from ..cards import FUELS
 
+CALL = {"세탁료": "세탁소 요금", "미용료": "미용실 요금", "목욕료": "목욕탕 요금", "이삿짐운송료": "이사 비용", "서적": "책값", "보험서비스료": "보험료", "자동차수리비": "자동차 수리비", "헬스클럽이용료": "헬스장 이용료", "월세": "월세", "전세": "전세", "감기약": "감기약값"}  # 물가표의 품목을 부르는 이름. 답(prices.py)도 알아듣는 말로
+INSTEAD = {"월세": "월세 얼마야?", "전세": "서울 전세 얼마나 올랐어?"} | {k: "물가 얼마나 올랐어?" for k in ("국내단체여행비", "해외단체여행비", "약국조제료")}  # 그 품목만 물으면 답하지 못하는 것
 OFF = holidays.country_holidays("KR")
 SPREAD = 10.0  # 같은 집끼리 비교한 한 해 변화가 집마다 흩어진 정도(%p). 서울 10.1, 부산 8.0(2026-12-31, 집을 반으로 갈라 잼)
 MONTH, YEARS5 = 60, 60
@@ -110,8 +112,8 @@ def goods(r):
             continue
         s = ended(periods(sheet.m(k)), r.today)
         group = next((g for ks, g in FAMILY.items() if k in ks.split()), k)
-        out.append(Line(f"물가|{k}", "경제/장바구니" if group in ("과일", "채소") else "경제/일과 물가", {"월세": "월세", "전세": "전세", "감기약": "감기약값"}.get(k, prices.nice(k)), rise(s), kind="변화", what="소비자물가", source="국가데이터처 소비자물가조사",
-                        ask=f"{prices.nice(k)} 1년 동안 얼마나 올랐어?", group=f"물가 {group}", weight=.5 if k in STAPLE else 0, far=36 if k in STAPLE else 60, least=0 if k in ("월세", "전세") else 3 if k in STAPLE else 5))
+        out.append(Line(f"물가|{k}", "경제/장바구니" if group in ("과일", "채소") else "경제/일과 물가", CALL.get(k, prices.nice(k)), rise(s), kind="변화", what="소비자물가", source="국가데이터처 소비자물가조사",
+                        ask=INSTEAD.get(k) or f"{CALL.get(k, prices.nice(k))} 1년 동안 얼마나 올랐어?", group=f"물가 {group}", weight=.5 if k in STAPLE else 0, far=36 if k in STAPLE else 60, least=0 if k in ("월세", "전세") else 3 if k in STAPLE else 5))
     for k, name in (("총지수", "소비자물가"), ("농축수산물", "농축수산물값")):
         out.append(Line(f"물가|{k}", "경제/일과 물가", name, rise(ended(periods(sheet.m(k)), r.today)), kind="변화", what="소비자물가", source="국가데이터처 소비자물가조사", ask="물가 얼마나 올랐어?", group=f"물가 {k}", weight=1, far=36))
     return out
@@ -129,7 +131,7 @@ def stats(r):
         add(k, s - s.shift(12), unit="%포인트", kind="차이", what="경제활동인구조사", ask=f"{k} 얼마야?", raw=s, group="일자리", weight=.5)
     for k in ("수출", "수입", "온라인쇼핑"):
         s = whole(k).rolling(3).sum().dropna()
-        add(k, rise(s), kind="석 달 변화", name={"온라인쇼핑": "온라인쇼핑으로 산 돈"}.get(k, f"{k}액"), what="석 달을 더한 값", source="관세청" if k != "온라인쇼핑" else "국가데이터처", ask=f"{k} 얼마나 돼?", weight=.5, group="무역" if k != "온라인쇼핑" else k)
+        add(k, rise(s), kind="석 달 변화", name={"온라인쇼핑": "온라인쇼핑으로 산 돈"}.get(k, f"{k}액"), what="석 달을 더한 값", source="관세청" if k != "온라인쇼핑" else "국가데이터처", ask=f"{k if k == '온라인쇼핑' else k + '액'} 얼마나 돼?", weight=.5, group="무역" if k != "온라인쇼핑" else k)
     add("소비자심리지수", whole("소비자심리지수"), unit="", kind="값", source="한국은행", digits=0, ask="소비자심리지수 알려 줘")
     add("가계대출", rise(whole("가계대출")), kind="변화", name="가계대출", tab="집값/대출", source="한국은행", what="예금은행과 비은행 가계대출 잔액")
     add("실업급여", rise(whole("실업급여")), kind="변화", name="실업급여를 받은 사람", source="고용노동부")
@@ -147,7 +149,7 @@ def sides(r):
             x = ended(periods(v), r.today).dropna()
             if k == "미분양" and x.tail(60).max() < 1000:  # 몇백 채 안에서 오르내리는 곳은 한 단지로도 기록이 바뀐다
                 continue
-            out.append(Line(f"시도|{k}|{side}", tab, f"{'전남과 광주' if side == '전남광주' else side} {name}", x, unit=unit, digits=digits, source=source, ask=f"{side} {name} 알려 줘", place=side, near=True, group=k))
+            out.append(Line(f"시도|{k}|{side}", tab, f"{'전남과 광주' if side == '전남광주' else side} {name}", x, unit=unit, digits=digits, source=source, ask=f"{'광주' if side == '전남광주' else side} {name} 알려 줘", place=side, near=True, group=k))
     return out
 
 
@@ -212,7 +214,7 @@ def homes(r):
             s = pd.Series(v["거래"]["값"], pd.period_range(v["거래"]["시작"], periods=len(v["거래"]["값"]), freq="M"), dtype=float).rolling(3).sum().dropna()
             low = np.where((s < (1000 if side else 200)).to_numpy())[0]
             s = s.iloc[low[-1] + 1:] if len(low) else s
-            out.append(Line(f"거래|{k}", "집값/매매", f"{said}에서 팔린 아파트", rise(s), kind="석 달 변화", source="국토교통부 실거래가", ask=f"{said} 아파트 거래 많아?", place=place, group="거래" if side else f"거래 {k.split()[0]}", far=36, noise=100 * np.sqrt(2 / s), skip=2,
+            out.append(Line(f"거래|{k}", "집값/매매", f"{said}에서 팔린 아파트", rise(s), kind="석 달 변화", source="국토교통부 실거래가", ask=f"{said} 아파트 거래량 작년보다 줄었어?", place=place, group="거래" if side else f"거래 {k.split()[0]}", far=36, noise=100 * np.sqrt(2 / s), skip=2,
                             front=side, near=True, weight=.5 if side else 0, least=20, digits=0))
     return out
 

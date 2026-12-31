@@ -1,6 +1,9 @@
 """오늘의 발견(analyst/finds). 진짜로 오랜만인 것은 찾고, 자료가 잘못되어 생긴 가짜 변화는 찾지 않는지 본다. 값은 지어냈다."""
 
 import json
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -211,6 +214,27 @@ class Homes(unittest.TestCase):
         self.assertAlmostEqual(x["매매"]["값"][-1], (np.exp(.12) - 1) * 100, delta=1.5)
         self.assertEqual((x["거래"]["값"][-1], got["서울"]["거래"]["값"][-1]), (40, 80))
         self.assertGreaterEqual(min(x["매매"]["수"]), homes.FEW)
+
+
+class Screen(unittest.TestCase):
+    """첫 화면(site/finds.js)이 무엇을 맨 앞에 두는지."""
+
+    @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_order(self):
+        root = Path(__file__).resolve().parents[1]
+        code = re.search(r"^function sort\(.*?^}", (root / "site" / "finds.js").read_text(encoding="utf-8"), re.M | re.S)[0]
+        f = lambda k, day="2026-12-31": {"열쇠": k, "날": day, "제목": k}  # noqa: E731
+        d = {"오늘": [f("가"), f("나")], "요즘": [f("다", "2026-12-29")], "동네": {"서울 성동구": [f("라"), f("가")], "서울": [f("마")], "전남광주": [f("바")]}}
+
+        def show(d, home, today="2026-12-31"):
+            run = f'const MOST = 8, dayGap = d => (Date.parse(d) - Date.parse("{today}")) / 864e5, Prefs = {{ home: {json.dumps(home)} }};{code};const g = sort({json.dumps(d)});console.log(JSON.stringify([g.lead && g.lead.열쇠, g.fresh, g.rest.map(x => x.열쇠).join("")]))'
+            return json.loads(subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+
+        self.assertEqual(show(d, None), ["가", True, "나다"])
+        self.assertEqual(show(d, {"name": "서울 성동구", "side": "서울"}), ["가", True, "나라마다"])  # 내 동네의 것은 오늘의 것 다음에
+        self.assertEqual(show(d, {"name": "광주 북구", "side": "광주"}), ["가", True, "나바다"])
+        self.assertEqual(show(d, None, "2027-01-01"), ["가", False, "나다"])  # 자정이 지났는데 자료가 아직 어제 것이면 「오늘」이라 하지 않는다
+        self.assertEqual(show({"오늘": [], "요즘": [], "동네": {}}, None), [None, False, ""])
 
 
 if __name__ == "__main__":
