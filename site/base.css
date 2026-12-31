@@ -7,7 +7,7 @@
   --전기: #a36500; --집값: #c93a34; --경제: #0f7a57; --날씨: #2467c4; --동네: #7549bd; --지금: #c9500c; --예상: #3c4aae;
   --c: var(--전기); --panel: var(--bg); --accent: var(--ink); --accent-ink: var(--bg);
   --series-1: var(--c); --series-2: var(--ink); --series-3: #6b6b6b; --base: #8a8a8a;
-  --hot: #c2410c; --cold: #2467c4; --hol: #6b6b6b;
+  --hot: #c2410c; --cold: #2467c4; --hol: #6b6b6b; --up: #cb2f2a; --down: #1d5fc2;  /* 주식의 오름과 내림. 국내 증권 화면이 쓰는 빨강과 파랑 */
   --note: .9375rem; --small: .875rem; --wide: 860px; --side: 20px; --menu: min(19rem, 30vw); --out: cubic-bezier(.3, .7, .2, 1);
 }
 /* 어두운 화면. 기기를 따를지 고른 것을 쓸지는 prefs.js가 정해 <html data-theme>에 적는다 */
@@ -15,7 +15,7 @@
   color-scheme: dark;
   --bg: #161616; --ink: #ededed; --sub: #adadad; --line: #323232; --grid: #2d2d2d; --edge: #7d7d7d; --soft: #232323; --faint: #6f6f6f; --rail: #444444;
   --전기: #dd9a2b; --집값: #ef7f78; --경제: #45b892; --날씨: #74a6ee; --동네: #b594ea; --지금: #f08a48; --예상: #98a4f2;
-  --series-3: #9a9a9a; --base: #8d8d8d; --hot: #f58d4c; --cold: #74a6ee; --hol: #a0a0a0;
+  --series-3: #9a9a9a; --base: #8d8d8d; --hot: #f58d4c; --cold: #74a6ee; --hol: #a0a0a0; --up: #f4857d; --down: #7db0f6;
 }
 @media (max-width: 359px) { :root { --side: 16px; } }
 /* 설정한 동네의 이름과 바꾸는 자리. 첫 화면의 큰 값 위와 답의 맨 위에 둔다 */

@@ -5,7 +5,7 @@
 importScripts("site/morning.js");  // 아침 알림의 글을 짓는다. 화면과 같은 코드다
 const SHELL = ["./", "site/ask.html", "site/dashboard.html", "site/", "site/settings.html", "site/sources.html", "site/morning.html", "site/whatif.html",
   "site/base.css", "site/home.css", "site/finds.css", "site/answer.css", "site/aside.css", "site/morning.css", "site/whatif.css", "site/fonts/fonts.css", "site/fonts/core.woff2", "site/fonts/more.woff2",
-  "site/prefs.js", "site/app.js", "site/motion.js", "site/answer.js", "site/where.js", "site/view.js", "site/mine.js", "site/finds.js", "site/intro.js", "site/aside.js", "site/settings.js", "site/sources.js", "site/table.js", "site/morning.js", "site/sheet.js", "site/bell.js", "site/sum.js", "site/whatif.js",
+  "site/prefs.js", "site/app.js", "site/motion.js", "site/answer.js", "site/where.js", "site/view.js", "site/trend.js", "site/mine.js", "site/finds.js", "site/intro.js", "site/aside.js", "site/settings.js", "site/sources.js", "site/table.js", "site/morning.js", "site/sheet.js", "site/bell.js", "site/sum.js", "site/whatif.js",
   "site/logo.svg", "site/icon.svg", "site/map.json", "site/where.json"];
 const RAW = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/";
 const DATA = ["data/dashboard/today.json", "data/dashboard/stage.json", "data/dashboard/finds.json", "data/dashboard/summary.json", "data/ask/ready.json", "data/ask/whatif.json", "now/ready.json", "data/dashboard/morning.json", "now/air.json", "now/alert.json"].map(p => RAW + p);  // 마지막으로 받은 값

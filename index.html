@@ -74,6 +74,7 @@ try {
 <script src="site/answer.js"></script>
 <script src="site/where.js"></script>
 <script src="site/bell.js"></script>
+<script src="site/trend.js"></script>
 <script src="site/view.js"></script>
 <script src="site/mine.js"></script>
 <script>
@@ -150,6 +151,7 @@ function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
   few();
   Ask.prune(all).then(few);
   if (View.lands(where()) && land === undefined) ground();
+  if (Trend.waits(where())) flows();
   if (LIVE(where())) renew();
   else if (got) cards();
   all.forEach(d => d.addEventListener("toggle", () => {
@@ -710,7 +712,7 @@ function collegeCard(u) {
 function bigStocks(s) {
   if (!s) return;
   const [a, b] = s.종목, how = r => r[3] == null ? "" : `1년 전보다 ${ended(r[3])}.`;
-  card({ title: `시가총액이 큰 열 종목, ${day(s.날)} 종가`, big: `${a[0]} ${num(a[1])}원`, line: `${how(a)} ${b[0]}는 ${num(b[1])}원${b[3] == null ? "입니다" : `이고, 1년 전보다 ${ended(b[3])}`}.`,
+  card({ same: 1, title: `시가총액이 큰 열 종목, ${day(s.날)} 종가`, big: `${a[0]} ${num(a[1])}원`, line: `${how(a)} ${b[0]}는 ${num(b[1])}원${b[3] == null ? "입니다" : `이고, 1년 전보다 ${ended(b[3])}`}.`,
     notes: ["배당은 넣지 않은 값입니다. 다른 회사는 「현대차 주가 어때?」처럼 물어보세요. 출처: 금융위원회 주식시세정보(한국거래소)"], body: table(["종목", "종가(원)", "1달", "1년"], s.종목.map(r => [r[0].replace(/(바이오|에너지|에어로)(?=.)/, "$1\u200b"), num(r[1]), sign(r[2]), sign(r[3])])) });
 }
 
@@ -732,14 +734,14 @@ function etfCards(s) {
 
 function usCards(m) {
   const from = "출처: 금융위원회 증권상품시세정보(한국거래소)", both = Object.entries(m).filter(([, r]) => r.ETF);
-  for (const [name, r] of Object.entries(m)) card({ title: `${name}, 미국 ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
+  for (const [name, r] of Object.entries(m)) card({ same: 1, title: `${name}, 미국 ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
     notes: [`${day(r.앞날)}보다 ${ended(r["하루(%)"])}. 한 달 전보다 ${ended(r["1달(%)"])}. 석 달 전보다 ${ended(r["3달(%)"])}.`, `지난 1년 최고(${num(r["1년 최고"], 2)})보다는 ${num(Math.abs(r["최고에서(%)"]), 1)}% 낮습니다.`, `환율은 넣지 않은 값이고, 한국에는 하루나 이틀 늦게 들어옵니다. ${name === "나스닥 100" ? "나스닥의 큰 회사 100곳으로 만든 지수라 종합지수와는 다릅니다. " : ""}${from}`] });
   if (both.length) card({ title: `환율까지 넣은 ${both[0][0]}의 1년`, big: sign(both[0][1].ETF.원화[1]), line: `지수만 보면 ${sign(both[0][1]["1년(%)"])}입니다. ${both[0][1].ETF.원화[1] < both[0][1].ETF.환헤지[1] ? "그사이 달러 값이 내려 그만큼 깎였습니다." : "그사이 달러 값이 올라 그만큼 보태졌습니다."}`,
     notes: [`원화로 사는 국내 ETF의 1년으로 봤습니다. 환헤지는 환율의 영향을 없애도록 만든 ETF입니다. 분배금은 넣지 않았습니다. ${from}`], body: table(["지수", "지수만", "환율까지", "환헤지"], both.map(([n, r]) => [n, sign(r["1년(%)"]), sign(r.ETF.원화[1]), sign(r.ETF.환헤지[1])])) });
 }
 
 function stockCards(m) {
-  for (const [name, r] of Object.entries(m)) card({ title: `${name} ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
+  for (const [name, r] of Object.entries(m)) card({ same: 1, title: `${name} ${day(r.날)} 종가`, big: num(r.종가, 2), line: r["1년(%)"] == null ? "" : `1년 전보다 ${ended(r["1년(%)"])}.`,
     notes: [r["하루(%)"] == null ? "" : `하루 전보다 ${ended(r["하루(%)"])}.`, r["1달(%)"] == null ? "" : `한 달 전보다 ${ended(r["1달(%)"])}.`, r["3달(%)"] == null ? "" : `석 달 전보다 ${ended(r["3달(%)"])}.`,
       r["1년 최고"] == null ? "" : `지난 1년 최고(${num(r["1년 최고"], 2)})보다는 ${num(Math.abs(r["최고에서(%)"]), 1)}% 낮습니다.`, "출처: 금융위원회 지수시세정보(한국거래소)"], mini: r.흐름 && { 값: r.흐름 } });
 }
@@ -1024,7 +1026,7 @@ function cards() {
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
 function show(again) {
-  const path = where(), wait = path.startsWith("지금/") ? false : bulk === undefined || View.lands(path) && land === undefined;
+  const path = where(), wait = path.startsWith("지금/") ? false : bulk === undefined || View.lands(path) && land === undefined || Trend.waits(path);
   modes = wait || !got ? [] : View.modes(path, { ...got, 지금: live }, bulk, land);
   mode = Math.min(mode, Math.max(0, modes.length - 1));
   own(path);
@@ -1082,7 +1084,7 @@ function pick(i) {
   const s = my || (other ? null : m && m.card && rest.find(x => m.card.test(x.card.title)) || rest[0]);
   return { s, c: other ? View.top(m, land) : s && s.card };
 }
-const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d">${tie(esc(c.line || ""))}</p>`;
+const headed = c => `<p class="t"><span>${named(c)}</span></p><p class="big">${figure(c.big)}</p><p class="d${c.way ? ` ${c.way}` : ""}">${tie(esc(c.line || ""))}</p>`;
 /* 보는 법을 바꿔도 큰 값과 고르는 단추가 제자리에 있게, 이 갈래에서 가장 높은 머리의 자리를 미리 잡아 둔다 */
 function level() {
   const h = $("head"), v = $("view"), map = v.classList.contains("hasmap"), pen = h.cloneNode(false), w = {};
@@ -1103,7 +1105,7 @@ function level() {
 /* 보는 법에 맞는 카드를 큰 값으로 올린다 */
 function face(again) {
   const m = modes[mode], was = lead;
-  for (const s of deck.children) if (s.card) s.hidden = false;
+  for (const s of deck.children) if (s.card) s.hidden = !!(m && m.k === "trend" && s.card.same);  // 같은 값을 그림이 다 보이면 카드는 두지 않는다
   [...$("modes").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === mode)));
   const { s, c } = pick(mode);
   if (s) s.hidden = true;
@@ -1184,6 +1186,8 @@ const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slic
 const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a] && TREE[a][b] && [a, b]; };  // 설정에서 고른, 처음 보일 갈래
 addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
 const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+const flows = () => Trend.load().then(() => { if (got && Trend.has(where())) show(); });
+Trend.on(() => { side = 0; show(); });
 const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => { if (!got) return; if (View.lands(where())) show(); if (View.wide.matches && Prefs.home) menu({ ...got, 지금: live }); }); };  // 메뉴의 짧은 값도 지도가 있어야 내 동네 것이 된다
 go(...(here() || first() || ["전기"]));
 if ((performance.getEntriesByType("navigation")[0] || {}).type === "back_forward") for (const q of (history.state || {}).asked || []) mine(q, true);

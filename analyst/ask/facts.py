@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .live import CENTER
-from .money import _bar, _no, _table
+from .money import _bar, _no, _table, last_year, together
 from .planner import PART
 from .town import CREDIT, eun, when
 
@@ -24,7 +24,8 @@ SIDO = {"전라남도": "전남광주", "광주광역시": "전남광주", "전�
 INCHEON = dict.fromkeys(("중구", "동구", "제물포구", "영종구"), "제물포구·영종구") | dict.fromkeys(("서구", "서해구", "검단구"), "서해구·검단구")
 WHERE = r"지역|동네|곳|시군구|어디|(?:어느|어떤|무슨)\s*(?:구|시|군|동)|[구시군]별|[은는른한인큰높]\s*[구시군](?=[은는이가을의\s?]|$)"
 TOP = r"(?:제일|가장|젤)|순위|상위|1위|많은|높은|심한|적은|낮은|좋은|깨끗"
-SPANS = ("한 달", "석 달", "1년", "3년")  # 회사마다의 주가 변화를 재어 둔 기간
+SPANS = ("한 달", "석 달", "1년", "3년", "5년")  # 회사마다의 주가 변화를 재어 둔 기간
+SINCE = r"(?:[6-9]|1\d|20|열|십)\s*년|20(?:1\d|20)\s*년|상장\S*\s*(?:때|후|뒤|이후|부터)|(?:전체|모든)\s*기간|역대|지금까지|그동안"  # 다섯 해보다 긴 때를 물었다
 LESS = r"적은|낮은|덜|안전|깨끗|좋은|맑은|적어|낮아"
 
 
@@ -914,7 +915,7 @@ def won(q, sheet, market, today, fresh=None):
 # ── 회사마다의 주가 ──
 
 BIG = r"삼성전자|삼전|(?<![가-힣])삼성(?!동|역|서비스|병원|페이|카드|헬스|라이온즈|노트북|폰)|하닉|(?:SK\s*)?하이닉스|현대차|네이버|카카오|LG\S*|포스코|셀트리온|한국전력|한전"
-STOCK = r"주가(?!\s*지수)|주식|종목|수익률|시가\s*총액|시총|상장"
+STOCK = r"주가(?!\s*지수)|주식|종목|(?:오른|떨어진|내린)\s*(?:회사|기업)|수익률|시가\s*총액|시총|상장"
 SAMSUNG = r"전자|SDI|SDS|바이오로직스|생명|화재|물산|중공업|전기(?=\s*(?:주가|주식|배당|실적|영업|시총|시가))|증권|카드|E&A"  # 띄어 쓴 이름
 NICK = {"삼전": "삼성전자", "삼성": "삼성전자", "하닉": "SK하이닉스", "현차": "현대차", "엔솔": "LG에너지솔루션", "엘지엔솔": "LG에너지솔루션", "LG엔솔": "LG에너지솔루션", "두산에너빌": "두산에너빌리티", "한화에어로": "한화에어로스페이스", "삼바": "삼성바이오로직스", "하이닉스": "SK하이닉스", "네이버": "NAVER", "한전": "한국전력", "카뱅": "카카오뱅크", "포스코": "POSCO홀딩스", "현대자동차": "현대차", "기아차": "기아", "엘지전자": "LG전자", "엘지에너지솔루션": "LG에너지솔루션", "에스케이하이닉스": "SK하이닉스", "한국전력공사": "한국전력"}
 STOCK_ASKS = ["삼성전자랑 SK하이닉스 중에 1년 수익률이 더 높은 건?", "한국전력 주가 어때?", "코스피 요즘 어때?"]
@@ -1004,8 +1005,11 @@ def stock(q, d, power=None):
         return None  # 주가가 아니라 무엇을 하는 곳인지를 물었다. talk.py의 낱말 뜻이 답한다
     names, all_ = named(q, d["종목"]), d["종목"]
     fell = bool(re.search(r"떨어|내린|내렸|하락|빠졌|빠진", q)) and not re.search(r"오른|올랐|상승", q)
-    n, word = next(((i, w) for pat, i, w in ((r"3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "한 달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "석 달")) if re.search(pat, q)), (5, "1년"))
-    front = f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. " if re.search(r"올해|작년|지난해|(?:2|4|5|6|10|두|다섯|열)\s*(?:년|달|개월)|20\d\d\s*년|어제|오늘|이번\s*(?:주|달)", q) else ""
+    n, word = next(((i, w) for pat, i, w in ((r"(?<!\d)5\s*년|오\s*년|다섯\s*해", 7, "5년"), (r"(?<!\d)3\s*년|삼\s*년", 6, "3년"), (r"(?<!\d)1\s*(?:달|개월)|한\s*달|최근\s*한달", 3, "한 달"), (r"(?<!\d)3\s*(?:달|개월)|석\s*달|세\s*달", 4, "석 달")) if re.search(pat, q)), (5, "1년"))
+    if n == 7 and not any(len(v) > 7 and v[7] is not None for v in all_.values()):  # 다섯 해의 변화가 아직 없는 자료
+        n, word = 5, "1년"
+    said = bool(re.search(r"(?<!\d)1\s*년|일\s*년|한\s*해|전년|작년|지난해|올해|(?:2|4|5|6|10|두|열)\s*(?:년|달|개월)|20\d\d\s*년", q)) or (n, word) != (5, "1년")
+    front = f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. " if re.search(r"올해|작년|지난해|(?:2|4|6|10|두|열)\s*(?:년|달|개월)|20\d\d\s*년|어제|오늘|이번\s*(?:주|달)", q) or word != "5년" and re.search(r"(?:5|다섯)\s*(?:년|달|개월)", q) else ""
     if re.search(r"최고가|최저가|신고가|신저가|고점|저점|바닥|천장|(?:제일|가장|젤)\s*(?:높|낮|비쌌|쌌)", q) and names:
         front = f"날마다의 주가는 모아 두지 않아, 가장 높거나 낮았던 때가 아니라 {word} 사이의 변화로 답합니다. "
     past = re.search(r"오를까|내릴까|사도|살까|사야|팔까|팔아야|전망|추천|유망|될까|좋을까", q)
@@ -1018,16 +1022,27 @@ def stock(q, d, power=None):
             top = list(all_.items())[:100]
             size = bool(re.search(r"시가\s*총액|시총|큰", q))
             down = bool(re.search(r"떨어진|내린|낮은", q))
+            one = (d.get("하루") or {}).get("변화") or {}
+            if not size and one and not said:  # 기간을 말하지 않았으면 하루, 「요즘」이면 한 달
+                n, word, front = (3, "한 달", front) if re.search(r"요즘|요새|최근", q) else (8, "하루", "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else "")
+                top = [(k, [*x, *[None] * (8 - len(x)), one.get(k)]) for k, x in top]
+            elif not size and (new := d.get("올해")) and re.search(r"올해|금년|연초", q):
+                n, word, front = 8, "올해 들어", "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
+                top = [(k, [*x, *[None] * (8 - len(x)), new.get(k)]) for k, x in top]
+            when = word if word == "올해 들어" else f"{word} 사이"
             v = top if size else sorted((x for x in top if x[1][n] is not None), key=lambda x: x[1][n], reverse=not down)
             say = (lambda x: f"{x[1][2] / 1e4:,.0f}조 원") if size else (lambda x: f"{x[1][n]:+.1f}%")
-            text = (f"{'시가총액이 가장 큰 회사는' if size else f'시가총액 100위 안에서 {word} 사이 가장 많이 ' + ('떨어진' if down else '오른') + ' 종목은'} {v[0][0]}입니다({say(v[0])}). 그다음은 {', '.join(f'{k}({say((k, x))})' for k, x in v[1:5])}입니다({date} 기준). "
+            text = (f"{'시가총액이 가장 큰 회사는' if size else f'시가총액 100위 안에서 {when} 가장 많이 ' + ('떨어진' if down else '오른') + ' 종목은'} {v[0][0]}입니다({say(v[0])}). 그다음은 {', '.join(f'{k}({say((k, x))})' for k, x in v[1:5])}입니다({date} 기준). "
                     + ("" if size else "지난 기록을 줄 세운 것이고, 사라는 뜻이 아닙니다. " + NO_TIP))
-            return out(front + text, "시가총액 순위" if size else f"시가총액 100위 안의 {word} 변화", credit, _table(["종목", "종가", "1달", "1년", "3년"], [(k, f"{x[1]:,}원", *(f"{x[i]:+.1f}%" if x[i] is not None else "-" for i in (3, 5, 6))) for k, x in v[:20]]),
-                       [_bar("시가총액" if size else f"{word} 사이 변화", "조 원" if size else "%", [(k, round(x[2] / 1e4) if size else x[n]) for k, x in v[:10]])], STOCK_ASKS[:2])
+            return out(front + text, "시가총액 순위" if size else f"시가총액 100위 안의 {word} 변화", credit, _table(["종목", "종가", "하루", "1달", "1년", "3년"], [(k, f"{x[1]:,}원", *(f"{p:+.1f}%" if p is not None else "-" for p in (one.get(k), x[3], x[5], x[6]))) for k, x in v[:20]]),
+                       [_bar("시가총액" if size else f"{when} 변화", "조 원" if size else "%", [(k, round(x[2] / 1e4) if size else x[n]) for k, x in v[:10]])], STOCK_ASKS[:2])
         if re.search(BIG, q) or re.search(r"회사|기업|종목", q) and re.search(r"주가|수익률", q):
             return _no("그 회사의 주가를 찾지 못했습니다. 상장된 이름을 그대로 적어 주세요.") | {"예시": STOCK_ASKS}
         return None
-    table = _table(["종목", "종가", "1달", "3달", "1년", "3년"], [(k, f"{all_[k][1]:,}원", *(f"{x:+.1f}%" if x is not None else "-" for x in all_[k][3:7])) for k in names])
+    day = (d.get("하루") or {}).get("변화") or {}
+    sign = lambda v: f"{v:+.1f}%" if v is not None else "-"  # noqa: E731
+    span_of = lambda k: [*all_[k][3:8], None][:5]  # 한 달 · 석 달 · 1년 · 3년 · 5년  # noqa: E731
+    table = _table(["종목", "종가", "하루", "1달", "1년", "3년", "5년"], [(k, f"{all_[k][1]:,}원", sign(day.get(k)), *(sign(span_of(k)[i]) for i in (0, 2, 3, 4))) for k in names])
     if len(names) > 1:
         v = sorted((k for k in names if all_[k][n] is not None), key=lambda k: all_[k][n] if fell else -all_[k][n])
         lost = [k for k in names if all_[k][n] is None]
@@ -1041,22 +1056,40 @@ def stock(q, d, power=None):
     if first := year_ends(k, x, d, q) or week_of(k, x, d, q) or day_move(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
         front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
         if "최고가" in first and re.search(r"역대|통틀어|사상|상장|(?:[2-9]|두|세|삼|오|십)\s*년|20\d\d", q):
-            front += "날마다의 값은 지난 1년 치만 있어 그 안에서 찾아 답합니다. "
+            if len(all_time := (d.get("길게") or {}).get(k) or []) > 2:  # 2020년부터 이어 붙인 값
+                whole = lambda t: f"{t[:4]}년 {month_day(t)}"  # noqa: E731
+                _, begun, hi, at, lo, off = all_time
+                low = bool(re.search(r"최저|신저|저점|바닥|낮|쌌", q)) and not re.search(r"최고|신고|고점|천장|높|비쌌", q)
+                a, b = (lo, off) if low else (hi, at)
+                front += f"주가 자료는 {whole(begun)}부터 있어 그 안에서 찾아 답합니다. "
+                first = (f"{josa(k, '이', '가')} 가장 {'낮' if low else '높'}았던 종가는 {whole(b)}의 {a:,}원입니다. " + ("지금이 그 값입니다. " if a == x[1] else f"지금은 그보다 {abs(x[1] / a - 1) * 100:.1f}% {'높' if x[1] > a else '낮'}습니다. ")
+                         + f"가장 {'높' if low else '낮'}았던 종가는 {whole(at if low else off)}의 {hi if low else lo:,}원이었습니다. 주식을 쪼개거나 새로 찍은 때의 앞 값은 지금 기준으로 고쳤습니다. ")
+            else:
+                front += "날마다의 값은 지난 1년 치만 있어 그 안에서 찾아 답합니다. "
     if not first and (m := re.search(r"(?<![\d.,])(\d[\d,]*)\s*(만)?\s*주(?=\s|[?.!]|$|면|를|이면|있|사|를)(?!\s*(?:전|후|뒤|동안|사이|째|간))", q)) and 0 < (many := int(m[1].replace(",", "")) * (10_000 if m[2] else 1)) <= 10**8 and re.search(r"얼마|몇\s*원|가치|값|필요|들", q):
         first = f"{k} {many:,}주는 {won_big(many * x[1])}입니다. 세금과 수수료는 넣지 않았습니다. "  # 「삼성전자 100주 있으면 얼마야」
-    span = [(w, v) for w, v in zip(SPANS, x[3:7]) if v is not None]
-    others = lambda rows: ", ".join(  # 「한 달 사이에는 0.2%, 석 달 사이에는 33.8% 내렸고, 3년 사이에는 127.6% 올랐습니다. 」 같은 쪽으로 움직인 것끼리 묶는다  # noqa: E731
-        ", ".join(f"{w} 사이에는 {abs(v):.1f}%" for w, v in g) + (" 올랐" if up else " 내렸") + "고" for up, g in ((k, list(g)) for k, g in itertools.groupby(rows, key=lambda r: r[1] >= 0)))[:-1] + "습니다. " if rows else ""
-    if x[n] is not None:
-        text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + others([r for r in span if r[0] != word])
+    span = [(w, v) for w, v in zip(SPANS, span_of(k)) if v is not None]
+    long, on = (d.get("길게") or {}).get(k), month_day(d["날"])
+    if long and re.search(SINCE, q) and not first:  # 10년을 물었는데 자료는 2020년부터다
+        begun = f"{long[1][:4]}년 {month_day(long[1])}"
+        front = ("앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else "") + ("" if long[1] > "2020-01-10" else "회사마다의 주가 자료는 2020년부터만 있어 그때부터의 변화로 답합니다. ")
+        text = f"{josa(k, '은', '는')} {'비교할 수 있는 첫날인 ' if long[1] > '2020-01-10' else ''}{begun}부터 {on}까지 {abs(long[0]):,.1f}% {'올랐습니다' if long[0] > 0 else '떨어졌습니다' if long[0] < 0 else '그대로입니다'}. {on} 종가는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != "석 달"])
+    elif re.search(r"올해|금년|연초", q) and not first and (v := (d.get("올해") or {}).get(k)) is not None:
+        front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
+        text = f"{josa(k, '은', '는')} 올해 들어 {abs(v):.1f}% {'올랐습니다' if v > 0 else '떨어졌습니다' if v < 0 else '그대로입니다'}. {on} 종가는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != "석 달"])
+    elif not said and x[n] is not None:  # 기간을 말하지 않았으면 하루의 변화를 먼저, 그다음 짧은 기간부터
+        v = day.get(k)
+        text = f"{k}의 {on} 종가는 {x[1]:,}원" + ("입니다. " if v is None else "이고, 하루 전과 같습니다. " if not v else f"이고, 하루 전보다 {abs(v):.1f}% {'올랐' if v > 0 else '떨어졌'}습니다. ") + together([r for r in span if r[0] not in ("석 달", "3년")])
+    elif x[n] is not None:
+        text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != word])
     else:
-        text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + others(span)
+        text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + together(span)
     cap = f"{x[2] / 1e4:,.1f}조 원입니다" if x[2] >= 1e4 else f"{x[2]:,}억 원입니다"
     if re.search(r"시가\s*총액|시총", q):
-        text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + text.replace(f" {date}는 {x[1]:,}원입니다.", "")
+        text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + re.sub(rf"^{re.escape(k)}의 \S+ \S+ 종가는 {x[1]:,}원(?:이고, |입니다\. )", f"{josa(k, '은', '는')} ", text.replace(f" {date}는 {x[1]:,}원입니다.", ""))
     else:
         text += f"시가총액은 {cap}. "
-    return out(cause + front + (first + re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
+    return out(cause + front + (first + ("" if said or f"{x[1]:,}원" in first else f"{on} 종가는 {x[1]:,}원입니다. ") + (together([r for r in span if r[0] not in ("석 달", "3년")]) if not said else re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text)) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
 
 
 def beside_index(q, d, market):
@@ -1066,19 +1099,21 @@ def beside_index(q, d, market):
     if not side or not names or not x or not re.search(r"보다|비교|중에?\s|어느|뭐가|뭐\s|대비|차이|[이하]?랑\s|하고\s|[와과]\s", q):
         return None
     span = [("한 달", 3, "1달(%)"), ("석 달", 4, "3달(%)"), ("1년", 5, "1년(%)"), ("3년", 6, "3년(%)")]
-    word, n, key = next((s for s in span[:2] + span[3:] if re.search({"한 달": r"한\s*달|(?<!\d)1\s*(?:달|개월)", "석 달": r"석\s*달|세\s*달|(?<!\d)3\s*(?:달|개월)", "3년": r"(?:3|삼)\s*년"}[s[0]], q)), span[2])
+    if x.get("5년(%)") is not None and all(len(d["종목"][k]) > 7 for k in names):
+        span.append(("5년", 7, "5년(%)"))
+    word, n, key = next((s for s in span[:2] + span[3:] if re.search({"한 달": r"한\s*달|(?<!\d)1\s*(?:달|개월)", "석 달": r"석\s*달|세\s*달|(?<!\d)3\s*(?:달|개월)", "3년": r"(?:3|삼)\s*년", "5년": r"(?<!\d)5\s*년|오\s*년"}[s[0]], q)), span[2])
     v = [(k, d["종목"][k][n]) for k in names if d["종목"][k][n] is not None] + ([(side, x[key])] if x.get(key) is not None else [])
     if len(v) < 2 or v[-1][0] != side:
         return None
     fell = bool(re.search(r"떨어|내린|내렸|하락|빠졌|빠진", q))
     v.sort(key=lambda r: r[1], reverse=not fell)
-    front = f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. " if re.search(r"올해|작년|지난해|(?:2|4|5|6|10|두|다섯|열)\s*(?:년|달|개월)|20\d\d\s*년|어제|오늘|이번\s*(?:주|달)", q) else ""
+    front = f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. " if re.search(r"올해|작년|지난해|(?:2|4|6|10|두|열)\s*(?:년|달|개월)|20\d\d\s*년|어제|오늘|이번\s*(?:주|달)", q) else ""
     most = "더" if len(v) == 2 else "가장"
     text = (f"{word} 사이 {josa(v[0][0], '이', '가')} {most} {'많이 떨어졌습니다' if fell and v[0][1] < 0 else '적게 올랐습니다' if fell else '많이 올랐습니다' if v[0][1] > 0 else '적게 떨어졌습니다'}. "
             + ", ".join(f"{josa(k, '은', '는')} {p:+.1f}%" for k, p in v) + "입니다. " + (f"회사는 {d['날']}, {josa(side, '은', '는')} {x['날']} 종가를 {word} 전과 비교했습니다. " if d["날"] != x["날"] else f"{d['날']} 종가를 {word} 전과 비교했습니다. ")
             + "".join(f"{josa(k, '은', '는')} 코스피에서 차지하는 몫이 커서, 지수도 이 회사의 주가를 따라 움직입니다. " for k in names[:1] if side == "코스피" and d["종목"][k][2] >= 3e6))  # 시가총액 300조 원
     rows = [(k, *(f"{d['종목'][k][i]:+.1f}%" if d["종목"][k][i] is not None else "-" for _, i, _ in span)) for k in names] + [(side, *(f"{x[c]:+.1f}%" if x.get(c) is not None else "-" for *_, c in span))]
-    return out(front + text + NO_TIP, f"{', '.join(names)}, {side}의 {word} 변화", d["출처"], _table(["이름", "1달", "3달", "1년", "3년"], rows), [_bar(f"{word} 사이 변화", "%", [(k, round(p, 1)) for k, p in v])], STOCK_ASKS[:2])
+    return out(front + text + NO_TIP, f"{', '.join(names)}, {side}의 {word} 변화", d["출처"], _table(["이름", *("1달", "3달", "1년", "3년", "5년")[:len(span)]], rows), [_bar(f"{word} 사이 변화", "%", [(k, round(p, 1)) for k, p in v])], STOCK_ASKS[:2])
 
 
 def power_stock(data, d):
@@ -1167,7 +1202,7 @@ def reply(q, data, today):
             return a
     if (re.search(BIG, q) and not re.search(r"매장|지점|근처|맵|지도|몇\s*곳|전기|요금|채용|취업|면접|연봉|본사|서비스|제품|고객", q) or re.search(STOCK, q)) and not re.search(r"코스피|코스닥|증시|주가\s*지수", q) and not power and not home:
         d = data.live.get(STOCKS)
-        return stock(q, d) if d else _no(WAIT) if re.search(BIG, q) else None
+        return last_year(stock(q, d), d["날"], today) if d else _no(WAIT) if re.search(BIG, q) else None
     if town is None or home or power or re.search(r"수요", q) or re.search(r"투자|재테크", q):
         return None
     for pat, f in ((AIR, lambda s: air(q, town, s, today)), (CRIME, lambda s: crime(q, town, s)), (DENSE, lambda s: density(q, town, s)), (EMERGENCY, lambda s: emergency(q, town, s, data.live.get(OPEN))), (CAR, lambda s: cars(q, town, s, data.live))):
