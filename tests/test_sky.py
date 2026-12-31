@@ -69,6 +69,10 @@ class SkyTest(unittest.TestCase):
         self.assertEqual(mean(5.0).shape, (7, 97))
         self.assertAlmostEqual((mean(8.0) - mean(5.0)).to_numpy().mean(), 2, delta=.4)
         self.assertGreater(same.loc[days[6], "최고폭"].mean(), same.loc[days[0], "최고폭"].mean())
+        split = run(12.0, 0.0)  # 예보가 서로 크게 갈린 날은 빗나갈 폭도 넓다
+        for key in ("최저폭", "최고폭"):
+            self.assertTrue((split[key] > same[key]).mean() > .9)
+            self.assertLess(split[key].max(), 15)
 
     def test_rain_amounts_of_the_average_forecast(self):
         """미국 평균 예보의 강수는 시각에 따라 지난 세 시간 또는 여섯 시간의 양이다. 한 시간에 1mm씩 오면 여섯 시간에 6mm가 돼야 한다."""

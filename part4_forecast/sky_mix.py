@@ -5,6 +5,7 @@
 기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률과 양을 다시 맞춘다.
 하루 30mm가 넘는 큰비의 확률은 여기서만 낸다(「큰비」 칸).
 여기서 낸 기온과 비 확률에는 예보 지도 전체로 본 값(spots_map.py)을 반 섞는다. 큰비와 비의 양은 섞지 않는다(나빠졌다).
+최저 · 최고기온이 빗나갈 수 있는 폭은 그날 세 예보가 서로 갈린 만큼과 철에 따라 넓히고 좁힌다(mix_spread.csv).
 둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다.
 
     python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --out 폴더            # 지난 예보 받기(모두 50분쯤)
@@ -26,7 +27,7 @@ sys.path.insert(0, str(HERE))
 import spots_sky as sky  # noqa: E402
 from spots_ahead import GRID, LATS, LONS  # noqa: E402
 
-TEMPS, RAIN, MM, WIDTH, SCORE = (HERE / f"mix_{k}.csv" for k in ("temps", "rain", "mm", "width", "score"))
+TEMPS, RAIN, MM, WIDTH, SCORE, SPREAD = (HERE / f"mix_{k}.csv" for k in ("temps", "rain", "mm", "width", "score", "spread"))
 GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5/geavg.t06z.pgrb2a.0p50.f{h:03d}"
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/oper/{d:%Y%m%d}000000-{h}h-oper-fc"
 GROUPS = {"1~3": (1, 2, 3), "4~5": (4, 5), "6~7": (6, 7)}  # 며칠 뒤. 유럽 예보는 144시간 뒤부터 6시간 간격이라 엿새 뒤부터는 따로 맞춘다
@@ -112,6 +113,7 @@ def download(run):
 def load_fit():
     width = pd.read_csv(WIDTH, index_col="지점")
     width.attrs["배"] = pd.read_csv(SCORE, index_col="며칠 뒤")[[f"{k} 폭의 배" for k in KEYS]].set_axis(KEYS, axis=1)
+    width.attrs["갈림"] = pd.read_csv(SPREAD, index_col=["값", "며칠 뒤"])
     return pd.read_csv(TEMPS, index_col=["예보", "값", "며칠 뒤", "지점"]).sort_index(), pd.read_csv(RAIN, index_col=["며칠 뒤", "때"]), pd.read_csv(MM, index_col=["며칠 뒤", "값"]), width
 
 
@@ -155,6 +157,12 @@ def amount_hints(views, near, days):
     return np.c_[np.log1p(2 * np.array(out).T), sky.season(days)]
 
 
+def spread_hints(gap, days):
+    """그날의 폭을 정할 재료: 상수, 예보가 갈린 정도(표준편차, °C)의 로그, 철."""
+    turn = 2 * np.pi * np.asarray(days.dayofyear) / 365.25
+    return np.c_[np.ones(len(days)), np.log(np.clip(gap, 0, 4) + .2), np.cos(turn), np.sin(turn)]
+
+
 def mix(plain, first, more, days, fit):
     """plain: spots_sky.predict()가 GFS로 낸 (날짜, 지점) 표, first: 그때 쓴 GFS 값, more: download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
     temps, rain, mm, width = fit
@@ -165,7 +173,8 @@ def mix(plain, first, more, days, fit):
         for key in KEYS:
             each = [plain.loc[on, key].to_numpy(), *(one_source(n, v, key, s, days, temps) for n, v in more.items())]
             out.loc[on, key] = np.mean(each, axis=0)
-            out.loc[on, key + "폭"] = width.at[s, key] * width.attrs["배"][key].reindex(sky.DAYS).to_numpy()
+            times = np.exp((spread_hints(np.std(each, axis=0, ddof=1), days) * width.attrs["갈림"].loc[key].reindex(sky.DAYS).to_numpy()).sum(axis=1))
+            out.loc[on, key + "폭"] = width.at[s, key] * width.attrs["배"][key].reindex(sky.DAYS).to_numpy() * times
         for key in ("비", *sky.PARTS):
             w = rain.loc[[(a, key) for a in sky.DAYS]].to_numpy()
             out.loc[on, key] = 100 / (1 + np.exp(-(w[:, 0] + (rain_hints(views, key, near, days) * w[:, 1:]).sum(axis=1))))
@@ -271,6 +280,41 @@ def fit_amount(job):
     return a, key, p, learn(use)
 
 
+def fit_spread(d, key, use):
+    """use인 줄로 지점마다 · 며칠 뒤마다의 폭과, 그것을 그날 몇 배로 할지의 계수(열에 아홉이 드는 자리를 맞히는 일차식)를 구한다."""
+    t = d[use]
+    e, a = (t[key] - t[f"실제 {key}"]).abs(), t.index.get_level_values("며칠 뒤")
+    base, times = e[a == 1].groupby(level="지점").quantile(.9), e.groupby(level="며칠 뒤").quantile(.9)
+    times = (times / times[1]).cummax()
+    x, y, w = spread_hints(t[f"{key} 갈림"], t.index.get_level_values("날짜")), np.log(e.to_numpy() / plain_width(t, base, times) + 1e-3), {}
+    for i in sky.DAYS:
+        on = np.flatnonzero(a == i)
+        on = on[::max(1, len(on) // 30000)]
+        w[i] = quantile(x[on, 1:], y[on], .9)
+    return base, times, pd.DataFrame(w, index=["밑", "갈림", "철1", "철2"]).T
+
+
+def plain_width(t, base, times):
+    return t.index.get_level_values("지점").map(base).to_numpy(float) * t.index.get_level_values("며칠 뒤").map(times).to_numpy(float)
+
+
+def tune_spread(d):
+    """d: (며칠 뒤, 지점, 날짜)마다의 예상 · 실제 · 갈림. 한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 계수를 저장한다."""
+    out = {}
+    for key in KEYS:
+        t = d[[key, f"실제 {key}", f"{key} 갈림"]].dropna()
+        day = t.index.get_level_values("날짜")
+        for year in sorted(set(day.year)):
+            base, times, w = fit_spread(t, key, day.year != year)
+            test = t[(day.year == year) & t.index.get_level_values("지점").isin(base.index)]
+            e, days, plain = (test[key] - test[f"실제 {key}"]).abs().to_numpy(), test.index.get_level_values("날짜"), plain_width(test, base, times)
+            new = plain * np.exp((spread_hints(test[f"{key} 갈림"], days) * w.loc[test.index.get_level_values("며칠 뒤")].to_numpy()).sum(axis=1))
+            points = lambda x: (2 * x + 20 * np.maximum(e - x, 0)).mean()  # noqa: E731, B023
+            print(f"{key} {year}년: 폭의 점수(°C, 작을수록 좋음) {points(plain):.2f} → {points(new):.2f}, 든 비율 {(e <= plain).mean():.1%} → {(e <= new).mean():.1%}, 폭의 가운데 80% ±{np.quantile(new, .1):.1f} ~ {np.quantile(new, .9):.1f}")
+        out[key] = fit_spread(t, key, np.ones(len(t), bool))[2]
+    pd.concat(out, names=["값", "며칠 뒤"]).round(4).to_csv(SPREAD, encoding="utf-8")
+
+
 def amount_score(d):
     """비가 온 날의 양과 큰비 확률의 점수를 찍는다."""
     wet, day = d[d["실제 비"] >= sky.WET], d.dropna(subset=["실제 비"])
@@ -331,7 +375,8 @@ def tune(folder, real_folder):
                 t[f"GFS {key}"] = t[key]
             for key in KEYS:
                 g = pd.DataFrame(guess[key]).loc[a].reindex(days)
-                t[key] = np.mean([t[key].to_numpy()] + [g[name][list(cells)].to_numpy().T.ravel() for name in SOURCES], axis=0)
+                each = [t[key].to_numpy()] + [g[name][list(cells)].to_numpy().T.ravel() for name in SOURCES]
+                t[key], t[f"{key} 갈림"] = np.mean(each, axis=0), np.std(each, axis=0, ddof=1)
             jobs = [(a, key, np.concatenate([rain_hints(views, key, near, days) for near in cells.values()]), t[f"실제 {key}"].to_numpy(), np.tile(days.year, len(cells))) for key in ("비", *sky.PARTS)]
             for _, key, p, w in pool.map(fit_rain, jobs):
                 t[key], rain[a, key] = p, w
@@ -364,6 +409,7 @@ def tune(folder, real_folder):
     near = d.loc[1]
     pd.DataFrame({k: (near[k] - near[f"실제 {k}"]).abs().groupby(level="지점").quantile(.9) for k in KEYS} | {MEAN: miss.loc[1].abs().quantile(.9)}).rename_axis("지점").round(2).to_csv(WIDTH, encoding="utf-8")
     print(score.round(3).T.to_string())
+    tune_spread(d)
     amount_score(d)
     return d
 
