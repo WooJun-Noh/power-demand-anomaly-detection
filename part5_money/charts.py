@@ -12,7 +12,7 @@
 - S&P 500의 2020년 7월까지(그 뒤는 위의 자료): Robert Shiller의 달 평균(stock_rules.py와 같은 것).
 
 주식을 쪼개거나 합치거나 새로 찍으면(액면분할 · 병합 · 증자) 하루 사이에 값의 뜻이 바뀐다. 거래소는 그날의 기준가격(종가 − 대비)을 그만큼 고쳐 두므로,
-기준가격이 앞 종가와 다르면 그 비율을 앞의 모든 값에 곱해 이어 붙인다(adjusted). 현금 배당은 기준가격에 들어 있지 않아 이 값에도 없다.
+기준가격이 앞 종가와 다르면 그 비율을 앞의 모든 값에 곱해 이어 붙인다(adjusted). 오래 멈췄다 다시 열린 날은 주식 수를 함께 본다. 현금 배당은 기준가격에 들어 있지 않아 이 값에도 없다.
 ETF는 분배금만큼도 기준가격이 낮아지므로 크게 다른 날(쪼갠 날)만 이어 붙인다(funded).
 오를지 내릴지를 말하지 않는다.
 """
@@ -20,6 +20,7 @@ ETF는 분배금만큼도 기준가격이 낮아지므로 크게 다른 날(쪼�
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -40,9 +41,22 @@ LONG = {"코스피": "0001000", "코스닥": "0089000"}
 
 
 def adjusted(d):
-    """한 종목의 날마다(날이 차례로 놓인 종가 · 대비) → 쪼개거나 새로 찍은 것을 이어 붙인 값. 마지막 날은 그날 종가다."""
+    """한 종목의 날마다(날이 차례로 놓인 종가 · 대비 · 주식수 · 거래량) → 쪼개거나 새로 찍은 것을 이어 붙인 값. 마지막 날은 그날 종가다.
+
+    오래 멈췄다 다시 열리는 날의 기준가격은 그날 아침의 경매로 정해져, 회사가 주식을 바꾼 것과 상관없이 앞 종가와 다르다(2020~2026년에 325번).
+    그때는 주식 수를 함께 본다. 주식 수가 그대로면 값이 정말 그만큼 움직인 것이고, 줄어든 비율이 딱 떨어지면(감자 · 병합) 그 비율로 잇는다.
+    둘이 크게 어긋나면 앞의 값과 견줄 수 없으므로 비운다.
+    """
     base = d["종가"] - d["대비"]
     step = (base / d["종가"].shift()).where(base > 0).fillna(1.0)
+    if "거래량" in d:
+        n, idle = (d["주식수"].shift() / d["주식수"]).fillna(1.0), d["거래량"].shift().eq(0) & d["거래량"].shift(2).eq(0)
+        whole = (n / n.round() - 1).abs() < .005
+        step = step.mask(idle & (n - 1).abs().lt(.1), 1.0).mask(idle & step.gt(1.1) & n.gt(1.1) & whole, n)
+        step = step.mask(idle & step.gt(1.1) & (step / n - 1).abs().gt(.25), float("nan"))
+        k = step.isna().to_numpy().nonzero()[0]
+        if len(k):  # 견줄 수 없는 날의 앞은 버린다
+            d, step = d.iloc[k[-1]:], step.iloc[k[-1]:].fillna(1.0)
     return d["종가"] * step[::-1].cumprod()[::-1].shift(-1, fill_value=1.0)
 
 
@@ -248,7 +262,7 @@ def since(old):
 def new_stocks(key, begin, get=http_get_json):
     r = pd.DataFrame(stocks.rows(key, get, beginBasDt=f"{begin:%Y%m%d}"))
     num = lambda c: pd.to_numeric(r[c], errors="coerce")  # noqa: E731
-    return pd.DataFrame({"날": pd.to_datetime(r["basDt"]), "코드": r["srtnCd"], "이름": r["itmsNm"].str.strip(), "종가": num("clpr"), "대비": num("vs"), "주식수": num("lstgStCnt")})
+    return pd.DataFrame({"날": pd.to_datetime(r["basDt"]), "코드": r["srtnCd"], "이름": r["itmsNm"].str.strip(), "종가": num("clpr"), "대비": num("vs"), "주식수": num("lstgStCnt"), "거래량": num("trqu")})
 
 
 def main(argv=None):
@@ -266,7 +280,7 @@ def main(argv=None):
     read = lambda f: pd.read_parquet(f) if f.exists() else None  # noqa: E731
     s, e = read(a.store / "stock.parquet"), read(a.store / "etf.parquet")
     if s is None and a.raw:
-        s = pd.concat([pd.read_parquet(f, columns=["날", "코드", "이름", "종가", "대비", "주식수"]) for f in sorted(a.raw.glob("price_*.parquet"))])
+        s = pd.concat([pd.read_parquet(f, columns=["날", "코드", "이름", "종가", "대비", "주식수", "거래량"]) for f in sorted(a.raw.glob("price_*.parquet"))])
     if s is None:
         raise SystemExit("stock.parquet이 없음. --from으로 처음 묶음을 줄 것")
     if key:
@@ -321,9 +335,8 @@ def mend(folder, s, e, kept, got):
 
 
 def etf_twice(name):
-    import re
-    from analyst.ask.etf import TWICE
-    return re.search(TWICE, name)
+    """레버리지와 인버스. 큰 것을 고를 때 뺀다."""
+    return re.search(r"레버리지|인버스|2X|곱버스", name)
 
 
 if __name__ == "__main__":

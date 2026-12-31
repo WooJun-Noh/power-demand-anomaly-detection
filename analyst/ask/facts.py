@@ -1069,7 +1069,7 @@ def stock(q, d, power=None):
     if long and re.search(SINCE, q) and not first:  # 10년을 물었는데 자료는 2020년부터다
         begun = f"{long[1][:4]}년 {month_day(long[1])}"
         front = ("앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else "") + ("" if long[1] > "2020-01-10" else "회사마다의 주가 자료는 2020년부터만 있어 그때부터의 변화로 답합니다. ")
-        text = f"{josa(k, '은', '는')} {'자료가 처음 있는 ' if long[1] > '2020-01-10' else ''}{begun}부터 {on}까지 {abs(long[0]):,.1f}% {'올랐습니다' if long[0] > 0 else '떨어졌습니다' if long[0] < 0 else '그대로입니다'}. {on} 종가는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != "석 달"])
+        text = f"{josa(k, '은', '는')} {'비교할 수 있는 첫날인 ' if long[1] > '2020-01-10' else ''}{begun}부터 {on}까지 {abs(long[0]):,.1f}% {'올랐습니다' if long[0] > 0 else '떨어졌습니다' if long[0] < 0 else '그대로입니다'}. {on} 종가는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != "석 달"])
     elif re.search(r"올해|금년|연초", q) and not first and (v := (d.get("올해") or {}).get(k)) is not None:
         front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
         text = f"{josa(k, '은', '는')} 올해 들어 {abs(v):.1f}% {'올랐습니다' if v > 0 else '떨어졌습니다' if v < 0 else '그대로입니다'}. {on} 종가는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != "석 달"])

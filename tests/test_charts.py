@@ -13,7 +13,7 @@ from part5_money import charts
 DAYS = pd.bdate_range("2020-01-02", "2026-12-29")
 
 
-def firm(code, name, close, vs=None, days=DAYS, many=1e6):
+def firm(code, name, close, vs=None, days=DAYS, many=1e6):  # 거래량이 없으면 멈춘 적이 없는 것으로 본다
     s = pd.Series(close, index=days, dtype=float)
     return pd.DataFrame({"날": days, "코드": code, "이름": name, "종가": s.values, "대비": (s.diff().fillna(0) if vs is None else vs).values, "주식수": many})
 
@@ -30,6 +30,18 @@ class 이어_붙이기(unittest.TestCase):
     def test_합치거나_아무_일도_없는_날(self):
         self.assertEqual([round(v) for v in charts.adjusted(pd.DataFrame({"종가": [100., 1050.], "대비": [0., 50.]}))], [1000, 1050])
         self.assertEqual(list(charts.adjusted(pd.DataFrame({"종가": [100., 110., 99.], "대비": [0., 10., -11.]}))), [100, 110, 99])
+
+
+    def halted(self, reopen, vs, n):
+        """이틀 멈췄다가 넷째 날 다시 열린 회사."""
+        return [round(v) for v in charts.adjusted(pd.DataFrame({"종가": [1000., 1000., 1000., float(reopen)], "대비": [0., 0., 0., float(vs)], "주식수": [n, n, n, 1000.], "거래량": [5., 0., 0., 9.]}))]
+
+    def test_오래_멈췄다_열린_날은_주식_수를_함께_본다(self):
+        self.assertEqual(self.halted(2100, 100, 1000.), [1000, 1000, 1000, 2100])  # 주식 수가 그대로면 값이 정말 두 배가 된 것이다
+        self.assertEqual(self.halted(520, 20, 1000.), [1000, 1000, 1000, 520])
+        self.assertEqual(self.halted(4400, 100, 3000.), [3000, 3000, 3000, 4400])  # 셋을 하나로 합쳤다
+        self.assertEqual(self.halted(210, 10, 200.), [200, 200, 200, 210])  # 다섯으로 쪼갰다
+        self.assertEqual(self.halted(5000, 0, 1700.), [5000])  # 감자와 새 주식이 겹쳐 견줄 수 없으면 앞을 버린다
 
 
 class 흐름(unittest.TestCase):
