@@ -120,7 +120,12 @@ def borrow(q, v, r, name, y, front):
     rows = [("다달이 같은 돈(원리금균등)", won(same), won(same), won(total[0])), ("원금을 똑같이 나눠(원금균등)", won(first), won(v / n + step), won(total[1])), ("이자만 내다 끝에 원금", won(only), f"{won(v)}과 이자", won(total[2]))]
     span = [k for k in (10, 15, 20, 30, 40) if k != y] + [y]
     chart = _bar(f"{won(v)}을 갚는 기간마다 한 달에 갚는 돈(원리금균등)", "만 원", [(f"{k}년", round(each_month(v, r, k * 12) / 1e4)) for k in sorted(span)])
-    return rates.out(front + text + NOTE, f"{won(v)}을 {y}년 동안 갚을 때 한 달에 내는 돈", _table(["갚는 법", "첫 달", "마지막 달", "이자 모두"], rows), [chart], [a for a in ASKS if a != q][:3])
+    return rates.out(front + text + NOTE, f"{won(v)}을 {y}년 동안 갚을 때 한 달에 내는 돈", _table(["갚는 법", "첫 달", "마지막 달", "이자 모두"], rows), [chart], [a for a in ASKS if a != q][:3]) | {"만약에": _screen(2 * v, v, r, y)}
+
+
+def _screen(home, v, r, y):
+    """「만약에」 화면을 이 조건으로 여는 글(whatif.link와 같은 꼴). 금리를 1%p 올린 것을 옆에 둔다."""
+    return f"지금.값={home / 1e4:.10g}&지금.빌림={v / 1e4:.10g}&지금.금리={r:g}&지금.기간={y}&만약에.금리={r + 1:.10g}"
 
 
 def buy(q, home, spot, had, r, name, y, front):
@@ -143,7 +148,7 @@ def buy(q, home, spot, had, r, name, y, front):
     rows = [(f"{k}0%", won(home * k / 10), won(home * (10 - k) / 10), won(each_month(home * k / 10, r, n))) for k in range(2, 9)]
     chart = _bar(f"집값에서 빌리는 몫마다 한 달에 갚는 돈({y}년)", "만 원", [(f"{k}0%", round(each_month(home * k / 10, r, n) / 1e4)) for k in range(2, 9)])
     out = rates.out(front + text, f"{spot or won(home)} 집을 살 때 한 달에 갚는 돈", _table(["빌리는 몫", "빌리는 돈", "내 돈", "한 달에"], rows), [chart], [a for a in ASKS if a != q][:3])
-    return out | {"메모": [f"출처: {rates.CREDIT}" + (", 국토교통부 실거래가" if spot else "")]}
+    return out | {"메모": [f"출처: {rates.CREDIT}" + (", 국토교통부 실거래가" if spot else "")], "만약에": _screen(home, v, r, y)}
 
 
 def most(q, got, had, r, name, y, front):

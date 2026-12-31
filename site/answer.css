@@ -6,6 +6,7 @@
 .a > p, .a .facts, .a .words { max-width: 40em; }
 .a .notice { color: var(--sub); font-size: var(--note); }
 .a h3 { font-size: var(--note); font-weight: 600; margin: 20px 0 6px; }
+.a .turn { margin: 0 0 6px; } .a .turn a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
 .a .charts { max-width: 760px; }
 .a .words { border-left: 2px solid var(--rail); padding-left: 14px; margin: 14px 0; font-size: var(--note); }
 .a .words p { margin: 0 0 6px; }

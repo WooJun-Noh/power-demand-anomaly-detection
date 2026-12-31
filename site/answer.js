@@ -5,7 +5,7 @@ const Ask = (() => {
 const READY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/ask/ready.json";
 const LIVE = READY.replace("data/ask/ready.json", "now/ready.json");  // 「지금」 질문의 답. 수집 실행이 12분쯤마다 새로 낸다
 const SEND = READY.replace("ready.json", "send.json");  // 답하지 못한 질문을 받는 곳의 주소(.github/workflows/asked.yml이 연 뒤에 적는다)
-const WORKER = new URL("worker.js", document.currentScript.src), settings = new URL("settings.html", document.currentScript.src).pathname;
+const WORKER = new URL("worker.js", document.currentScript.src), settings = new URL("settings.html", document.currentScript.src).pathname, whatif = settings.replace("settings", "whatif");
 // 눌러 볼 질문. 큰 갈래 → 작은 갈래 → 질문. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_ask_page.py가 확인)
 const ASKS = {
   "전기": {
@@ -17,7 +17,7 @@ const ASKS = {
   "집값": {
     "매매": ["인천 집값 요즘 어때?", "서울 34평 아파트 얼마야?", "인천에서 집값이 제일 많이 오른 동은?", "많이 오른 동 집값이 계속 올라?", "땅값 많이 올랐어?", "미분양이 가장 많은 시도는?"],
     "전월세": ["서울 원룸 월세 얼마야?", "인천 전세 얼마야?", "인천에서 전세가율이 높은 구는?", "전세가율이 가장 높은 시도는?", "집을 샀으면 전세보다 나았어?"],
-    "대출": ["5억 집 사면 한 달에 얼마 갚아?", "송도 아파트 사면 한 달에 얼마 갚아?", "월 150만 원씩 갚으면 얼마까지 빌려?", "3억 빌리면 30년 동안 한 달에 얼마 갚아?"],
+    "대출": ["5억 집 사면 한 달에 얼마 갚아?", "송도 아파트 사면 한 달에 얼마 갚아?", "월 150만 원씩 갚으면 얼마까지 빌려?", "3억 빌리면 30년 동안 한 달에 얼마 갚아?", "금리가 1%p 오르면?", "송도 대신 부평에 살면?", "송도에서 전세 대신 집을 사면?", "3억 빌리면 30년 말고 20년 동안 갚으면?"],
     "청약": ["인천 청약 일정 알려줘", "이번 주 청약 뭐 있어?", "무순위 청약 있어?", "청약 당첨자 발표 언제야?"],
     "앞으로": ["인천 집값 앞으로 오를까?", "서울 집값 앞으로 오를까?", "부평구 집값 앞으로 오를까?"]},
   "경제": {
@@ -175,6 +175,7 @@ async function offer(box, q) {
 
 /* 답이 어느 갈래의 것인지 「큰 갈래/작은 갈래」로. [갈래, 출처, 결론에 든 말(있을 때만)]. 위에서부터 먼저 맞는 것이고, 모르면 빈 글 */
 const FIELD = [
+  ["집값/대출", /실거래가, 한국은행/],
   ["동네/인구", /행정안전부.*소상공인/],
   ["경제/장바구니", /소매가격|축산물품질평가원/], ["경제/금", /일반상품시세/], ["집값/청약", /청약홈/], ["날씨/특보와 자외선", /기상특보|태풍정보|생활기상지수|꽃가루/], ["동네/밤과 휴일", /병의원 찾기/], ["동네/축제와 장날", /문화축제|전통시장표준|도서관표준|박물관미술관/],
   ["전기/요금", /전기요금표/], ["집값/대출", /한국은행/, /갚|빌리는 셈/], ["동네/역과 학교", /버스정류장|초중등학교|도시공원|병의원 및 약국/],
@@ -197,13 +198,14 @@ async function show(box, q, again, beside = []) {
   const more = (r["예시"] || []).filter(x => !r["됨"] || !beside.includes(x));
   const next = more.length ? `<div class="next">${more.map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
   // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
+  const turn = r["만약에"] ? `<p class="turn"><a href="${whatif}#${encodeURIComponent(r["만약에"])}">조건을 바꿔 보기</a></p>` : "";  // 다달이 갚는 돈의 답. # 뒤는 서버로 가지 않는다
   const no = !r["됨"] && (/^([^.]*답하지 못합니다\.)\s*([^]*)$/.exec(r["답"]) || [0, "이 질문에는 답하지 못합니다.", r["답"]]);
-  if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
+  if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${turn}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /실거래가|금융위원회/.test(r["출처"]);  // 버스정류장과 땅 넓이도 국토교통부 자료라 기관 이름만으로 가르지 않는다
     const place = r["동네"] ? `<p class="town"><b>${esc(r["동네"])}</b><a href="${settings}#place">바꾸기</a></p>` : "";
     box.innerHTML = place + (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"], q))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
-      + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
+      + turn + `<div class="charts"></div>` + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">${/직접 만든 모델/.test(r["출처"]) ? "예상은 틀릴 수 있고, 매매를 권유하는 것이 아닙니다." : "지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다."}</p>` : "")
       + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단|한국교통안전공단/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
