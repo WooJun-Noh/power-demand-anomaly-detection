@@ -55,6 +55,11 @@ def short(name):
     return name[:-1] if len(name) > 2 and name[-1] in "시군" else name
 
 
+def once(v):
+    """순위에서 같은 이름을 한 번만 둔다. 고창에는 기상청 지점이 둘(고창 · 고창군) 있어 「고창, 고창」으로 나왔다."""
+    return v[~v.index.map(short).duplicated()]
+
+
 def names(data):
     if len(data.spots_ahead):
         return list(data.spots_ahead.columns)
@@ -99,8 +104,9 @@ def compare_ahead(question, t, said, today, end=""):
         text += f" 차이는 {abs(round(v.iloc[0], 1) - round(v.iloc[-1], 1)):.1f}°C입니다." if len(v) == 2 else ""
     else:
         v = t[said[0][1] if said else list(t.columns)].mean().sort_values(ascending=bool(cold))
+        many, v = len(v), once(v)
         text = (f"{when}{f' {said[0][0]}에서' if said else '에'} {lead}가장 {word} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C){'로' if (ord(short(v.index[0])[-1]) - 0xAC00) % 28 in (0, 8) else '으로'} 예상합니다. 그다음은 "
-                + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {len(v)}곳의 하루 {kind} 예상을 비교했습니다.")
+                + ", ".join(f"{short(k)}({x:.1f}°C)" for k, x in v.iloc[1:5].items()) + f" 순입니다. 기상청 지점 {many}곳의 하루 {kind} 예상을 비교했습니다.")
     top = v.iloc[:10]
     return _ok(text, f"지역 기온 예상 {when}", ["내일 추워?", PLACE_ASKS[1]], 그래프=[{"꼴": "막대", "제목": f"{kind} 예상", "단위": "°C", "x": [short(k) for k in top.index],
                "값": [{"이름": "예상", "y": [round(float(x), 1) for x in top]}]}], 메모=["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값"])
@@ -179,9 +185,10 @@ def rank(question, d, when, wet):
     if v.empty or wet and v.iloc[0] <= 0:
         return f"{when}는 {'눈이 쌓인' if snow else '비나 눈이 온'} 곳이 없었습니다.", None
     what = "눈이 가장 깊이 쌓인" if snow else "비나 눈이 가장 많이 온" if wet else f"{'하루 ' + col + '기온으로 ' if col != '기온' else '평균기온으로 ' if d.index.get_level_values(0).nunique() > 31 else ''}가장 {'추웠던' if cold else warm(v.iloc[0])}"
+    many, v = len(v), once(v)
     text = (f"{when} {what} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}{unit})입니다. 그다음은 "
             + ", ".join(f"{short(k)}({x:.1f}{unit})" for k, x in v.iloc[1:5].items() if not wet or x > 0) + " 순입니다. "
-            + (f"눈이 쌓여 있던 지점은 모두 {len(v)}곳입니다." if snow else f"기상청 지점 {len(v)}곳을 비교했습니다.")).replace(" 그다음은  순입니다.", "")
+            + (f"눈이 쌓여 있던 지점은 모두 {many}곳입니다." if snow else f"기상청 지점 {many}곳을 비교했습니다.")).replace(" 그다음은  순입니다.", "")
     top = v[v > 0].iloc[:10] if wet else v.iloc[:10]
     return text, {"꼴": "막대", "제목": what.replace("가장 ", "") + " 곳", "단위": unit, "x": [short(k) for k in top.index], "값": [{"이름": "지점", "y": [round(float(x), 1) for x in top]}]}
 

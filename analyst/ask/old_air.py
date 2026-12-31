@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import ahead, live, spots, words
-from .spots import short
+from .spots import once, short
 
 SNOW = r"(?<![가-힣])(?:첫\s*)?(?:함박)?눈(?:이|은|도)?(?=\s|$|[?.!])|눈\s*(?=쌓)|쌓\S*|적설\S*|첫눈\S*|폭설\S*|대설\S*"
 CAME = r"[왔온]\S*|내[렸린리]\S*|많[았이은]\S*|며칠\S*|몇\s*(?:번|일|cm|센티\S*)\S*|\d*\s*(?:cm|센티\S*|센치\S*)|깊\S*|양(?=\s|$|[은이?])"
@@ -247,10 +247,10 @@ def reply(q, kind, data, today):
         v = v.sort_values(ascending=low)
         if kind == "눈" and v.iloc[0] <= 0:
             return _ok(f"{when}에{f' {here[0][0]}에서' if here else ''} 눈이 쌓인 곳은 없습니다.", title, col, today)
-        v = v[v > 0] if kind == "눈" else v
+        v, many = once(v[v > 0] if kind == "눈" else v), len(v)
         text = f"{when}{f' {here[0][0]}에서' if here else '에'} {what} 가장 {word} 곳은 {short(v.index[0])}{at(v.index[0])}입니다."
         text += " 그다음은 " + ", ".join(short(k) + at(k) for k in v.index[1:4]) + " 순입니다." if len(v) > 3 else ""
-        text += f" 눈이 쌓인 적이 있는 곳은 모두 {len(v)}곳입니다." if kind == "눈" else f" 관측 지점 {len(v)}곳을 비교했습니다."
+        text += f" 눈이 쌓인 적이 있는 곳은 모두 {len(v)}곳입니다." if kind == "눈" else f" 관측 지점 {many}곳을 비교했습니다."
         return _ok(text + few, title, col, today, _bars(title, col, [(short(k), x) for k, x in v.iloc[:10].items()]))
     s = here[0][1] if here else list(t.columns)
     place = here[0][0] if here else "전국"

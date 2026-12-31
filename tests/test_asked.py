@@ -2841,7 +2841,14 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertTrue(got.startswith("2026년에는 코스피가 더 올랐습니다. 코스피는 4,000.00에서"), got)
         self.assertIn("25.0% 올랐습니다. 코스닥은 900.00에서", got)
         self.assertIn("20.0% 내렸습니다.", got)
+        m["지수"]["코스피"]["종가"] = m["지수"]["코스피"]["달마다"]["2026-12"] = 4321
+        bars = money.both_then(m, "코스닥이 코스피보다 작년에 더 올랐어?", date(2027, 1, 1))["그래프"][0]["값"][0]["y"]
+        self.assertEqual(bars, [8.0, -20.0])  # 막대 끝에 8.024999999999999처럼 적히던 것
         self.assertIsNone(money.both_then(m, "코스피랑 코스닥 요즘 어때?", date(2027, 1, 1)))
+
+    def test_same_place_once_in_a_ranking(self):
+        """고창에는 기상청 지점이 둘이라 「고창, 고창」으로 나오던 것."""
+        self.assertEqual(list(spots.once(pd.Series({"태백": 11., "고창": 10.8, "고창군": 9.5, "영광군": 8.})).index), ["태백", "고창", "영광군"])
 
     def test_best_day_off(self):
         """「연차 언제 쓰면 길게 쉬어?」"""

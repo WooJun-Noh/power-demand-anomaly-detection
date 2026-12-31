@@ -740,7 +740,7 @@ def won_now(q, days, s, coin, unit, today):
     if re.search(r"사도|살까|팔까|환전\S*\s*(?:할까|해도|언제)", q):
         text += "앞으로 오를지 내릴지는 이 자료로 알 수 없습니다. "
     line = {"꼴": "선", "제목": f"최근 {coin} 환율({n})", "단위": "원", "x": [str(k.date()) for k in d.index], "값": [{"이름": coin, "y": [float(v) for v in d]}]}
-    return out(front + text + "은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다.", f"{t.month}월 {t.day}일 {coin} 환율", EXIM_CREDIT, _table(["날", n], [(f"{k.month}월 {k.day}일", f"{v:,.1f}원") for k, v in d[::-1].items()]), [line], [f"{today.year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"])
+    return out(front + text + "은행에서 바꿀 때는 수수료가 붙어 이 값과 다릅니다.", f"{t.month}월 {t.day}일 {coin} 환율", EXIM_CREDIT, _table(["날", n], [(f"{k.month}월 {k.day}일", f"{v:,.1f}원") for k, v in d[::-1].items()]), [line], [f"{d.index[-1].year}년 환율은 어땠어?", "코스피가 급락했을 때 환율은 어땠어?"])
 
 
 def won_level(days, s, coin, unit):
@@ -881,7 +881,7 @@ def won(q, sheet, market, today, fresh=None):
     m = re.search(r"(\d[\d,]{2,})\s*원?(?:대|선)?(?:을|를|까지|보다|위로|에|으로)?\s*(넘|돌파|찍|이상|위|아래|밑|이하|깨|떨어)", q)
     v = s[s.index.year == y] if y else s
     if fresh and re.search(r"내일|내년|앞으로|전망|예측|[을를]까|오르겠|내리겠", q):
-        return _no("앞으로의 환율은 답하지 못합니다. 지금까지 어떻게 변했는지는 답할 수 있습니다.") | {"예시": ["오늘 환율 얼마야?", f"{today.year}년 환율은 어땠어?"]}
+        return _no("앞으로의 환율은 답하지 못합니다. 지금까지 어떻게 변했는지는 답할 수 있습니다.") | {"예시": ["오늘 환율 얼마야?", f"{s.index[-1].year}년 환율은 어땠어?"]}
     if m and fresh and y is None and re.search(r"지금|오늘|현재|요즘|요새", q) and not re.search(r"적|언제|내일|[을를]까", q):  # 「요즘 환율 1500원 넘었어?」는 지금 넘어 있는지를 물은 것이다
         n, low = float(m[1].replace(",", "")), bool(re.search(r"아래|밑|이하|깨|떨어", m[2]))
         a = won_now(q, fresh["날"], s, coin, unit, today)
