@@ -3,20 +3,21 @@
    넓은 컴퓨터에서는 오른쪽 자리에 두고, 그보다 좁으면 맨 위에 한 줄로 두었다가 누르면 펼친다(우준 12/31 「맨 위에 생각보다 크게 있어서」).
    오늘 찾은 것이 없으면 없다고 밝히고 최근의 것을 날짜와 함께 둔다. 자료를 받지 못하면 자리째 비운다 */
 const Finds = (() => {
-const URL_FINDS = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/finds.json", MOST = 6;
+const URL_FINDS = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/finds.json", MOST = 7;
 const box = document.getElementById("finds");
 let had = "";
 
 const nf = (v, d) => (d != null ? v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }) : Math.abs(v) >= 100 ? v.toLocaleString("ko-KR", { maximumFractionDigits: 0 }) : v.toLocaleString("ko-KR", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 })).replace("-", "−");
-const unit = u => (/^(호|명|건|곳|포인트)$/.test(u) || /^[a-z]/i.test(u) && u !== "mm" ? " " : "") + u;
+const unit = u => (/^µg/.test(u) ? "" : /^(호|명|건|곳|포인트)$/.test(u) || /^[a-z]/i.test(u) && u !== "mm" ? " " : "") + u;
 const keep = t => tie(esc(t)).replace(/(\d(?:년|개월)) (?=\d+개월|만에|이후)/g, "$1\u00a0").replace(/(?<=[가-힣])\((?=[\d−-])/g, "\u2060(");  // 「10개월 만에」와 「3월 4일(1,778원)」이 줄에서 갈라지지 않게
 const at = t => t.length === 7 ? `${t.slice(0, 4)}년 ${+t.slice(5)}월` : `${t.slice(0, 4) === TODAY.slice(0, 4) ? "" : `${t.slice(0, 4)}년 `}${+t.slice(5, 7)}월 ${+t.slice(8)}일`;
 const time = t => Date.parse(t.length === 7 ? `${t}-01` : t);
 
-/* 근거 그래프. 지금의 높이로 그은 점선이 마지막으로 이만했던 때까지 이어진다. 그 사이에 선이 점선을 넘지 않는 것이 「몇 년 만에」의 근거다 */
+/* 근거 그래프. 지금의 높이로 그은 점선이 마지막으로 이만했던 때까지 이어진다. 그 사이에 선이 점선을 넘지 않는 것이 「몇 년 만에」의 근거다.
+   하루 소식은 기록을 따지지 않으므로 점선 없이, 견준 두 값(앞 → 짚은)에 점을 찍고 값은 선에 겹치지 않게 맨 위에 적는다 */
 function plot(el, g, source) {
-  const z = Prefs.scale, W = Math.max(260, el.clientWidth / z), H = W > 480 ? 208 : 172, v = g.값, T = g.때.map(time), n = v.length, now = g.짚은, was = g.그때;
-  const up = v[now] >= (Math.max(...v) + Math.min(...v)) / 2, top = up ? 26 : 8, low = up ? 26 : 46, dd = g.자리, span = Math.max(...v) - Math.min(...v) || 1, lo = Math.min(...v), hi = Math.max(...v);
+  const z = Prefs.scale, W = Math.max(260, el.clientWidth / z), H = W > 480 ? 208 : 172, v = g.값, T = g.때.map(time), n = v.length, now = g.짚은, was = g.그때, old = g.앞;
+  const up = old != null || v[now] >= (Math.max(...v) + Math.min(...v)) / 2, top = up ? 26 : 8, low = up ? 26 : 46, dd = g.자리, span = Math.max(...v) - Math.min(...v) || 1, lo = Math.min(...v), hi = Math.max(...v);
   const step = [1, 2, 5].flatMap(a => [.01, .1, 1, 10, 100, 1e3, 1e4, 1e5, 1e6].map(b => a * b)).sort((a, b) => a - b).find(s => span / s <= 4.2) || span;
   const Y = [];
   for (let y = Math.ceil(lo / step - 1e-9) * step; y <= hi + 1e-9; y += step) Y.push(+y.toFixed(4));
@@ -24,11 +25,11 @@ function plot(el, g, source) {
   const x = i => L + (T[i] - T[0]) / (T[n - 1] - T[0] || 1) * (W - L - R), y = a => top + (hi - a) / (hi - lo || 1) * (H - top - low - 10) + 5;
   let s = Y.map(a => `<line x1="${L}" x2="${W - R}" y1="${y(a)}" y2="${y(a)}" stroke="${a === 0 && lo < 0 ? "var(--edge)" : "var(--grid)"}"/><text x="${L - 8}" y="${y(a) + 4.5}" text-anchor="end">${nf(a)}</text>`).join("");
   const from = was == null ? L : x(was), P = v.map((a, i) => `${x(i).toFixed(1)} ${y(a).toFixed(1)}`).join("L");
-  s += `<line x1="${from}" x2="${x(now)}" y1="${y(v[now])}" y2="${y(v[now])}" stroke="var(--edge)" stroke-width="1.5" stroke-dasharray="2 4"/><path class="flow" d="M${P}" fill="none" stroke="var(--ink)" stroke-width="${n > 90 ? 1.7 : 2.2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `${old == null ? `<line x1="${from}" x2="${x(now)}" y1="${y(v[now])}" y2="${y(v[now])}" stroke="var(--edge)" stroke-width="1.5" stroke-dasharray="2 4"/>` : ""}<path class="flow" d="M${P}" fill="none" stroke="var(--ink)" stroke-width="${n > 90 ? 1.7 : 2.2}" stroke-linejoin="round" stroke-linecap="round"/>`;
   const dot = (i, r) => `<circle class="pop" cx="${x(i)}" cy="${y(v[i])}" r="${r}" fill="${i === now ? "var(--ink)" : "var(--bg)"}" stroke="${i === now ? "var(--bg)" : "var(--ink)"}" stroke-width="2"/>`;
   const name = i => `${at(g.때[i])} ${nf(v[i], dd)}${unit(g.단위)}`, wide = t => [...t].reduce((a, c) => a + (/[가-힣]/.test(c) ? 13 : 8.2), 0);
-  const tag = (i, end) => { const t = name(i), w = wide(t), a = end ? "end" : x(i) - w / 2 < L ? "start" : "middle"; return `<text class="nm" x="${end ? W - R + 4 : a === "start" ? Math.max(L - 4, x(i) - 6) : x(i)}" y="${y(v[i]) + (up ? -12 : 22)}" text-anchor="${a}">${t}</text>`; };
-  if (was != null) s += dot(was, 4.5);
+  const tag = (i, end) => { const t = name(i), w = wide(t), a = end ? "end" : x(i) - w / 2 < L ? "start" : "middle"; return `<text class="nm" x="${end ? W - R + 4 : a === "start" ? Math.max(L - 4, x(i) - 6) : x(i)}" y="${old != null ? 12 : y(v[i]) + (up ? -12 : 22)}" text-anchor="${a}">${t}</text>`; };
+  if (was != null || old != null) s += dot(was ?? old, 4.5);
   s += dot(now, 5);
   const w = was == null ? 0 : wide(name(was)), gap = was != null && Math.max(L - 4 + w, x(was) + w / 2) + 14 < W - R + 4 - wide(name(now));  // 자리가 모자라면 그때의 값은 글(「2022년 12월(38%) 이후」)에만 둔다
   s += tag(now, true) + (gap ? tag(was) : "");
@@ -63,12 +64,12 @@ function fill(el, f) {
 }
 const day = f => dayGap(f.날) === 0 ? "오늘" : dayName(f.날);
 
-/* 보일 차례. 오늘 찾은 것, 고른 동네의 것, 지난 두 주의 것 순서다 */
+/* 보일 차례. 오늘 찾은 것, 하루 소식(어제 평소보다 크게 움직인 것), 고른 동네의 것, 지난 두 주의 것 순서다. 하루 소식은 날마다 바뀌고, 이틀이 넘은 것은 보이지 않는다 */
 function sort(d) {
   const h = Prefs.home, side = h && h.side, keys = h ? [h.name, side, ...(/^(광주|전남)$/.test(side) ? ["전남광주"] : [])] : [];
   const all = [...d.오늘, ...d.요즘], near = [...new Set(keys)].flatMap(k => d.동네[k] || []), seen = new Set();
   const today = all.filter(f => dayGap(f.날) === 0);
-  return { fresh: today.length > 0, near, list: [...today, ...near, ...all].filter(f => !seen.has(f.열쇠) && seen.add(f.열쇠)).slice(0, MOST) };
+  return { fresh: today.length > 0, near, list: [...today, ...(d.소식 || []).filter(f => dayGap(f.날) >= -1), ...near, ...all].filter(f => !seen.has(f.열쇠) && seen.add(f.열쇠)).slice(0, MOST) };
 }
 
 /* 하나씩 차례로 펼친다. 직접 고르거나 멈추면 그대로 두고, 읽는 중(포인터나 초점이 안에 있을 때)이거나 화면을 내려 다른 것을 볼 때는 기다린다.
@@ -117,7 +118,7 @@ function draw(d) {
   items = list;
   box.hidden = false;
   box.classList.remove("wait");
-  const when = f => near.includes(f) ? "내 동네" : `${day(f)} 찾음`, name = f => near.includes(f) ? "내 동네" : dayGap(f.날) === 0 ? "오늘의 발견" : "최근 발견";
+  const when = f => f.소식 ? `하루 소식, ${f.때} 값` : near.includes(f) ? "내 동네" : `${day(f)} 찾음`, name = f => f.소식 ? "하루 소식" : near.includes(f) ? "내 동네" : dayGap(f.날) === 0 ? "오늘의 발견" : "최근 발견";
   const head = !list.length ? `자료 ${many}가지를 살폈습니다. 평소와 크게 다른 것은 없습니다.` : fresh ? `자료 ${many}가지를 살펴 찾았습니다.` : `자료 ${many}가지를 살폈지만 오늘은 새로 찾은 것이 없습니다.`;
   box.innerHTML = `${list.length ? `<button type="button" class="line" aria-expanded="false" aria-controls="findsAll"><span class="says">${list.map(f => `<span><b>${name(f)}</b> <i>${keep(f.짧게 || f.제목)}</i></span>`).join("")}</span><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M1 1l6 6 6-6"/></svg></button>` : ""}
     <div class="all" id="findsAll"><div class="cap"><h2>오늘의 발견</h2><button type="button" class="play"></button></div><p class="how">${head}</p>

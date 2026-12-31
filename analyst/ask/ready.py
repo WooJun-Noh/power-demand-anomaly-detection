@@ -87,7 +87,7 @@ def found(folder):
     """「오늘의 발견」에서 이어 물을 질문(dashboard/finds.json). 날마다 달라진다. 파일이 없거나 깨졌으면 없는 것으로 둔다."""
     try:
         d = json.loads((Path(folder) / "dashboard/finds.json").read_text(encoding="utf-8"))
-        return [f["물음"] for f in [*d["오늘"], *d["요즘"], *(f for fs in d["동네"].values() for f in fs)]]
+        return [f["물음"] for f in [*d["오늘"], *d.get("소식", []), *d["요즘"], *(f for fs in d["동네"].values() for f in fs)]]
     except (OSError, ValueError, KeyError, TypeError):
         return []
 

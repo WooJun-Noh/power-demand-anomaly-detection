@@ -100,7 +100,7 @@ def write(line, f, today):
             body = f"{span}까지 석 달과 한 해 전 석 달에 모두 계약된 같은 집 {int(line.more['수'].iloc[f.at]):,}곳을 비교했습니다."
         return title, f"{body}{small} {tail}"
     now, was, so = state(line, f.up)
-    value = num(v, d) + ("" if line.unit in ("%", "원", "°C", "㎍/㎥", "", "mm", "호") else " ") + line.unit
+    value = num(v, d) + ("" if line.unit in ("%", "원", "°C", "µg/m³", "", "mm", "호") else " ") + line.unit
     tail = since(line, f, so, f"가장 {so} 값입니다", today)
     if line.kind in ("값", "요즘"):
         if line.key.startswith("환율|"):

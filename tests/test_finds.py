@@ -17,7 +17,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from analyst.ask import ready  # noqa: E402
-from analyst.finds import homes, run, words  # noqa: E402
+from analyst.finds import homes, news, run, words  # noqa: E402
 from analyst.finds.judge import look  # noqa: E402
 from analyst.finds.lines import Line, day_full, ended, week  # noqa: E402
 from tests.test_homes_ahead import LAST, deals  # noqa: E402
@@ -105,7 +105,7 @@ class Flow(unittest.TestCase):
 
     def go(self, lines, hours=0):
         with mock.patch.object(run, "Room", lambda root, today: mock.Mock(lines=lambda: lines)):
-            return run.run(self.root, NOW + timedelta(hours=hours))
+            return run.run(self.root, NOW + timedelta(hours=hours))  # 자료가 없으니 하루 소식은 비어 있다
 
     HIGH = np.r_[flat(100), 104, 108, 112]
 
@@ -234,6 +234,56 @@ class Homes(unittest.TestCase):
         self.assertGreaterEqual(min(x["매매"]["수"]), homes.FEW)
 
 
+def move(v, end="2026-12-30", **more):
+    """날마다 1쯤씩 오르내리다가 끝이 v만큼 움직인 줄."""
+    x = pd.Series(100 + np.r_[np.arange(120) % 2, 119 % 2 + v], pd.date_range(end=end, periods=121)).astype(float)
+    return news.Move(**{"key": "금", "tab": "경제/금", "name": "금값", "x": x, "unit": "원", "source": "어디", "ask": "금값 얼마야?", "what": "금 1g의 값", "rate": False} | more)
+
+
+class News(unittest.TestCase):
+    """하루 소식. 평소보다 크게 움직인 것만, 날마다 다른 것으로."""
+    TODAY = NOW.date()
+
+    def test_big_only(self):
+        self.assertEqual(news.pick([move(1)], [], self.TODAY), [])
+        x, = news.pick([move(-5)], [], self.TODAY)
+        self.assertEqual((x["제목"], x["짧게"]), ("금값이 하루 사이 5원 내렸습니다", "금값 하루 새 5원 하락"))
+        self.assertEqual(x["글"], "12월 29일에는 101원, 12월 30일에는 96원입니다. 앞선 석 달에는 하루에 보통 1원쯤 움직였습니다.")
+        g = x["그래프"]
+        self.assertEqual([g["값"][i] for i in (g["앞"], g["짚은"])], [101, 96])
+
+    def test_quiet_line(self):
+        """멈춰 있던 값이 조금 움직인 것은 큰 움직임이 아니다."""
+        flat_x = pd.Series(np.r_[np.full(120, 100.0), 100.3], pd.date_range(end="2026-12-30", periods=121))
+        self.assertEqual(news.pick([move(0, x=flat_x, floor=1.5)], [], self.TODAY), [])
+
+    def test_old_value(self):
+        self.assertEqual(news.pick([move(5, end="2026-12-27")], [], self.TODAY), [])
+        self.assertEqual(len(news.pick([move(5, end="2026-12-28", gap=5)], [], self.TODAY)), 1)
+
+    def test_not_again(self):
+        """한 갈래에서 하나씩, 어제와 그제 말한 것은 쉰다."""
+        got = news.pick([move(5), move(9, key="은", name="은값")], [], self.TODAY)
+        self.assertEqual([x["제목"][:2] for x in got], ["은값"])
+        self.assertEqual(news.pick([move(5, end="2026-12-31")], news.pick([move(5)], [], self.TODAY), self.TODAY + timedelta(days=1)), [])
+
+    def test_same_weekday(self):
+        """쉬는 날이 낀 날은 지난주와 견주지 않는다."""
+        x = pd.Series(1.0, pd.date_range("2026-12-01", "2026-12-30"))
+        d = move(0, x=x, week=True, rate=True).step
+        self.assertNotIn(pd.Timestamp("2026-12-25"), d.index)
+        self.assertIn(pd.Timestamp("2026-12-30"), d.index)
+
+    def test_fixed_data(self):
+        """자료가 고쳐지면 다시 쓰고, 평소만큼만 움직인 것이 되면 뺀다."""
+        shown, log = news.run([move(5)], {"금"}, [], self.TODAY)
+        self.assertEqual(len(shown), 1)
+        self.assertIn("6원 올랐", news.run([move(6)], set(), log, self.TODAY)[0][0]["제목"])
+        self.assertEqual(news.run([move(1)], set(), log, self.TODAY)[0], [])
+        self.assertEqual(len(news.run([move(5)], set(), log, self.TODAY + timedelta(days=1))[0]), 1)  # 새것이 나오기 전에는 어제의 것을 둔다
+        self.assertEqual(news.run([move(5)], set(), log, self.TODAY + timedelta(days=2))[0], [])
+
+
 class Screen(unittest.TestCase):
     """첫 화면(site/finds.js)이 무엇을 맨 앞에 두는지."""
 
@@ -242,16 +292,16 @@ class Screen(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         code = re.search(r"^function sort\(.*?^}", (root / "site" / "finds.js").read_text(encoding="utf-8"), re.M | re.S)[0]
         f = lambda k, day="2026-12-31": {"열쇠": k, "날": day, "제목": k}  # noqa: E731
-        d = {"오늘": [f("가"), f("나")], "요즘": [f("다", "2026-12-29")], "동네": {"서울 성동구": [f("라"), f("가")], "서울": [f("마")], "전남광주": [f("바")]}}
+        d = {"오늘": [f("가"), f("나")], "요즘": [f("다", "2026-12-29")], "동네": {"서울 성동구": [f("라"), f("가")], "서울": [f("마")], "전남광주": [f("바")]}, "소식": [f("사") | {"소식": True}]}
 
         def show(d, home, today="2026-12-31"):
             run = f'const MOST = 8, dayGap = d => (Date.parse(d) - Date.parse("{today}")) / 864e5, Prefs = {{ home: {json.dumps(home)} }};{code};const g = sort({json.dumps(d)});console.log(JSON.stringify([g.fresh, g.list.map(x => x.열쇠).join("")]))'
             return json.loads(subprocess.run(["node", "-e", run], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
-        self.assertEqual(show(d, None), [True, "가나다"])
-        self.assertEqual(show(d, {"name": "서울 성동구", "side": "서울"}), [True, "가나라마다"])  # 내 동네의 것은 오늘의 것 다음에
-        self.assertEqual(show(d, {"name": "광주 북구", "side": "광주"}), [True, "가나바다"])
-        self.assertEqual(show(d, None, "2027-01-01"), [False, "가나다"])  # 자정이 지났는데 자료가 아직 어제 것이면 「오늘」이라 하지 않는다
+        self.assertEqual(show(d, None), [True, "가나사다"])
+        self.assertEqual(show(d, {"name": "서울 성동구", "side": "서울"}), [True, "가나사라마다"])  # 내 동네의 것은 오늘의 것 다음에
+        self.assertEqual(show(d, {"name": "광주 북구", "side": "광주"}), [True, "가나사바다"])
+        self.assertEqual(show(d, None, "2027-01-01"), [False, "사가나다"])  # 자정이 지났는데 자료가 아직 어제 것이면 「오늘」이라 하지 않는다
         self.assertEqual(show({"오늘": [], "요즘": [], "동네": {}}, None), [False, ""])
 
 

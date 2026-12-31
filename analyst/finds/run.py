@@ -5,7 +5,8 @@
 data 브랜치에 남기는 것
 - finds/<해-달>.json: 말한 발견 모두(말한 날 순서). 자료가 고쳐져 더는 맞지 않으면 「거둠」을 적고 화면에서 내린다
 - finds/seen.json: 줄마다 마지막 값과 처음 본 때. 처음 온 값은 한 시간 뒤에도 그대로일 때부터 쓴다. 지난 값이 크게 바뀐 줄은 사흘 동안 쉰다
-- dashboard/finds.json: 화면이 읽는 것. {"날", "만든 때", "훑은 수", "오늘": [], "요즘": [], "동네": {"서울 성동구": []}}
+- dashboard/finds.json: 화면이 읽는 것. {"날", "만든 때", "훑은 수", "오늘": [], "요즘": [], "동네": {"서울 성동구": []}, "소식": []}
+- finds/news.json: 지난 이레의 하루 소식(news.py)
 """
 
 import argparse
@@ -18,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from ..sources.base import now_kst
-from . import words
+from . import news, words
 from .judge import look, slack
 from .lines import OLD, Room
 
@@ -165,8 +166,10 @@ def show(x):
 
 def run(root, now):
     folder, today = Path(root) / "finds", now.date()
-    lines = Room(root, today).lines()
-    good, seen = watch(lines, read(folder / "seen.json", {}), now)
+    room = Room(root, today)
+    lines, ms = room.lines(), news.moves(room)
+    good, seen = watch([*lines, *news.lines(ms)], read(folder / "seen.json", {}), now)
+    fine, good = {x.key[3:] for x in good if x.key.startswith("소식|")}, [x for x in good if not x.key.startswith("소식|")]
     months = sorted(folder.glob("20??-??.json"))[-13:]  # 한 해 안에 한 말을 다시 하지 않으려고
     books = {p.stem: read(p, []) for p in months}
     log = [x for v in books.values() for x in v]
@@ -178,6 +181,8 @@ def run(root, now):
     near = [x for x in ok if x["날"] != str(today) and (today - date.fromisoformat(x["날"])).days <= KEEP and not x.get("지남")]
     out = {"날": str(today), "만든 때": now.isoformat(timespec="minutes"), "훑은 수": len({x.key.rsplit("|", 1)[0] if x.key.startswith("집값|") else x.key for x in lines}),
            "오늘": [show(x) for x in ok if x["날"] == str(today)], "요즘": [show(x) for x in near[::-1]], "동네": {k: [show(x) for x in v] for k, v in local(good, today).items()}}
+    out["소식"], diary = news.run(ms, fine, read(folder / "news.json", []), today)
+    save(folder / "news.json", diary)
     for k, v in books.items():
         if v:
             save(folder / f"{k}.json", v)

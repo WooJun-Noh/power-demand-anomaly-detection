@@ -51,7 +51,8 @@ def state(s):
             "1년 최고 날": str(year.idxmax().date()), "1년 최저": round(float(year.min()), 2), "1년 최저 날": str(year.idxmin().date()),
             "처음": str(s.index[0].date()), "통틀어 최고": [str(s.idxmax().date()), round(float(s.max()), 2)], "통틀어 최저": [str(s.idxmin().date()), round(float(s.min()), 2)],
             "하루 흔들림(%)": round(float(s.pct_change().iloc[-60:].std()) * 100, 2),
-            "달마다": {str(k): round(float(v), 2) for k, v in s.groupby(s.index.to_period("M")).last().items()}}
+            "달마다": {str(k): round(float(v), 2) for k, v in s.groupby(s.index.to_period("M")).last().items()},
+            "날마다": {str(t.date()): round(float(v), 2) for t, v in s.iloc[-150:].items()}}  # 하루 소식(analyst/finds/news.py)이 읽는다
 
 
 def weeks(s):
