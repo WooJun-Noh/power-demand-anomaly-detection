@@ -17,7 +17,7 @@ NAMES = HOLIDAY | {r"제헌절": "제헌절", r"노동절|근로자의\s*날": "
 NAME = "|".join(f"(?:{p})" for p in NAMES)
 TAIL = r"\s*(?:당일|날|연휴)?\s*(?:은|는|이|가|까지)?\s*"
 END = r"(?:\s*(?:이었\S*|였\S*|이야|야|인가|인가요|이지|지|죠|이죠|이에요|예요|인지|입니까|이냐|냐|이니|니|더라|이더라|알려\S*|좀|궁금\S*|요|있\S*|남\S*|쉬\S*|놀\S*|돼|되\S*))*\s*[?.!~]*"
-WHEN = r"(?:언제(?:부터)?(?:\s*(?:언제까지|까지))?(?:(?:이?야|이?고|이?에요|예요|인지|인가요?|이며|죠)?\s*[?,]?\s*(?:며칠|몇\s*일|얼마나)\s*(?:이나|간|동안)?\s*(?=쉬|놀))?|몇\s*월\s*며칠|며칠(?:날|이나|부터(?:\s*며칠까지)?)?|몇\s*일|무슨\s*요일|얼마나|날짜|쉬는\s*날|공휴일|빨간\s*날|쉬)"
+WHEN = r"(?:언제(?:부터)?(?:\s*(?:언제까지|까지))?(?:(?:이?야|이?고|이?에요|예요|인지|인가요?|이며|죠)?\s*[?,]?\s*(?:며칠|몇\s*일|얼마나)\s*(?:이나|간|동안)?\s*(?=쉬|놀))?|몇\s*월\s*며칠|며칠(?:날|이나|부터(?:\s*며칠까지)?)?|몇\s*일|무슨\s*요일|얼마나|날짜|쉬는\s*날|(?:대체\s*)?(?:공휴일|휴일)|빨간\s*날|쉬)"
 ONE = re.compile(rf"{YEAR}(?P<이름>{NAME}){TAIL}(?P<말>{WHEN}){END}")
 NEXT = re.compile(rf"(?:다음|다가오는|돌아오는|가장\s*가까운|제일\s*가까운)\s*(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|까지)?\s*{WHEN}?{END}")
 LIST = re.compile(rf"{YEAR}(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|을)?\s*(?:언제|며칠(?:이나)?|몇\s*일|몇\s*번|목록|날짜|얼마나|총\s*며칠|알려\S*|뭐\S*){END}")
@@ -167,6 +167,9 @@ def reply(q, today):
         near = [r for r in on if r[0] > today]
         text += f"가장 가까운 것은 {said(near[0][0], False)} {near[0][1]}입니다. " if near else ""
         big = [(n, holiday(n, year)) for n in ("설날", "추석")]
-        text += " ".join(f"{n} 연휴는 {said(s[0], False)}부터 {said(s[1], False)}까지입니다." for n, s in big if s) + " "
+        for n, s in big:
+            if s:
+                spare = [said(x, False) for x, w in rows if "대체" in w and s[0] <= x <= s[1] + timedelta(days=3)]
+                text += f"{n} 연휴는 {said(s[0], False)}부터 {said(s[1], False)}까지" + (f"이고, {', '.join(spare)}은 대체공휴일입니다. " if spare else "입니다. ")
         return out(text, f"{year}년 공휴일", _table(["날", "공휴일"], [(said(a, False), b) for a, b in rows]))
     return None

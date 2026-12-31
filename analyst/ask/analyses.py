@@ -294,6 +294,24 @@ def price(data, a, b, a2=None, b2=None, **_):
         f["평일 평균"] = round(float(wk.mean()), 2)
     if len(we):
         f["주말 평균"] = round(float(we.mean()), 2)
+    now = data.demand.dropna()
+    if a == b and len(now) and now.index[-1].normalize() == s.index[-1].normalize() and s.index[-1] > now.index[-1] + pd.Timedelta(hours=1):  # 도매가격은 하루 전에 정해져, 아직 오지 않은 시각의 값도 있다
+        f["정해진 값"] = True
+    if a == b:  # 「왜 이렇게 싸」에는 정말 싼지부터 말해야 한다
+        day = pd.Timestamp(a)
+        past = data.smp["SMP"][day - pd.Timedelta(days=28):day - pd.Timedelta(hours=1)].dropna()
+        if len(past) >= 20 * 24:
+            f["지난 네 주 평균"] = round(float(past.mean()), 2)
+        if rest := calendar.name(day.date()) if day.dayofweek < 5 else "주말" if day.dayofweek >= 5 else "":
+            old = data.smp["SMP"][day - pd.Timedelta(days=365):day - pd.Timedelta(hours=1)].dropna()
+            work = workdays(old.index)
+            if len(old) >= 300 * 24:
+                f["쉬는 날"] = {"이름": rest, "평일보다(%)": round(float(old[~work].mean() / old[work].mean() - 1) * 100, 1)}
+    if 13 <= (pd.Timestamp(b) - pd.Timestamp(a)).days <= 62:  # 「요즘 싼 편이야」
+        old = data.smp["SMP"][pd.Timestamp(b) - pd.Timedelta(days=364):pd.Timestamp(b) + pd.Timedelta(hours=23)].dropna()
+        then = data.smp["SMP"][pd.Timestamp(a) - pd.Timedelta(days=364):pd.Timestamp(b) - pd.Timedelta(days=364) + pd.Timedelta(hours=23)].dropna()
+        if len(old) >= 300 * 24 and len(then) >= .8 * len(s):
+            f["지난 1년과"] = {"1년 평균": round(float(old.mean()), 2), "1년 전 같은 때": round(float(then.mean()), 2)}
     by_h = s.groupby(s.index.hour).mean()
     f["가장 비싼 시간대"], f["가장 비싼 시간대 평균"] = int(by_h.idxmax()), round(float(by_h.max()), 2)
     f["가장 싼 시간대"], f["가장 싼 시간대 평균"] = int(by_h.idxmin()), round(float(by_h.min()), 2)

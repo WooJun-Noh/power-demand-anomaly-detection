@@ -2753,6 +2753,75 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(bill.ahead("올해 전기요금 올랐어", date(2027, 1, 1)))
         self.assertIsNone(bill.ahead("올해 전기요금 오를까", date(2026, 12, 20)))
 
+    def test_price_already_set_for_hours_to_come(self):
+        """도매가격은 하루 전에 정해진다. 아직 오지 않은 17시를 「비쌌고」라고 하고, 「왜 이렇게 싸」에 정말 싼지를 말하지 않던 것."""
+        t = pd.date_range("2025-12-01", "2027-01-01 23:00", freq="h")
+        smp = pd.DataFrame({"SMP": [100.0 if x.dayofweek >= 5 or (x.month, x.day) == (1, 1) else 130.0 for x in t]}, index=t)
+        d = SimpleNamespace(smp=smp, demand=pd.Series(60000.0, index=pd.date_range("2026-12-01", "2027-01-01 05:00", freq="h")))
+        day = date(2027, 1, 1)
+        f, lines = analyses.price(d, day, day)
+        st = {"종류": "가격", "시작": day, "끝": day}
+        self.assertIn("가장 비싸고", narrator.sentence(st, f, lines))
+        why = narrator.extra("오늘 도매가격 왜 이렇게 싸", st, f)
+        self.assertIn("지난 네 주 평균", why)
+        self.assertIn("공휴일(새해 첫날)이라 전기를 덜 쓰는 날입니다", why)
+        self.assertEqual(narrator.extra("오늘 도매가격 얼마야", st, f), "")
+        day = date(2026, 12, 31)
+        f, lines = analyses.price(d, day, day)
+        self.assertIn("가장 비쌌고", narrator.sentence(st | {"시작": day, "끝": day}, f, lines))
+        self.assertNotIn("덜 쓰는 날", narrator.extra("어제 도매가격 왜 이렇게 싸", st | {"시작": day, "끝": day}, f))
+        a, b = date(2026, 12, 5), date(2027, 1, 1)
+        f, _ = analyses.price(d, a, b)
+        st = {"종류": "가격", "시작": a, "끝": b}
+        self.assertTrue(narrator.lately("요즘 도매가격 싼 편이야", st, f).startswith("요즘 도매가격(SMP)은 지난 1년 평균("))
+        self.assertEqual(narrator.lately("요즘 도매가격 제일 싼 시간", st, f), "")
+
+    def test_a_day_off_against_workdays(self):
+        """새해 첫날의 「평일보다 덜 써?」를 한 주 전 크리스마스와 비교하던 것."""
+        t = pd.date_range("2026-12-01", "2027-01-01 05:00", freq="h")
+        x = pd.Series([50000.0 if x.dayofweek >= 5 or (x.month, x.day) in ((12, 25), (1, 1)) else 60000.0 for x in t], index=t)
+        got = habit.rest_today("오늘같은 날 전기 얼마나 덜 써 평일보다", SimpleNamespace(demand=x), date(2027, 1, 1))["답"]
+        self.assertIn("공휴일(새해 첫날)입니다. 5시까지 앞선 평일 닷새의 같은 시각보다 전기를 평균 16.7%(10,000MW) 덜 썼습니다.", got)
+        self.assertIsNone(habit.rest_today("오늘 전기 평일보다 적게 써?", SimpleNamespace(demand=x[:"2026-12-30 05:00"]), date(2026, 12, 30)))  # 평일에 물었다
+        self.assertIsNone(habit.rest_today("공휴일에 전기 얼마나 덜 써", SimpleNamespace(demand=x), date(2027, 1, 1)))
+
+    def test_weekly_hours_pay(self):
+        """「주 20시간 일하면 얼마 받아」에 주휴수당과 한 달 치를 말하지 않던 것."""
+        day = date(2027, 1, 1)
+        self.assertTrue(figures.wage("최저시급으로 주 20시간 일하면 얼마 받아", day)["답"].startswith("2027년 최저임금(10,700원)으로 일주일에 20시간 일하면 주휴수당까지 넣어 한 주에 256,800원, 한 달에 111만 6,000원쯤 받습니다"))
+        got = figures.wage("최저시급 주 14시간 한 달 얼마", day)["답"]
+        self.assertIn("한 주에 149,800원", got)
+        self.assertIn("주휴수당은 없습니다", got)
+        self.assertRegex("주 20시간 알바 한 달 월급 얼마", figures.WAGE)
+
+    def test_words_before_the_question(self):
+        """제 사정으로 한 말이 물음을 바꾸던 것: 「부동산 하는 사람인데」가 인구로, 「퇴직금으로」가 어르신으로, 「신혼집 구하는데」가 신혼부부로."""
+        for q, want in (("신혼집 구하는데 하남 전세 얼마나 해", "하남 전세 얼마나 해"),
+                        ("포항 바다 보러 가는데 해 언제 져", "포항 해 언제 져"), ("미새먼지 어때", "미세먼지 어때"), ("초미새먼지 인천", "초미세먼지 인천")):
+            self.assertEqual(words.typo(q), want)
+        self.assertTrue(words.typo("퇴직금으로 치킨집 하려는데 대전 어디가 나아").startswith("치킨집"))
+        d = SimpleNamespace(town=SimpleNamespace(at={"부산": 1}))
+        self.assertEqual(aside.kin("부동산 하는 사람인데 작년에 거래 제일 많았던 구 어디야", d), "작년에 거래 제일 많았던 구 어디야")
+        self.assertEqual(aside.kin("부산에서 장사하는 사람인데 내일 많이 추워?", d), "부산 내일 많이 추워?")
+        self.assertEqual(aside.kin("부산 사는 사람인데 내일 추워?", d), "부산 사는 사람인데 내일 추워?")
+        self.assertIn("예상", words.typo("태양광 오늘 발전 잘 되나"))
+
+    def test_turns_of_new_years_morning(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        for q, want in (("첫차 타고 해돋이 보러 정동진 가는데 지금 출발하면 늦어?", "오늘 정동진 해 뜨는 시각"), ("원룸 월세 싼 대학가 어디야", "원룸 월세 싼 곳 어디야"), ("대학교 근처 월세 싼 곳", "월세 싼 곳"),
+                        ("부천에서 병원 가까운 동네", "부천에서 병원 많은 동네")):
+            self.assertTrue(aside.turned(q, ask)["됨"], q)
+            self.assertEqual(seen[-1], want)
+
+    def test_new_year_break_with_its_spare_day(self):
+        got = days.reply("올해 공휴일 며칠이야", date(2027, 1, 1))["답"]
+        self.assertIn("설날 연휴는 2월 6일(토)부터 2월 8일(월)까지이고, 2월 9일(화)은 대체공휴일입니다. 추석 연휴는 9월 14일(화)부터 9월 16일(목)까지입니다.", got)
+        self.assertIn("2월 9일(화)은 대체공휴일", days.reply("설날 대체공휴일 있어?", date(2027, 1, 1))["답"])
+
 
 if __name__ == "__main__":
     unittest.main()

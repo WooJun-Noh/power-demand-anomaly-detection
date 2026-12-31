@@ -611,6 +611,9 @@ def home(q, nation, town=None):
     if a["됨"] and "1년 사이" in a["답"] and now_kst().month == 1 and any(w in ("작년", "지난해") for w in left):  # 1월에는 지난 1년이 거의 그대로 지난해다
         left = [w for w in left if w not in ("작년", "지난해")]
         a["답"] = "지난해 한 해는 최근 1년과 거의 겹쳐, 1년 사이의 변화로 답합니다. " + a["답"]
+    if a["됨"] and "최근 1년 아파트 매매가" in a["답"] and now_kst().month == 1 and any(w in ("작년", "지난해") for w in left):
+        left = [w for w in left if w not in ("작년", "지난해")]
+        a["답"] = "지난해 한 해는 최근 1년과 거의 겹쳐, 최근 1년의 거래로 답합니다. " + a["답"]
     if left and a["됨"]:
         a["답"] = lead(left, "아파트 실거래 자료로 알 수 있는 것만 답합니다.") + a["답"]
     else:  # 못 찾은 동네 이름은 거절하는 까닭에 이미 들어 있다

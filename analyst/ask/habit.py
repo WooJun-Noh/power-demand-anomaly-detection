@@ -15,6 +15,34 @@ ELSE = r"예측|예상|전망|내일|모레|다음|쓸까|기온|날씨|발전|�
 RED = r"공휴일|빨간\s*날|쉬는\s*날|휴일"
 
 
+def rest_today(q, data, today):
+    """「오늘 전기 평일보다 적게 써?」를 쉬는 날에 물었을 때. 한 주 전도 쉬는 날(크리스마스와 새해 첫날)이면 그날과 비교한 값은 답이 아니므로, 앞선 평일 닷새의 같은 시각과 비교한다."""
+    if not re.search(r"오늘", q) or not re.search(POWER, q) or not re.search(r"평일|(?:쉬는|빨간)\s*날|공휴일|휴일", q) or not re.search(r"덜|적게|적어|적은|줄|많이|더\s|차이|비교|얼마나|보다", q):
+        return None
+    if re.search(rf"{PRICE}|제일|가장|예측|예상|내일|어제|모레|다음|지난|작년|요금|발전|원전|태양광|날씨|기온|몇\s*시|언제", q):
+        return None
+    from .days import name
+    x = data.demand.dropna()
+    day = pd.Timestamp(today)
+    now = x[day:day + pd.Timedelta(hours=23)]
+    if now.empty or bool(workdays(now.index[:1])[0]):
+        return None
+    old = x[day - pd.Timedelta(days=21):day - pd.Timedelta(hours=1)]
+    old = old[workdays(old.index) & old.index.hour.isin(now.index.hour)]
+    days = [g for _, g in old.groupby(old.index.normalize()) if len(g) == len(now)][-5:]
+    if len(days) < 5:
+        return None
+    a, b = float(now.mean()), sum(float(g.mean()) for g in days) / 5
+    gap = (a / b - 1) * 100
+    why = f"공휴일({name(today)})" if name(today) else "주말"
+    text = (f"{today:%Y-%m-%d}은 {why}입니다. {int(now.index[-1].hour)}시까지 앞선 평일 닷새의 같은 시각" + ("과 비슷하게 전기를 썼습니다. " if abs(gap) < .5 else f"보다 전기를 평균 {abs(gap):.1f}%({abs(a - b):,.0f}MW) {'덜' if gap < 0 else '더'} 썼습니다. ")
+            + f"평균은 오늘이 {a:,.0f}MW, 평일이 {b:,.0f}MW입니다. ")
+    if name(today) and (usual := red_days("공휴일 전기 평일보다 얼마나 덜 써", data, today)):
+        text += "하루 전체로 보면 " + re.split(r"(?<=다\.) ", usual["답"])[0]
+    chart = {"꼴": "선", "제목": "오늘과 앞선 평일 닷새의 전기 사용량", "단위": "MW", "x": [f"{h}시" for h in now.index.hour], "값": [{"이름": "오늘", "y": [round(float(v)) for v in now]}, {"이름": "평일 닷새 평균", "y": [round(sum(float(g.iloc[k]) for g in days) / 5) for k in range(len(now))]}]}
+    return _out(text.strip(), f"{today:%Y-%m-%d} 전기 사용량과 앞선 평일 비교", chart, ["공휴일에 전기 얼마나 덜 써?", "오늘 전기 얼마나 쓰고 있어?"])
+
+
 def red_days(q, data, today):
     """「공휴일 전기 사용량 평일보다 얼마나 적어」. 평일이던 공휴일마다 앞뒤 두 주의 같은 요일과 비교한다. 철마다 쓰는 양이 달라, 한 해의 평일과 그냥 비교하면 공휴일이 많은 철로 기운다."""
     if not re.search(RED, q) or not re.search(POWER, q) or not re.search(r"평일|평소|덜|적|줄|많|더\s|차이|비교|얼마나|어때", q):
@@ -407,7 +435,7 @@ def year_end(q, data, today):
 
 
 def reply(q, data, today):
-    if a := year_end(q, data, today) or red_days(q, data, today) or (top_days(q, data, today) if re.search(r"지난\s*달|저번\s*달|이번\s*달|\d\s*월", q) and re.search(POWER, q) else None):
+    if a := year_end(q, data, today) or rest_today(q, data, today) or red_days(q, data, today) or (top_days(q, data, today) if re.search(r"지난\s*달|저번\s*달|이번\s*달|\d\s*월", q) and re.search(POWER, q) else None):
         return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):
         return None
