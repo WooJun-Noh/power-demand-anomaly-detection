@@ -10,14 +10,14 @@
 
 import argparse
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from ..sources.base import now_kst
-from . import run
+from . import news, run
 from .judge import look
 from .lines import Room
 
@@ -86,6 +86,18 @@ def days(lines, end, n=730):
     return log, count
 
 
+def daily(ms, end, n=365):
+    """하루 소식을 날마다 골랐다면. 값은 이튿날 다 나온다고 본다(시장의 값은 하루 이틀 더 걸리기도 한다)."""
+    log, rows = [], []
+    for k in range(n):
+        today = end - timedelta(days=n - 1 - k)
+        cut = [m for m in (news.replace(m, x=m.x[:pd.Timestamp(today) - pd.Timedelta(days=1)]) for m in ms) if len(m.x) and (today - m.x.index[-1].date()).days <= run.OLD["D"]]
+        got = news.pick(cut, [x for x in log if (today - date.fromisoformat(x["날"])).days <= 7], today)
+        log += got
+        rows.append(len(got))
+    return log, rows
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--store", type=Path, required=True)
@@ -98,6 +110,10 @@ def main(argv=None):
     print("모두", t[["줄", "찾음", "섞음"]].sum().to_dict())
     log, count = days(lines, today)
     print("하루에 말한 수(두 해)", dict(sorted(Counter(count).items())), "큰 갈래", dict(Counter(x["갈래"] for x in log).most_common()))
+    for x in log[-a.show:] if a.show else []:
+        print(x["날"], f"[{x['갈래']}]", x["제목"], "|", x["글"])
+    log, rows = daily(news.moves(Room(a.store, today)), today)
+    print("하루 소식의 수(한 해)", dict(sorted(Counter(rows).items())), "갈래", dict(Counter(x["갈래"] for x in log).most_common()))
     for x in log[-a.show:] if a.show else []:
         print(x["날"], f"[{x['갈래']}]", x["제목"], "|", x["글"])
 

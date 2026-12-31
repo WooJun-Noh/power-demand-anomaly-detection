@@ -273,7 +273,7 @@ STATION = {"서울": "108", "인천": "112", "대전": "133", "대구": "143", "
 
 def weather(r):
     """전국 평균과 여덟 도시. 지난겨울(지난여름)의 어느 날보다 추우면(더우면) 말한다. 그래서 far가 300일이다."""
-    t = past.load(r.root)
+    t = past.join(r.root, store.load_spots(r.root))[0]  # 지난 기록은 하루 이틀 늦게 쌓이므로, 날마다 모은 어제까지의 값을 잇는다
     n = t["기온"].groupby(level=0).count()
     m = t.groupby(level=0).mean()[["최저", "최고", "기온", "강수"]][n >= 85].asfreq("D")
     out = []
@@ -295,7 +295,7 @@ def dust(r):
     rows = [v[0] for v in d["곳"].values()]
     n = min(map(len, rows))
     t = pd.DataFrame([v[:n] for v in rows], columns=pd.date_range(d["시작"], periods=n)).astype(float)
-    return [Line("먼지|서울", "날씨/미세먼지", "서울의 초미세먼지", t.mean()[t.count() >= 20], unit="㎍/㎥", kind="하루", what="스물다섯 구의 하루 평균", source="서울특별시", ask="어제 서울 미세먼지 어땠어?", group="미세먼지", need=365, far=365, steady=False)]
+    return [Line("먼지|서울", "날씨/미세먼지", "서울의 초미세먼지", t.mean()[t.count() >= 20], unit="µg/m³", kind="하루", what="스물다섯 구의 하루 평균", source="서울특별시", ask="어제 서울 미세먼지 어땠어?", group="미세먼지", need=365, far=365, steady=False)]
 
 
 def oil(r):
