@@ -307,7 +307,7 @@ def price(data, a, b, a2=None, b2=None, **_):
             work = workdays(old.index)
             if len(old) >= 300 * 24:
                 f["쉬는 날"] = {"이름": rest, "평일보다(%)": round(float(old[~work].mean() / old[work].mean() - 1) * 100, 1)}
-    if 13 <= (pd.Timestamp(b) - pd.Timestamp(a)).days <= 62:  # 「요즘 싼 편이야」
+    if 13 <= (pd.Timestamp(b) - pd.Timestamp(a)).days <= 62 and pd.Timestamp(b) >= data.smp["SMP"].dropna().index[-1].normalize() - pd.Timedelta(days=3):  # 「요즘 싼 편이야」. 지난 달을 물은 것은 요즘이 아니다
         old = data.smp["SMP"][pd.Timestamp(b) - pd.Timedelta(days=364):pd.Timestamp(b) + pd.Timedelta(hours=23)].dropna()
         then = data.smp["SMP"][pd.Timestamp(a) - pd.Timedelta(days=364):pd.Timestamp(b) - pd.Timedelta(days=364) + pd.Timedelta(hours=23)].dropna()
         if len(old) >= 300 * 24 and len(then) >= .8 * len(s):

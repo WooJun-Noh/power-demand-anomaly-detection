@@ -2775,6 +2775,7 @@ class HourAndHabitTest(unittest.TestCase):
         st = {"종류": "가격", "시작": a, "끝": b}
         self.assertTrue(narrator.lately("요즘 도매가격 싼 편이야", st, f).startswith("요즘 도매가격(SMP)은 지난 1년 평균("))
         self.assertEqual(narrator.lately("요즘 도매가격 제일 싼 시간", st, f), "")
+        self.assertNotIn("지난 1년과", analyses.price(d, date(2026, 11, 1), date(2026, 11, 30))[0])  # 지난 달은 요즘이 아니다
 
     def test_a_day_off_against_workdays(self):
         """새해 첫날의 「평일보다 덜 써?」를 한 주 전 크리스마스와 비교하던 것."""
