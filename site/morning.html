@@ -28,6 +28,7 @@
 <main class="doc">
   <div class="when"><div class="days" id="days" role="group" aria-label="볼 날" hidden><button type="button" aria-pressed="true">오늘</button><button type="button" aria-pressed="false">내일</button></div><p class="town" id="town" hidden></p></div>
   <div class="sheet" id="sheet" aria-live="polite"><span class="sk"></span><span class="sk"></span><span class="sk tall"></span></div>
+  <section class="bell" id="bell" hidden aria-labelledby="h-bell"><h2 id="h-bell">아침 알림</h2><div id="ring"></div><p class="note" id="rung" role="status"></p></section>
   <section class="pick" id="pick" hidden aria-labelledby="h-pick">
     <h1 id="h-pick">어느 동네의 아침을 볼까요?</h1>
     <p>날씨와 미세먼지, 기름값, 어제와 달라진 것을 한 장에 모아 드립니다.</p>
@@ -41,6 +42,7 @@
 <script src="motion.js"></script>
 <script src="where.js"></script>
 <script src="morning.js"></script>
+<script src="bell.js"></script>
 <script src="sheet.js"></script>
 </body>
 </html>

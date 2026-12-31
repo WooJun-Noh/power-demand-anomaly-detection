@@ -77,6 +77,97 @@ class Box(unittest.TestCase):
         self.assertEqual(self.got["clean"], ["(번호) 전화", "(메일) 메일", "(번호)", "2025년 12월 25일 강남 전기 1000MW 넘었어?"])
 
 
+BELL = """
+import w from %s;
+const { kty, crv, x, y, d } = await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])).privateKey);
+const table = new Map(), sent = [], out = {};
+let reply = 201;
+globalThis.fetch = async (url, o) => { sent.push([url, o]); return new Response(null, { status: reply }); };
+const run = (sql, v) => {
+  if (sql.startsWith("DELETE FROM bell")) return { meta: { changes: +table.delete(v[0]) } };
+  if (sql.startsWith("UPDATE OR REPLACE")) { const had = table.delete(v[3]); if (had) table.set(v[0], { at: v[1], due: v[2] }); return { meta: { changes: +had } }; }
+  if (sql.startsWith("UPDATE bell")) { table.get(v[0]).due = v[1]; return { meta: { changes: 1 } }; }
+  if (sql.startsWith("INSERT INTO bell")) { if (table.size >= v[3]) return { meta: { changes: 0 } }; table.set(v[0], { at: v[1], due: v[2] }); return { meta: { changes: 1 } }; }
+  if (sql.startsWith("SELECT url")) return { results: [...table].filter(r => r[1].due <= v[0]).slice(0, v[1]).map(([url, r]) => ({ url, at: r.at })) };
+  throw new Error(sql);
+};
+const env = { BELL_KEY: JSON.stringify({ kty, crv, x, y, d }), DB: { prepare: sql => ({ bind: (...v) => ({ run: async () => run(sql, v), all: async () => run(sql, v), sql, v }) }), batch: async a => a.map(s => run(s.sql, s.v)) } };
+const say = async (body, origin = "https://www.siriusnaut.com") => { const b = JSON.stringify(body); return (await w.fetch(new Request("https://x.dev/bell", { method: "POST", body: b, headers: { origin, "content-length": String(b.length) } }), env)).status; };
+const real = Date.now, kst = t => { Date.now = () => Date.parse(`2027-01-05T${t}:00+09:00`); }, tell = () => [...table].map(([u, r]) => [u, r.at, new Date(r.due + 9 * 36e5).toISOString().slice(0, 16)]);
+const A = "https://fcm.googleapis.com/fcm/send/a", B = "https://web.push.apple.com/b", tick = async () => { sent.length = 0; await w.scheduled({ cron: "* 20-23,0-1 * * *" }, env); return sent.length; };
+kst("21:00");
+out.bad = [await say({ 주소: "https://evil.example/a", 때: 420 }), await say({ 주소: "http://fcm.googleapis.com/a", 때: 420 }), await say({ 주소: "https://fcm.googleapis.com.evil.example/a", 때: 420 }), await say({ 주소: "https://fcm.googleapis.com@evil.example/a", 때: 420 }), await say({ 주소: A, 때: 421 }), await say({ 주소: A, 때: "420" }), await say({ 주소: A, 때: 1200 }), await say({ 주소: A }), await say(null), await say({ 주소: A, 때: 420 }, "https://evil.example")];
+out.quiet = sent.length;
+reply = 410; out.fake = [await say({ 주소: A, 때: 420 }), table.size];
+reply = 201; out.on = [await say({ 주소: A, 때: 420 }), tell()];
+const [url, o] = sent.at(-1), [head, body, sign] = /t=([^,]+)/.exec(o.headers.authorization)[1].split("."), pub = /k=(.+)$/.exec(o.headers.authorization)[1];
+const raw = s => Buffer.from(s, "base64url");
+out.push = { url, body: o.body ?? null, claims: JSON.parse(raw(body)), alg: JSON.parse(raw(head)).alg, len: raw(pub).length,
+  good: await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, await crypto.subtle.importKey("raw", raw(pub), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]), raw(sign), new TextEncoder().encode(`${head}.${body}`)), same: await (await w.fetch(new Request("https://x.dev/bell"), env)).text() === pub };
+sent.length = 0;
+out.time = [await say({ 주소: A, 때: 480 }), await say({ 주소: B, 때: 420, 옛: A }), sent.length, tell()];
+kst("06:59"); Date.now = (f => () => f() + 864e5)(Date.now); out.early = await tick();
+Date.now = () => Date.parse("2027-01-06T07:00:20+09:00"); out.due = [await tick(), await tick(), tell()];
+Date.now = () => Date.parse("2027-01-07T07:00:20+09:00"); reply = 503; out.busy = [await tick(), tell()];
+Date.now = () => Date.parse("2027-01-07T07:11:00+09:00"); reply = 201; out.again = [await tick(), tell()];
+Date.now = () => Date.parse("2027-01-08T09:30:00+09:00"); out.late = [await tick(), tell()];
+Date.now = () => Date.parse("2027-01-09T07:00:00+09:00"); reply = 410; out.gone = [await tick(), table.size];
+reply = 201; await say({ 주소: A, 때: 420 }); out.off = [await say({ 주소: A, 끄기: true }), table.size];
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node 없음")
+class Bell(unittest.TestCase):
+    """아침 알림(/bell): 주소와 시각만 남기고, 브라우저 회사로만 보내고, 하루에 한 번 제때 보내는지"""
+    @classmethod
+    def setUpClass(cls):
+        code = "data:text/javascript;base64," + __import__("base64").b64encode((ROOT / "asked/worker.js").read_bytes()).decode()
+        got = subprocess.run(["node", "--input-type=module", "-e", BELL % json.dumps(code)], capture_output=True, text=True, encoding="utf-8")
+        assert not got.returncode, got.stderr
+        cls.got = json.loads(got.stdout)
+
+    def test_only_real_push_addresses(self):
+        self.assertEqual((self.got["bad"], self.got["quiet"]), ([400] * 9 + [403], 0))
+        self.assertEqual(self.got["fake"], [422, 0])  # 브라우저 회사가 모르는 주소는 저장하지 않음
+
+    def test_signal_is_empty_and_signed(self):
+        p = self.got["push"]
+        self.assertEqual((p["body"], p["alg"], p["len"], p["good"], p["same"]), (None, "ES256", 65, True, True))
+        self.assertEqual((p["claims"]["aud"], p["claims"]["sub"]), ("https://fcm.googleapis.com", "https://www.siriusnaut.com"))
+
+    def test_once_a_day_on_time(self):
+        g, a, b = self.got, "https://fcm.googleapis.com/fcm/send/a", "https://web.push.apple.com/b"
+        self.assertEqual(g["on"], [200, [[a, 420, "2027-01-06T07:00"]]])
+        self.assertEqual(g["time"], [200, 200, 0, [[b, 420, "2027-01-06T07:00"]]])  # 바꿀 때는 새로 보내지 않음
+        self.assertEqual((g["early"], g["due"]), (0, [1, 0, [[b, 420, "2027-01-07T07:00"]]]))
+        self.assertEqual((g["busy"], g["again"]), ([1, [[b, 420, "2027-01-07T07:10"]]], [1, [[b, 420, "2027-01-08T07:00"]]]))
+        self.assertEqual(g["late"], [0, [[b, 420, "2027-01-09T07:00"]]])  # 두 시간 넘게 늦으면 그날은 보내지 않음
+
+    def test_gone_and_off_are_deleted(self):
+        self.assertEqual((self.got["gone"], self.got["off"]), ([1, 0], [200, 0]))
+
+    def test_sql(self):
+        """주소와 시각 말고는 둘 칸이 없다"""
+        db = sqlite3.connect(":memory:")
+        db.executescript((ROOT / "asked/schema.sql").read_text(encoding="utf-8"))
+        self.assertEqual([r[1] for r in db.execute("PRAGMA table_info(bell)")], ["url", "at", "due"])
+        sql = [q for q in re.findall(r'"((?:DELETE|UPDATE|INSERT|SELECT)[^"]+)"', (ROOT / "asked/worker.js").read_text(encoding="utf-8")) if " bell" in q]
+        self.assertEqual(len(sql), 6)
+        for q in sql:
+            db.execute(q, [1] * len(set(re.findall(r"\?\d", q))))
+        crons = json.loads((ROOT / "asked/wrangler.json").read_text(encoding="utf-8"))["triggers"]["crons"]
+        self.assertIn(re.search(r'RING = "([^"]+)"', (ROOT / "asked/worker.js").read_text(encoding="utf-8"))[1], crons)
+
+    def test_screen_says_what_is_kept(self):
+        read = lambda p: (ROOT / p).read_text(encoding="utf-8")  # noqa: E731
+        self.assertIn("알림을 보낼 주소와 시각만 서버에 저장하고, 끄면 지웁니다", read("site/settings.html"))
+        self.assertIn("어느 동네인지는 보내지 않습니다", read("site/sheet.js"))
+        for p in ("site/bell.js", "sw.js"):  # 서버로 보내는 것에 동네가 없다
+            for sent in re.findall(r'\{ "주소":[^;]*', read(p)):
+                self.assertNotIn("town", sent.split("===")[0].split("});")[0], p)
+
+
 class Page(unittest.TestCase):
     def test_sends_only_on_click(self):
         js = (ROOT / "site/answer.js").read_text(encoding="utf-8")

@@ -1,0 +1,16 @@
+# 아침 알림이 실제로 오는지 손으로 돌려 본다(tests/bell.cjs). 켜고, 구글을 거쳐 온 알림의 글을 보고, 끈다. 남는 것은 없다
+name: bell-try
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright-core@1
+      - run: xvfb-run -a node tests/bell.cjs

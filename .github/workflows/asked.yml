@@ -3,6 +3,9 @@
 # STORE의 asked 브랜치는 실행마다 커밋 하나로 새로 써서, 90일이 지나 지워진 질문이 사본에도 남지 않는다.
 # 연 뒤에야 data 브랜치 ask/send.json에 주소를 적고, 화면(site/answer.js)은 주소가 있을 때만 단추를 보인다.
 #   단추를 급히 없애려면 ask/send.json의 주소를 비운다.
+# 아침 알림(site/bell.js)도 같은 서버가 보낸다(우준 결정 2026-12-31). 저장하는 것은 알림 주소와 시각뿐이고, 알림 주소를 이 기록에 찍지 말 것.
+#   서명 열쇠(BELL_KEY)는 처음 한 번 여기서 만들어 Cloudflare에만 둔다. 바꾸면 켜 둔 기기가 모두 알림을 못 받는다.
+#   알림을 급히 닫으려면 data 브랜치 ask/bell.json의 주소를 비운다.
 # Secrets
 #   CLOUDFLARE_API_TOKEN   Workers Scripts 편집 · D1 편집만 되는 토큰. 없으면 아무것도 하지 않는다
 #   CLOUDFLARE_ACCOUNT_ID  Cloudflare 계정 ID
@@ -91,6 +94,32 @@ jobs:
           done
           echo "::error::주소가 열리지 않음"; exit 1
 
+      # 열쇠가 없을 때만 만든다. 목록을 읽지 못했으면 만들지 않고 멈춘다(있는 열쇠를 덮지 않게)
+      - name: 알림 서명 열쇠
+        if: steps.ready.outputs.go == 'true' && github.event_name != 'schedule'
+        working-directory: asked
+        run: |
+          names=$($WRANGLER secret list --format json | jq -r 'if type == "array" then ["읽음", .[].name] | join(" ") else error("목록이 아님") end')
+          case " $names " in
+            *" BELL_KEY "*) echo "열쇠가 이미 있음";;
+            " 읽음"*) node -e 'crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]).then(k=>crypto.subtle.exportKey("jwk",k.privateKey)).then(({kty,crv,x,y,d})=>process.stdout.write(JSON.stringify({kty,crv,x,y,d})))' | $WRANGLER secret put BELL_KEY > /dev/null; echo "열쇠를 만듦";;
+            *) echo "::error::열쇠 목록을 읽지 못함"; exit 1;;
+          esac
+
+      # 여는 열쇠를 주는지, 아무 주소나 받지 않는지, 없는 주소를 브라우저 회사가 거절하면 저장하지 않는지
+      - name: 알림이 되는지 확인
+        if: steps.ready.outputs.go == 'true' && github.event_name != 'schedule'
+        env:
+          URL: ${{ steps.name.outputs.url }}
+        run: |
+          post() { curl -sS -m 30 -o "$RUNNER_TEMP/said" -w "%{http_code}" -H "Origin: https://www.siriusnaut.com" -H "Content-Type: text/plain;charset=UTF-8" --data-raw "$1" "$URL/bell"; }
+          for i in $(seq 12); do key=$(curl -s -m 20 "$URL/bell"); [ ${#key} = 87 ] && break; sleep 10; done
+          [ ${#key} = 87 ] || { echo "::error::여는 열쇠를 받지 못함"; exit 1; }
+          [ "$(post '{"주소":"https://example.com/x","때":420}')" = 400 ] || { echo "::error::아무 주소나 받음"; exit 1; }
+          got=$(post '{"주소":"https://fcm.googleapis.com/fcm/send/none","때":420}')
+          [ "$got" = 422 ] || { echo "::error::없는 주소에 $got 로 답함"; exit 1; }
+          echo "없는 주소는 구글이 $(cat "$RUNNER_TEMP/said")로 거절해 저장하지 않음"
+
       # 화면이 보내듯 질문 하나를 보내, 정말 저장되는지 보고 지운다
       - name: 저장되는지 확인
         if: steps.ready.outputs.go == 'true' && github.event_name != 'schedule'
@@ -132,15 +161,19 @@ jobs:
           URL: ${{ steps.name.outputs.url }}
         run: |
           git fetch -q --depth 1 origin data
-          if git cat-file -e FETCH_HEAD:ask/send.json 2>/dev/null; then echo "이미 적혀 있음"; exit 0; fi  # 비워 둔 것을 되살리지 않는다
+          has() { git cat-file -e "FETCH_HEAD:ask/$1.json" 2>/dev/null; }  # 비워 둔 것을 되살리지 않는다
+          key=$(curl -s -m 20 "$URL/bell"); [ ${#key} = 87 ] || key=""
+          if has send && { has bell || [ -z "$key" ]; }; then echo "이미 적혀 있음"; exit 0; fi
+          has send || send=1; has bell || bell=$key
           git worktree add -q "$RUNNER_TEMP/store" FETCH_HEAD
           cd "$RUNNER_TEMP/store"
           git checkout -q -B data
-          jq -n --arg u "$URL" '{"주소": $u}' > ask/send.json
-          git add ask/send.json
+          [ -z "$send" ] || jq -n --arg u "$URL" '{"주소": $u}' > ask/send.json
+          [ -z "$bell" ] || jq -n --arg u "$URL/bell" --arg k "$bell" '{"주소": $u, "열쇠": $k}' > ask/bell.json
+          git add ask
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "asked: 질문 받는 곳을 엶"
+          git commit -qm "asked: 받는 곳의 주소를 적음"
           for i in 1 2 3 4 5; do
             if git push -q origin data; then exit 0; fi
             git fetch -q origin data && git rebase -q FETCH_HEAD || exit 1

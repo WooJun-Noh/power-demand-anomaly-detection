@@ -29,7 +29,7 @@ function draw() {
   $("pick").hidden = !!town;
   box.hidden = !town;
   $("days").hidden = $("town").hidden = !town;
-  if (!town) return choose();
+  if (!town) { $("bell").hidden = true; return choose(); }
   $("town").innerHTML = `<b>${esc(home.name)}</b><a href="settings.html#place">바꾸기</a>`;
   const say = t => { box.innerHTML = `<h1>${t}</h1>`; };
   if (!got) return why ? say(`자료를 받지 못했습니다. 연결을 확인하고 다시 열어 주세요.`) : null;
@@ -40,12 +40,44 @@ function draw() {
   if (key === drawn) return;
   drawn = key;
   const word = late ? "내일" : "오늘", made = new Date(Date.parse(got.m["만든 때"]) + 9 * 36e5), old = kept || now.at - Date.parse(got.m["만든 때"]) > 12 * 36e5;
-  box.innerHTML = `<p class="date">${s.날}</p>${s.특보.map(w => `<p class="warn">${esc(home.gu || home.name)}에 ${w.때 ? `${esc(w.이름.replace(/ ?예비특보$/, ""))} 예비특보가 있습니다. ${esc(w.때.replace(/\(.*\)/, "").replace(/(\d+)월 0?(\d+)일/, (_, a, b) => `${+a}월 ${+b}일`))}부터입니다.` : `${esc(w.이름)}가 내려져 있습니다.`}${w.곳 ? ` 구역은 ${esc(w.곳)}입니다.` : ""}</p>`).join("")}<h1>${s.제목.split(/(?<=,) /).map(t => `<span>${esc(t)}</span>`).join(" ")}</h1>${s.챙길.length ? `<p class="take">${esc(s.챙길.join(" "))}</p>` : ""}
+  box.innerHTML = `<p class="date">${s.날}</p>${s.특보.map(w => `<p class="warn">${esc(home.gu || home.name)}에 ${w.때 ? `${esc(w.이름.replace(/ ?예비특보$/, ""))} 예비특보가 있습니다. ${esc(w.때.replace(/\(.*\)/, "").replace(/(\d+)월 0?(\d+)일/, (_, a, b) => `${+a}월 ${+b}일`))}부터입니다.` : `${esc(w.이름)}가 내려져 있습니다.`}${w.곳 ? ` 구역은 ${esc(w.곳)}입니다.` : ""}</p>`).join("")}<h1>${s.제목.split(/(?<=,) /).map(t => `<span>${esc(t)}</span>`).join(" ")}</h1>${s.챙길.length ? `<p class="take">${esc(s.챙길.join(" "))}</p>` : ""}<p class="ask-bell" id="toBell" hidden><a href="#bell">아침마다 알림으로 받기</a></p>
 <div class="halves"><div class="sky" id="sky"></div><div><h2>${s.앞}보다</h2>${rows(s.표)}</div>
 <div>${s.소식.length || s.발견.length ? `<h2>${late ? "내일" : "오늘"} 알아 둘 것</h2><ul class="news">${s.소식.map(t => `<li>${esc(t)}</li>`).join("")}${s.발견.map(f => `<li>${esc(f.제목)}${f.글 ? `<span class="note">${esc(f.글)}</span>` : ""}</li>`).join("")}</ul>` : ""}</div><div>${s.값.length ? `<h2>기름값과 시장</h2>${rows(s.값)}` : ""}</div></div>
 <p class="note base">${old ? "새 자료를 받지 못해 앞서 받은 값을 보여 드립니다. " : ""}날씨는 직접 만든 모델이 ${made.getUTCMonth() + 1}월 ${made.getUTCDate()}일 ${made.getUTCHours()}시까지의 자료로 낸 예상입니다.${late ? "" : s.앞잼 ? " 어제는 실제로 잰 값입니다." : " 어제의 실제 값이 아직 다 들어오지 않아, 어제 냈던 예상과 비교했습니다."}</p>`;
   chart(s, $("sky"));
+  bell();
   if (first) Motion.play($("sky"));
+}
+
+/* 아침 알림 켜고 끄기. 받을 시각은 바꾸는 대로 저장한다 */
+const SAY = { no: "알림을 허용하지 않아 켜지 못했습니다.", fail: "지금은 켜지 못했습니다. 잠시 뒤에 다시 눌러 주세요." };
+const KEEPS = "서버에는 알림을 보낼 주소와 시각만 저장하고, 끄면 지웁니다. 어느 동네인지는 보내지 않습니다.";
+let bellNow = "", gone = true, asked = location.hash === "#bell";  // asked: 설정에서 켜고 끄러 왔는지
+async function bell() {
+  const st = await Bell.state(), box = $("ring"), at = +Prefs.get("bell") || 420, link = $("toBell");
+  $("bell").hidden = st === "none" && !asked || !Prefs.get("town");
+  if (asked && !$("bell").hidden) { asked = false; setTimeout(() => $("bell").scrollIntoView({ behavior: "instant" })); }
+  if (link) link.hidden = st !== "off" && st !== "home";
+  if (bellNow === st + at) return;
+  bellNow = st + at;
+  const times = `<select id="at" aria-label="알림을 받을 시각">${Bell.TIMES.map(t => `<option value="${t}"${t === at ? " selected" : ""}>아침 ${Bell.say(t)}</option>`).join("")}</select>`;
+  box.innerHTML = st === "home" ? `<p>아이폰과 아이패드에서는 홈 화면에 추가한 뒤에 알림을 받을 수 있습니다. ${esc(App.how)}</p>`
+    : st === "none" ? "<p>이 기기에서는 알림을 받을 수 없습니다. 휴대폰의 크롬이나 삼성 인터넷, 컴퓨터의 크롬이나 엣지에서 열어 보세요.</p>"
+    : st === "blocked" ? "<p>이 기기에서 Siriusnaut의 알림을 막아 두었습니다. 기기나 브라우저의 설정에서 알림을 허용하고 다시 열어 주세요.</p>"
+    : `<p>${st === "on" ? "매일 아침 이 화면의 첫머리를 알림으로 보내 드립니다." : "비와 추위, 특보처럼 먼저 알아야 할 것을 아침마다 알림으로 보내 드립니다."}</p><div class="set">${times}<button class="line" id="turn" type="button">${st === "on" ? "알림 끄기" : "알림 켜기"}</button></div><p class="note">${KEEPS}</p>`;
+  const act = async (f, done) => {
+    box.querySelectorAll("select, button").forEach(e => { e.disabled = true; });
+    $("rung").textContent = "";
+    let why = "fail";
+    try { why = await f() || ""; } catch { }
+    bellNow = "";
+    await bell();
+    $("rung").textContent = why ? SAY[why] : done();
+  };
+  const t = $("turn"), pick = $("at");
+  if (!t) return;
+  t.addEventListener("click", () => st === "on" ? act(async () => { gone = await Bell.off(); }, () => `껐습니다. 서버에 저장한 것${gone ? "도 지웠습니다" : "은 내일 아침에 지워집니다"}.`) : act(() => Bell.on(+pick.value), () => `켰습니다. 방금 첫 알림을 보냈고, 앞으로는 매일 아침 ${Bell.say(+Prefs.get("bell"))}에 보냅니다.`));
+  pick.addEventListener("change", () => { if (st === "on") act(() => Bell.on(+pick.value), () => `매일 아침 ${Bell.say(+Prefs.get("bell"))}에 보냅니다.`); });
 }
 
 /* 동네 고르기. 저장하는 것은 설정 화면의 「내 동네」와 같다 */

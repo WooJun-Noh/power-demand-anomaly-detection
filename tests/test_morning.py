@@ -98,6 +98,15 @@ class Morning(unittest.TestCase):
         finds = {"날": "2027-01-05", "오늘": [find("나라", None), find("대구", "대구")], "동네": {TOWN: [find("성동", TOWN)], "대구": [find("대구", "대구")]}}
         self.assertEqual([f["제목"] for f in sheet({}, finds=finds)["발견"]], ["성동", "나라"])
 
+    def test_note_is_the_same_words(self):
+        """알림은 화면과 같은 말로 온다. 자료를 받지 못했으면 날씨를 지어내지 않는다"""
+        code = lambda x: f"const M = require({json.dumps(str(ROOT / 'site/morning.js'))}); console.log(JSON.stringify(M.note({x})))"  # noqa: E731
+        ask = lambda x: json.loads(subprocess.run(["node", "-e", code(x)], capture_output=True, text=True, check=True).stdout)  # noqa: E731
+        s = sheet({"비": [[0], [80], [0], [0]]})
+        self.assertEqual(ask(json.dumps(s)), {"title": s["제목"].rstrip("."), "body": "성동구, 아침 -2도 낮 6도. 우산을 챙기세요."})
+        self.assertTrue(ask(json.dumps(sheet({}, hour=21, day="2027-01-06")))["title"].startswith("내일 "))
+        self.assertIn("받지 못했습니다", ask("null")["body"])
+
     def test_missing_parts_do_not_break_it(self):
         self.assertIsNone(sheet({}, day="2027-01-09"))
         self.assertEqual(sheet({}, m={"기름": None, "돈": None, "동네": None, "해": None, "쉬는 날": None})["값"], [])
