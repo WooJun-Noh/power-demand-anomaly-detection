@@ -315,6 +315,13 @@ jobs:
         continue-on-error: true
         run: python -m analyst.stage --collected store --out store/dashboard
 
+      # 오늘의 발견. 받은 자료를 모두 훑어 평소와 다른 것을 찾는다(analyst/finds). 실패하면 앞 회차의 것이 남는다
+      - name: 오늘의 발견
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python -m analyst.finds.run --store store
+
       # 「내 아침」 한 장(site/morning.html)이 읽는 전국의 재료. 동네는 화면에서 고르므로 여기서는 나누지 않는다
       - name: 내 아침 재료
         if: always() && steps.collect.outcome != 'skipped'
