@@ -2390,6 +2390,68 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(aside.answer("새해에 이사 가는데 부천 아파트 전세 얼마야", d, said, said, day)["답"], "부천 아파트 전세 얼마야")
         self.assertEqual(web._said_once({"답": "전국 평균은 -0.0°C이고 부산은 -0.4°C, 변화는 -0.0%입니다."})["답"], "전국 평균은 0.0°C이고 부산은 -0.4°C, 변화는 0.0%입니다.")
 
+    def test_early_january(self):
+        """해가 막 바뀐 때. 2027년 1월 1일과 2일의 자료로 12월 31일에 미리 물어본 것."""
+        d, new = full(), date(2027, 1, 2)
+        idx = pd.date_range("2026-12-27", "2027-01-02 17:00", freq="h")
+        d.demand = pd.concat([d.demand[:"2026-12-26"], pd.Series(70000.0, idx)])
+        d.smp = pd.concat([d.smp, pd.DataFrame({"SMP": 130.0, "예측수요": 61000.0}, index=idx)])
+        days_ = pd.date_range("2025-01-01", "2027-01-01")
+        d.weather = pd.DataFrame({"기온": [t.month - 12.0 if t.year == 2025 else t.month - 10.0 for t in days_], "일조": 5.0}, index=days_)
+        d.weather.loc["2026-01-22", "기온"] = -20.0
+        say = lambda q, day=new: web.reply(q, d, day)["답"]  # noqa: E731
+        self.assertIn("2026년 12월 전국 평균기온은 2.0°C", say("12월 평균기온"))  # 2027년 12월로 읽어 자료가 없다고 하던 것
+        self.assertIn("2026년 12월은 2025년 12월보다 평균 2.0°C 덜 추웠습니다", say("12월 작년보다 추웠어?"))
+        self.assertIn("2026년 12월 1일~2027년 1월 1일은", say("이번 겨울 작년보다 추워?"))
+        self.assertNotIn("2027년 12월", say("12월 25일 날씨"))
+        cold = say("올해 제일 추웠던 날")
+        self.assertTrue(cold.startswith("올해는 이제 막 시작해 아직 자료가 모자랍니다. 지난해로 답합니다."), cold)
+        self.assertIn("2026년 1월 22일", cold)
+        self.assertIn("지난해로 답합니다. 2026년에 전기를 가장 많이 쓴 때는", say("올해 전기 제일 많이 쓴 날"))
+        self.assertIn("올해 1월 1일~1월 2일에는 2026년 1월 1일~1월 2일보다", say("올해랑 작년 전기 비교"))  # 며칠을 지난해 전체와 견주던 것
+        self.assertTrue(say("지난달 전기 얼마나 썼어", date(2027, 1, 1)).startswith("2026년 12월 전국에서"))
+        self.assertTrue(say("연말에 전기 얼마나 썼어").startswith("2026년 12월 25일~12월 31일"))
+        self.assertIn("1월 1일~1월 2일", say("2027년 전기 사용량"))
+
+    def test_new_year_words(self):
+        eve, first = date(2026, 12, 31), date(2027, 1, 1)
+        for q in ("새해 첫 출근날 추워?", "새해 첫 월요일 추워?", "새해 첫 평일에 추워?"):  # 쉬는 날인 1월 1일로 답하던 것
+            self.assertIn("1월 4일", words.new_day(q, eve), q)
+        self.assertEqual(words.new_day("새해 첫날 추웠어?", first), "오늘 추웠어?")
+        for q in ("새해 첫날 여는 약국", "2026년 1월 1일 날씨", "1월 1일부터 전기"):
+            self.assertEqual(words.new_day(q, first), q)
+        self.assertEqual(words.new_day("새해 첫 출근날 추워?", TODAY.replace(month=6)), "새해 첫 출근날 추워?")
+        self.assertIn("첫 평일은 1월 4일(월)입니다", days.reply("새해 첫 출근 언제야", eve)["답"])
+        self.assertEqual(sun.when("1월 1일 일출 몇 시야", date(2027, 1, 2), gone=30)[0], first)  # 이틀 지나면 2028년으로 답하던 것
+        self.assertEqual(sun.when("3월 1일 일출", eve)[0], date(2027, 3, 1))
+        self.assertEqual(planner._periods("12월", date(2027, 1, 2), first), [(date(2026, 12, 1), eve)])
+        self.assertEqual(planner._periods("1월 5일", date(2027, 1, 2), first), [(date(2027, 1, 5),) * 2])
+        self.assertEqual(planner._periods("3월에 더울까", date(2027, 1, 2), first), [(date(2027, 3, 1), date(2027, 3, 31))])
+
+    def test_index_before_the_first_trading_day(self):
+        a = {"됨": True, "답": "코스피는 올해 들어 24.3% 올랐습니다.", "표": ["| 올해 | 24.3% |"]}
+        got = money.last_year(a, "2026-12-30", date(2027, 1, 1))
+        self.assertEqual(got["답"], "올해 거래된 값은 아직 자료에 없어 지난해로 답합니다. 코스피는 2026년 들어 24.3% 올랐습니다.")
+        self.assertEqual(got["표"], ["| 2026년 | 24.3% |"])
+        self.assertIs(money.last_year(a, "2027-01-04", date(2027, 1, 5)), a)
+        x = {"날": "2026-12-30", "종가": 5200.0, "달마다": {"2025-12": 4000.0, "2026-12": 5200.0}}
+        self.assertIn("지난해 마지막 거래일인 2026-12-30에 5,200.00", money.year_end("코스피", x, "코스피 작년 마지막 날 얼마로 끝났어", date(2027, 1, 2)))
+        self.assertIn("아직 들어오지 않았습니다", money.year_end("코스피", x | {"날": "2026-12-29"}, "코스피 작년 마지막 날 얼마로 끝났어", date(2027, 1, 1)))
+
+    def test_party_goer_factory_and_home_hunter(self):
+        """12월 31일 저녁에 물은 스무 개 가운데 어긋난 것."""
+        self.assertIn("전기를 가장 많이 쓴 때를 비교하면 2025년에는", self.answer("작년 피크랑 올해 피크 비교")["한줄"])  # 평균으로 답하던 것
+        for q in ("올해랑 작년 전기 비교", "전기 비중"):  # 「전기 비」를 전기요금으로 읽던 것
+            self.assertIsNone(re.search(prices.BILL, q), q)
+        self.assertTrue(re.search(prices.BILL, "전기비 얼마나 올랐어"))
+        self.assertIn("50만원", words.typo("월세 50으로 살 만한 데 대전"))
+        self.assertIn("24평 아파트 얼마야", words.typo("청주에서 24평 사려면 얼마"))
+        self.assertIn("공기 어때", words.typo("부산 요새 공기 왜이래"))
+        eve = date(2026, 12, 31)
+        for q in ("기름값 한 달 새 내렸어?", "한달 동안 휘발유값 얼마나 올랐어"):  # 한 주 전과만 견주던 것
+            self.assertEqual(oil.back(eve, q, eve), ("한 달 전", ["2026-11-30"]), q)
+        self.assertEqual(oil.back(eve, "일주일 동안 기름값", eve), ("한 주 전", ["2026-12-24"]))
+
 
 if __name__ == "__main__":
     unittest.main()

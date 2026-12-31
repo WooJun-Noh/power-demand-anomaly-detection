@@ -123,6 +123,11 @@ def sentence(st, f, lines):
         f1, f2, d = f["기간"], f["비교 기간"], f["평균 차이"]
         more = "더" if d > 0 else "덜"
         same = abs(f["평균 차이(%)"]) < .1
+        if f.get("최대를 물음"):
+            up = f["최대 차이"]
+            return (f"전기를 가장 많이 쓴 때를 비교하면 {span}에는 {_when(st, f1['최대 시각'])}에 {_mw(f1['최대'])}, {then}에는 {_when({'시작': st['비교_시작'], '끝': st['비교_끝']}, f2['최대 시각'])}에 {_mw(f2['최대'])}였습니다. "
+                    + (f"{span}{'의 최대가' } {abs(up):,}MW({abs(up) / f2['최대'] * 100:.1f}%) {'높' if up > 0 else '낮'}습니다." if up else "두 값이 같습니다.")
+                    + f" 평균은 각각 {_mw(f1['평균'])}와 {_mw(f2['평균'])}입니다." + (f" {f['견준 시각']} 비교했습니다." if "견준 시각" in f else ""))
         return ((f"{span}에는 {then}만큼 전기를 썼습니다(평균 차이 {abs(d):,}MW). " if same else
                  f"{span}에는 {then}보다 전기를 평균 {abs(f['평균 차이(%)']):.1f}%({abs(d):,}MW) {more} 썼습니다. ")
                 + f"평균은 각각 {_mw(f1['평균'])}와 {_mw(f2['평균'])}, 최대는 {_mw(f1['최대'])}와 {_mw(f2['최대'])}입니다." + (f" {f['견준 시각']} 비교했습니다." if "견준 시각" in f else "") + _rests(f))
@@ -396,6 +401,8 @@ def template(question, sections):
             return {k: v for k, v in f.items() if k != "평균 오차"}
         if f and len(f.get("날마다", ())) == 1 and re.search(r"(?:제일|가장|젤)\s*(?:적|덜|낮)", question):
             return f | {"적은 때를 물음": True}
+        if f and "최대 차이" in f and re.search(r"피크|최대\s*(?:전력|수요|부하|값|치)|최고\s*(?:수요|전력)", question):
+            return f | {"최대를 물음": True}
         return f
     s = rest_of_day(question, sections) or " ".join((direct(question, st, f) or first(st, f) + sentence(st, told(f), lines)) + extra(question, st, f) for st, f, lines in sections)
     if (part := re.search(r" [가-힣\s]+\([\d~시, ]+\)만 본 값입니다\.", s)) and s.count(part[0]) > 1:  # 두 분석이 같은 말을 붙였으면 맨 뒤에 한 번만

@@ -25,6 +25,7 @@ TODAY = re.compile(rf"(?P<날>오늘|내일|모레|어제|그제|그저께|글�
 DATE = re.compile(rf"(?:(?P<해>20\d\d)년\s*)?(?P<달>\d{{1,2}})월\s*(?P<일>\d{{1,2}})일\s*(?:은|는|이|가|에|도)?\s*(?:무슨\s*요일|공휴일|쉬는\s*날|빨간\s*날|쉬[나는니어]\S*){END}")
 LONG = re.compile(rf"{YEAR}(?:에\s*)?(?:(?:제일|가장|젤)\s*)?(?:긴\s*(?:연휴|휴일)|(?:황금|징검다리)\s*연휴|연휴\s*(?:가|는|이|중에|중)?\s*(?:(?:제일|가장|젤)\s*)?(?:긴|길)\S*)\s*(?:거|건|것|게|때|날)?\s*(?:은|는|이|가)?\s*(?:언제|며칠|뭐|있|알려|몇)?\S*{END}")
 THIS = re.compile(rf"(?:이번|새해|신정|다가오는|다음)\s*연휴\s*(?:은|는|이|가)?\s*(?:{WHEN}|언제\s*(?:까지|끝\S*|시작\S*)|며칠(?:까지|간|동안)?){END}")
+FIRST_WORK = re.compile(rf"(?:새해|내년|신년|올해)?\s*첫\s*(?:출근|평일|근무)(?:하는)?\s*(?:날|일)?\s*(?:은|는|이)?\s*(?:{WHEN}){END}")
 W = "월화수목금토일"
 COUNT = {3: "사흘을", 4: "나흘을", 5: "닷새를", 6: "엿새를", 7: "이레를"}
 CALL = {"설날": "설날", "추석": "추석", "기독탄신일": "크리스마스", "부처님오신날": "부처님 오신 날", "신정연휴": "새해 첫날"}
@@ -68,7 +69,7 @@ def year_of(w, today):
 
 
 LEFT = r"\s*(?:이제\s*)?(?:며칠|몇\s*일|얼마나|얼마)(?:이나)?\s*"
-YEAR_END = re.compile(rf"(?:(?:올해|올\s*한\s*해|금년)(?:가|는|이|도)?{LEFT}남|(?:내년|새해)까지{LEFT}(?:남|걸리)?)\S*(?:\s*(?:있|거)\S*)?\s*[?.!~]*")
+YEAR_END = re.compile(rf"(?:(?:올해|올\s*한\s*해|금년)(?:가|는|이|도|\s*들어)?{LEFT}(?:남|지났|지난|됐|흘렀)|(?:내년|새해)까지{LEFT}(?:남|걸리)?)\S*(?:\s*(?:있|거)\S*)?\s*[?.!~]*")
 
 
 def reply(q, today):
@@ -78,6 +79,11 @@ def reply(q, today):
         n = (end - today).days
         text = f"오늘이 {today.year}년의 마지막 날입니다. " if not n else f"{today.year}년은 오늘을 빼고 {n}일 남았습니다. 새해 첫날은 {said(end + timedelta(days=1))}입니다. "
         return out(text + f"오늘까지 {today.year}년의 {(today - date(today.year, 1, 1)).days + 1}일째이고, 한 해의 {((today - date(today.year, 1, 1)).days + 1) / ((end - date(today.year, 1, 1)).days + 1) * 100:.1f}%가 지났습니다. ", f"{today.year}년에 남은 날")
+    if FIRST_WORK.fullmatch(q):
+        first = date(today.year + (today.month == 12), 1, 1)
+        rest = {d for d, _ in calendar(first.year)}
+        d = next(x for n in range(14) if (x := first + timedelta(days=n)) not in rest and x.weekday() < 5)
+        return out(f"{first.year}년의 첫 평일은 {said(d, False)}{'이었습니다. ' if d < today else '입니다. '}{left(d, today)}토요일과 일요일, 공휴일을 뺀 첫날이고, 회사마다 다를 수 있습니다. ", "새해 첫 출근")
     if m := TODAY.fullmatch(q):
         d = today + timedelta(days={"오늘": 0, "내일": 1, "모레": 2, "글피": 3, "어제": -1}.get(m["날"], -2))
         name = next((n for a, n in calendar(d.year) if a == d), "")

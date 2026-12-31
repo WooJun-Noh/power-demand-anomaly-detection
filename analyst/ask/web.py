@@ -191,12 +191,27 @@ def reply(question, data, today, now=None, home=""):
     """답 하나. home은 설정에서 고른 시군구이고, 지역을 말하지 않은 질문에만 쓴다(home.py). 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question = " ".join(question.split())[:200]
     question = words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today))))
-    question = words.this_new_year(words.new_week(words.this_break(words.year_round(question), today), today))
+    question = words.this_new_year(words.new_week(words.this_break(words.year_round(words.new_day(words.year_close(question, today), today)), today), today))
     question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
     now = now or now_kst()
     ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r
+    r = _told(question, data, today, now, ask_)
+    few = today.day <= 14 and re.search(r"제일|가장|젤|며칠|몇\s*(?:번|일)|평균|비중|비율|(?:어느|무슨|몇)\s*[달월]|많이|얼마나|[줄늘](?:었|어|고)", question) and re.match(rf"(?:어제|오늘|1월 \d+일|{today.year}년 1월)", r.get("답", ""))  # 며칠 가운데 「가장 추웠던 날」은 물은 것이 아니다
+    if today.month == 1 and (few or not r.get("됨")) and re.search(YEAR_YET, question) and not re.search(NOT_YET, question):  # 새해 초에는 올해 자료가 며칠뿐이라 셀 것이 없다
+        old = ask_(re.sub(YEAR_YET, "작년", question))
+        if old.get("됨"):
+            tell = "올해는 이제 막 시작해 아직 자료가 모자랍니다. 지난해로 답합니다."
+            return old | {"답": f"{tell} {old['답']}", "알림": " ".join(filter(None, (tell, old.get("알림"))))}
+    return r
+
+
+YEAR_YET = r"(?:올해|금년|올\s*한\s*해)(?:에는|에|엔|는|은)?(?:\s*들어(?:서)?)?"
+NOT_YET = r"작년|지난해|재작년|\d{4}|보다|까지|남|앞으로|예측|예상|전망|[ㄹ을를]까|오를|내릴|설|추석|공휴일|연휴|언제\s*(?:까지|부터)"
+
+
+def _told(question, data, today, now, ask_):
     return firm_news.attach(question, data, _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today)))
 
 
@@ -283,11 +298,25 @@ def coming_month(q, steps, today):
     return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 두 주 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
 
 
+def early(steps, today):
+    """1월에 「올해랑 작년 비교」를 물으면 며칠을 지난해 전체가 아니라 지난해의 같은 때와 비교한다. steps를 그 자리에서 고친다."""
+    new, old = str(date(today.year, 1, 1)), (str(date(today.year - 1, 1, 1)), str(date(today.year - 1, 12, 31)))
+    if today.month > 1:
+        return
+    for st in steps:
+        for a, b in ((("시작", "끝"), ("비교_시작", "비교_끝")), (("비교_시작", "비교_끝"), ("시작", "끝"))):
+            if st.get(a[0]) and st.get(b[0]) and str(st[a[0]]) == new and (str(st[b[0]]), str(st[b[1]])) == old:
+                end = min(date.fromisoformat(str(st[a[1]])), today)
+                then = (words.year_ago(today),) * 2 if end == date(today.year, 1, 1) else (date(today.year - 1, 1, 1), date(today.year - 1, 1, end.day))
+                st[b[0]], st[b[1]], st[a[1]] = str(then[0]), str(then[1]), str(end)
+
+
 def _power(question, data, today):
     """전력 질문의 (답, 쓴 분석들)."""
     plan = RulePlanner().plan(question, data, today)
     if not plan["답할_수_있음"]:
         return {"됨": False, "답": plan["못_하는_이유"]}, []
+    early(plan["분석"], today)
     steps, notes = check(plan, data)
     wait = waiting(plan, data, today)
     if not steps:

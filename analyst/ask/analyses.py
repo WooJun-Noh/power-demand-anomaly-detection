@@ -218,7 +218,7 @@ def pair(x, a, b, a2, b2):
         moved = s2.copy()
         moved.index = moved.index + pd.Timedelta(days=round(gap / 7) * 7)
         at = s1.index.intersection(moved.index)
-        if len(at) >= 24:
+        if len(at) >= 24 or a == b and len(at) >= 6:  # 1월 1일에 물은 「올해랑 작년 비교」는 하루뿐이다
             return s1[at], moved[at].set_axis(at - pd.Timedelta(days=round(gap / 7) * 7)), (
                 f"요일과 시각을 맞춰, 두 기간 모두 자료가 있는 {at[0]:%Y-%m-%d}~{at[-1]:%Y-%m-%d}의 {len(at):,}시간만")
     if len(s1) < .9 * size[0] or len(s2) < .9 * size[1]:

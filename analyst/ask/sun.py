@@ -64,8 +64,8 @@ def span(minutes):
     return f"{h}시간" + (f" {m}분" if m else "")
 
 
-def when(q, today):
-    """(날, 때를 뺀 질문). 때를 말하지 않았으면 오늘. 읽지 못하는 때(3월, 지난주)는 말로 남아 뒤에서 걸린다."""
+def when(q, today, gone=0):
+    """(날, 때를 뺀 질문). gone은 해를 말하지 않은 날짜가 며칠 전까지면 지난 그날로 볼지. 때를 말하지 않았으면 오늘. 읽지 못하는 때(3월, 지난주)는 말로 남아 뒤에서 걸린다."""
     q = re.sub(r"(?:크리스마스|성탄절?)\s*이브", "12월 24일", q)
     q = re.sub(r"크리스마스|성탄절", "12월 25일", re.sub(r"(?:(?:내년|신년|새해)\s*)?(?:새해|신정|신년)(?:\s*첫\s*(?:날|해(?!\s*(?:돋|가|뜨|뜰|떠)))?)?|내년\s*첫\s*날|(?<!\d)1월\s*첫\s*날|첫\s*해(?=\s|$)", "1월 1일", q))
     for pat, n in ((r"그저께|그제", -2), (r"어제", -1), (r"글피", 3), (r"내일\s*모레|모레", 2), (r"내일", 1), (r"오늘|지금|요즘|현재", 0)):
@@ -79,7 +79,7 @@ def when(q, today):
         year = int(m[1]) if m[1] else today.year + {"작년": -1, "지난해": -1, "내년": 1}.get(m[2], 0)
         try:
             d = date(year, int(m[3]), int(m[4]))
-            if not (m[1] or m[2]) and d < today and not re.search(r"[떴졌었았]", q):  # 해를 말하지 않으면 다가오는 날이다
+            if not (m[1] or m[2]) and (today - d).days > gone and not re.search(r"[떴졌었았]", q):  # 해를 말하지 않으면 다가오는 날이다
                 d = d.replace(year=year + 1)
         except ValueError:
             return today, q
@@ -179,7 +179,7 @@ def reply(question, today, town=None):
             rest = re.sub(SOLSTICE + r"|날", lambda m: ("12월 22일 " if "동" in m[0] else "6월 21일 ") if m[0] != "날" else " ", rest)
         half = re.sub(r"(\d{1,2}월)(?!\s*\d)(?:에는|에|은|의)?", r"\1 15일 ", rest)
         whole, rest = half != rest, half
-        day, rest = when(rest, today)
+        day, rest = when(rest, today, gone=30)  # 이틀 전의 1월 1일을 한 해 뒤로 보내지 않는다
     rest = re.sub(f"{UP}|{DOWN}|{LENGTH}", " ", rest)
     cloud = re.search(CLOUD, rest) and (up or down)
     rest = re.sub(CLOUD, " ", rest) if cloud else rest
