@@ -69,6 +69,11 @@ jobs:
         if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
         run: python part5_money/stocks.py --out out/stocks.json
 
+      # 세 해 치를 받는 데 십 분쯤 걸린다. 미국 지수도 여기서 나온다.
+      - name: ETF와 미국 지수
+        if: always() && steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
+        run: python part5_money/etf.py --out out
+
       # 집값을 다 받는 데 네 시간쯤 걸려서, 먼저 받은 지수와 주가는 여기서 올린다.
       - name: 지수와 주가 먼저 올리기
         if: always() && steps.reach.outputs.blocked == 'false' && env.MODE == 'all' && hashFiles('out/*.json') != ''

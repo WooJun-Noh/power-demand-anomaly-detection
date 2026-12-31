@@ -139,10 +139,16 @@ def market(r):
     return out
 
 
+def america(r):
+    """미국 지수. 날은 미국 날짜다."""
+    return [Move(f"지수|{k}", "경제/미국 증시", k, days(x["날마다"]), "", "금융위원회(한국거래소)", f"{k} 어때?", "하루의 마지막 지수(미국 날짜)", digits=2, gap=5, weight=w)
+            for k, w in (("나스닥 100", .9), ("S&P 500", .8)) for x in (r.read("dashboard/us.json")["지수"][k],)]
+
+
 def moves(r):
     """줄 만들기. 하나가 없거나 깨져도 나머지로 고른다."""
     out = []
-    for f in (electric, sky, market):
+    for f in (electric, sky, market, america):
         try:
             out += [m for m in f(r) if len(m.step) > LEAST]
         except Exception as err:  # noqa: BLE001
