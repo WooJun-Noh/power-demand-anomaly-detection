@@ -2511,6 +2511,8 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertEqual(words.coming_hour(q, night), want)
         for q in ("오늘 아침 서울 추웠어?", "밤 11시 인천 몇 도", "밤 12시 서울 기온", "밤에 추워?", "퇴근인데 대전 많이 추워?", "아침에 전기 얼마나 써", "모레 아침 추워?", "아침마다 추워", "아침에 추웠어?", "겨울 아침 기온", "강남 출근하기 좋은 동네"):
             self.assertEqual(words.coming_hour(q, night), q)
+        for q in ("이틀 뒤 아침 서울 추워?", "열흘 뒤 서울 아침에 추워?", "3일 후 아침 추워?"):  # 밤에 물으면 내일부터의 아침을 늘어놓던 것
+            self.assertEqual(words.coming_hour(q, night), q)
         self.assertEqual(words.coming_hour("저녁에 추워?", noon), "저녁에 추워?")
         self.assertEqual(words.coming_hour("아침에 나가서 저녁에 오는데 추워?", noon), "아침에 나가서 저녁에 오는데 추워?")
 

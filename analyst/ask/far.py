@@ -9,17 +9,19 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import sky, spots, words
+from . import hours, sky, spots, words
 
 SHEET = "ask/far.json"
 WARM = r"날씨|기온|온도|추[위워운웠울]|춥|더[위워운웠울]|덥|따뜻\S*|따듯\S*|몇\s*도|영[하상](?:으?로|권)?|최[저고]|일교차|한파|포근\S*|쌀쌀\S*|시원\S*"
-NOT = r"전기|전력|수요|사용|소비|피크|부하|관계|상관|영향|가격|SMP|smp|발전|태양광|바람|풍속|태풍|습도|습하|체감|미세\s*먼지|안개|맑|흐[린릴려림리]|구름|일조|햇[빛볕]|자외선|일출|해돋이|아침|새벽|오전|오후|점심|저녁|(?<![가-힣])밤|퇴근|출근|열대야"
+NOT = r"전기|전력|수요|사용|소비|피크|부하|관계|상관|영향|가격|SMP|smp|발전|태양광|바람|풍속|태풍|습도|습하|체감|미세\s*먼지|안개|맑|흐[린릴려림리]|구름|일조|햇[빛볕]|자외선|일출|해돋이|열대야"
 PAST = r"[왔았었렸웠였했]|작년|지난|재작년|어제|평년|비교|보다|이번\s*주(?!\s*말|\s*[월화수목금토일]요일)"
 FILL = r"예보|예상|어떨까\S*|어때\S*|어떤\S*|어떻\S*|알려\S*|궁금\S*|여행\S*|놀러\S*|가려고\S*|가는데|갈\s*건데|나들이\S*|캠핑\S*|등산\S*|괜찮\S*|좋\S*|[추더]울까\S*|[추더]워\S*|춥\S*|덥\S*|내려\S*|떨어\S*|언제|(?:무슨|어느)\s*(?:날|요일)|날(?=\s|[?.!]|$)|하루|(?:날씨|기온|온도)(?:는|은|가|이|도)?|전국\S*|우리나라\S*|혹시|정도|쯤|에는|에(?=\s)"
 RAINY = 10  # 비 확률은 만든 날에서 이만큼 뒤까지 있다
 CREDIT = "출처: 미국 해양대기청의 31개 예보 평균(GEFS)과 유럽중기예보센터의 51개 예보 평균(ECMWF, CC BY 4.0)을 기상청 관측에 맞춰 고친 값"
 HOW = "이레보다 먼 날의 예상은 먼 날일수록 그맘때 값에 가까워지게 만듭니다. 그맘때 값은 2024년부터의 관측으로 셈했습니다. 2024~2026년으로 시험했을 때 평균기온이 빗나간 정도는 그맘때 값으로 짐작할 때보다 이레 뒤 33%, 열흘 뒤 20%, 두 주 뒤 11% 작았습니다."
 ASKS = ["다음 주말 서울 비 와?", "열흘 뒤 추워?", "내일 비 와?"]
+PART = "|".join(hours.PART.values())
+NOON = r"(?:한|대)?(?<![가-힣])(?:한|대)?낮(?=에|엔|은|\s|기)"
 COUNT = {7: "이레", 8: "여드레", 9: "아흐레", 10: "열흘", 11: "열하루", 12: "열이틀", 13: "열사흘", 14: "열나흘"}
 
 
@@ -37,13 +39,28 @@ def table(d, data):
     return pd.concat([near, far[~far.index.get_level_values(0).isin(near.index.get_level_values(0))]])
 
 
-def width(d, ahead, stations):
+def width(d, ahead, stations, key="평균"):
     """열에 여덟이 드는 폭. 지점과 철마다 다르다. 지점을 대지 않으면 전국 지점의 평균."""
     at = min(max(ahead - 7, 0), len(d["날"]) - 1)
-    if "그날 폭" not in d:  # 2027-01-01까지 만든 것
-        return d["폭"]["평균"][at]
-    got = [w for s, w in zip(d["지점"], d["그날 폭"][at]) if stations is None or s in stations]
+    each = d.get("그날 폭") if key == "평균" else d.get("끝의 폭", {}).get(key)
+    if not each:  # 2027-01-01까지 만든 것
+        return d["폭"][key][at]
+    got = [w for s, w in zip(d["지점"], each[at]) if stations is None or s in stations]
     return sum(got) / len(got)
+
+
+def whole(q, wet):
+    """(하루의 때를 뺀 질문, 앞에 붙일 말). 이렇게 먼 날은 때마다의 예상이 없어 아침은 최저로, 낮은 최고로, 나머지는 하루로 답한다."""
+    m = re.search(hours.OCLOCK, q) or re.search(PART, q) or re.search(NOON, q)
+    if not m:
+        return q, ""
+    h, word = hours.clock(m) if "시" in m.re.groupindex else None, re.sub(r"(?:\s*(?:때|에))+$", "", m[0]).strip()
+    early = 3 <= h <= 9 if h is not None else re.match(rf"{hours.PART['새벽']}|아침|{hours.GO}", word)
+    noon = 12 <= h <= 17 if h is not None else re.match(r"점심|오후|[한대]?낮", word)
+    end = re.search(r"최[저고]", q)
+    key = "" if wet or end else "최저" if early else "최고" if noon else ""
+    q = f"{q[:m.start()]} {key} {q[m.end():]}"
+    return q, "" if end else f"이레 뒤부터는 {word}만 따로 예상하지 않아 {f'하루 {key}기온으로' if key else '하루 전체로'} 답합니다. "
 
 
 def reply(question, data, today):
@@ -51,11 +68,14 @@ def reply(question, data, today):
     wet, warm = bool(re.search(rf"{sky.SKY}|{sky.UMBRELLA}|{sky.WASH}|{sky.LAUNDRY}", q)), bool(re.search(WARM, q))
     if data.live is None or not len(data.sky) or not (wet or warm) or re.search(rf"{NOT}|{PAST}|{sky.PILE}", q):
         return None
+    q, front = whole(q, wet)
     got = sky.days(q, today)
     end = data.sky.index.get_level_values(0).max().date()
     if not got or got[1] <= end or not re.search(r"[가-힣\d]", q) or re.search(r"언제|며칠\s*(?:동안|간)", q) and got[0] <= today + timedelta(days=1):
         return None
     a, b, rest = got
+    if a <= end and q != words.spell(question):  # 엿새 안은 때마다의 예상이 있다(hours.py · sky.py)
+        return None
     said, rest = spots.find(rest, spots.names(data))
     where = bool(re.search(rf"{spots.WHERE}|어느\s*게", rest))
     if re.search(r"더\s*(?:추|더|따)", q) and not where and len(said) < 2:  # 「다음 주 더 추워져?」는 이번 주와 견주는 말이다(talk.outlook)
@@ -76,10 +96,11 @@ def reply(question, data, today):
     days = [x.date() for x in t.index.get_level_values(0).unique()]
     when = f"{days[0]}" if len(days) == 1 else f"{days[0]}~{days[-1]}"
     ahead = (days[-1] - made).days
-    wide = width(d, ahead, said[0][1] if len(said) == 1 else None)
-    warn = f"{'마지막 날은 ' if len(days) > 1 else ''}아직 {COUNT.get(ahead, f'{ahead}일')} 남아 많이 바뀔 수 있습니다. 지난 예보로 시험했을 때 평균기온은 열에 여덟이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
+    key = m[0] if (m := re.search(r"최[저고]", q)) else "평균"
+    wide = width(d, ahead, said[0][1] if len(said) == 1 else None, key)
+    warn = f"{'마지막 날은 ' if len(days) > 1 else ''}아직 {COUNT.get(ahead, f'{ahead}일')} 남아 많이 바뀔 수 있습니다. 지난 예보로 시험했을 때 {key}기온은 열에 여덟이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     late = "" if b <= last else f" {last} 뒤는 아직 예상이 없습니다."
-    out = lambda text, chart: {"됨": True, "답": " ".join(f"{text} {warn}{late}".split()), "읽은 뜻": f"{when} 날씨 예상", "메모": [CREDIT, HOW], "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
+    out = lambda text, chart: {"됨": True, "답": " ".join(f"{front}{text} {warn}{late}".split()), "읽은 뜻": f"{when} 날씨 예상", "메모": [CREDIT, HOW], "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
     if where or len(said) > 1:
         return out(*rank(t, said, when, q, wet and not warm, days, made))
     name, stations = said[0] if said else ("전국", None)
@@ -173,7 +194,7 @@ def heat(by, name, when, q, short=False):
     gap = usual_gap(by)
     frost = "" if "영하" not in q else f" {'최저기온이 가장 낮은 날은 ' + on(by['최저'].idxmin()) + '로, ' if len(by) > 1 else ''}{name} 평균으로 {'영하로 내려갈' if by['최저'].min() < 0 else '영하로 내려가지 않을'} 것으로 예상합니다."
     than = "" if gap is None else " 그맘때와 비슷합니다." if abs(gap) < .5 else f" 그맘때보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}."
-    than += frost
+    than += frost + (f" {'하루 ' if len(by) > 1 else ''}일교차는 {'평균 ' if len(by) > 1 else ''}{(by['최고'] - by['최저']).mean():.1f}°C쯤입니다." if "일교차" in q else "")
     if len(by) == 1:
         r = by.iloc[0]
         lead = "그날" if short else when
@@ -181,6 +202,11 @@ def heat(by, name, when, q, short=False):
             other = "최고" if m[0] == "최저" else "최저"
             return f"{lead} {name} {m[0]}기온은 {r[m[0]]:.1f}°C, {other}기온은 {r[other]:.1f}°C쯤으로 예상합니다. 평균기온은 {r['평균']:.1f}°C쯤입니다.{than}"
         return f"{lead} {name} 평균기온은 {r['평균']:.1f}°C쯤으로 예상합니다.{than} 최저 {r['최저']:.1f}°C, 최고 {r['최고']:.1f}°C쯤입니다."
+    if m := re.search(r"최[저고]", q):
+        v, near = by[m[0]], "" if short else when + "에 "
+        if len(by) == 2:
+            return f"{name} {m[0]}기온은 {on(v.index[0])} {v.iloc[0]:.1f}°C, {on(v.index[1])} {v.iloc[1]:.1f}°C쯤으로 예상합니다.{frost}"
+        return f"{near}{name} {m[0]}기온이 가장 낮을 날은 {on(v.idxmin())}({v.min():.1f}°C), 가장 높을 날은 {on(v.idxmax())}({v.max():.1f}°C)로 예상합니다.{frost}"
     if len(by) == 2:
         return f"{'' if short else when + ' '}{name} 평균기온은 {on(by.index[0])} {by['평균'].iloc[0]:.1f}°C, {on(by.index[1])} {by['평균'].iloc[1]:.1f}°C쯤으로 예상합니다.{than} 이틀 가운데 가장 낮을 때가 {by['최저'].min():.1f}°C, 가장 높을 때가 {by['최고'].max():.1f}°C쯤입니다."
     cold, hot = by["평균"].idxmin(), by["평균"].idxmax()

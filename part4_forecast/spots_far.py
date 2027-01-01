@@ -32,7 +32,7 @@ import sky_mix  # noqa: E402
 import spots_map as maps  # noqa: E402
 
 FILE, SCORE = HERE / "far_maps.npz", HERE / "far_score.csv"
-WIDTH = HERE / "far_width.csv"  # 하루 평균기온의 폭이 지점과 철마다 몇 배인지
+WIDTH = HERE / "far_width.csv"  # 평균 · 최저 · 최고기온의 폭이 지점과 철마다 몇 배인지
 INSIDE = .8  # 폭은 열에 여덟이 드는 만큼
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/enfo/{d:%Y%m%d}000000-{h}h-enfo-ep"
 READ = range(7, 16)  # 예보를 시작한 날에서 며칠 뒤를 읽나. 앞뒤 이틀의 예보도 함께 배우므로 내는 날보다 넓게 읽는다
@@ -195,15 +195,15 @@ def widths(days, one, fit):
 
 
 def keep_width(e):
-    """한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 것을 WIDTH에 쓴다."""
+    """한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 것을 돌려준다."""
     for year in sorted(set(e["해"])):
         on = e["해"] == year
         t, one = e[on], e[~on].groupby("며칠 뒤")["차이"].quantile(INSIDE)
         flat, fit = t["며칠 뒤"].map(one).to_numpy(), fit_width(e[~on]).reindex(t["지점"])
         new = flat * np.exp(fit["밑"].to_numpy() + (curve(pd.DatetimeIndex(t["날짜"]), 1)[:, 1:] * fit[["철1", "철2"]].to_numpy()).sum(axis=1))
         v = t["차이"].to_numpy()
-        print(f"평균기온 {year}년: 폭의 점수 " + " → ".join(f"{(w + 5 * np.maximum(v - w, 0)).mean():.2f}(든 비율 {(v <= w).mean():.1%})" for w in (flat, new)))
-    fit_width(e).round(4).to_csv(WIDTH, encoding="utf-8")
+        print(f"{e['값'].iloc[0]}기온 {year}년: 폭의 점수 " + " → ".join(f"{(w + 5 * np.maximum(v - w, 0)).mean():.2f}(든 비율 {(v <= w).mean():.1%})" for w in (flat, new)))
+    return fit_width(e).round(4)
 
 
 # ---------- 채점 ----------
@@ -229,10 +229,12 @@ def score(store, actual):
 def sheet(t, day):
     """질문 화면이 읽는 것."""
     days, s = t.index.get_level_values(0).unique(), pd.read_csv(SCORE, index_col=["값", "며칠 뒤"])
+    fit = pd.read_csv(WIDTH, index_col=["값", "지점"])
     table = lambda k, n: [[None if pd.isna(v) else round(float(v), n) if n else round(float(v)) for v in row] for row in t[k].unstack()[maps.SPOTS].to_numpy()]  # noqa: E731
+    wide = lambda k: widths(days, s.loc[k, "폭"].reindex((days - day).days), fit.loc[k].reindex(maps.SPOTS)).round(1).to_numpy().tolist()  # noqa: E731
     return {"만든 날": f"{day:%Y-%m-%d}", "지점": maps.SPOTS, "날": [f"{d:%Y-%m-%d}" for d in days],
             "값": {k: table(k, 0 if "비" in k else 1) for k in t}, "폭": {k: s.loc[k, "폭"].round(1).tolist() for k in WARM},
-            "그날 폭": widths(days, s.loc[maps.MEAN, "폭"].reindex((days - day).days), pd.read_csv(WIDTH, index_col="지점").reindex(maps.SPOTS)).round(1).to_numpy().tolist(),
+            "그날 폭": wide(maps.MEAN), "끝의 폭": {k: wide(k) for k in ("최저", "최고")},  # 둘로 나눈 것은 예전 화면도 읽게 하려는 것이다
             "준 만큼": {k: s.loc[k, "준 만큼"].tolist() for k in KEYS}}
 
 
@@ -281,7 +283,7 @@ def tune(folder, real_folder):
     e.loc[rain, ["차이", "같다면"]] **= 2
     by = lambda keys: e.groupby(keys, sort=False).agg(**{"평균 차이": ("차이", "mean"), "그맘때 값이라면": ("같다면", "mean"), "폭": ("차이", lambda v: v.quantile(INSIDE)), "수": ("차이", "size")}).assign(**{"준 만큼": lambda t: 1 - t["평균 차이"] / t["그맘때 값이라면"]})  # noqa: E731
     print(by(["값", "해", "며칠 뒤"])["준 만큼"].unstack().round(3).to_string())
-    keep_width(e[e["값"] == maps.MEAN])
+    pd.concat({k: keep_width(e[e["값"] == k]) for k in WARM}, names=["값"]).to_csv(WIDTH, encoding="utf-8")
     s = by(["값", "며칠 뒤"])
     print(s.round(3).to_string())
     s.round(3).to_csv(SCORE, encoding="utf-8")
