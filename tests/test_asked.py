@@ -3082,6 +3082,17 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(words.vacation("작년 여름 휴가철에 전기 얼마나 썼어"), "작년 7월 25일부터 8월 10일까지 전기 얼마나 썼어")
         self.assertEqual(aside.kin("엄마가 당뇨인데 내과 많은 동네 대구", SimpleNamespace(town=None)), "내과 많은 동네 대구")
 
+    def test_old_city_names_weekdays_and_marts(self):
+        """1/1 저녁에 물은 것. 「마산 날씨」에 파주, 「일요일이 제일 싸?」에 하루의 예상, 「마트 휴무일」에 엉뚱한 값, 「부산 가는데 부산 날씨」에 두 도시의 비교를 답하던 것."""
+        from analyst.ask import closed, heed
+        for q, said in (("삼천포 날씨 내일", "사천 날씨 내일"), ("도매가격 일요일이 제일 싸?", "도매가격 제일 싼 요일은?"), ("일요일이 전기 제일 적게 써?", "전기 제일 적게 쓰는 요일은?"), ("전기 도매가격 월요일이 제일 비싸?", "도매가격 제일 비싼 요일은?"),
+                        ("주말에 서울에서 부산 가는데 부산 날씨 어때", "주말에 부산 날씨 어때"), ("시골 땅 사려는데 요즘 어디가 많이 떨어졌어", "땅값 요즘 어디가 많이 떨어졌어")):
+            self.assertEqual(words.typo(q), said)
+        self.assertIn("삼천포로 빠", words.typo("얘기가 삼천포로 빠졌네"))
+        self.assertEqual(heed.missed("서울에서 부산 가는데 부산 날씨 어때", "부산 평균기온은"), [])
+        self.assertTrue(closed.reply("마트 휴무일 언제야", date(2027, 1, 1))["답"].startswith("마트가 언제 쉬는지는 자료에 없습니다."))
+        self.assertIsNone(closed.mart("마트 매출 언제 쉬는 날보다 많아", date(2027, 1, 1)))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ import pandas as pd
 from part4_forecast import spots_sky, week_top
 
 from . import store
-from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, moves, oil, past, rates, sun, town_stats, unsold, visit
+from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, land, moves, oil, past, rates, sun, town_stats, unsold, visit
 from .cards import FUELS
 from .sources.base import now_kst
 from part5_money.regions import REGIONS, coming
@@ -141,6 +141,24 @@ def unsold_homes(town, names, d):
     gu = town.t["시군구"].fillna("").str.split().str[0].fillna("")
     at = town.t.groupby((town.t["시도"] + " " + gu).str.strip())["인구"].sum().to_dict()
     return {"때": unsold.when(d["달"][-1]), "값": [one(n) for n in names]}
+
+
+def land_prices(names, d):
+    """시군구마다 마지막 달까지 한 해 동안 땅값이 몇 % 바뀌었는지. 나뉜 지 한 해가 안 된 구는 시의 값이고, 그것도 없으면 None."""
+    a = d["때"].index(f"{int(d['때'][-1][:4]) - 1}{d['때'][-1][4:]}")
+
+    def one(n):
+        for k in (n, old(n), re.sub(r"(\S+시) \S+구$", r"\1", n)):
+            if k in d["값"] and (v := land.rise(d["값"][k], a, -1)) is not None:
+                return v
+        return None
+    return {"때": land.when(d["때"][-1]), "값": [one(n) for n in names]}
+
+
+def per_head(names, d, kind):
+    """시군구마다 주민 수로 나눈 교통사고(1,000명에) · 화재(1만 명에) 건수. 시에 딸린 구는 시의 값."""
+    at = d["값"][kind]
+    return {"해": int(at["해"][-1]), "값": [(lambda v: None if not v or v[1][-1] is None else round(v[1][-1], 1))(town_of(at["값"], n)) for n in names]}
 
 
 def heads(town, names):
@@ -434,6 +452,7 @@ def build(root, now):
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names), "사람": heads(town, names)}),
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
                   "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "인구 10년": safe("인구 10년", lambda: decade(names, read(town_stats.SHEET)["값"].get("인구"))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))), "미분양": safe("미분양", lambda: unsold_homes(town, names, read(unsold.SHEET))),
+                  "땅값": safe("땅값", lambda: land_prices(names, read(land.SHEET))), "교통사고": safe("교통사고", lambda: per_head(names, read(town_stats.SHEET), "교통사고")), "화재": safe("화재", lambda: per_head(names, read(town_stats.SHEET), "화재")),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
                   "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "일요일 약국": safe("일요일 약국", lambda: sundays(root, town, names)), "축제": safe("축제", lambda: fairs(names, read(visit.SHEET), now.date())), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}

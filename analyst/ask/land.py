@@ -9,14 +9,14 @@ import re
 from .births import AHEAD_SAY, TOP, WAIT
 from .births_town import UNIT, WHO
 from .facts import asked
-from .money import _bar, _ga, _no, _table
+from .money import _bar, _no, _table
 from .town import GWANGJU, eun
 
 SHEET = "ask/land.json"
 CREDIT = "한국부동산원 전국지가변동률조사(KOSIS)"
 ASKS = ["땅값이 가장 많이 오른 시군구는?", "평택 땅값 올랐어?", "10년 사이 땅값이 가장 많이 오른 구는?"]
-LAND = r"(?<![가-힣])땅\s*(?:값|가격|시세)|(?<!공시)(?<!공시\s)지가\s*(?:변동|상승|가|는|도|많|제일|가장|얼마|올|내)|토지\s*(?:값|가격|시세)|(?<![가-힣])땅(?:이|은|도)?\s*(?:(?:제일|가장|많이|얼마나)\s*)*(?:비싼|비싸|싼|싸|오른|올랐|내린|내렸)"
-NOT = r"집값|아파트|주택|빌라|매매|세금|양도|상속|증여|경매|살까|사도|사야|팔까|팔아야|투자|대출|관계|상관|영향|왜|이유|원인|물가|주가|코스피|전세|월세|농지|임야|공시|미국|일본|중국|북한|세계"
+LAND = r"(?<![가-힣])땅\s*(?:값|가격|시세)|(?<![가-힣])(?<!공시\s)지가\s*(?:변동|상승|가|는|도|많|제일|가장|얼마|올|내)|토지\s*(?:값|가격|시세)|(?<![가-힣])땅(?:이|은|도)?\s*(?:(?:제일|가장|많이|얼마나)\s*)*(?:비싼|비싸|싼|싸|오른|올랐|내린|내렸)"
+NOT = r"집값|아파트|주택|빌라|매매|세금|양도|상속|증여|경매|살까|사도|사야|팔까|팔아야|투자|대출|관계|상관|영향|물가|주가|코스피|전세|월세|농지|임야|공시|미국|일본|중국|북한|세계"
 FALL = r"내린|내렸|내려간|내려갔|떨어|하락"
 LOW = r"덜\s*(?:오|올)|적게|조금|안\s*오|못\s*오|꼴찌|꼴등|하위|최저"
 PRICE = r"비싼|비싸|싼(?![가-힣])|싸(?![가-힣])|얼마(?!나)|평당|한\s*평|제곱|몇\s*원"
@@ -53,6 +53,10 @@ def places(town, got, at):
         k = f"{side} {gu}" if one and f"{side} {gu}" in at else f"{side} {gu.split()[0]}"
         if k not in at:
             return None
+        parts = sorted(t["시군구"].unique())
+        if not one and level != "동" and len(parts) < town.t.loc[town.t["시군구"].fillna("").str.startswith(gu.split()[0] + " "), "시군구"].nunique() and all(f"{side} {p}" in at for p in parts):  # 「일산」 「마산」은 구 둘로 답한다
+            names += [f"{side} {p}" for p in parts]
+            continue
         names.append(k)
         if level == "동":
             front = f"동마다 나눈 값은 없어 {k} 전체로 답합니다. "
@@ -81,11 +85,11 @@ def span(q, ts, today):
     a, more = f"{int(last[:4]) - n}{last[4:]}", ""
     if a < ts[0]:
         n, a, more = int(last[:4]) - int(ts[0][:4]), ts[0], f"지역마다의 땅값은 {when(ts[0])}부터 있어 그때와 비교합니다. "
-    return (a, last, f"{when(last)}까지 {n if n > 1 else '한'} {'년' if n > 1 else '해'} 동안", more) if a in ts and n else None
+    return (a, last, f"{when(last)}까지 {f'{n}년' if n > 1 else '한 해'} 동안", more) if a in ts and n else None
 
 
 def rise(v, a, b):
-    return None if v[a] is None or v[b] is None else round((v[b] / v[a] - 1) * 100, 2)
+    return None if v[a] is None or v[b] is None else round((v[b] / v[a] - 1) * 100, 3)
 
 
 def one(at, ts, k, a, b, said, front):
@@ -93,7 +97,10 @@ def one(at, ts, k, a, b, said, front):
     x = rise(v, a, b)
     if x is None:
         first = next(t for t, z in zip(ts, v, strict=True) if z is not None)
-        return _no(f"{eun(k)} {when(first)}부터의 땅값만 있어 그 앞과 비교하지 못합니다.") | {"예시": ASKS}
+        up = k.split()[0]
+        if b != len(ts) - 1 or ts.index(first) == b or up == k or (whole := rise(at[up], a, b)) is None:
+            return _no(f"{eun(k)} {when(first)}부터의 땅값만 있어 그 앞과 비교하지 못합니다.") | {"예시": ASKS}
+        return out(f"{front}{k} 땅값은 {when(first)}부터 {when(ts[-1]).removeprefix(f'{first[:4]}년 ')}까지 {moved(rise(v, ts.index(first), -1))}. {when(first)} 앞의 값은 없습니다. {up} 전체는 {said} {moved(whole)}. {NOTE}", f"{k} 땅값이 얼마나 올랐는지")
     base = rise(at["전국"], a, b)
     text = f"{k} 땅값은 {said} {moved(x)}. "
     if abs(x - base) < .05:
@@ -110,7 +117,8 @@ def one(at, ts, k, a, b, said, front):
         text += f"{side} 안의 {m}곳 가운데 {rank} {'많이 올랐' if up and x > 0 else '적게 올랐' if x > 0 else '적게 내렸' if up else '많이 내렸'}습니다. "
     longer = [(n, r) for n in (1, 5, 10) if (t := f"{int(ts[-1][:4]) - n}{ts[-1][4:]}") in ts and ts.index(t) != a and (r := rise(v, ts.index(t), -1)) is not None]
     if longer:
-        text += f"{when(ts[-1])}까지 " + ", ".join(f"{n}년 동안은 {moved(r, '고' if m < len(longer) - 1 else '습니다')}" for m, (n, r) in enumerate(longer)) + ". "
+        same = all(r >= .05 for _, r in longer) or all(r <= -.05 for _, r in longer)
+        text += f"{when(ts[-1])}까지 " + ", ".join(f"{n}년 동안은 " + (f"{abs(r):.1f}%" if same and m < len(longer) - 1 else moved(r, "고" if m < len(longer) - 1 else "습니다")) for m, (n, r) in enumerate(longer)) + ". "
     dec = [n for n, t in enumerate(ts) if t[4:] == "12" and v[n] is not None]
     rows = [(f"{ts[n]}"[:4] + "년", f"{rise(v, m, n):+.1f}%") for m, n in zip(dec, dec[1:], strict=False)][::-1]
     xs = sorted({*dec, *(n for n, t in enumerate(ts) if t[4:] == ts[-1][4:] and v[n] is not None)})
@@ -128,7 +136,7 @@ def reply(q, data, today):
     here = [g for g in got if g[1] != "나라"]
     ask, who = re.search(UNIT, q), re.search(WHO, q)
     sido = bool(re.search(r"시도(?=[는은가이에의별\s?.!]|$)|광역", q)) and not ask
-    where = bool(ask or who or sido or re.search(r"어디|곳|지역|데(?=[는가\s?.!]|$)|순위|동네|도시", q))
+    where = bool(ask or who or sido or re.search(r"어디|곳|지역|(?<=\s)데(?=[는가\s?.!]|$)|순위|동네|도시|(?<=[은는한른던난든싼]\s)[구군시](?=[은는이가\s?.!]|$)", q))
     rank = where and bool(re.search(rf"{TOP}|많이|적게|덜|안\s*오|{FALL}|오른|올랐|비싼|비싸|싼|어디|순위", q)) and all(g[1] == "시도" for g in here)
     if not here and not rank:
         return None
@@ -140,7 +148,7 @@ def reply(q, data, today):
     if found is None:
         return None
     names, sides, front = found
-    front = (NONE if re.search(PRICE, q) else "") + front
+    front = ("왜 그런지는 이 자료로 알 수 없어 어떻게 변했는지로 답합니다. " if re.search(r"(?<![가-힣])왜|이유|원인", q) else NONE if re.search(PRICE, q) else "") + front
     got = span(q, ts, today)
     if got is None:
         return _no(f"지역마다의 땅값은 {when(ts[0])}부터 {when(ts[-1])}까지 해마다 비교할 수 있습니다.") | {"예시": ASKS}
@@ -153,12 +161,13 @@ def reply(q, data, today):
         rows = sorted(((k, x) for k in both if (x := rise(at[k], a, b)) is not None), key=lambda r: -r[1])
         if len(rows) < 2:
             return None
-        head = f"{said} 땅값은 {rows[0][0]}에서 {'가장' if len(rows) > 2 else '더'} 많이 올랐습니다. " if rows[0][1] > 0 and rows[0][1] - rows[1][1] >= .05 else f"{said} 땅값이 바뀐 정도는 비슷합니다. " if rows[0][1] - rows[-1][1] < .05 else ""
+        head = f"{said} 땅값은 {rows[0][0]}에서 {'가장' if len(rows) > 2 else '더'} 많이 올랐습니다. " if rows[0][1] > 0 and rows[0][1] - rows[1][1] >= .05 else f"{said} 땅값이 바뀐 정도는 비슷합니다. " if rows[0][1] - rows[-1][1] < .05 else f"{said} 땅값은 {rows[-1][0]}에서 {'가장' if len(rows) > 2 else '더'} 많이 내렸습니다. " if rows[0][1] <= -.05 else f"{said} 땅값이 가장 많이 오른 곳은 {rows[0][0]}입니다. " if rows[0][1] >= .05 else ""
         return out(front + head + f"{', '.join(f'{k} {x:+.1f}%' for k, x in rows)}입니다. " + NOTE, f"{', '.join(k for k, _ in rows)} 땅값 비교", _table(["곳", "땅값"], [(k, f"{x:+.1f}%") for k, x in rows]), [_bar(f"땅값, {said}", "%", [(k, round(x, 1)) for k, x in rows])])
     side = sides[0] if sides else ""
     if side == "세종" or len(sides) > 1:
         return None
-    unit = "" if ask else who[1] if who else "동네" if "동네" in q else "도시" if "도시" in q else ""
+    last = re.search(r"싼\s([구군시])(?=[은는이가\s?.!]|$)", q)
+    unit = "" if ask else who[1] if who else last[1] if last else "동네" if "동네" in q else "도시" if "도시" in q else ""
     if unit in ("동", "동네"):
         front += "동마다 나눈 값은 없어 구와 시, 군으로 답합니다. "
     full = {k: rise(v, a, b) for k, v in at.items() if (k != "전국" and " " not in k if sido else k.count(" ") == 1) and (not side or k.startswith(side + " "))}
@@ -186,6 +195,6 @@ def reply(q, data, today):
         text += f"{len(some)}곳 가운데 {down}곳은 내렸습니다. " if down and len(rows) > 5 else ""
     elif fall and down:
         text += f"{len(some)}곳 가운데 {down}곳이 내렸습니다. "
-    text += f"{side or '전국'} 전체는 {moved(rise(at[side or '전국'], a, b))}. "
+    text += f"{f'{side} 전체는' if side else '전국은'} {moved(rise(at[side or '전국'], a, b))}. "
     text += f"{', '.join(cut(k) for k in gone) if len(gone) < 5 else f'새로 나뉜 구 {len(gone)}곳'}은 그 앞의 값이 없어 뺐습니다. ".replace("구은", "구는") if gone else ""
     return out(front + text + NOTE, f"땅값이 {said} {'내린' if fall else '오른'} 곳", _table(["곳", "땅값"], [(k, f"{x:+.1f}%") for k, x in rows[:60]]), [_bar(f"땅값, {said}", "%", [(k, round(x, 1)) for k, x in rows[:12]])])

@@ -6,6 +6,7 @@ from datetime import date
 from types import SimpleNamespace
 from unittest import mock
 
+from analyst import cards
 from analyst.ask import topic, town, town_stats
 from facts import stats
 from tests.test_births_town import GU
@@ -46,6 +47,27 @@ class TownStatsTest(unittest.TestCase):
         got = self.ask("부평구 빈집 몇 채야")["답"]
         self.assertIn("전체 집의 6.7%로, 전국(8.5%)보다 낮고, 인천 안의 4곳 가운데 가장 낮습니다. 2024년(710채)보다 1.4% 줄었습니다. 10년 전(2015년)에는 1,400채, 전체 집의 7.7%였습니다.", got)
 
+    def test_accidents_fires_and_shops(self):
+        """1/1 저녁에 더한 것. 시도와 전국의 교통사고 · 화재는 figures.py가 답한다."""
+        for q, said in (("교통사고 많은 동네", "동마다 나눈 값은 없어 구와 시, 군으로 답합니다. 2025년에 교통사고가 가장 많은 곳은 경기 화성시(1,600건)입니다."), ("불 많이 나는 동네", "동마다 나눈 값은 없어 구와 시, 군으로 답합니다. 2025년에 화재가 가장 많은 곳은 경기 화성시(1,600건)입니다."),
+                        ("수원 화재 몇 건이야", "2025년 경기 수원시의 화재는 1,500건입니다. 주민 1만 명에 5.0건꼴로"), ("음주운전 사고 많은 지역 어디야", "2025년에 음주운전 교통사고가 가장 많은 곳은 경기 화성시"), ("사업체 많은 도시 어디야", "2025년에 사업체가 가장 많은 곳은 경기 화성시(1,600곳)입니다."),
+                        ("유치원 많은 구", "2025년에 유치원이 가장 많은 구는 서울 강남구(900곳)입니다."), ("수원 쓰레기 얼마나 나와", "2025년 경기 수원시의 하루에 나오는 생활쓰레기는 1,500톤입니다.")):
+            got = self.ask(q)
+            self.assertTrue(got and got["답"].startswith(said), f"{q}: {got and got['답']}")
+        for q in ("교통사고 몇 건이야?", "인천 화재 몇 건?", "교통사고 나면 어떻게 해", "교통사고 사망자 많은 구", "화재보험 얼마야", "쓰레기 버리는 요일", "쓰레기봉투 얼마야"):
+            self.assertIsNone(self.ask(q), q)
+
+    def test_a_sudden_jump_is_left_out(self):
+        """2024년 고양시의 생활쓰레기는 한 해 사이 2.3배로 적혀 있다. 순위에서 빼고, 그곳을 물으면 밝힌다."""
+        d = sheet()
+        at = d["값"]["쓰레기"]["값"] = dict(d["값"]["쓰레기"]["값"])
+        at["경기 화성시"] = [[700] * 10 + [1600], [2] * 11]
+        ask = lambda q: town_stats.reply(q, SimpleNamespace(live={town_stats.SHEET: d}, town=self.town), TODAY)["답"]  # noqa: E731
+        self.assertIn("가장 많은 곳은 경기 수원시(1,500톤)입니다.", ask("쓰레기 많이 버리는 지역 어디야"))
+        self.assertIn("경기 화성시는 한 해 사이 크게 바뀌어, 잘못 센 값일 수 있어 뺐습니다.", ask("쓰레기 많이 버리는 지역 어디야"))
+        self.assertIn("한 해 사이 크게 바뀌어, 잘못 센 값일 수 있습니다.", ask("화성 쓰레기 얼마나 나와"))
+        self.assertEqual(cards.risks(sheet())["화재"]["많은"][0], ["인천 강화군", 20.0, 100])
+
     def test_what_is_missing_is_said_first(self):
         for q, said in (("송도동 어린이집 몇 개", "동마다 나눈 값은 없어 인천 연수구 전체로"), ("서해구 빈집 몇 채야", "인천의 중구와 동구, 서구는 2026년 7월에"), ("수원에서 제일 오래된 아파트 동네", "아파트만 따로 센 값은 없어 모든 집으로 답합니다. 동네나 단지마다 나눈 값은 없어 시군구의 값으로"), ("오래된 아파트 많은 동네", "아파트만 따로 센 값은 없어 모든 집으로 답합니다. 동마다 나눈 값은 없어")):
             self.assertTrue(self.ask(q)["답"].startswith(said), f"{q}: {self.ask(q)['답']}")
@@ -63,7 +85,7 @@ class TownStatsTest(unittest.TestCase):
         codes = [f"{s}{n:02d}0" for s in ("11", "23", "31", "1224", "1236") for n in range(1, 47)][:228]
 
         def get(url, off=0):
-            ids = {i for name, (tbl, *i) in stats.LIFE.items() if f"tblId={tbl}&" in url for i in i}
+            ids = {j for tbl, count, rate in stats.LIFE.values() if f"tblId={tbl}&" in url for j in (count, rate[0] if isinstance(rate, tuple) else rate) if j != "인구"}
             rows = [("00", "전국", 228 * 10 + 20 + off), ("29", "세종특별자치시", 20), *((c, f"{c}구", 10) for c in codes)]
             return [{"C1": c, "C1_NM": n, "ITM_ID": i, "PRD_DE": y, "DT": str(v)} for i in sorted(ids) for y in ("2024", "2025") for c, n, v in (rows if "objL1=ALL" in url else rows[:1])]
         got = stats.towns("열쇠", {}, get)
@@ -71,6 +93,7 @@ class TownStatsTest(unittest.TestCase):
         one = got["값"]["빈집"]
         self.assertEqual([one["해"], one["값"]["전국"][0], one["값"]["광주 1224010구"][0], "전남 1236010구" in one["값"]], [["2024", "2025"], [2300, 2300], [10, 10], True])
         self.assertEqual(got["값"]["자동차"]["값"]["서울 11010구"][1], [1.0, 1.0])
+        self.assertEqual([got["값"][k]["값"]["서울 11010구"][1] for k in ("교통사고", "유치원", "쓰레기")], [[1000.0] * 2, [10000.0] * 2, [1000.0] * 2])  # 표의 반올림한 비율 대신 수를 인구로 나눈다
         with mock.patch.object(stats, "table", side_effect=lambda key, tbl, get, **q: stats_rows(q)):
             self.assertEqual(stats.towns("열쇠", {"값": {k: {"판": ["2025", "", stats.WAY]} for k in stats.LIFE}}, get)["판"], ["2025"])  # 새 것이 없으면 다시 받지 않는다
         with self.assertRaises(ValueError):

@@ -38,7 +38,7 @@ KINDS = [  # (이름, 질문의 말, 부르는 말, 단위, 비율의 앞뒤, �
     ("음주운전 사고", r"음주\s*(?:운전)?\s*(?:교통\s*)?사고|음주\s*운전(?!\s*(?:단속|벌금|처벌|기준|면허|신고|수치|처분|초범))", "음주운전 교통사고", "건", ("전체 교통사고의 ", "%"), "경찰에 신고된 사고만 셌습니다."),
     ("교통사고", r"(?<!음주운전 )(?<!음주 )(?<!음주운전)교통\s*사고(?!\S*\s*(?:사망|죽|숨|합의|보험|처리|났을|나면|신고|당하))", "교통사고", "건", ("주민 1천 명에 ", "건꼴"), "경찰에 신고된 사고만 셌고, 그곳에 살지 않는 사람이 낸 사고도 들어 있습니다."),
     ("화재", r"(?<![가-힣])화재(?!\S*\s*(?:보험|해상|사망|주가|주식|경보|감지|신고|대피|나면|났을))|(?<![가-힣])불(?:이|은)?\s*(?:(?:제일|가장|많이|자주|잘|덜|안)\s*)*(?:나는|난|났)(?![가-힣]*\s*(?:때|면))", "화재", "건", ("주민 1만 명에 ", "건꼴"), "건물뿐 아니라 산과 차에 난 불도 들어 있습니다."),
-    ("사업체", r"사업체|사업장", "사업체", "곳", ("주민 1천 명에 ", "곳꼴"), "가게와 사무실, 공장을 모두 센 것이고, 인터넷 장사처럼 따로 자리가 없는 사업자도 들어 있습니다."),
+    ("사업체", r"사업체|사업장|(?<![가-힣])회사(?:가|들이)?\s*(?:(?:제일|가장)\s*)?(?:많은|적은)\s*(?:동네|도시|지역|곳|[구군시데])(?=[은는이가에의\s?.!]|$)", "사업체", "곳", ("주민 1천 명에 ", "곳꼴"), "가게와 사무실, 공장을 모두 센 것이고, 인터넷 장사처럼 따로 자리가 없는 사업자도 들어 있습니다."),
     ("유치원", r"유치원", "유치원", "곳", ("주민 1만 명에 ", "곳꼴"), "국공립과 사립을 모두 셌고, 어린이집은 들어 있지 않습니다."),
     ("쓰레기", r"쓰레기(?!\s*(?:봉투|통|버리는\s*(?:날|법|요일|시간)|분리|수거|소각|매립|처리|배출\s*(?:요일|시간|방법)))|생활\s*폐기물", "하루에 나오는 생활쓰레기", "톤", ("주민 한 사람에 ", "kg꼴"), "집과 가게, 사무실에서 나온 것이고, 재활용품과 음식물도 들어 있습니다. 관광객과 직장이 많은 곳은 주민 수에 비해 많게 나옵니다."),
 ]
@@ -68,9 +68,16 @@ def out(text, read, note, lines=(), charts=()):
     return {"됨": True, "답": " ".join(f"{text} {note}".split()), "읽은 뜻": read, "메모": [f"출처: {VITAL if vital else CREDIT}"], "줄": list(lines), "그래프": list(charts), "예시": ASKS}
 
 
+def jumped(kind, v, n):
+    """생활쓰레기가 한 해 사이 크게 튀었는지. 2024년 고양시(1,138톤 → 2,616톤)처럼 지자체가 잘못 적어 냈을 수 있다."""
+    return kind == "쓰레기" and bool(n and v[n] and v[n - 1]) and not .6 < v[n] / v[n - 1] < 1.5
+
+
 def ranking(q, x, n, y, side, unit, front):
     kind, name, one, words, note, at, single = x
     towns = {k: v for k, v in at.items() if k.count(" ") == 1 and v[0][n] is not None and v[1][n] is not None and (not side or k.startswith(side + " "))}
+    odd = [k for k, v in towns.items() if jumped(kind, v[0], n)] if unit != "시도" else []
+    towns = {k: v for k, v in towns.items() if k not in odd}
     if unit in ("동", "동네"):
         front += "동마다 나눈 값은 없어 구와 시, 군으로 답합니다. "
     what = unit if unit in ("구", "군", "시") else "곳"
@@ -81,7 +88,7 @@ def ranking(q, x, n, y, side, unit, front):
         pick, what = {k: v for k, v in at.items() if " " not in k and k != "전국" and v[0][n] is not None and v[1][n] is not None}, "시도"
     if len(pick) < 2:
         return None
-    low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, q.replace("경로당", " "))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q)), words[1] == "%"
+    low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, re.sub("경로당|분당", " ", q))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q)), words[1] == "%"
     whole = words[0].split()[1].removesuffix("의") if share else ""  # 집 · 주민
     j = 1 if rate and not single else 0
     cut = lambda k: k.split(" ", 1)[1] if side else k  # noqa: E731
@@ -103,6 +110,9 @@ def ranking(q, x, n, y, side, unit, front):
         text += f"전체 {whole} 가운데의 비율은 {top(1)}{_ga(order[1][0][0])[-1]} 가장 {high}고, 그다음은 {rest(1, 3)}입니다. " if share else f"{against}{'많은' if not low else '적은'} 곳은 {top(1)}이고, 그다음은 {rest(1, 3)}입니다. {words[0]}몇 {words[1].removesuffix('꼴')}인지로 비교했습니다. "
     if any(k.endswith(("인천 서구", "인천 중구", "인천 동구")) or side == "인천" for k, _ in order[j][:5]):
         text += "인천은 2026년 7월에 구가 나뉘기 전의 이름입니다. "
+    if odd:
+        names = sorted(odd, key=lambda k: -at[k][0][n])
+        text += f"{', '.join(cut(k) for k in names[:2])}{f' 등 {len(names)}곳은' if len(names) > 2 else eun(cut(names[:2][-1]))[-1]} 한 해 사이 크게 바뀌어, 잘못 센 값일 수 있어 뺐습니다. "
     names = [k for k, _ in order[j]]
     full = {cut(k): v for k, v in pick.items()}
     rows = [(k, *(fit(m, full[k][m][n]) for m in ((0,) if single else (0, 1)))) for k in names[:60]]
@@ -139,6 +149,7 @@ def one_place(x, k, n, ys, far, front, rate=False):
     if n and v[n - 1]:
         gap = v[n] - v[n - 1]
         text += f"{ys[n - 1]}년({fit(v[n - 1])})" + ((f"보다 {abs(gap):.1f}명 {'늘' if gap > 0 else '줄'}었습니다. " if abs(gap) >= .05 else "과 비슷합니다. ") if single else f"보다 {move(v[n], v[n - 1])}. ".replace("보다 거의 같습니다", "과 같습니다" if v[n] == v[n - 1] else "과 거의 같습니다"))
+        text += "한 해 사이 크게 바뀌어, 잘못 센 값일 수 있습니다. " if jumped(kind, v, n) else ""
     b = max(n - far, 0)
     if b < n - 1 and v[b]:
         text += f"{n - b}년 전({ys[b]}년)에는 {fit(v[b])}{f', {per(kind, r[b], words)}' if not single and r[b] is not None else ''}{'였' if words[1] == '%' else '이었'}습니다. "
@@ -166,6 +177,8 @@ def versus(x, ks, n, ys, front):
 def reply(q, data, today):
     if data.live is None or data.town is None or re.search(NOT, q) or re.search(AHEAD_SAY + rf"|{today.year + 1}|미국|일본|중국|세계|OECD|외국(?!인)|해외|북한|유럽", q):
         return None
+    if "어린이집" in q:  # 「유치원 보내야 되는데 어린이집 많은 구」
+        q = re.sub(r"유치원\s*(?:에|을|를)?\s*(?:보내|다니|가)\S*(?:\s*(?:하|되)는데)?", " ", q)
     row = next((r for r in KINDS if re.search(r[1], q)), None)
     if not row or sum(bool(re.search(r[1], q)) for r in KINDS) > 1:
         return None
@@ -178,11 +191,11 @@ def reply(q, data, today):
     key = ("중등 학급" if re.search(r"중학|중등", q) else "초등 학급") if single else kind
     name = "중학교 한 반의 학생" if key == "중등 학급" else name
     ask, who = re.search(UNIT, q), re.search(WHO, q)
-    rate = bool(re.search(RATE, q.replace("경로당", " "))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q))
+    rate = bool(re.search(RATE, re.sub("경로당|분당", " ", q))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q))
     sido = bool(re.search(r"시도(?=[는은가이에의별\s?.!]|$)", q)) and not ask
     if sido and not (kind in LIVES and rate) or kind in LIVES and re.search(r"교통|사고|산재|산업\s*재해|자살|화재|암(?![가-힣])|음주|영아|외국인|다문화|(?<!\d)\d{1,2}\s*월|이번\s*달|지난\s*달|상반기|분기|올해", q):
         return None
-    rank = bool(re.search(rf"{TOP}|많|적|높|낮|덜|부족|모자라|과밀|콩나물", q) and re.search(rf"{UNIT}|{WHO}|어디|곳|지역|데(?=[는가\s?.!]|$)|순위|과밀|콩나물", q) and not re.search(r"언제|(?:어느|무슨|[은던한])\s*해(?=[는가\s?]|$)|년도|연도", q))
+    rank = bool(re.search(rf"{TOP}|많|적|높|낮|덜|부족|모자라|과밀|콩나물", q) and re.search(rf"{UNIT}|{WHO}|어디|곳|지역|(?<=\s)데(?=[는가\s?.!]|$)|순위|과밀|콩나물", q) and not re.search(r"언제|(?:어느|무슨|[은던한])\s*해(?=[는가\s?]|$)|년도|연도", q))
     rest = re.sub(pat, " ", q) if kind != "의사" else re.sub(r"의사", " ", q)
     got = asked(data.town, rest)
     if not single and re.search(rf"{around.WORD}|{SHOPS}", rest):
