@@ -66,6 +66,7 @@ const tie = s => s.replace(/\)(?=[가-힣])/g, ")\u2060").replace(/㎍\/㎥/g, "
 const COLORS = ["series-1", "series-2", "base"];
 const same = q => q.replace(/[\s?!.~]/g, "");  // 띄어쓰기와 물음표만 다른 질문은 같은 것으로 본다
 const ALL = new Set(Object.values(ASKS).flatMap(subs => Object.values(subs)).flat().map(same));
+const ours = new Set();  // 이 프로그램이 눌러 보라고 권한 질문. 직접 적은 것이 아니라 AI에게 확인받지 않는다
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
 
 // 미리 셈한 답. 날이 바뀌었으면 「오늘」 「어제」가 틀리므로 쓰지 않는다
@@ -105,7 +106,7 @@ function warm() {
 /* 기다리는 화면. 처음 한 번은 계산 도구와 자료를 받느라 오래 걸리므로 어디까지 왔는지 보인다 */
 const STEPS = ["도구 받기", "자료 읽기", "계산하기"];
 const waits = () => document.querySelectorAll(".a .wait").forEach(w => {
-  w.querySelector("p").textContent = step;
+  w.querySelector("p").textContent = w.dataset.say || step;
   w.querySelectorAll(".steps li").forEach((li, i) => { li.className = i < stage ? "done" : i === stage ? "now" : ""; });
 });
 const waiting = () => `<div class="wait">${stage < 2 ? `<ol class="steps" aria-hidden="true">${STEPS.map((s, i) => `<li>${s}${i < 2 ? "<i></i>" : ""}</li>`).join("")}</ol>` : ""}<p class="note">${step}</p><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>`;
@@ -133,8 +134,8 @@ function fail() {
   jobs.clear();
 }
 
-/* 질문 → [답, 자료를 모은 시각] */
-async function reply(q) {
+/* 질문 → [답, 자료를 모은 시각]. before: 바로 앞에 답한 질문 */
+async function reply(q, before) {
   const d = await ready, hit = d && d["날"] === today() && d.at.get(same(q)), home = Prefs.get("town"), mine = r => home && r["지역마다"];  // 동네를 정해 두었으면, 지역마다 답이 다른 질문은 새로 셈한다
   if (hit && !mine(hit)) return [hit, d["만든 시각"]];
   let spare = hit && [hit, d["만든 시각"]];  // 계산 도구를 못 받으면 전국의 답이라도 보인다
@@ -144,7 +145,7 @@ async function reply(q) {
     if (r) spare = [r, n["만든 시각"]];
   }
   if (!navigator.onLine && stage < 2 && !App.own) return spare || [OFF, ""];  // 계산 도구를 이미 받아 둔 창이면 받아 둔 자료로 답한다
-  const id = ++seq, before = last;
+  const id = ++seq;
   const r = await new Promise(done => {
     jobs.set(id, { q, home, before, done });
     if (worker) worker.postMessage({ id, q, home, before }); else warm();
@@ -214,28 +215,70 @@ function news(s) {
   return `<section class="told" aria-label="${esc(s["회사"])}의 기사와 공시">${(s["먼저"] ? parts.reverse() : parts).join("")}<p class="note">제목은 언론사와 회사가 쓴 그대로입니다. 같은 때에 나왔다고 해서 주가가 움직인 까닭이라는 뜻은 아닙니다. 모든 기사가 있지는 않습니다. 기사는 <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">GDELT Project</a>가 모은 것입니다.</p></section>`;
 }
 
-/* box에 답을 그린다. 돌려주는 것은 그 답의 갈래다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다. beside: 바로 옆에 이미 보이는 질문들이라 다시 권하지 않을 것 */
+/* AI가 답을 확인하게 할지 처음 한 번 묻는다. 고르기 전에는 아무것도 보내지 않는다. 켜면 이 질문부터 확인한다 */
+function consent(box, go) {
+  const e = document.createElement("div"), before = box.querySelector(".lead, .next, .doubt");
+  e.className = "send";
+  e.innerHTML = `<p><b>AI가 답을 확인하게 할까요?</b><br>켜면 직접 적으신 질문과 그 답을 미국 회사 Anthropic의 AI가 읽고, 질문과 어긋난 답이면 바꿔 계산합니다. 이름이나 전화번호는 적지 마세요. <a href="${settings}#ai">보내는 것</a></p><button type="button">AI 확인 켜기</button> <button type="button">쓰지 않기</button>`;
+  before ? before.before(e) : box.append(e);
+  if (fx) fx.enter([e]);
+  const [on, no] = e.querySelectorAll("button");
+  on.addEventListener("click", () => { Prefs.set("ai", "on"); go(); });
+  no.addEventListener("click", () => { Prefs.set("ai", "off"); e.innerHTML = `<p role="status">쓰지 않습니다. 설정에서 언제든 켤 수 있습니다.</p>`; });
+}
+const UNSEEN = { "사람": "오늘 확인받을 수 있는 20개를 다 쓰셔서, ", "하루": "오늘 쓸 수 있는 AI의 양이 다 차서, " };
+const AI = typeof Check === "undefined" ? null : Check;  // 옛 화면이 남아 check.js 없이 열려도 답은 나오게
+
+/* box에 답을 그린다. AI 확인을 켰으면 확인받은 뒤에 그린다. 돌려주는 것은 그 답의 갈래다. again(질문)은 이어서 물을 것을 눌렀을 때 부른다. beside: 바로 옆에 이미 보이는 질문들이라 다시 권하지 않을 것 */
 async function show(box, q, again, beside = []) {
   box.classList.add("a");
-  const slow = setTimeout(() => { box.innerHTML = waiting(); waits(); }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
-  const [r, when] = await reply(q);
+  const wait = say => { box.innerHTML = waiting(); box.querySelector(".wait").dataset.say = say; waits(); };
+  const slow = setTimeout(() => wait(""), 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
+  const before = last, first = await reply(q, before), typed = AI && !ALL.has(same(q)) && !ours.has(same(q)) && !beside.includes(q) && first[0] !== DEAD && first[0] !== OFF;
   clearTimeout(slow);
-  const whole = r["이음"] || q;  // 이어 읽은 질문이면 앞의 것까지 든 글
+  const plain = () => { box.innerHTML = ""; return paint(box, q, first, again, beside); };
+  const checked = async () => {
+    const c = await AI.run(q, before, first, x => reply(x, ""), wait);
+    box.innerHTML = "";
+    const seen = c.how !== "못 함", fine = c.got.filter(g => g.r["됨"]), told = seen ? "" : `${UNSEEN[c.why] || "제때 확인받지 못해, "}AI가 확인하지 않은 답입니다.`;
+    if (c.how === "답 못 함") return paint(box, q, [{ "됨": false, "답": `이 질문에는 답하지 못합니다. ${c.say}`, "예시": (first[0]["됨"] ? [] : first[0]["예시"]) || [] }, ""], again, beside, { seen });
+    if (!c.turned || !fine.length) return paint(box, q, first, again, beside, { seen, say: told || c.say, apart: !seen && c.apart });
+    let kind = "";
+    fine.forEach((g, i) => {  // 바꿔 물어 얻은 답. 여럿이면 차례로 보인다
+      const part = fine.length > 1 ? box.appendChild(document.createElement("div")) : box;
+      if (part !== box) part.className = "turned";
+      const k = paint(part, q, [g.r, g.when], again, beside, { seen, say: i ? "" : told || c.say, read: g.q, end: i === fine.length - 1 });
+      kind = kind || k;
+    });
+    last = fine[0].r["이음"] || fine[0].q;
+    return kind;
+  };
+  if (typed && Prefs.get("ai") === "on" && (await AI.server())) return checked();
+  const kind = plain();
+  if (typed && !Prefs.get("ai")) AI.server().then(to => { if (to && !Prefs.get("ai") && box.isConnected) consent(box, checked); });
+  return kind;
+}
+
+/* 답 하나를 그린다. ai: AI에게 물었으면 { seen: 확인받았는지, say: 먼저 알릴 말, read: 바꿔 넣은 질문, apart: 질문과 어긋난다고 본 답인지, end: 마지막 답인지 } */
+function paint(box, q, [r, when], again, beside, ai = null) {
+  const whole = ai && ai.read ? q : r["이음"] || q;  // 이어 읽은 질문이면 앞의 것까지 든 글
   if (r["됨"]) last = whole;
   const more = (r["예시"] || []).filter(x => (!r["됨"] || !beside.includes(x)) && !off.has(same(x)));
+  more.forEach(x => ours.add(same(x)));
   const next = more.length ? `<div class="next">${more.map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
   // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
   const turn = r["만약에"] ? `<p class="turn"><a href="${whatif}#${encodeURIComponent(r["만약에"])}">조건을 바꿔 보기</a></p>` : "";  // 다달이 갚는 돈의 답. # 뒤는 서버로 가지 않는다
+  const how = ai ? [ai.say, ai.apart && "질문과 다른 것에 답했을 수 있습니다.", ai.read && `「${ai.read}」라고 바꿔 묻고 계산했습니다.`].filter(Boolean).map(t => `<p class="notice">${tie(esc(t))}</p>`).join("") : "";
   const no = !r["됨"] && (/^([^.]*답하지 못합니다\.)\s*([^]*)$/.exec(r["답"]) || [0, "이 질문에는 답하지 못합니다.", r["답"]]);
-  if (no) box.innerHTML = `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${turn}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
+  if (no) box.innerHTML = how + `<p class="head">${esc(no[1])}</p>${no[2] ? `<p>${esc(no[2])}</p>` : ""}${turn}${next ? `<p class="note lead">이런 질문에는 답할 수 있습니다.</p>${next}` : ""}`;
   else {
     const money = /실거래가|금융위원회/.test(r["출처"]);  // 버스정류장과 땅 넓이도 국토교통부 자료라 기관 이름만으로 가르지 않는다
     const place = r["동네"] ? `<p class="town"><b>${esc(r["동네"])}</b><a href="${settings}#place">바꾸기</a></p>` : "";
-    box.innerHTML = place + (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"], q))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
+    box.innerHTML = place + how + (r["알림"] ? `<p class="notice">${tie(esc(r["알림"]))}</p>` : "") + `<p class="head">${tie(marked(r["한줄"], q))}</p>` + (r["본문"].length ? `<ul class="facts">${r["본문"].map(s => `<li>${tie(esc(s))}</li>`).join("")}</ul>` : "")
       + turn + `<div class="charts"></div>` + (r["소식"] ? news(r["소식"]) : "") + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">${/직접 만든 모델/.test(r["출처"]) ? "예상은 틀릴 수 있고, 매매를 권유하는 것이 아닙니다." : "지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다."}</p>` : "")
-      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단|한국교통안전공단|시행령|전기요금표|보건복지부|계산한 값/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
+      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단|한국교통안전공단|시행령|전기요금표|보건복지부|계산한 값/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + (ai && ai.seen && ai.end !== false ? `<p class="note">질문과 맞는지 AI가 확인했습니다. AI도 틀릴 수 있습니다.</p>` : "") + next;
     for (const g of r["그래프"]) {
       const s = document.createElement("section");
       box.querySelector(".charts").append(s);
@@ -244,7 +287,9 @@ async function show(box, q, again, beside = []) {
     }
   }
   if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
-  if (r !== DEAD && r !== OFF && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, whole);
+  if (ai && ai.end === false) ;  // 여러 답을 이어 보일 때는 마지막에만
+  else if (ai && ai.seen && !no) doubt(box, whole);
+  else if (r !== DEAD && r !== OFF && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, whole);
   else if (r !== DEAD && r !== OFF) doubt(box, whole);
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
   return field(r);
@@ -371,5 +416,5 @@ const prune = items => Promise.all([ready, now()]).then(([d]) => items.forEach(e
   if (r && !r["됨"] || off.has(q)) el.remove();
 }));
 
-return { ASKS, get ready() { return ready; }, renew() { ready = load(READY); }, now, prune, off: q => off.has(same(q)), show, field, warm, onReady: f => watchers.push(f) };
+return { ASKS, ours: q => ours.add(same(q)), get ready() { return ready; }, renew() { ready = load(READY); }, now, prune, off: q => off.has(same(q)), show, field, warm, onReady: f => watchers.push(f) };
 })();

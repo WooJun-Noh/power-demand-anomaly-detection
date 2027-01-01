@@ -29,6 +29,8 @@
 .a .send { border-top: 1px solid var(--line); padding: 14px 0; margin: 14px 0 0; font-size: var(--note); max-width: 40em; }
 .a .send p { margin: 0; }
 .a .send button { font-weight: 600; border: 1.5px solid var(--ink); border-radius: 6px; padding: 0 16px; min-height: 44px; margin-top: 10px; }
+.a .send b { font-weight: 600; } .a .send a { text-underline-offset: 3px; } .a .send button + button { border-color: var(--line); font-weight: 400; margin-left: 6px; }
+.a .turned + .turned { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
 .a .send button:disabled { opacity: .5; cursor: default; }
 .a .send button + p:not(:empty) { margin-top: 8px; }
 .a .doubt { margin: 10px 0 0; }

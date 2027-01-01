@@ -71,12 +71,20 @@
     <div class="row"><h3>아침 알림</h3><a class="line" href="morning.html#bell">켜고 끄기</a></div>
   </section>
 
+  <section class="part" id="ai" aria-labelledby="h-ai" hidden>
+    <h2 id="h-ai">AI 확인</h2>
+    <div class="row" data-pick="ai"><h3>AI가 답 확인</h3></div>
+    <div class="row text"><h3>하는 일</h3><p class="note">직접 적으신 질문의 답이 질문에 맞는지 읽고, 어긋나면 바꿔 계산합니다. 하루 20개까지 확인하고, 그 뒤에는 확인하지 않은 답이라고 밝힙니다.</p></div>
+    <div class="row text"><h3>보내는 것</h3><p class="note">질문과 바로 앞의 질문, 그 답을 미국 회사 Anthropic의 AI(Claude)로 보냅니다. 내 동네로 답했으면 동네 이름을 가리지만, 답에 든 가게나 역의 이름은 남을 수 있습니다. 설정은 보내지 않습니다.</p></div>
+    <div class="row text"><h3>남는 것</h3><p class="note">Siriusnaut은 질문과 답을 저장하지 않습니다. 20개를 세려고 접속 주소를 알아볼 수 없게 바꾼 값만 그날 두고 지웁니다. Anthropic도 보통 저장하지 않지만, 이용 규정을 어긴 것으로 걸린 글은 2년까지 보관할 수 있습니다.</p></div>
+  </section>
+
   <section class="part" id="about" aria-labelledby="h-about">
     <h2 id="h-about">자료와 정보</h2>
     <div class="row text"><h3>자료 갱신</h3><p class="note" id="fresh">불러오는 중입니다.</p></div>
     <div class="row"><h3>자료 출처</h3><a class="line" id="sources" href="sources.html">보기</a></div>
     <div class="row"><h3>업데이트 기록</h3><a class="line" href="updates.html">보기</a></div>
-    <div class="row text"><h3>질문 기록</h3><p class="note">적으신 질문은 저장하지 않습니다. 「이 질문 보내기」를 누르신 때만 질문 글과 날짜를 받아 두고, 90일이 지나면 지웁니다.</p></div>
+    <div class="row text"><h3>질문 기록</h3><p class="note">적으신 질문은 저장하지 않습니다. 「AI가 답 확인」을 켜지 않으셨으면 보내지도 않습니다. 「이 질문 보내기」를 누르신 때만 질문 글과 날짜를 받아 두고, 90일이 지나면 지웁니다.</p></div>
     <div class="row text"><h3>Siriusnaut</h3><p class="note">공공데이터로 계산해 답하고, 예상은 직접 만든 모델로 냅니다. <a href="../#예상/맞힌 기록">맞힌 기록</a>과 <a href="https://github.com/WooJun-Noh/power-demand-anomaly-detection">코드</a>를 볼 수 있습니다.</p></div>
     <div class="row" id="app" hidden><h3>앱 설치</h3><button class="line" id="install" type="button">설치하기</button><p class="note" id="steps"></p></div>
     <div class="row"><h3>처음 설정으로</h3><button class="line" id="clear" type="button">되돌리기</button></div>
@@ -86,6 +94,7 @@
 <script src="aside.js"></script>
 <script src="where.js"></script>
 <script src="bell.js"></script>
+<script src="check.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>
