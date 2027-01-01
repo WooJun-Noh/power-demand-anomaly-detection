@@ -99,6 +99,9 @@ class PageTest(unittest.TestCase):
     def test_answer_knows_its_tab(self):
         """직접 물은 답의 출처와 첫 문장으로 갈래를 고른다. 첫 화면의 갈래 이름과 같아야 하고, 전기와 날씨를 엮은 것만 전기로 간다."""
         js = (ROOT / "site" / "answer.js").read_text(encoding="utf-8")
+        still = re.search(r"when && !/([^/]+)/\.test", js)[1]  # 법과 요금표로 정해진 값에 「1월 1일 10:50까지 모은 자료」를 붙이지 않는다
+        for v in (child_aid.CREDIT, child_aid.LEAVE_CREDIT, bill.CREDIT, bill.WORK_CREDIT):
+            self.assertRegex(v, still)
         code = js[js.index("const FIELD = ["):js.index("/* box에 답을 그린다.")]
         homes = "국토교통부 실거래가(공공데이터포털)"
         rows = [("한국전력거래소, 기상청", "", "전기/사용량"), ("한국전력거래소", "어제 평균 도매가격은 127원이었습니다.", "전기/도매가격"), ("한국전력거래소", "원자력은 27.1%였습니다.", "전기/발전원"), ("직접 만든 모델, 한국전력거래소", "평균 2.0% 빗나갔습니다.", "예상/맞힌 기록"),

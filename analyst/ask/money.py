@@ -623,6 +623,8 @@ def home(q, nation, town=None):
     a["답"] = near + twin + a["답"]
     if a["됨"] and "전세가율" in q and (m := re.match(r"((?:[^.]*?(?:답합니다|못했습니다)\.\s*)*)(\S[^.]*?) 아파트값은 (.*?) ?전세금은 매매가의 (\d+)%쯤입니다\.", a["답"])):  # 「부평구 전세가율」에는 전세가율부터
         a["답"] = f"{m[1]}{m[2]} 아파트의 전세금은 매매가의 {m[4]}%쯤입니다(전세가율). 아파트값은 {m[3]}{a['답'][m.end():]}"
+    elif a["됨"] and "전세가율" in q and (m := re.match(r"((?:[^.]*?(?:답합니다|못했습니다)\.\s*)*)(\S[^.]*?)의 84㎡ 안팎 아파트는 (.*?) ?전세금은 매매가의 (\d+)%쯤입니다\.", a["답"])):  # 「부평 전세가율 얼마야」
+        a["답"] = f"{m[1]}{m[2]} 아파트의 전세금은 매매가의 {m[4]}%쯤입니다(전세가율). 84㎡ 안팎 아파트는 {m[3]}{a['답'][m.end():]}"
     if a["됨"] and re.search(r"왜|이유|원인|때문", q):
         a["답"] += " 왜 그런지는 이 자료로 알 수 없습니다."
     return a
@@ -970,8 +972,8 @@ def rank(r, q, rows, where, kind):
     elif re.search(f"{DEAR}|{CHEAP}", q) and rows and rows[0].get("크기"):  # 크기를 말했으면 1㎡ 값이 아니라 그 크기의 값으로
         key, what, down, show = DEAL, "84㎡ 안팎 아파트의 중간값", not re.search(DEAR, q), eok
         ends = ("비싼", "싼")
-    elif re.search(f"{DEAR}|{CHEAP}", q) or re.search(r"높|낮", q) and not re.search(rf"{UP}|{DOWN}|상승|하락|률|율", q):
-        key, what, down = "㎡당(만원)", "아파트 1㎡ 값", not re.search(f"{DEAR}|높", q)
+    elif re.search(f"{DEAR}|{CHEAP}", q) or re.search(r"(?:집값|아파트\s*값|시세)\S*\s*(?:차이|격차)", q) and not re.search(rf"{UP}|{DOWN}|상승|하락", q) or re.search(r"높|낮", q) and not re.search(rf"{UP}|{DOWN}|상승|하락|률|율", q):
+        key, what, down = "㎡당(만원)", "아파트 1㎡ 값", not re.search(f"{DEAR}|높|차이|격차", q)
         ends = ("비싼", "싼")
         show = lambda v: f"{v:,}만 원"  # noqa: E731
         if re.search(r"전세", q):
@@ -999,6 +1001,8 @@ def rank(r, q, rows, where, kind):
     text = (f"{note}{where}에서 {subject} 가장 {ends[0]} {kind}은 {name(ds[0])}({show(ds[0][key])})입니다. ".replace("구은", "구는")
             + "그다음은 " * (len(ds) > 3) + ", ".join(f"{name(d)}({show(d[key])})" for d in ds[1:min(4, len(ds) - 1)]) * (len(ds) > 3) + "입니다. " * (len(ds) > 3)
             + f"가장 {ends[1]} {kind}은 {name(ds[-1])}({show(ds[-1][key])})입니다.".replace("구은", "구는"))
+    if key in ("㎡당(만원)", DEAL, LEASE) and re.search(r"차이|몇\s*배|격차", q) and ds[-1][key]:
+        text += f" 가장 비싼 곳이 가장 싼 곳의 {max(ds[0][key], ds[-1][key]) / min(ds[0][key], ds[-1][key]):.1f}배입니다."
     if kind == "구" and any(d["구"].endswith("시") for d in rows):
         text = re.sub(r"(가장 \S+(?: \S+)?) 구는", r"\1 시·군·구는", text)
     if deals and kind == "동":

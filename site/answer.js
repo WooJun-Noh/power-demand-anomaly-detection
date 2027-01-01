@@ -222,7 +222,7 @@ async function show(box, q, again, beside = []) {
       + turn + `<div class="charts"></div>` + (r["소식"] ? news(r["소식"]) : "") + (r["풀이"].length ? `<div class="words">${r["풀이"].map(w => `<p>${esc(w)}</p>`).join("")}</div>` : "")
       + (r["줄"].length || r["메모"].length ? `<details><summary>숫자 자세히</summary>${md(r["줄"])}<ul class="note">${[...r["메모"], `이렇게 읽었습니다: ${r["읽은 뜻"]}`].map(m => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "")
       + (money ? `<p class="note">${/직접 만든 모델/.test(r["출처"]) ? "예상은 틀릴 수 있고, 매매를 권유하는 것이 아닙니다." : "지난 기록일 뿐, 앞날을 예측하거나 매매를 권유하는 것이 아닙니다."}</p>` : "")
-      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단|한국교통안전공단/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
+      + (r["출처"] ? `<p class="note">출처: ${esc(r["출처"])}${when && !/행정안전부|소상공인|국민연금|서울특별시|한국환경공단|한국교통안전공단|시행령|전기요금표|보건복지부|계산한 값/.test(r["출처"]) ? `. ${esc(when.slice(5, 7).replace(/^0/, ""))}월 ${esc(when.slice(8, 10).replace(/^0/, ""))}일 ${esc(when.slice(11))}까지 모은 자료` : ""}</p>` : "") + next;
     for (const g of r["그래프"]) {
       const s = document.createElement("section");
       box.querySelector(".charts").append(s);
