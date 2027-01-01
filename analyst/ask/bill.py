@@ -233,7 +233,37 @@ def day_off(q, today):
     return out(text + stale(today), "공휴일의 전기요금", table(summer, winter), (), [ASKS[0], "공장 전기요금 제일 싼 시간은?", "내일 도매가격 제일 싼 시간은?"])
 
 
+PANEL = r"태양광(?:\s*(?:패널|판넬|발전기?|설비))?(?:을|를)?\s*(?:(?:\S+\s+){0,3}?)(?:설치|달[면아았까]|단\s*집|올리면|깔[면아]|놓으면)|(?:집|지붕|옥상|베란다|주택|가정)\S*\s*태양광"
+SUN_HOURS = 3.5  # 하루에 제 크기만큼 내는 시간. 한국에너지공단이 가정의 발전량을 셈할 때 쓰는 값(2kW × 3.5시간 × 30일 = 210kWh)
+SUN_CREDIT = "한국에너지공단 재생에너지 클라우드플랫폼의 가정용 태양광 계산 예"
+
+
+def panel(q, today):
+    """「태양광 설치하면 얼마나 벌어」 「집에 태양광 달면 전기세 얼마나 줄어」. 집 지붕에 단 것이 아끼는 전기요금만 답한다. 설치비와 지원금, 전기를 팔아 버는 돈은 자료에 없다."""
+    if not re.search(PANEL, q) or not re.search(r"얼마|벌|이득|아끼|아껴|절약|줄|본전|수익|효과|이익|절감|싸|도움", q) or re.search(r"발전소|사업|투자|펀드|주가|주식|MW|메가|도매|SMP|smp|공장|농지|임야|땅|설치(?:비|\s*비용|량)|보조금|지원금|날씨|흐린|맑은|내일|올해|작년|전국|나라", q):
+        return None
+    low = q.lower()
+    kw = re.search(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(kw|킬로와트|킬로|w|와트)(?!h|시)", low)
+    size = min(max(float(kw[1]) / (1 if kw[2][0] in "k킬" else 1000), .1), 10) if kw else .4 if re.search(r"베란다|미니", q) else 3
+    at_home = "베란다" if re.search(r"베란다|미니", q) else "지붕"
+    used = re.search(USED, re.sub(r"\d+(?:\.\d+)?\s*(?:kw|킬로와트)(?!h|시)", " ", low)) if re.search(r"kwh|㎾h|킬로와트시", low) else None
+    mon, summer, winter = season(q, today)
+    made = size * SUN_HOURS * 30
+    at = [float(used[1].replace(",", ""))] if used else [300, 400, 500]
+    pay = lambda k: cost(k, summer, winter)["청구"]  # noqa: E731
+    rows = [(a, pay(a), pay(max(a - made, 0))) for a in at]
+    a, before, after = rows[len(rows) // 2]
+    text = (f"{at_home}에 {size:g}kW를 달면 한 달에 {made:,.0f}kWh쯤 나와, {a:,g}kWh를 쓰는 집의 {mon}월 전기요금이 {before:,}원에서 {after:,}원으로 {before - after:,}원쯤 줄어듭니다. "
+            + (f"많이 쓰는 집일수록 비싼 단계의 요금부터 줄어, {at[0]}kWh를 쓰는 집은 {rows[0][1] - rows[0][2]:,}원, {at[2]}kWh를 쓰는 집은 {rows[2][1] - rows[2][2]:,}원쯤 줄어듭니다. " if len(at) > 1 else "")
+            + ("" if kw else "집에 흔히 다는 3kW로 보았습니다. " if at_home == "지붕" else "베란다에 다는 작은 것이라 0.4kW로 보았습니다. ")
+            + f"하루에 {SUN_HOURS}시간씩 제 크기만큼 나온다고 보고 계산한 값이라, 놓은 방향과 그늘, 철에 따라 달라집니다. 설치비와 지원금, 전기를 팔아 버는 돈은 자료에 없어 몇 년이면 본전인지는 말하지 못합니다. ")
+    return out(text + stale(today), f"{size:g}kW 태양광을 달았을 때 줄어드는 전기요금", _table(["한 달 사용량", "달기 전", "단 뒤", "줄어드는 돈"], [(f"{k:,g}kWh", f"{b:,}원", f"{c:,}원", f"{b - c:,}원") for k, b, c in rows]),
+               [_bar(f"{size:g}kW를 달면 한 달에 줄어드는 돈", "원", [(f"{k:,g}kWh 쓰는 집", b - c) for k, b, c in rows])] if len(rows) > 1 else [], ["내일 태양광 많이 나올까?", *ASKS[:2]]) | {"메모": [f"출처: {CREDIT}, {SUN_CREDIT}"]}
+
+
 def reply(q, today):
+    if r := panel(q, today):
+        return r
     if r := ahead(q, today):
         return r
     if r := bands(q, today) or against(q) or hungry(q, today):

@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from .. import store
-from ..ask import data as ask_data, facts, past, prices, rates
+from ..ask import data as ask_data, facts, past, prices, rates, unsold
 from ..cards import FUELS
 
 CALL = {"세탁료": "세탁소 요금", "미용료": "미용실 요금", "목욕료": "목욕탕 요금", "이삿짐운송료": "이사 비용", "서적": "책값", "보험서비스료": "보험료", "자동차수리비": "자동차 수리비", "헬스클럽이용료": "헬스장 이용료", "월세": "월세", "전세": "전세", "감기약": "감기약값"}  # 물가표의 품목을 부르는 이름. 답(prices.py)도 알아듣는 말로
@@ -96,7 +96,7 @@ class Room:
 
     def lines(self):
         out = []
-        for f in (goods, stats, sides, loans, money, america, births, homes, power, price, fuel, weather, dust, oil):
+        for f in (goods, stats, sides, towns, loans, money, america, births, homes, power, price, fuel, weather, dust, oil):
             try:
                 out += [x for x in f(self) if len(x.x) > 1]
             except Exception as err:  # noqa: BLE001
@@ -150,6 +150,16 @@ def sides(r):
             if k == "미분양" and x.tail(60).max() < 1000:  # 몇백 채 안에서 오르내리는 곳은 한 단지로도 기록이 바뀐다
                 continue
             out.append(Line(f"시도|{k}|{side}", tab, f"{'전남과 광주' if side == '전남광주' else side} {name}", x, unit=unit, digits=digits, source=source, ask=f"{'광주' if side == '전남광주' else side} {name} 알려 줘", place=side, near=True, group=k))
+    return out
+
+
+def towns(r):
+    """시군구마다의 미분양. 5년 사이 1,000호를 넘은 적이 있는 곳만 본다(몇백 호 안에서 오르내리는 곳은 한 단지로도 기록이 바뀐다)."""
+    d, out = r.read(unsold.SHEET), []
+    for k, v in d["값"].items():
+        x = ended(periods(dict(zip(d["달"], v, strict=True))), r.today).dropna()
+        if " " in k and len(x) and x.max() >= 1000:
+            out.append(Line(f"시군구|미분양|{k}", "집값/매매", f"{k} 미분양 주택", x, unit="호", digits=0, source="국토교통부", ask=f"{k} 미분양 얼마나 돼?", group="미분양"))
     return out
 
 

@@ -1,4 +1,4 @@
-"""「빈집 많은 곳 어디야」 「부평구 어린이집 몇 개야」 「안산 외국인 몇 명」에 구와 시, 군의 값으로 답한다. 어린이집 · 의사 · 병상 · 자동차 · 외국인 · 빈집 · 오래된 집 · 한 반 학생 수 · 혼자 사는 집 · 65세 이상 · 문화시설.
+"""「빈집 많은 곳 어디야」 「부평구 어린이집 몇 개야」 「안산 외국인 몇 명」에 구와 시, 군의 값으로 답한다. 어린이집 · 의사 · 병상 · 자동차 · 외국인 · 빈집 · 오래된 집 · 한 반 학생 수 · 혼자 사는 집 · 65세 이상 · 문화시설 · 경로당 · 혼인 · 이혼 · 사망.
 
 숫자는 facts/stats.py가 KOSIS의 「e-지방지표」 시군구 표에서 받아 낸 ask/town_stats.json에서만 가져온다. 물을 때 받는다(live.Missing). 한 해에 한 번 새 값이 나온다.
 인천의 중구와 동구, 서구는 2026년 7월에 나뉘었지만 그 전의 값은 옛 구의 것이다(births_town.spots). 학원은 상가 자료로 동까지 답하므로(town.py) 여기 두지 않는다.
@@ -16,6 +16,7 @@ from .town import eun
 
 SHEET = "ask/town_stats.json"
 CREDIT = "국가데이터처 e-지방지표의 시군구 통계(KOSIS)"
+VITAL = "국가데이터처 인구동향조사(KOSIS)"  # 혼인 · 이혼 · 사망
 ASKS = ["빈집이 가장 많은 시군구는?", "부평구 어린이집 몇 개야?", "외국인이 가장 많이 사는 구는?"]
 CAR = r"(?:값|가격|세(?:금|$|\s)|보험|사고|수출|판매|수리|정비|회사|주식|주가|공장|산업|부품|극장|검사|할부|대출|번호|소음|매연|요금|전용|도로|몰|타고|막히)"
 KINDS = [  # (이름, 질문의 말, 부르는 말, 단위, 비율의 앞뒤, 덧붙일 말)
@@ -30,14 +31,19 @@ KINDS = [  # (이름, 질문의 말, 부르는 말, 단위, 비율의 앞뒤, �
     ("혼자 사는 집", r"(?:1인|일인|나\s*홀로)\s*(?:가구|세대)|혼자\s*(?:서\s*)?사는\s*(?:사람|집|가구|인구|세대|비율)(?:들)?|독신\s*가구", "혼자 사는 집", "가구", ("전체 집의 ", "%"), "주민등록이 아니라 실제로 사는 곳으로 셌고, 기숙사와 요양원에 사는 사람은 들어 있지 않습니다."),
     ("고령인구", r"65\s*세\s*(?:이상|넘)\S*(?:\s*(?:인구|주민|사람|노인|어르신))?|고령\s*(?:인구|화|자)(?:\s*(?:비율|비중|율|률))?|(?:노인|어르신)\s*(?:인구)?\s*(?:비율|비중)|초고령\s*(?:사회)?", "65세 이상 주민", "명", ("전체 주민의 ", "%"), ""),
     ("문화시설", r"문화\s*(?:기반\s*)?시설|문화\s*공간", "문화시설", "곳", ("주민 10만 명에 ", "곳꼴"), "공공도서관과 박물관, 미술관, 문예회관, 문화원처럼 나라가 해마다 세는 시설입니다. 영화관은 들어 있지 않습니다."),
+    ("경로당", r"경로당|노인정|(?:노인|어르신)\s*(?:종합\s*)?복지관|노인\s*회관|노인\s*여가\s*(?:복지\s*)?시설", "경로당과 노인복지관", "곳", ("60세가 넘은 주민 1천 명에 ", "곳꼴"), "노인교실도 함께 센 수이고, 대부분이 경로당입니다."),
+    ("혼인", r"(?:조\s*)?혼인(?:[율률]|\s*(?:건수|신고))?|결혼(?:[율률]|\s*(?:건수|비율))?(?!\s*(?:식|정보|비용|준비|자금|예정|앞두|선물|기념|나이|연령|적령|이민|하려|했는|해서|하고|하면|할))(?:하는\s*(?:사람|부부|커플)|한\s*(?:사람|부부|커플))?", "혼인", "건", ("주민 1천 명에 ", "건꼴"), "그해에 혼인신고를 한 것을 셌습니다."),
+    ("이혼", r"(?:조\s*)?이혼(?:[율률]|\s*(?:건수|신고|비율))?(?!\s*(?:소송|전문|변호|하려|해서|하고|하면|할|위자|서류|절차))(?:하는\s*(?:사람|부부)|한\s*(?:사람|부부))?", "이혼", "건", ("주민 1천 명에 ", "건꼴"), "그해에 이혼신고를 한 것을 셌습니다."),
+    ("사망", r"(?:조\s*)?사망(?:[율률]|자(?:\s*수)?|\s*(?:인구|건수))", "세상을 떠난 사람", "명", ("주민 1천 명에 ", "명꼴"), "어르신이 많은 곳일수록 많이 나옵니다."),
 ]
+LIVES = {"혼인": "혼인율", "이혼": "이혼율", "사망": "사망률"}  # 시도와 전국의 수는 births.py가 답하고, 여기서는 비율만 답한다
 NOT = r"집값|아파트값|시세|매매|전세|월세|분양|청약|전기(?!\s*자동차)|전력|주가|연봉|월급|파업|시간|몇\s*시|언제\s*(?:열|닫|문)|여는|지금|평점|추천|신청|정책|지원|방법|되려면|되는\s*법|살기|키우기|좋은|사려|사기|살\s*수|재건축|리모델링"
 RATE = r"비율|비중|률(?![가-힣])|대비|당(?=\s)|(?:천|만|한)\s*(?:명|사람)\s*(?:당|에)|인구에\s*비"
 LOW = r"적은|적어|적게|적나|부족|낮|꼴찌|꼴등|최저|하위|덜|모자라|드문|없는"
 SHOPS = r"카페|편의점|식당|치킨|학원|미용실|인구|일자리|노인|젊은|아파트값"  # 다른 조건을 함께 말한 것(「의사 많고 카페 많은 동네」)은 match.py가 답한다
 KNOWN = (r"(?:우리\s*나라|대한민국|전국|한국|전체)(?:에는|에서|에|의|은|는)?|병원|명\S*|(?<![가-힣])(?:총|다|요즘|지금|현재|작년|지난해|재작년|올해|최근|예전|그럼|진짜|혹시)|몇\s*(?:개|곳|채|명|대|군데|퍼센트|프로)?\S*|얼마\S*|[가-힣]*\s*수(?=[가는를은도\s?.!]|$)\S*|비율\S*|비중\S*|평균\S*|"
          r"초등\S*|중학\S*|학교\S*|학생\S*|아이\S*|정도\S*|있\S*|되\S*|돼\S*|알려\S*|궁금\S*|늘\S*|줄\S*|많\S*|적\S*|보다|비해|\d+\s*년\s*(?:전|사이|동안|새)?\S*|년\S*|사는|살\S*|(?<![가-힣])(?:은|는|이|가|을|를|에|의|에는|들|도)(?![가-힣])|통계|추이|변화\S*|어때\S*|어떻게|왜|얼마나")
-OWN = ("의사", "외국인", "혼자 사는 집", "고령인구")  # 시도와 전국은 figures.py의 값이 있고 세는 법이 다르다
+OWN = ("의사", "외국인", "혼자 사는 집", "고령인구", *LIVES)  # 시도와 전국은 figures.py의 값이 있고 세는 법이 다르다
 
 
 def show(v, unit):
@@ -49,7 +55,8 @@ def per(kind, v, words):
 
 
 def out(text, read, note, lines=(), charts=()):
-    return {"됨": True, "답": " ".join(f"{text} {note}".split()), "읽은 뜻": read, "메모": [f"출처: {CREDIT}"], "줄": list(lines), "그래프": list(charts), "예시": ASKS}
+    vital = note in [r[5] for r in KINDS if r[0] in LIVES]
+    return {"됨": True, "답": " ".join(f"{text} {note}".split()), "읽은 뜻": read, "메모": [f"출처: {VITAL if vital else CREDIT}"], "줄": list(lines), "그래프": list(charts), "예시": ASKS}
 
 
 def ranking(q, x, n, y, side, unit, front):
@@ -61,9 +68,11 @@ def ranking(q, x, n, y, side, unit, front):
     pick = {k: v for k, v in towns.items() if k[-1] == what} if what != "곳" else {k: v for k, v in towns.items() if k[-1] in "구시"} if unit == "도시" else towns
     if len(pick) < 2:
         pick, what = towns, "곳"
+    if unit == "시도":
+        pick, what = {k: v for k, v in at.items() if " " not in k and k != "전국" and v[0][n] is not None and v[1][n] is not None}, "시도"
     if len(pick) < 2:
         return None
-    low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, q)), words[1] == "%"
+    low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, q.replace("경로당", " "))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q)), words[1] == "%"
     whole = words[0].split()[1].removesuffix("의") if share else ""  # 집 · 주민
     j = 1 if rate and not single else 0
     cut = lambda k: k.split(" ", 1)[1] if side else k  # noqa: E731
@@ -74,14 +83,14 @@ def ranking(q, x, n, y, side, unit, front):
     much, high = ("적", "낮") if low else ("많", "높")
     base = at[side or "전국"][j][n]
     where, josa = f"{y}년에 {f'{side}에서 ' if side else ''}", "은" if what in "곳군" else "는"
-    against = "어린이 수에 비해 " if kind == "어린이집" else "주민 수에 비해 "
+    against = "어린이 수에 비해 " if kind == "어린이집" else "60세가 넘은 주민 수에 비해 " if kind == "경로당" else "주민 수에 비해 "
     if single:
         text = f"{where}{i(name)} 가장 {much}은 {what}{josa} {top(0)}입니다. 그다음은 {rest(0, 5)}입니다. {side or '전국'} 평균은 {fit(0, base)}입니다. "
     elif j:
-        text = (f"{where}{f'{name}의 비율이 가장 {high}' if share else f'{against}{i(name)} 가장 {much}'}은 {what}{josa} {top(1)}입니다. 그다음은 {rest(1, 5)}입니다. "
+        text = (f"{where}{f'{i(LIVES[kind])} 가장 {high}' if kind in LIVES else f'{name}의 비율이 가장 {high}' if share else f'{against}{i(name)} 가장 {much}'}은 {what}{josa} {top(1)}입니다. 그다음은 {rest(1, 5)}입니다. "
                 f"{side + ' 전체는' if side else '전국은'} {per(kind, base, words)}입니다. 수로는 {top(0)}{i(one)[-1]} 가장 {much}습니다. ")
     else:
-        text = f"{where}{i(name)} 가장 {much}은 {what}{josa} {top(0)}입니다. 그다음은 {rest(0, 5)}입니다. {i(whole) if share else '어린이가' if kind == '어린이집' else '사람이'} 많은 곳일수록 많게 나오는 수입니다. "
+        text = f"{where}{i(name)} 가장 {much}은 {what}{josa} {top(0)}입니다. 그다음은 {rest(0, 5)}입니다. {i(whole) if share else '어린이가' if kind == '어린이집' else '어르신이' if kind == '경로당' else '사람이'} 많은 곳일수록 많게 나오는 수입니다. "
         text += f"전체 {whole} 가운데의 비율은 {top(1)}{_ga(order[1][0][0])[-1]} 가장 {high}고, 그다음은 {rest(1, 3)}입니다. " if share else f"{against}{'많은' if not low else '적은'} 곳은 {top(1)}이고, 그다음은 {rest(1, 3)}입니다. {words[0]}몇 {words[1][0]}인지로 비교했습니다. "
     if any(k.endswith(("인천 서구", "인천 중구", "인천 동구")) or side == "인천" for k, _ in order[j][:5]):
         text += "인천은 2026년 7월에 구가 나뉘기 전의 이름입니다. "
@@ -92,21 +101,22 @@ def ranking(q, x, n, y, side, unit, front):
     return out(front + text, f"{y}년 {f'{side} ' if side else ''}시군구별 {name}", note, _table(["곳", name] if single else ["곳", name, words[0].strip()], rows), [chart])
 
 
-def one_place(x, k, n, ys, far, front):
+def one_place(x, k, n, ys, far, front, rate=False):
     kind, name, one, words, note, at, single = x
     v, r, y = *at[k], ys[n]
     fit = lambda a: f"{a:.1f}{one}" if single else show(a, one)  # noqa: E731
     if v[n] is None:
         return _no(f"{k}의 {y}년 값은 자료에 없습니다.") | {"예시": ASKS}
-    text = f"{y}년 {k}의 {eun(name)} {'평균 ' if single else ''}{fit(v[n])}입니다. "
     base = at["전국"][1][n]
+    rate = rate and not single and r[n] is not None
+    text = f"{y}년 {k}의 {eun(LIVES.get(kind, name))} {per(kind, r[n], words)}입니다. " if rate else f"{y}년 {k}의 {eun(name)} {'평균 ' if single else ''}{fit(v[n])}입니다. "
     if k == "전국" or r[n] is None or base is None:
-        text += "" if single or r[n] is None else f"{per(kind, r[n], words)}입니다. "
+        text += f"수로는 {fit(v[n])}입니다. " if rate else "" if single or r[n] is None else f"{per(kind, r[n], words)}입니다. "
     else:
-        up, down = ("높", "낮") if words[1] == "%" else ("많", "적")
+        up, down = ("높", "낮") if words[1] == "%" or rate and kind in LIVES else ("많", "적")
         same = round(r[n], 2) == round(base, 2)
         than = "과 같" if same else f"보다 {up if r[n] > base else down}"
-        lead = f"전국 평균({fit(base)})" if single else f"{per(kind, r[n], words)}로, 전국({per(kind, base, ('', words[1]))})"
+        lead = f"전국 평균({fit(base)})" if single else f"전국({per(kind, base, ('', words[1]))})" if rate else f"{per(kind, r[n], words)}로, 전국({per(kind, base, ('', words[1]))})"
         side = k.split(" ")[0]
         peers = sorted((s[1][n] for t, s in at.items() if t.count(" ") == 1 and t.startswith(side + " ") and s[1][n] is not None), reverse=True)
         if k.count(" ") == 1 and len(peers) > 2:
@@ -116,6 +126,7 @@ def one_place(x, k, n, ys, far, front):
             text += f"{lead}{than}고, {side} 안의 {m}곳 가운데 {'가장' if p == 1 else f'{p}번째로'} {up if top else down}습니다. "
         else:
             text += f"{lead}{than}습니다. "
+        text += f"수로는 {fit(v[n])}입니다. " if rate else ""
     if n and v[n - 1]:
         gap = v[n] - v[n - 1]
         text += f"{ys[n - 1]}년({fit(v[n - 1])})" + ((f"보다 {abs(gap):.1f}명 {'늘' if gap > 0 else '줄'}었습니다. " if abs(gap) >= .05 else "과 비슷합니다. ") if single else f"보다 {move(v[n], v[n - 1])}. ".replace("보다 거의 같습니다", "과 같습니다" if v[n] == v[n - 1] else "과 거의 같습니다"))
@@ -158,7 +169,9 @@ def reply(q, data, today):
     key = ("중등 학급" if re.search(r"중학|중등", q) else "초등 학급") if single else kind
     name = "중학교 한 반의 학생" if key == "중등 학급" else name
     ask, who = re.search(UNIT, q), re.search(WHO, q)
-    if re.search(r"시도(?![가-힣])", q) and not ask:
+    rate = bool(re.search(RATE, q.replace("경로당", " "))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q))
+    sido = bool(re.search(r"시도(?=[는은가이에의별\s?.!]|$)", q)) and not ask
+    if sido and not (kind in LIVES and rate) or kind in LIVES and re.search(r"교통|사고|산재|산업\s*재해|자살|화재|암(?![가-힣])|음주|영아|외국인|다문화|(?<!\d)\d{1,2}\s*월|이번\s*달|지난\s*달|상반기|분기|올해", q):
         return None
     rank = bool(re.search(rf"{TOP}|많|적|높|낮|덜|부족|모자라|과밀|콩나물", q) and re.search(rf"{UNIT}|{WHO}|어디|곳|지역|데(?=[는가\s?.!]|$)|순위|과밀|콩나물", q) and not re.search(r"언제|(?:어느|무슨|[은던한])\s*해(?=[는가\s?]|$)|년도|연도", q))
     rest = re.sub(pat, " ", q) if kind != "의사" else re.sub(r"의사", " ", q)
@@ -168,9 +181,11 @@ def reply(q, data, today):
     twin = re.search(r"(?<![가-힣])([가-힣]{1,3}[구군])", rest) if got is None and not OLD.search(q) else None
     if got is None and not twin and not OLD.search(q):
         return None
+    alone = kind in LIVES and rate  # 시도와 전국의 이혼율도 여기서 답한다
     small = bool(got) and any(level not in ("시도", "나라") for _, level, _ in got) or bool(OLD.search(q))
     inside = bool(got) and len(got) == 1 and got[0][1] == "시도"
-    if kind in OWN and not small and not twin and not (rank and (ask or who and who[1] != "도시" or inside)):
+    rank = rank or sido
+    if kind in OWN and not alone and not small and not twin and not (rank and (ask or who and who[1] != "도시" or inside)):
         return None
     if kind == "자동차" and not small and not twin and not rank and not inside:
         return None
@@ -213,10 +228,10 @@ def reply(q, data, today):
     far = re.search(r"(?<!\d)(\d{1,2})\s*년\s*(?:간|동안|사이|새|전|치)", q)
     far = max(int(far[1]), 1) if far and kind != "오래된 집" else 10
     if names:
-        return one_place(x, names[0], n, ys, far, front)
+        return one_place(x, names[0], n, ys, far, front, rate)
     if len(sides_) > 1:
         return versus(x, [s for s in sides_ if s in at], n, ys, front)
     if rank:
-        return ranking(q, x, n, y, sides_[0] if sides_ else "", "" if ask else who[1] if who else "", front)
+        return ranking(q, x, n, y, sides_[0] if sides_ else "", "시도" if sido else "" if ask else who[1] if who else "", front)
     k = sides_[0] if sides_ else "전국"
-    return one_place(x, k, n, ys, far, front) if k in at else None
+    return one_place(x, k, n, ys, far, front, rate) if k in at else None

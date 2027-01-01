@@ -19,7 +19,7 @@ import pandas as pd
 from part4_forecast import spots_sky, week_top
 
 from . import store
-from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, moves, oil, past, rates, sun, visit
+from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, moves, oil, past, rates, sun, unsold, visit
 from .cards import FUELS
 from .sources.base import now_kst
 from part5_money.regions import REGIONS, coming
@@ -121,6 +121,17 @@ def movers(names, d):
 def workers(names, d):
     """시군구마다 가장 최근 반기의 고용률(%)."""
     return {"때": f"{d['해'][-1]}년 {d['반']}", "값": [(town_of(d["값"], n) or [[None]])[0][-1] for n in names]}
+
+
+def unsold_homes(town, names, d):
+    """시군구마다 가장 최근 달의 미분양이 주민 1,000명에 몇 호인지. 시에 딸린 구는 시의 값으로 나온다."""
+    def one(n):
+        v, k = town_of(d["값"], n), " ".join(n.split()[:2])
+        who = at.get(k)
+        return None if not v or v[-1] is None or not who else round(v[-1] / who * 1000, 2)
+    gu = town.t["시군구"].fillna("").str.split().str[0].fillna("")
+    at = town.t.groupby((town.t["시도"] + " " + gu).str.strip())["인구"].sum().to_dict()
+    return {"때": unsold.when(d["달"][-1]), "값": [one(n) for n in names]}
 
 
 def heads(town, names):
@@ -413,7 +424,7 @@ def build(root, now):
                   "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names, now.date())),
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names), "사람": heads(town, names)}),
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
-                  "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))),
+                  "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))), "미분양": safe("미분양", lambda: unsold_homes(town, names, read(unsold.SHEET))),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
                   "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "일요일 약국": safe("일요일 약국", lambda: sundays(root, town, names)), "축제": safe("축제", lambda: fairs(names, read(visit.SHEET), now.date())), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
