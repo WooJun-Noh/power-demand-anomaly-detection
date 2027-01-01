@@ -44,7 +44,18 @@ def room(rent):
     row = lambda k, v: [k, *((v.get(c) or [0, None])[1] for c in SMALL_ROOM)]  # noqa: E731
     whole = [row(k, x["모두"]) for k, x in rent["시도"].items()]
     return {"날": max(x["날"] for x in rent["시도"].values()), "시도": sorted((r for r in whole if r[1]), key=lambda r: -r[1]),
-            "구": {k: sorted((r for r in (row(g, v) for g, v in rent["시도"][k]["구"].items()) if r[1]), key=lambda r: r[1]) for k in rent["시도"]}}
+            "구": {k: sorted((r for r in (row(g, v) for g, v in rent["시도"][k]["구"].items()) if r[1]), key=lambda r: r[1]) for k in rent["시도"]},
+            "변화": drift(rent)}
+
+
+def drift(rent):
+    """원룸 크기 오피스텔과 빌라의 월세와 전세가 한 해 사이 몇 % 바뀌었는지 [이름, 월세, 전세]. 값은 질문의 답(ask/rooms.py)과 같은 표에서 온다."""
+    got = {k: x["변화"] for k, x in rent["시도"].items() if x.get("변화")}
+    if not got:
+        return None
+    row = lambda k, v: [k, *((v.get("모두 작은") or [None] * 6)[i] for i in (0, 3))]  # noqa: E731
+    line = lambda rows: sorted((r for r in rows if r[1] is not None), key=lambda r: -r[1])  # noqa: E731
+    return {"까지": max(x["까지"] for x in got.values()), "시도": line(row(k, x["모두"]) for k, x in got.items()), "구": {k: line(row(g, v) for g, v in x["구"].items()) for k, x in got.items()}}
 
 
 def homes(s):

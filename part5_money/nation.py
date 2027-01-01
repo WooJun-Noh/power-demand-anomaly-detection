@@ -56,7 +56,11 @@ def up(code, store, tag=TAG):
         for f in sorted(store.rglob("*")):
             if f.is_file():
                 t.add(f, f.relative_to(store))
-    put = gh("release", "upload", tag, str(path), "--clobber")
+    for wait in (10, 60, 0):  # --clobber는 앞의 것을 먼저 지우므로, 한 번 실패하고 그만두면 그 시도의 묶음이 통째로 없어진다(2027-01-02 대구)
+        put = gh("release", "upload", tag, str(path), "--clobber")
+        if not put.returncode or not wait:
+            break
+        time.sleep(wait)
     if put.returncode:
         raise RuntimeError(f"{asset(code)} 올리기 실패: {put.stderr[:200]}")
 

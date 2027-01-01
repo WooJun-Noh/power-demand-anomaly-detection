@@ -275,7 +275,11 @@ def rent(names, d):
     tight = lambda n: re.sub(r"(\S+)시 (\S+구)$", r"\1 \2", n)  # noqa: E731
     find = lambda n: next((got[k] for k in (n, other(n), tight(n)) if k in got), {})  # noqa: E731
     pick = lambda v, c: (v.get(c) or [0, None])[1]  # noqa: E731
-    return {"날": max(x["날"] for x in d["시도"].values()), "값": {c: [pick(find(n), f"{c} 작은") for n in names] for c in ("오피스텔", "빌라")},
+    went = {f"{k} {g}": v for k, x in d["시도"].items() for g, v in (x.get("변화") or {"구": {}})["구"].items()}
+    shift = lambda n: next(((went[k].get("모두 작은") or [None])[0] for k in (n, other(n), tight(n), f"{n} {n}시") if k in went), None)  # noqa: E731
+    last = max((x["변화"]["까지"] for x in d["시도"].values() if x.get("변화")), default="")
+    return {"날": max(x["날"] for x in d["시도"].values()), "변화": {"때": f"{last[:4]}년 {int(last[4:])}월", "값": [shift(n) for n in names]} if last else None,
+            "값": {c: [pick(find(n), f"{c} 작은") for n in names] for c in ("오피스텔", "빌라")},
             "도시": {c: {k: pick(d["시도"][k]["모두"], f"{c} 작은") for k in CITY if k in d["시도"]} for c in ("오피스텔", "빌라")}}
 
 
