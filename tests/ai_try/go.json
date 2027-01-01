@@ -1,8 +1,9 @@
 {
- "이름": "main",
- "문항": "items.json",
+ "이름": "fresh",
+ "문항": "fresh.json",
+ "짓기": true,
  "오늘": "2027년 1월 1일 금요일",
- "상한 달러": 22,
+ "상한 달러": 8,
  "견줄 것": [
   [
    "규칙",
@@ -11,40 +12,28 @@
    1
   ],
   [
-   "번역",
+   "검사",
    "claude-haiku-5-5",
-   "medium",
-   1
-  ],
-  [
-   "번역",
-   "claude-sonnet-5-6",
-   "medium",
-   1
-  ],
-  [
-   "번역",
-   "claude-opus-5-6",
    "medium",
    1
   ],
   [
    "검사",
-   "claude-haiku-5-5",
-   "medium",
-   3
+   "claude-sonnet-5-6",
+   "low",
+   1
   ],
   [
    "검사",
    "claude-sonnet-5-6",
    "medium",
-   3
+   1
   ],
   [
    "검사",
    "claude-opus-5-6",
    "low",
-   2
+   1
   ]
  ]
 }

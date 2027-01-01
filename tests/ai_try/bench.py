@@ -60,6 +60,20 @@ JUDGE = """한국어 질문에 데이터 분석 서비스가 보인 답을 채�
 JUDGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["까닭", "채점"], "properties": {"까닭": {"type": "string"}, "채점": {"type": "string", "enum": KINDS}}}
 
 
+WRITE = """한국어로 묻는 데이터 분석 서비스를 시험할 질문과 정답 기준을 짓습니다. 질문을 짓는 사람은 이 서비스가 어떻게 답하는지 본 적이 없습니다.
+
+""" + PART + """
+## 짓는 법
+- 아래에 적는 사람이 실제로 휴대폰에 적을 법한 말로 짓습니다. 위의 아는 질문을 옮기거나 낱말만 바꾸지 않습니다. 말투, 길이, 조건의 수를 고루 섞습니다. 사투리나 맞춤법이 틀린 말도 조금 넣습니다.
+- 갈래 「답」은 위의 자료로 답할 수 있어 거절하면 틀린 것, 「둘」은 값으로 답하거나 그 자료나 셈이 없다고 밝히면 둘 다 맞는 것, 「못」은 자료가 없어 못 한다고 밝혀야 맞는 것입니다. 스무 개 가운데 「답」 열넷, 「둘」 넷, 「못」 둘쯤으로 합니다.
+- 스무 개 가운데 셋은 두 번 이어 묻는 것입니다. 둘째 질문은 앞의 지역이나 대상을 말하지 않고 이어받아야 뜻이 통하게 짓습니다. 나머지는 질문이 하나입니다.
+- 지킬 조건에는 답이 꼭 써야 하는 지역, 때, 대상, 숫자를 적고, 맞는 답에는 무엇을 말해야 맞는지를 한 문장으로 적습니다. 숫자 값은 적지 않습니다."""
+WRITE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["문항"], "properties": {"문항": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": ["질문", "갈래", "지킬 조건", "맞는 답"], "properties": {
+        "질문": {"type": "array", "items": {"type": "string"}}, "갈래": {"type": "string", "enum": ["답", "둘", "못"]}, "지킬 조건": {"type": "string"}, "맞는 답": {"type": "string"}}}}}}
+WHO = ["집을 알아보는 신혼부부와 혼자 사는 대학생", "주식과 금리, 환율을 챙겨 보는 직장인", "아이를 키우는 부모와 부모님을 모시는 사람", "가게를 하거나 차리려는 자영업자와 공장에서 전기를 쓰는 사람", "여행과 나들이, 출퇴근 날씨가 궁금한 사람과 나이 드신 분"]
+
+
 class Stop(RuntimeError):
     pass
 
@@ -77,7 +91,7 @@ class Model:
             if sum(Model.spent.values()) >= Model.cap:
                 raise Stop("비용 상한")
             t = time.perf_counter()
-            r = Model.cl.messages.create(model=self.model, max_tokens=8000, system=self.system, messages=[{"role": "user", "content": user}],
+            r = Model.cl.messages.create(model=self.model, max_tokens=16000, system=self.system, messages=[{"role": "user", "content": user}],
                                          output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": self.schema}})
             sec, u, p = time.perf_counter() - t, r.usage, PRICE[self.model]
             cost = (u.input_tokens * p[0] + u.output_tokens * p[1] + (u.cache_read_input_tokens or 0) * p[2] + (u.cache_creation_input_tokens or 0) * p[3]) / 1e6
@@ -142,6 +156,10 @@ WAYS = {"규칙": by_rules, "번역": by_translate, "검사": by_check}
 def main(go):
     Model.cl, Model.cap = anthropic.Anthropic(timeout=120, max_retries=4), go["상한 달러"]
     say.web.start(*(say.get(p) for p in ("ask/pack.json", "dashboard/nation.json", "dashboard/market.json", "ask/places.json")))
+    if go.get("짓기") and not (HERE / go["문항"]).exists():
+        pen = Model("claude-opus-5-6", "medium", WRITE.replace("{menu}", (HERE / "menu2.txt").read_text(encoding="utf-8").strip()), WRITE_SCHEMA)
+        made = [x for who in WHO for x in pen.ask(f"오늘은 {go['오늘']}입니다. 적는 사람: {who}. 질문 스무 개를 지어 주세요.")[0]["문항"]]
+        (HERE / go["문항"]).write_text(json.dumps({"지은이": "Claude Opus 5.6. 답을 보지 않고 지음", "문항": [{"번호": i} | x for i, x in enumerate(made, 1)]}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     items = json.loads((HERE / go["문항"]).read_text(encoding="utf-8"))["문항"]
     menu = {k: (HERE / f).read_text(encoding="utf-8").strip() for k, f in (("번역", "menu.txt"), ("검사", "menu2.txt"))}
     out = []
@@ -171,7 +189,7 @@ def main(go):
 
     def shown(r):
         it = by[r["번호"]]
-        return f"갈래: {it['갈래']}\n지킬 조건: {it['지킬 조건']}\n맞는 답: {it['맞는 답']}\n\n" + "\n\n".join(f"질문: {q}\n답: {x['보인 것'][:900]}" for q, x in zip(it["질문"], r["차례"]))
+        return f"오늘: {go['오늘']}\n갈래: {it['갈래']}\n지킬 조건: {it['지킬 조건']}\n맞는 답: {it['맞는 답']}\n\n" + "\n\n".join(f"질문: {q}\n답: {x['보인 것'][:900]}" for q, x in zip(it["질문"], r["차례"]))
 
     need = list(dict.fromkeys(shown(r) for r in out if "멈춤" not in r))
 

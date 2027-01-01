@@ -30,7 +30,7 @@ jobs:
           python tests/ai_try/bench.py tests/ai_try/go.json
       - name: 번역한 것 올리기
         run: |
-          git add tests/ai_try/out
+          git add tests/ai_try
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "AI 번역 시험의 결과"
           git push origin HEAD
