@@ -336,6 +336,8 @@ def prices(d, key, year, n, q, front, month=None):
         text = f"{when(t, '월')} {eun(name)} 1년 전보다 {move(key, s[t], s[back(t, 1)], '지수', True) or '거의 오르지 않았습니다'}. "
         far = [k for k in dict.fromkeys([n] if n else [5, 10]) if k != 1 and back(t, k) in s]
         text += "".join(f"{k}년 전보다는 {move(key, s[t], s[back(t, k)], '지수', True)}. " for k in far)
+        if far == [n]:  # 「물가 5년 전보다」는 다섯 해의 변화부터
+            text = f"{when(t, '월')} {eun(name)} {n}년 전보다 {move(key, s[t], s[back(t, n)], '지수', True) or '거의 오르지 않았습니다'}. 1년 전보다는 {move(key, s[t], s[back(t, 1)], '지수', True) or '거의 오르지 않았습니다'}. "
         if n and not far and n != 1:
             text += f"{int(min(s)[:4]) + 1}년보다 앞은 비교하지 못합니다. "
         if key == "소비자물가" and "생활물가" in d and t in d["생활물가"]["전국"]:

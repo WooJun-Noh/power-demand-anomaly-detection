@@ -3437,6 +3437,56 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("아파트 관리비 평균 얼마야", "관리비 얼마야", "송도 아파트 관리비"):
             self.assertEqual(aside.answer(q, data, None, None, date(2027, 1, 2))["답"], aside.NO_FEES)
 
+    def test_half_or_twice_of_other_home_price(self):
+        """「은평구 집값 마포구 반값이야?」에 「반값」을 못 넣었다고 하던 것."""
+        said = {"은평구랑 마포구 집값 비교": "지난 1년 아파트값 변화는 은평구가 더 높습니다. 1㎡ 값은 은평구 1,125만 원, 마포구 1,871만 원입니다.",
+                "강남구랑 노원구 집값 비교": "1㎡ 값은 노원구 1,075만 원, 강남구 3,700만 원입니다.",
+                "부산랑 서울 집값 비교": "84㎡ 안팎 아파트의 중간값은 서울 10억 9,000만 원, 부산 4억 6,800만 원입니다."}
+        ask = lambda q: {"됨": True, "답": said[q], "알림": "", "한줄": said[q], "본문": []}  # noqa: E731
+        for q, want in (("은평구 집값 마포구 반값이야?", "은평구 아파트값은 1㎡로 치면 마포구의 60%쯤입니다."), ("강남구 집값 노원구 두 배야?", "강남구 아파트값은 1㎡로 치면 노원구의 3.4배쯤입니다."),
+                        ("부산 집값이 서울 반이야?", "부산 아파트값은 84㎡ 안팎의 중간값으로 보면 서울의 43%쯤입니다.")):
+            r = aside.half(q, ask)
+            self.assertEqual(r["한줄"], want)
+            self.assertTrue(r["답"].startswith(want) and r["본문"], q)
+        for q in ("은평구랑 마포구 집값 비교", "서울 아파트 반값 분양", "집값 반토막 났어?"):
+            self.assertIsNone(aside.half(q, ask), q)
+
+    def test_stock_over_half_a_year(self):
+        """「삼성전자 반년 전보다」에 1년 사이의 변화를 말하던 것."""
+        code = "005930"
+        n = 0
+        for c in code:
+            n = (n * 7 + ord(c)) % 64
+        files = {"dashboard/chart/names.json": {"회사": [["삼성전자", code]]},
+                 f"dashboard/chart/s{n}.json": {"날짜": "2026-12-29", "축": {"주": ["2026-06-19", "2026-06-26", "2026-07-03"], "날": ["2026-12-29"], "달": ["2024-12", "2026-12"]},
+                                                "종목": {code: {"값": 120, "주": [90, 100, 110], "날": [120], "달": [60, 120]}}}}
+        live = SimpleNamespace(get=files.get)
+        say = lambda q: facts.months_back("삼성전자", None, {}, q, live)  # noqa: E731
+        self.assertEqual(say("삼성전자 6개월 전보다 올랐어?"), "삼성전자는 6개월 사이 20.0% 올랐습니다. 2026년 6월 26일 종가는 100원이었고, 2026년 12월 29일 종가는 120원입니다. ")
+        self.assertIn("2년 사이 100.0% 올랐습니다. 2024년 12월의 마지막 종가는 60원", say("삼성전자 2년 사이"))
+        for q in ("삼성전자 1년 전보다", "삼성전자 3개월 전보다", "삼성전자 주가", "삼성전자 4년 전보다"):  # 재어 둔 기간이거나 그때 값이 없다
+            self.assertEqual(say(q), "", q)
+
+    def test_first_sunrise_of_the_year(self):
+        from analyst.ask import sun
+        for q in ("올해 첫 일출 몇 시였어 울산", "새해 첫 해돋이 울산"):
+            self.assertIn("오전 7시 32분", sun.reply(q, date(2027, 1, 2))["답"], q)
+
+    def test_icy_road_in_a_town_without_a_station(self):
+        from analyst.ask import nearby
+        for q in ("내일 길 얼었을까 의정부", "내일 의정부 길 미끄러워?"):
+            self.assertRegex(q, nearby.SKY)
+
+    def test_home_tax_and_places_to_live(self):
+        """「종부세 내려면 집값 얼마부터야」에 시도마다의 집값을 말하던 것, 「어디 살 수 있어」를 앞날을 묻는 말로 읽던 것."""
+        data = SimpleNamespace(town=None)
+        for q, want in (("종부세 내려면 집값 얼마부터야", "hometax"), ("재산세 얼마야", "wetax")):
+            r = aside.answer(q, data, None, None, date(2027, 1, 2))
+            self.assertFalse(r["됨"])
+            self.assertIn(want, r["답"])
+        self.assertNotRegex("전세 2억으로 수원에서 어디 살 수 있어", money.AHEAD)
+        self.assertRegex("서울에서 어디 살까", money.AHEAD)
+
 
 if __name__ == "__main__":
     unittest.main()

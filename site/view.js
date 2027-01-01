@@ -199,7 +199,7 @@ function mapView(el, m, color, g) {
   };
   /* 지도 위의 이름표. 가장 높고 낮은 곳과 큰 도시를 겹치지 않을 만큼만 적는다 */
   const pin = () => {
-    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, last = n => n.split(" ").pop(), whole = wholes(v), short = i => i < 0 ? "" : whole(i) ? last(whole(i)) : /^\S+ \S+구$/.test(names[i]) && (!near || names.filter(n => last(n) === last(names[i])).length > 1) ? names[i] : last(names[i]);  // 「중구」는 여러 도시에 있어 도시 이름을 붙인다
+    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, last = n => n.split(" ").pop(), whole = wholes(v), short = i => i < 0 ? "" : whole(i) ? last(whole(i)) : /^\S+ \S+시 \S+구$/.test(names[i]) && !near ? names[i].split(" ").slice(1).join(" ").replace("시 ", " ") : /^\S+ \S+구$/.test(names[i]) && (!near || names.filter(n => last(n) === last(names[i])).length > 1) ? names[i] : last(names[i]);  // 「중구」는 여러 도시에 있어 도시 이름을 붙인다
     let t = "";
     const put = (i, nm) => {
       if (i < 0 || v[i] == null) return;

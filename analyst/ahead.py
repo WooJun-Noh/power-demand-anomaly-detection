@@ -313,6 +313,7 @@ def days(d, root, now):
         say = lambda v: "지금과 비슷할" if abs(v) < .3 else f"{abs(v):.1f}% {'오를' if v > 0 else '내릴'}"  # noqa: E731
         for i, (k, v) in enumerate(h["시도"].items()):
             put("집값/매매", f"{k} 아파트값", r"아파트 한 채 값$" if i == 0 else rf"^{k} 아파트값", f"{k}은 석 달 뒤 {say(v[0])} 것으로 봅니다. 열에 아홉은 이보다 {h['폭']['시도']}%p 안으로 빗나갔습니다.".replace("경기은", "경기는"), "직접 만든 모델의 예상입니다. 빗나가는 폭이 커서 방향도 틀릴 수 있습니다. 자세한 것은 「앞으로」에 있습니다.", None, f"{v[0]:+.1f}%".replace("-", "−"), h["뒤"], homes(h, k), short=f"{k} 아파트값 {v[0]:+.1f}%".replace("-", "−"), wide=f"±{h['폭']['시도']}%p")
+            out["집값/매매"][-1] |= {"지금": f"{v[1]:+.1f}%".replace("-", "−"), "지금때": f"지난 석 달({h['앞']})"} if len(v) > 1 and v[1] is not None else {}
     e = (d.get("생활") or {}).get("출생 예상")
     if e:
         n = e["곳"][0]

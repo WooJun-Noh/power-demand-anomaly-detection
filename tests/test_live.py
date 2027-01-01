@@ -72,6 +72,13 @@ class Crowd(unittest.TestCase):
         self.assertIn("가장 한산한 곳은 여의도한강공원", say("한강공원 중에 한산한 곳은?"))
         self.assertIn("홍대 관광특구가 더 붐빕니다", say("홍대랑 강남역 중에 어디가 더 붐벼?"))
 
+    def test_nowhere_is_crowded(self):
+        """새벽에 「보통」인 공원을 가장 붐비는 곳이라고 하던 것."""
+        files = {"seoul.json": {"곳": [place("북서울꿈의숲", "보통", 5000), place("여의도", "여유", 54000)]}}
+        a = say("지금 서울에서 제일 붐비는 곳은?", files=files)
+        self.assertIn("평소보다 붐비는 곳은 없습니다", a)
+        self.assertIn("사람은 여의도에 가장 많습니다", a)
+
     def test_board_tells_later(self):
         """첫 화면의 앞날은 서울시가 낸 예상 그대로다. 지난 때의 예상은 말하지 않고, 예상이 없으면 비운다."""
         now, p = datetime(2026, 12, 27, 16, 10), lambda *a: ["성수카페거리", "붐빔", 30000, 32000, "2026-12-27 16:00", [["2026-12-27 16:00", "붐빔", 90000, 92000], *a]]

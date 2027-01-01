@@ -87,12 +87,14 @@ def reply(q, data, today):
     year = re.search(r"(20\d\d)\s*년(?:\s*(\d{1,2})\s*월)?|(재작년)|(\d+)\s*년\s*전", q)
     text = f"{md(last, today)} 금값은 {amount}에 {won(v * grams)}입니다. " + (f"1그램으로는 {v:,}원입니다. " if grams != 1 else f"한 돈({DON}g)으로는 {won(v * DON)}입니다. ")
     if year:
-        y = int(year[1]) if year[1] else today.year - (2 if year[3] else int(year[4]))
+        y = int(year[1]) if year[1] else today.year - 2 if year[3] else base.year - int(year[4])  # 1월 초에는 마지막 값이 아직 지난해 것이다
         k = f"{y}-{int(year[2]):02d}" if year[2] else f"{y}-12" if year[1] else f"{y}-{base.month:02d}"
         if k not in months:
             return _no(f"금값은 {min(months)[:4]}년 {int(min(months)[5:])}월부터 답할 수 있습니다.") | {"예시": ASKS}
         if k != last[:7]:
             text = f"{y}년 {int(k[5:])}월 말 금값은 {amount}에 {won(months[k] * grams)}이었습니다. {md(last, today)}에는 {won(v * grams)}으로, {against('그때', v, months[k])}습니다. "
+            if year[4]:  # 물은 것부터
+                text = f"금값은 {against(f'{year[4]}년 전', v, months[k])}습니다. {y}년 {int(k[5:])}월 말에는 {amount}에 {won(months[k] * grams)}이었고, {md(last, today)}에는 {won(v * grams)}입니다. "
     else:
         back = [(w, x[1]) for w, d in (("일주일", 7), ("한 달", 30), ("1년", 365)) if (x := at(days, base - timedelta(days=d)))]
         if back and re.search(r"작년|지난\s*해|올[랐라]|내[렸려]|떨어[졌져]|변[했화]", q):  # 물은 것부터. 때를 말하지 않으면 1년 전과 비교한다

@@ -242,6 +242,9 @@ def crowd_rank(q, rows, now, want, front):
     where = f"서울 {kind[0] if kind else '주요 장소'} {len(v)}곳"
     when = f"{clock(want, now)}에" if want else "지금"
     head = f"{when} {where} 가운데 {'가장 한산한' if calm else '가장 붐비는'} 곳은 {v[0][0]}" + ("일 것으로 봅니다" if want else "입니다") + f"({clock(t, now)} {'예상' if want else '기준'})."
+    if not calm and not want and v[0][1] not in ("붐빔", "약간 붐빔"):  # 이른 아침에 「보통」인 공원을 가장 붐빈다고 하지 않는다
+        most = max(v, key=lambda p: p[3])
+        head = f"지금 {where} 가운데 평소보다 붐비는 곳은 없습니다({clock(t, now)} 기준). " + (f"사람은 {most[0]}에 가장 많습니다({men(most[2], most[3])}쯤). " if most is not v[0] else "") + f"평소와 비교한 단계로는 {v[0][0]}이 가장 높습니다.".replace(f"{v[0][0]}이", _ga(v[0][0]))
     text = f"{head} 사람은 {men(v[0][2], v[0][3])}쯤이고, 단계는 「{v[0][1]}」입니다."
     if len(v) > 3:
         text += " 그다음은 " + ", ".join(p[0] for p in v[1:4]) + "입니다."
@@ -580,7 +583,7 @@ def board(files, now):
                      "붐비는 곳": [[p[0], p[1], mid(p)] for p in top],
                      "사람 많은 곳": [[p[0], p[1], mid(p)] for p in sorted(rows, key=mid, reverse=True)[:8]],  # 단계는 평소와 견준 것이라 붐비는 곳과 다르다
                      "흐름": [["", busy(p[1] for p in rows)]] + [[t, busy(v)] for t, v in sorted(ahead.items()) if len(v) > .9 * len(rows)]}
-        out["서울"]["앞날"] = [_later(top[0], now), _flow(out["서울"]["흐름"], now)]
+        out["서울"]["앞날"] = [_later(top[0] if top[0][1] in LEVEL[2:] else max(rows, key=mid), now), _flow(out["서울"]["흐름"], now)]
     st, names = files.get("ev/state.json"), files.get("ev/places.json")
     if st and names and now - datetime.fromisoformat(st["때"]).replace(tzinfo=None) < timedelta(hours=3):
         by = {}

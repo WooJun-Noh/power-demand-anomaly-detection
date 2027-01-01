@@ -421,7 +421,7 @@ def departure(q, files, now):
     parts = []
     for a in sorted(v):
         shut = lambda g: next((r[4][6:] for r in rows if r[:2] == [a, g] and r[4] and "00:00" < r[4][6:] <= f"{now + timedelta(hours=1):%H:%M}"), None)  # noqa: E731
-        gs = sorted(v[a].items(), key=lambda x: sum(w for _, w in x[1]) / len(x[1]))
+        gs = sorted(v[a].items(), key=lambda x: (max(w for _, w in x[1]), sum(w for _, w in x[1]) / len(x[1])))  # 그림과 같게 가장 긴 줄로
         f = lambda g: minutes([w for _, w in g[1]])  # noqa: E731
         if len(gs) == 1:
             parts.append(f"{a}터미널은 {gs[0][0]}번 출국장만 열려 있고 {f(gs[0])}입니다.")

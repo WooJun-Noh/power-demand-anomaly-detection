@@ -74,6 +74,13 @@ def _hours(v):
     return f"{top}시에 {v['시각'][top]:.0f}원쯤으로 가장 비싸고, {low}시에 {v['시각'][low]:.0f}원쯤으로 가장 쌀 것으로 예상합니다."
 
 
+def _today(data, today):
+    """오늘 스물네 시간의 실제 값이 다 들어왔으면 그 평균."""
+    s = data.smp["SMP"].dropna() if "SMP" in getattr(data, "smp", ()) else []
+    s = s[s.index.date == today] if len(s) else s
+    return float(s.mean()) if len(s) == 24 else None
+
+
 def reply(question, data, today):
     q = words.spell(question)
     if data.live is None or not re.search(PRICE, q) or re.search(NOT, q):
@@ -81,8 +88,10 @@ def reply(question, data, today):
     at = re.search(hours.OCLOCK, q)
     hour = hours.of_day(at) if at else None
     q = f"{q[:at.start()]} {q[at.end():]}" if hour is not None else q
-    days = _when(q, today)
-    if not days or max(days) <= today + timedelta(days=1) and len(days) < 2 or min(days) <= today and len(days) == 1:
+    days, early = _when(q, today), ""
+    if not days and re.search(r"내일(?!\s*모레)", q) and len(model := getattr(data, "price_model", ())) and model.index.max().date() <= today:  # 시각마다의 내일 예측은 오늘 오전에 나온다
+        days, early = [today + timedelta(days=1)], "내일만 따로 낸 자세한 예측은 오늘 오전에 나와, 그때까지는 엿새 앞까지 본 예측으로 답합니다. "
+    elif not days or max(days) <= today + timedelta(days=1) and len(days) < 2 or min(days) <= today and len(days) == 1:
         return None
     rest = q
     for p in (PRICE, DATE, WEEKDAY, DAY, SPAN, r"내일|오늘", REST):
@@ -94,7 +103,9 @@ def reply(question, data, today):
     have = {date.fromisoformat(k): v for k, v in (s or {}).get("날", {}).items() if k > f"{today}"}
     if not have:
         return None
-    got, front = [d for d in days if d in have], ""
+    got, front = [d for d in days if d in have], early
+    if early and not got:
+        return None
     if not got:
         front, got = f"도매가격은 엿새 뒤까지만 예측합니다. {_name(max(have))}까지의 예측으로 답합니다. ", sorted(have)
     elif len(got) < len([d for d in days if d > today]):
@@ -103,9 +114,11 @@ def reply(question, data, today):
     if len(got) == 1:
         d, v = got[0], have[got[0]]
         next_day = have.get(today + timedelta(days=1))
-        than = _than(v["평균"], next_day["평균"], "내일의 예측") if next_day and d != today + timedelta(days=1) and re.search(r"내일(?!\s*모레)", q) else _than(v["평균"], week, "최근 이레의 평균")
+        than = _than(v["평균"], next_day["평균"], "내일의 예측") if next_day and d != today + timedelta(days=1) and re.search(r"내일(?!\s*모레)", q) else _than(v["평균"], now_, "오늘의 실제 값") if re.search(r"오늘", q) and (now_ := _today(data, today)) else _than(v["평균"], week, "최근 이레의 평균")
         front += f"{_name(d)} {hour}시에서 {hour + 1}시 사이의 도매가격(SMP)은 {v['시각'][hour]:.0f}원/kWh쯤일 것으로 예상합니다. " if hour is not None else ""
         text = f"{front}{'하루로는' if hour is not None else f'{_name(d)}의 도매가격(SMP)은'} 평균 {v['평균']:.0f}원/kWh쯤일 것으로 예상합니다. {than}{_wide(v)} {_hours(v)}"
+        if hour is None and re.search(r"몇\s*시|언제|시간", q):  # 「내일 도매가격 몇 시에 제일 싸?」
+            text = f"{front}{_name(d)}의 도매가격(SMP)은 {_hours(v)} 평균은 {v['평균']:.0f}원/kWh쯤입니다. {than}{_wide(v)}"
         chart = {"꼴": "선", "제목": f"{_name(d)} 시각마다 도매가격(예상)", "단위": "원/kWh", "x": [f"{h}시" for h in range(24)], "값": [{"이름": "예상", "y": v["시각"]}]}
     else:
         top, low = (f(got, key=lambda d: have[d]["평균"]) for f in (max, min))
