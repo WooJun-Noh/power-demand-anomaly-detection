@@ -3412,7 +3412,7 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertRegex(q, money.JUST_NAME)
         for q in ("부평구 전세 올랐어?", "서울 집값 요즘 어때", "인천 아파트 단지"):
             self.assertNotRegex(q, money.JUST_NAME)
-        g = GU | {"구": "부평구", "전세 84㎡(만원)": 31000}
+        g = GU | {"구": "부평구", "전세 1년(%)": 6.6, "전세가율(%)": 73.1, "전세 84㎡(만원)": 31000}
         self.assertTrue(money._gu(g, {"지역": "인천", "구": [g], "지수": {"2026-12": 100.0}}, True, True)["답"].startswith("부평구 아파트 전세금은 84㎡ 안팎의 중간값이 3억 1,000만 원입니다."))
 
     def test_is_this_town_safe(self):
