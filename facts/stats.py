@@ -260,7 +260,7 @@ LIFE = {  # 이름: (표, 센 것, 비율). 「e-지방지표」의 시군구 �
     "자동차": ("DT_1YL20731", "T001", "T002"), "외국인": ("DT_1YL21271", "T001", "T10"), "빈집": ("DT_1YL202005", "T20", "T10"), "오래된 집": ("DT_1YL202004", "T20", "T10"),
     "초등 학급": ("DT_1YL15001", "T003", "T003"), "중등 학급": ("DT_1YL15001", "T004", "T004"),
     "혼자 사는 집": ("DT_1YL21161", "T001", "T10"), "고령인구": ("DT_1YL20631", "T001", "T10"), "문화시설": ("DT_1YL20931", "T001", "T10"),
-    "경로당": ("DT_1YL20961", "T001", "T10"), "사회복지시설": ("DT_1YL20941", "T001", "T10"), "혼인": ("DT_1B8000I", "T40", "T41"), "이혼": ("DT_1B8000I", "T50", "T51"), "사망": ("DT_1B8000I", "T20", "T22"),  # 뒤의 셋은 인구동향조사라 시에 딸린 구도 있다
+    "경로당": ("DT_1YL20961", "T001", "T10"), "혼인": ("DT_1B8000I", "T40", "T41"), "이혼": ("DT_1B8000I", "T50", "T51"), "사망": ("DT_1B8000I", "T20", "T22"),  # 뒤의 셋은 인구동향조사라 시에 딸린 구도 있다
 }
 KEEP, WAY = 11, "시군구 지표 1"  # 남길 햇수, 담는 모양의 이름(바꾸면 다시 받는다)
 
@@ -423,7 +423,7 @@ def unsold(key, old, get=fetch):
     months, done = [shift(last, n) for n in range(1 - SPAN, 1)], {}
     for name in UNSOLD:
         at = {}
-        for r in ask(name, startPrdDe=months[0], endPrdDe=last):
+        for r in (x for n in range(0, SPAN, 6) for x in ask(name, startPrdDe=months[n], endPrdDe=months[min(n + 5, SPAN - 1)])):  # 한 번에 4만 칸까지만 준다
             side, n, t, v = r["C1_NM"].strip(), r["C2_NM"].strip(), r["PRD_DE"], num(r["DT"])
             whole = n in ("계", "합계")
             if v is None or side == "전국" or side == "세종" and not whole:
