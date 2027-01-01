@@ -27,7 +27,7 @@
   let logo;
   try {
     const face = document.fonts.load(`600 40px "Sirius Sans"`, TEXT).catch(() => { });
-    logo = await Promise.race([fetch("site/logo.svg").then(r => r.ok ? r.text() : Promise.reject(new Error(r.status))), late(1500)]);
+    logo = await Promise.race([window.introLogo || Promise.reject(new Error("없음")), late(1500)]);
     await Promise.race([face, late(700)]).catch(() => { });
   } catch { return quit(); }
   const home = document.querySelector(".home i"), at = home.getBoundingClientRect();
