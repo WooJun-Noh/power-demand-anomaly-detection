@@ -1307,7 +1307,7 @@ def _home(q, nation, left):
         gu = kind != "구" and re.search(r"지역|구별|(?:어느|무슨|어떤|[은는한린른진준든난뛴](?<!광진)(?<!부산진)(?<!\s진)(?<!^진))\s*구(?=[은는이가을를\s?.!]|$)", q)
         a = fewer(r, q, r["구"] if gu else inside, where, "구" if gu else "동", p)
     elif re.search(r"월세|자취|원룸", q) and not re.search(r"전세", q) and any(d.get(RENT) for d in r["동"]):
-        moving = re.search(rf"{UP}|{DOWN}", q) and not re.search(r"자취|원룸|오피스텔|빌라", q)
+        moving = re.search(rf"{UP}|{DOWN}|(?:작년|지난해|전년|\d\s*년\s*전)\s*(?:이랑|랑|하고|과|와|이과)\s*(?:\S+\s*)?비교", q) and not re.search(r"자취|원룸|오피스텔|빌라", q)
         went = rent_moved(r, q, kind, p, where) if moving else None
         a = went or rented(r, q, kind, p, where, inside)
         if went and re.search(r"(?<![가-힣])왜|이유|까닭|원인", q):

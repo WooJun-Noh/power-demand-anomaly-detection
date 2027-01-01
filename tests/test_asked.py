@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, feast, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, together, usual, versus, web, words, years
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, feast, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, rooms, sky, spots, sun, talk, topic, town, together, usual, versus, web, words, years
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -3263,7 +3263,7 @@ class HourAndHabitTest(unittest.TestCase):
     def test_short_of_doctors_and_split_cities(self):
         """「의사 부족한 지역」에 사람이 적은 군을, 「일산 집값 5년 전보다」에 구마다의 값이 있는데도 거래가 모자라다고 답하던 것."""
         for q, want in (("의사 부족한 지역", "의사 비율 가장 낮은 시군구"), ("의사가 부족한 곳 어디야", "의사 비율 가장 낮은 시군구 어디야"), ("의사 부족한 군", "의사 비율 가장 낮은 군"), ("경기도에서 의사 부족한 시", "경기도에서 의사 비율 가장 낮은 시"),
-                        ("병원 부족한 군", "주민 수에 비해 병원 가장 적은 군"), ("약국 부족한 동네", "약국 적은 동네"), ("의사가 부족하대", "의사가 부족하대")):
+                        ("병원 부족한 군", "주민 수에 비해 병원 가장 적은 군"), ("약국 부족한 동네", "약국 적은 동네"), ("의사가 부족하대", "의사가 부족하대"), ("제주도 인구당 의사 수", "제주도 의사 비율"), ("서울 인구 천 명당 의사 수는", "서울 의사 비율는")):
             self.assertEqual(words.typo(q), want)
         gs = [{"구": "고양 일산동구", "5년(%)": -23.9, "1년(%)": -2.2}, {"구": "고양 일산서구", "5년(%)": -26.6, "1년(%)": -2.2}]
         self.assertEqual(money.each(gs, "5년(%)"), "일산동구 23.9%, 일산서구 26.6% 내렸습니다")
@@ -3277,6 +3277,13 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(town.named(town.named(r, "빵집 많은 동네"), "빵집 많은 동네")["답"].count("포함"), 1)
         self.assertEqual(town.named(r, "간이 음식점 많은 동네"), r)
         self.assertIsNone(town.named(None, "빵집"))
+
+    def test_rent_compared_with_last_year(self):
+        """「은평구 빌라 전세 작년과 비교」에 지금 값만 말하던 것."""
+        for q in ("은평구 빌라 전세 작년과 비교", "서울 원룸 월세 작년이랑 비교해줘", "빌라 전세 1년 전이랑 비교", "월세 작년하고 얼마나 비교돼"):
+            self.assertRegex(q, rooms.MOVE)
+        for q in ("은평구 빌라 전세 마포구와 비교", "작년에 지은 빌라 월세"):
+            self.assertNotRegex(q, rooms.MOVE)
 
     def test_air_of_the_capital_area(self):
         """「수도권 미세먼지」를 찾지 못했다고 하던 것. 서울과 인천, 경기를 한 문장씩 답한다."""
