@@ -149,9 +149,10 @@ class HoursTest(unittest.TestCase):
             import sys
             sys.path.insert(0, str(ROOT / "part4_forecast"))
             import day_temps as inner
+            import rain_hours as inner_rain
             import sky_mix as inner_mix
             with mock.patch.object(sys, "argv", ["x", "--store", tmp, "--date", "2026-12-27"]), mock.patch.object(spots_sky, "download"), mock.patch.object(spots_sky, "look"), mock.patch.object(spots_sky, "predict", return_value=old), \
-                    mock.patch.object(inner_mix, "download"), mock.patch.object(inner_mix, "mix"), mock.patch.object(inner, "add", return_value=new), mock.patch.object(spots_sky, "with_maps", side_effect=lambda t, *_: t):
+                    mock.patch.object(inner_mix, "download"), mock.patch.object(inner_mix, "mix"), mock.patch.object(inner, "add", return_value=new), mock.patch.object(inner_rain, "add", side_effect=lambda t, *_: t), mock.patch.object(spots_sky, "with_maps", side_effect=lambda t, *_: t):
                 spots_sky.main()
                 first = path.read_text(encoding="utf-8")
                 spots_sky.main()
