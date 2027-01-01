@@ -172,7 +172,7 @@ def reply(question, data, today):
     title = f"{NAME[key]} {'실제' if past else '예상'}"
     out = lambda text, chart: {"됨": True, "답": text, "읽은 뜻": f"{when} {title}", "메모": _memo(d, key, i, past, "열에 아홉 번꼴" in text), "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
     bar = lambda pairs: {"꼴": "막대", "제목": f"{when} {title}", "단위": UNIT[key], "x": [k for k, _ in pairs], "값": [{"이름": "실제" if past else "예상", "y": [round(x, 0 if UNIT[key] == "%" else 1) for _, x in pairs]}]}  # noqa: E731
-    front = f"{eun(NAME[key])} 시각마다 나누어 예상하지 않아 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|출근|퇴근|등교|하교|(?<![가-힣])(?:한|대)?낮(?=에|\s|\?|$)", q) else ""
+    front = f"{eun(NAME[key].split()[-1])} 시각마다 나누어 예상하지 않아 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|출근|퇴근|등교|하교|(?<![가-힣])(?:한|대)?낮(?=에|\s|\?|$)", q) else ""
     front += "불쾌지수 대신 체감온도로 답합니다. " if "불쾌" in q else ""
     if len(said) > 1:
         pairs = sorted(((k, x) for k, s in said if (x := _mean(whole, s)) is not None), key=lambda p: p[1], reverse=not low)
