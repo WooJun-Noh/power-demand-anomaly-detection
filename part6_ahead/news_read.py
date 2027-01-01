@@ -91,16 +91,22 @@ def main(argv=None):
     a.add_argument("--wait", type=int, default=100, help="결과를 기다리는 분")
     a = a.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
-    client = anthropic.Anthropic()
-    parts = {f"{m}-{n}": d.iloc[n:n + SIZE] for m, d in todo(a.stocks, a.out, a.begin.replace("-", ""), a.end.replace("-", "")).items() for n in range(0, len(d), SIZE)}
+    client, spent = anthropic.Anthropic(), 0
+    for size in (SIZE, SIZE // 3):  # 답을 못 쓴 묶음은 작게 나눠 한 번만 더 읽힌다
+        spent += once(client, a, size, spent)
+
+
+def once(client, a, size, spent):
+    """아직 읽지 않은 제목을 size개씩 묶어 읽히고 남긴다 → 쓴 돈."""
+    parts = {f"{m}-{n}": d.iloc[n:n + size] for m, d in todo(a.stocks, a.out, a.begin.replace("-", ""), a.end.replace("-", "")).items() for n in range(0, len(d), size)}
     if not parts:
         print("읽을 제목 없음")
-        return
+        return 0
     one = body(next(iter(parts.values())))
-    size = client.messages.count_tokens(**{k: v for k, v in one.items() if k != "max_tokens"}).input_tokens
-    guess = len(parts) * (size * PRICE[0] + SIZE * 8 * PRICE[1]) / 1e6
+    tokens = client.messages.count_tokens(**{k: v for k, v in one.items() if k != "max_tokens"}).input_tokens
+    guess = len(parts) * (tokens * PRICE[0] + size * 8 * PRICE[1]) / 1e6
     print(f"제목 {sum(map(len, parts.values()))}개, 묶음 {len(parts)}개, 들 돈 {guess:.2f}달러쯤", flush=True)
-    if guess > a.dollars:
+    if spent + guess > a.dollars:
         raise SystemExit("정한 금액을 넘어 보내지 않음")
     batch = client.messages.batches.create(requests=[{"custom_id": k, "params": body(d)} for k, d in parts.items()])
     print("묶음 번호", batch.id, flush=True)
@@ -111,12 +117,12 @@ def main(argv=None):
             raise SystemExit("기다리는 시간을 넘어 멈춤")
         time.sleep(20)
         batch = client.messages.batches.retrieve(batch.id)
-    got, spent, lost = {}, 0, 0
+    got, paid, lost = {}, 0, 0
     for r in client.messages.batches.results(batch.id):
         v = None
         if r.result.type == "succeeded":
             u = r.result.message.usage
-            spent += (u.input_tokens * PRICE[0] + u.output_tokens * PRICE[1]) / 1e6
+            paid += (u.input_tokens * PRICE[0] + u.output_tokens * PRICE[1]) / 1e6
             v = read(r.result.message, len(parts[r.custom_id]))
         elif lost == 0 and r.result.type == "errored":
             print("첫 오류:", r.result.error.error.type, r.result.error.error.message[:200])
@@ -128,7 +134,8 @@ def main(argv=None):
         f = a.out / f"event_{m}.parquet"
         d = pd.concat([*([pd.read_parquet(f)] if f.exists() else []), *v], ignore_index=True)
         d.to_parquet(f, compression="zstd", index=False)
-    print(f"읽음 {sum(len(d) for v in got.values() for d in v)}개, 못 쓴 묶음 {lost}개, 쓴 돈 {spent:.2f}달러")
+    print(f"읽음 {sum(len(d) for v in got.values() for d in v)}개, 못 쓴 묶음 {lost}개, 쓴 돈 {paid:.2f}달러", flush=True)
+    return paid
 
 
 if __name__ == "__main__":
