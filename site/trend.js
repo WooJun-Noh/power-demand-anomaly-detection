@@ -168,7 +168,7 @@ function proof(el, k, id, t, redraw) {
   let all = 0;
   const show = () => {
     const r = [...(kept[n][id] || [])].reverse(), head = r.some(x => x[5]);
-    out.innerHTML = r.length ? `<table><thead><tr><th>이날의 값</th><th>한 달 앞선 예상</th><th>실제</th><th>빗나감</th><th>오르내림</th></tr></thead><tbody>${(all ? r : r.slice(0, 6)).map(([, e, g, y, hit]) => `<tr><td>${e.slice(0, 4) === t.날짜.slice(0, 4) ? day(e) : day(e, 1)}</td><td>${nf(g)}</td><td>${nf(y)}</td><td>${nf((Math.max(g, y) / Math.min(g, y) - 1) * 100, 1)}%</td><td${hit ? "" : ' class="off"'}>${hit ? "맞힘" : "틀림"}</td></tr>`).join("")}</tbody></table>${r.length > 6 && !all ? `<button type="button" class="longer">${r.length - 6}번 더 보기</button>` : ""}${head ? '<p class="unit">2026년까지의 것은 그때까지의 자료만으로 배워 지난 때로 되짚어 본 시험입니다. 그 뒤는 미리 내고 고치지 않은 예상입니다.</p>' : ""}` : '<p class="unit">한 달이 지난 예상이 아직 없습니다. 2027년 1월 말부터 여기에 적습니다.</p>';
+    out.innerHTML = r.length ? `<table><thead><tr><th>이날의 값</th><th>한 달 앞선 예상</th><th>실제</th><th>빗나감</th><th>방향</th></tr></thead><tbody>${(all ? r : r.slice(0, 6)).map(([, e, g, y, hit]) => `<tr><td>${e.slice(0, 4) === t.날짜.slice(0, 4) ? day(e) : day(e, 1)}</td><td>${nf(g)}</td><td>${nf(y)}</td><td>${nf((Math.max(g, y) / Math.min(g, y) - 1) * 100, 1)}%</td><td${hit ? "" : ' class="off"'}>${hit ? "맞힘" : "틀림"}</td></tr>`).join("")}</tbody></table>${r.length > 6 && !all ? `<button type="button" class="longer">${r.length - 6}번 더 보기</button>` : ""}${head ? '<p class="unit">2026년까지의 것은 그때까지의 자료만으로 배워 지난 때로 되짚어 본 시험입니다. 그 뒤는 미리 내고 고치지 않은 예상입니다.</p>' : ""}` : '<p class="unit">한 달이 지난 예상이 아직 없습니다. 2027년 1월 말부터 여기에 적습니다.</p>';
     const more = out.querySelector(".longer");
     if (more) more.onclick = () => { all = 1; show(); };
   };
