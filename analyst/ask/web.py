@@ -21,7 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
-from . import firm_ahead, firm_news, follow, heed, lines_ahead, record, together
+from . import firm_ahead, firm_news, follow, heed, lines_ahead, record, season, together
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
@@ -154,10 +154,10 @@ def human(text, today, near=False):
 
 
 def _which_year(text, today):
-    """여러 해를 본 답에서는 해를 적지 않은 날짜가 어느 해인지 헷갈린다. 올해 날짜에도 해를 적는다."""
+    """여러 해를 본 답에서는 해를 적지 않은 날짜가 어느 해인지 헷갈린다. 올해 날짜에도 해를 적는다. 지난 기간의 답이므로 오늘보다 뒤인 날짜는 지난해의 것이다."""
     if not re.search(rf"(?!{today.year})20\d\d년 \d+월 \d+일~{today.year}년", text):
         return text
-    return re.sub(r"(?<!년 )(?<!~)(?<!올해 )(?<![\d(])(\d+월 \d+일)(?!\s*\d*시?~)", rf"{today.year}년 \1", text)
+    return re.sub(r"(?<!년 )(?<!~)(?<!올해 )(?<![\d(])((\d+)월 (\d+)일)(?!\s*\d*시?~)", lambda m: f"{today.year - ((int(m[2]), int(m[3])) > (today.month, today.day))}년 {m[1]}", text)
 
 
 def _this_year(text, today):
@@ -205,10 +205,12 @@ def _whole(question, data, today, now=None, home=""):
     ask_ = lambda q: _whole(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r
+    if r := season.reply(question, data, today):
+        return finish(r | {"답": human(r["답"], today, True)}, question)
     if re.search(YEAR_YET, question) and re.search(r"(?:전기|전력)(?!\s*(?:요금|세|값|가격|차|생산|부족|회사))|수요", question) and re.search(r"쓸|(?:늘|줄|늘어날|줄어들|될|어떨)까|늘어날|줄어들|예상|전망|예측", question) and not re.search(NO_YEAR, question):
         old = ask_("작년 전기 사용량")  # 「올해 전기 사용량 늘까?」에 오늘 값으로 답하던 것
         if old.get("됨"):
-            tell = "올해 한 해 동안 쓸 전기는 예측하지 않습니다. 예측은 두 주 뒤까지입니다. 지난해 값으로 답합니다."
+            tell = "올해 한 해 동안 쓸 전기는 예측하지 않습니다. 날마다의 예측은 두 주 뒤까지, 달마다의 예측은 여덟 달 뒤까지입니다. 지난해 값으로 답합니다."
             return old | {"답": f"{tell} {old['답']}", "알림": tell, "예시": ["다음 주 전기 사용량 예상", "내일 전기 얼마나 쓸까?"]}
     r = _told(question, data, today, now, ask_)
     few = today.day <= 14 and re.search(r"제일|가장|젤|며칠|몇\s*(?:번|일)|평균|비중|비율|(?:어느|무슨|몇)\s*[달월]|많이|얼마나|[줄늘](?:었|어|고)", question) and re.match(rf"(?:어제|오늘|1월 \d+일|{today.year}년 1월)", r.get("답", ""))  # 며칠 가운데 「가장 추웠던 날」은 물은 것이 아니다
@@ -313,7 +315,7 @@ def coming_month(q, steps, today):
     ends = [pd.Timestamp(st["끝"]) for st in steps if st["종류"] in ("요약", "가격", "비교")]
     if not m or not re.search(COMING, q) or re.search(r"[썼왔았었였겼쳤렸웠했]|작년|지난|저번|20\d\d|\d\s*일", q) or not ends or max(ends) >= pd.Timestamp(today) or max(ends).month != int(m[1]):
         return ""
-    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 두 주 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
+    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 날마다 두 주 뒤까지와 달마다 여덟 달 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
 
 
 def early(steps, today):
