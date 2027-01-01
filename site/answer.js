@@ -212,7 +212,8 @@ function news(s) {
   const web = u => /^https:\/\//.test(u) ? u : "", when = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
   const list = (name, rows) => rows.length ? `<h3>${name}</h3><ul class="news">${rows.map(([d, by, title, u]) => `<li><a href="${esc(web(u))}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><small>${esc(by ? `${by}, ` : "")}${when(d)}</small></li>`).join("")}</ul>` : "";
   const parts = [list(`${esc(s["회사"])} 기사`, s["기사"]), list(`${esc(s["회사"])} 공시`, s["공시"].map(([d, t, u]) => [d, "", t, u]))];
-  return `<section class="told" aria-label="${esc(s["회사"])}의 기사와 공시">${(s["먼저"] ? parts.reverse() : parts).join("")}<p class="note">제목은 언론사와 회사가 쓴 그대로입니다. 같은 때에 나왔다고 해서 주가가 움직인 까닭이라는 뜻은 아닙니다. 모든 기사가 있지는 않습니다. 기사는 <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">GDELT Project</a>가 모은 것입니다.</p></section>`;
+  const did = s["있었던 일"] ? `<p class="did">최근 30일 기사에서 찾은 일: ${esc(s["있었던 일"])}<small>AI가 제목만 읽고 나누고 세어서 틀릴 수 있습니다.</small></p>` : "";
+  return `<section class="told" aria-label="${esc(s["회사"])}의 기사와 공시">${did}${(s["먼저"] ? parts.reverse() : parts).join("")}<p class="note">제목은 언론사와 회사가 쓴 그대로입니다. 같은 때에 나왔다고 해서 주가가 움직인 까닭이라는 뜻은 아닙니다. 모든 기사가 있지는 않습니다. 기사는 <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">GDELT Project</a>가 모은 것입니다.</p></section>`;
 }
 
 /* AI가 답을 확인하게 할지 처음 한 번 묻는다. 고르기 전에는 아무것도 보내지 않는다. 켜면 이 질문부터 확인한다 */

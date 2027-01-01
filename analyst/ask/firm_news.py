@@ -21,7 +21,12 @@ DART = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
 def of(name, s):
     """그 회사의 {"회사", "기사": [[날, 언론사, 제목, 주소]], "공시": [[날, 이름, 주소]]}. 우선주는 본래 회사의 것."""
     n = name if name in s["기사"] or name in s["공시"] else re.sub(r"\d?우[A-C]?$", "", name)
-    return {"회사": n, "기사": s["기사"].get(n, []), "공시": [[d, t, DART + no] for d, t, no in s["공시"].get(n, [])]}
+    return {"회사": n, "기사": s["기사"].get(n, []), "공시": [[d, t, DART + no] for d, t, no in s["공시"].get(n, [])]} | ({"일": done} if (done := s.get("일", {}).get(n)) else {})
+
+
+def told(done):
+    """「수주 3건, 소송과 제재 1건」. part5_money/happened.py가 센 것."""
+    return ", ".join(f"{k} {n}건" for k, n in done.items())
 
 
 def firms(question, data):
@@ -53,6 +58,8 @@ def reply(question, data):
         text += "최근 30일 사이의 기사는 찾지 못했습니다. "
     new = (b[0][0], f"공시 「{b[0][1]}」") if filed and b or not a else (a[0][0], f"{a[0][1]}의 「{a[0][2]}」")
     text += f"가장 새 것은 {month_day(new[0])} {new[1]}입니다. "
+    if got.get("일") and not filed:
+        text += f"이 기간의 기사에서 찾은 일은 {told(got['일'])}입니다. AI가 제목만 읽고 나누고 세어서 틀릴 수 있습니다. "
     if re.search(r"호재|악재", question):
         text += "좋은 소식인지 나쁜 소식인지는 가르지 않습니다. "
     return {"됨": True, "답": front + text + "제목을 누르면 원문이 열립니다.", "읽은 뜻": f"{name}의 최근 기사와 공시", "메모": [f"출처: {s['출처']}"], "줄": [], "그래프": [], "예시": [f"{name} 주가 어때?", *[x for x in ASKS if name not in x][:2]], "소식": got | ({"먼저": "공시"} if filed else {})}
@@ -68,5 +75,5 @@ def attach(question, data, r):
     s = data.live.get(SHEET)
     got = of(names[0], s) if s else None
     if got:  # 묻지 않은 것이라 새것 몇 개만. 다 보려면 「뉴스」를 물으면 된다
-        got = got | {"기사": got["기사"][:3], "공시": got["공시"][:2]}
+        got = got | {"기사": got["기사"][:3], "공시": got["공시"][:2]} | ({"있었던 일": told(got["일"])} if got.get("일") else {})
     return r | {"소식": got} if got and (got["기사"] or got["공시"]) else r

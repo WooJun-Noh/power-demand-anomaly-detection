@@ -141,6 +141,7 @@ function draw(el, m, _, __, line) {
   line(el.querySelector(".plot"), { n: `${t.이름} ${s}`, u: k.u || "", s: [[t.이름, [...q.v, ...pad]], ...(was ? [["한 달 앞서 냈을 예상", [...was, ...pad], "p"]] : []), ...(mid ? [["예상", [...ahead, ...go.val.map(r => r[0])], "d"]] : [])], x: q.x, lab: [...q.at, ...(go ? go.lab : [])], dd: k.u ? 0 : Math.abs(t.값) >= 1000 ? 0 : 1, base: q.v[0],
     ...(go ? { hue: 1, plain, band: [1, 2].map(j => [...ahead, ...go.val.map(r => r[j])]), mark: n + pad.length - 1, near: 4, now: n - 1, nowt: "지금", keys: [["real", "종가"], ...(was ? [["p", "한 달 앞서 냈을 예상"]] : []), ...(mid ? [["d", plain ? "예상" : "직접 만든 모델의 예상"]] : []), ["band", mid ? "범위" : plain ? "지난 움직임으로 본 범위(모델 아님)" : "직접 만든 모델이 본 범위"]] } : {}) }, color);
   if (go) el.querySelector(".plot").insertAdjacentHTML("beforeend", `<p class="unit">${mid && !plain ? "직접 만든 모델의 " : ""}예상치일 뿐이고, 사거나 팔라는 뜻이 아닙니다.${o.곁 ? ` ${esc(o.곁.replace(/^직접 만든 모델의 예상치일 뿐입니다\. /, ""))}` : ""}</p>`);
+  lately(el.querySelector(".flow"), k, t);
   proof(el.querySelector(".flow"), k, id, t, () => draw(el, m, 0, 0, line));
   el.querySelector(".spans").onclick = e => { const b = e.target.closest("button"); if (!b) return; span = b.firstChild.textContent; again(el, m, line, `.spans [aria-pressed="true"]`); told(outlook(path, id, t)); };
 }
@@ -153,6 +154,36 @@ function before(k, id, q) {
   const at = v.flatMap((x, i) => x == null ? [] : [i]);
   for (let j = 1; j < at.length; j++) for (let i = at[j - 1] + 1; i < at[j]; i++) v[i] = v[at[j - 1]] + (v[at[j]] - v[at[j - 1]]) * (i - at[j - 1]) / (at[j] - at[j - 1]);  // 한 달에 두 번이 들어 건너뛴 달
   return at.length > 2 ? v : null;
+}
+/* 그래프 아래: 최근 30일 기사에서 찾은, 그 회사에 있었던 일(part5_money/happened.py). 종류를 누르면 그것만 본다. 기사 제목을 그대로 보이고 원문으로 잇는다. 주가의 까닭이라고 적지 않는다 */
+let events;
+function lately(el, k, t) {
+  if (k.file !== "s") return;
+  el.insertAdjacentHTML("beforeend", '<section class="lately"><h3>최근 한 달에 있었던 일</h3><div><span class="sk"></span></div></section>');
+  const out = el.querySelector(".lately div"), web = u => /^https:\/\//.test(u) ? u : "";
+  let only = "", n = 4;
+  const show = () => {
+    const by = new Map();  // 일 하나: 종류와 번호가 같은 기사들. 새 기사가 앞에 온다
+    for (const r of events.회사[t.이름] || events.회사[t.이름.replace(/\d?우[A-C]?$/, "")] || []) { const id = `${r[0]} ${r[1]}`; by.set(id, [...(by.get(id) || []), r]); }
+    const all = [...by.values()], kinds = {};
+    if (!all.length) { out.innerHTML = '<p class="unit">수주, 소송, 투자 같은 일을 다룬 기사를 찾지 못했습니다. 모든 기사를 모으는 것은 아니어서, 없었다는 뜻은 아닙니다.</p>'; return; }
+    for (const [[kind]] of all) kinds[kind] = (kinds[kind] || 0) + 1;
+    const v = all.filter(g => !only || g[0][0] === only);
+    out.innerHTML = `<div class="ago" role="group" aria-label="일의 종류">${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([kind, c]) => `<button type="button" data-v="${esc(kind)}" aria-pressed="${kind === only}">${esc(kind)} ${c}건</button>`).join("")}</div>
+      <ul class="news">${v.slice(0, n).map(g => `<li><a href="${esc(web(g[0][5]))}" target="_blank" rel="noopener noreferrer">${esc(g[0][4])}</a><small>${esc(g[0][3])}, ${day(g[0][2])}${g.length > 1 ? `, 같은 일의 기사 ${g.length - 1}개 더` : ""}</small></li>`).join("")}</ul>${v.length > n ? `<button type="button" class="longer">${v.length - n}건 더 보기</button>` : ""}
+      <p class="unit">AI가 기사 제목만 읽고 나누고 세어서 틀릴 수 있습니다. 주가가 움직인 까닭이라는 뜻은 아닙니다. 기사는 <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">GDELT Project</a>가 모은 것이고, 모든 기사가 있지는 않습니다.</p>`;
+  };
+  out.onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const at = n;
+    if (b.matches(".longer")) n = 1e3; else { only = only === b.dataset.v ? "" : b.dataset.v; n = 4; }
+    show();
+    const to = b.matches(".longer") ? out.querySelectorAll(".news a")[at] : [...out.querySelectorAll(".ago button")].find(x => x.dataset.v === b.dataset.v);
+    if (to) to.focus({ preventScroll: true });
+  };
+  if (events) show();
+  else fetch(BASE.replace("dashboard/chart/", "ask/firm_events.json")).then(r => r.ok ? r.json() : Promise.reject(Error(r.status))).then(r => { events = r; if (el.contains(out)) show(); }, () => { if (el.contains(out)) out.parentNode.remove(); });
 }
 /* 그래프 아래: 무엇이 예상을 얼마나 움직였는지와, 지난 예상이 맞았는지. 회사만 있다 */
 const WHY = { "주가 흐름": "주가 흐름", 재무제표: "재무제표", 기사: "최근 기사", "시장과 환율": "시장, 환율, 금리", 평소: "비슷한 크기 회사의 평소" }, kept = {};  // kept: 회사 묶음마다의 지난 예상(ask/price)

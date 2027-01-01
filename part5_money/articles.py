@@ -80,14 +80,18 @@ SAID = re.compile(r"證|증권\s?[\"“'‘]|목표가|목표주가|투자의견
 PRESS = {"newspim.com": "뉴스핌", "heraldcorp.com": "헤럴드경제", "fnnews.com": "파이낸셜뉴스", "segye.com": "세계일보", "etoday.co.kr": "이투데이", "donga.com": "동아일보", "hani.co.kr": "한겨레", "kmib.co.kr": "국민일보", "chosun.com": "조선일보",
          "ohmynews.com": "오마이뉴스", "zdnet.co.kr": "지디넷코리아", "inews24.com": "아이뉴스24", "insight.co.kr": "인사이트", "ddaily.co.kr": "디지털데일리", "munhwa.com": "문화일보", "hankookilbo.com": "한국일보", "newsway.co.kr": "뉴스웨이", "newstomato.com": "뉴스토마토"}
 
+CALLED = {"LG CNS": "LG씨엔에스", "LG U+": "LG유플러스", "LGU+": "LG유플러스", "SKT": "SK텔레콤", "SKIET": "SK아이이테크놀로지"}  # 기사가 부르는 이름 → 상장된 이름
 
-def finder(names):
+
+def finder(names, called=None):
     """이름들 → 제목 하나에서 회사 이름을 찾는 함수. 긴 이름부터 찾고, 찾은 자리는 지운다(「삼성전자우」 안의 「삼성」을 또 찾지 않게)."""
     names = sorted((n for n in names if len(n) > 1), key=lambda n: -len(n))
     pat = {n: re.compile(r"(?<![가-힣A-Za-z0-9])" + re.escape(n) + END) for n in names}
     head = {n: re.compile(r"^(?:[\[<(][^\]>)]*[\]>)]\s*)?" + re.escape(n) + r"(?=,)") for n in names if n in PLAIN or (len(n) == 2 and n not in CLEAR)}
 
     def find(title):
+        for a, b in (called or {}).items():
+            title = re.sub(r"(?<![A-Za-z가-힣])" + re.escape(a) + r"(?![A-Za-z])", b, title)
         if SPORTS.search(title) or NOTICE.search(title):
             return []
         out, left = [], title
@@ -142,6 +146,17 @@ def add(have, got, find, since):
     return {n: v for n, v in out.items() if v}
 
 
+def every(got, find, since):
+    """새로 받은 회사 기사 [회사, 날, 언론사, 제목, 주소] 모두. 무슨 일인지 나눌 때(happened.py) 쓴다. 겹친 것은 거기서 묶는다."""
+    out = {}
+    for a in got:
+        press, title, day = PRESS.get(a[1]), TAIL.sub("", a[2]).strip(), when(a)
+        if press and day and day >= since and len(title) >= 8 and a[3].startswith("http"):
+            for n in find(title)[:3]:
+                out.setdefault((n, title), [n, day, press, title, a[3].replace(":443", "").replace("http://", "https://")])
+    return list(out.values())
+
+
 def notices(key, begin, end, firms, get=None):
     """회사 → 공시 [날, 이름, 접수번호]. firms는 {DART 회사 번호: 이름}."""
     more = {"get": get} if get else {}
@@ -164,20 +179,25 @@ def main(argv=None):
     for k in ("stocks", "dart", "old", "out"):
         p.add_argument(f"--{k}", type=Path, required=k in ("stocks", "out"))
     p.add_argument("--days", type=float, help="기사를 이만큼 앞부터 새로 훑는다. 안 적으면 지난번에 이어서")
+    p.add_argument("--fresh", type=Path, help="이번에 새로 받은 회사 기사를 모두 적을 파일")
     a = p.parse_args(argv)
     read = lambda f: json.loads(f.read_text(encoding="utf-8")) if f and f.exists() else {}  # noqa: E731
     names, dart, old, now = read(a.stocks)["종목"], read(a.dart).get("회사", {}), read(a.old), pd.Timestamp.now(tz="UTC").tz_localize(None).floor("15min")
     since = str((now + pd.Timedelta(hours=9) - pd.Timedelta(days=DAYS)).date())
     begin = now - pd.Timedelta(days=a.days or DAYS) if a.days or "훑은 때" not in old else max(pd.Timestamp(old["훑은 때"]) - pd.Timedelta(hours=1), now - pd.Timedelta(days=DAYS))
-    find, t = finder([n for n in names if not re.search(r"\d?우[A-C]?$|스팩", n)]), begin
+    find, t = finder([n for n in names if not re.search(r"\d?우[A-C]?$|스팩", n)], CALLED), begin
     have = {n: [x for x in v if n in find(x[2])] for n, v in old.get("기사", {}).items()}  # 잇는 규칙을 고치면 쌓아 둔 것에도 들어맞게
+    fresh = []
     while t <= now:  # 하루씩 받아 잇는다
         to = min(t + pd.Timedelta(hours=23, minutes=45), now)
         got = many(t, to)
         have = add(have, got, find, since)
+        fresh += every(got, find, since)
         print(f"{t} ~ {to}: 한국어 기사 {len(got):,}개, 기사가 있는 회사 {len(have)}곳", flush=True)
         t = to + pd.Timedelta(minutes=15)
-    out = {"만든 때": now_kst().isoformat(timespec="minutes"), "훑은 때": str(now), "출처": SOURCE, "기사": have, "공시": old.get("공시", {})}
+    out = {"만든 때": now_kst().isoformat(timespec="minutes"), "훑은 때": str(now), "출처": SOURCE, "기사": have, "공시": old.get("공시", {}), "일": old.get("일", {})}
+    if a.fresh:
+        a.fresh.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
     if key := os.environ.get("DART_KEY", "").strip():
         today = now_kst()
         out["공시"] = notices(key, today - pd.Timedelta(days=DAYS), today, {v[0]: n for n, v in dart.items()})
