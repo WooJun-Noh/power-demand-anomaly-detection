@@ -131,6 +131,18 @@ class Ours(unittest.TestCase):
         self.assertIn("글피 부산 12㎍/㎥(7~20)입니다", text)
         self.assertFalse(ask("1월 5일 서울 미세먼지", files=self.SHEET)["됨"])  # 나흘 뒤부터는 없다
 
+    def test_next_week_and_named_days(self):
+        """예측이 엿새 뒤까지 있을 때. 2026-12-29는 화요일이다."""
+        at = T.replace(year=2026, month=12, day=29)
+        far = FILES | {air.OURS: {"만든 날": "2026-12-29", "빗나감": [3.7, 3.5, 3.7, 3.9, 4.2, 4.7, 5.1], "날": {f"{at.date() + timedelta(days=n)}": self.DAY for n in range(7)}}}
+        text = say("다음 주 부산 미세먼지 어때?", files=far, at=at)
+        self.assertIn("1월 4일(월) 부산 12㎍/㎥(7~20)입니다. 예측은 1월 4일까지만 있습니다.", text)
+        self.assertIn("1월 2일(토) 부산 12㎍/㎥(7~20), 1월 3일(일) 부산 12㎍/㎥(7~20)입니다", say("이번 주말 부산 미세먼지 어때?", files=far, at=at))
+        self.assertEqual(air.days("다음 주 월요일 미세먼지", at.date())[0], [date(2027, 1, 4)])
+        self.assertEqual(air.days("주말 미세먼지", date(2027, 1, 3))[0], [date(2027, 1, 3)])  # 일요일에 묻는 주말은 오늘이다
+        self.assertEqual(air.days(air.dated("1월 3일 미세먼지", at.date()), at.date())[0], [date(2027, 1, 3)])
+        self.assertIn("AI의 예측도 1월 4일까지만", say("다음 주말 부산 미세먼지 어때?", files=far, at=at))
+
     def test_ready_answer_has_the_number(self):
         """미리 셈한 답에만 숫자가 빠지던 것. 예측은 now 폴더가 아니라 data 브랜치에서 따로 받는다."""
         with tempfile.TemporaryDirectory() as here, tempfile.TemporaryDirectory() as more:
