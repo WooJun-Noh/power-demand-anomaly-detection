@@ -23,12 +23,21 @@
   /* 밖에서 로그를 보고 있다가 화면을 찍는다(app-iphone.yml). 다 찍을 때까지 기다린다. 다른 기기에서는 찍지 않는다. name은 파일 이름이라 영문으로 */
   const shot = async name => { if (App.own.os !== "ios") return; log("그림", name); for (let n = 0; n < 120 && !(await fetch(`/_shot?${name}`)).ok; n++) await rest(500); };
   const tab = async (a, b) => { for (const [box, t] of [["#tabs", a], ["#subs", b]]) { const e = [...document.querySelectorAll(`${box} button`)].find(x => x.textContent.trim() === t); if (!e) return log("오류", "갈래가 없음", a, b); e.click(); await rest(1200); } await rest(1500); };
+  /* 첫 장면이 정말 보였는지. 떠 있던 때와 화면이 그려진 간격을 적는다. 느린 기기에서는 스스로 그만둔다(intro.js) */
+  const film = at ? null : (() => {
+    const r = { from: 0, to: 0, gaps: [] };
+    let last = 0;
+    const look = now => { const on = !!$(".intro-dark"); if (on) { r.from ||= Math.round(now); if (last) r.gaps.push(Math.round(now - last)); last = now; } else if (r.from) { r.to = Math.round(now); return; } requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+    return r;
+  })();
   // 단계마다 여는 화면. 한 단계가 실패해도 다음 것으로 넘어간다
   const WHERE = ["/", "/site/ask.html?q=부평구 인구 몇 명이야?", "/site/", "/site/dashboard.html", "/site/settings.html", "/", "/site/settings.html", "/site/ask.html", "/", "/site/morning.html", "/site/whatif.html", "/site/updates.html", "/", "/", "/site/ask.html?q=연수구 인구 몇 명이야?"];
   const steps = [
     async () => {
       const t = await until(() => $("#lead").innerText.trim(), 20000);
       await rest(5500);
+      log("첫 장면", film.from ? `${film.from}~${film.to}ms` : "없었음", "그려진 수", film.gaps.length, "앞의 간격", film.gaps.slice(0, 16).join(" "));
       log("첫 화면", t, text("#head"), "|", text("#status"), "| 경고:", text("#bad"), "| 그림", document.querySelectorAll("#stage path").length, "| 넘침", document.documentElement.scrollWidth - innerWidth);
       log("앱", App.own, "움직임 줄임", matchMedia("(prefers-reduced-motion: reduce)").matches, "안", App.inside, "안전", isSecureContext, "고친 때", document.lastModified, "크기", innerWidth, innerHeight, "띠", ($("meta[name=theme-color]") || {}).content || "");
     },

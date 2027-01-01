@@ -33,7 +33,7 @@ jobs:
       - working-directory: app
         run: npm run -s tauri -- ios build --target aarch64-sim --features try --ci
       - name: 가상 아이폰에 깔고 열어 보기
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           mkdir -p out
           me=io.github.woojunnoh.siriusnaut

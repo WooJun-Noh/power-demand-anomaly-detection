@@ -559,13 +559,12 @@ pub fn run() {
                 });
             #[cfg(desktop)]
             let window = window.title("Siriusnaut").inner_size(1180.0, 820.0).min_inner_size(340.0, 480.0).prevent_overflow().center();
+            #[cfg(target_os = "ios")] // 화면이 첫 색을 보내기 전에 있어야 덮어 둔 표지가 걷힌다
+            let _ = iphone::APP.set(app.handle().clone());
             #[cfg_attr(not(any(windows, target_os = "ios")), allow(unused_variables))]
             let window = window.build()?;
             #[cfg(target_os = "ios")]
-            {
-                window.with_webview(|w| iphone::fit(w.inner() as _))?;
-                let _ = iphone::APP.set(app.handle().clone());
-            }
+            window.with_webview(|w| iphone::fit(w.inner() as _))?;
             #[cfg(windows)]
             big_icon(window.hwnd()?.0 as _);
             Ok(())
