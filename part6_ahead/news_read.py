@@ -87,6 +87,7 @@ def main(argv=None):
             raise SystemExit("기다리는 시간을 넘어 멈춤")
         time.sleep(30)
         batch = client.messages.batches.retrieve(batch.id)
+    print("묶음 번호", batch.id, flush=True)
     got, spent, lost = {}, 0, 0
     for r in client.messages.batches.results(batch.id):
         v = None
@@ -100,7 +101,7 @@ def main(argv=None):
         got.setdefault(r.custom_id[:6], []).append(parts[r.custom_id].assign(점수=v))
     for m, v in got.items():
         f = a.out / f"read_{m}.parquet"
-        d = pd.concat([pd.read_parquet(f)] * f.exists() + v, ignore_index=True)
+        d = pd.concat([*([pd.read_parquet(f)] if f.exists() else []), *v], ignore_index=True)
         d.astype({"점수": "int8"}).to_parquet(f, index=False)
     print(f"읽음 {sum(len(d) for v in got.values() for d in v)}개, 못 쓴 묶음 {lost}개, 쓴 돈 {spent:.2f}달러")
 
