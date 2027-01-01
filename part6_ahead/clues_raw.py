@@ -66,7 +66,7 @@ def mood(key):
         first, last = ("20050101", f"{today:%Y%m%d}") if cycle == "D" else ("200301", f"{today.year + 1}12")
         while True:
             try:
-                d = json.loads(fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/{first}/{last}/{item}", wait=4)).get("StatisticSearch", {})
+                d = json.loads(fetch(f"{ECOS}/StatisticSearch/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/{first}/{last}/{item}", wait=4)).get("StatisticSearch", {})
             except RuntimeError as e:
                 print("::warning::못 받음:", name, e, flush=True)
                 break
