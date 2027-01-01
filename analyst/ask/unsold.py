@@ -57,7 +57,7 @@ def one(at, ms, k, n, ago, front, home, note, done):
     if v[n] is None:
         return _no(f"{k}의 {when(t)} 값은 자료에 없습니다. {when(next(m for m, x in zip(ms, v, strict=True) if x is not None))}부터 있습니다.") | {"예시": ASKS}
     text = f"{when(t)} {k}에는 {i(home)} {v[n]:,}호 있습니다. " if v[n] else f"{when(t)} {k}에는 {i(home)} 없습니다. "
-    text += f"이 가운데 {done[n]:,}호는 다 짓고도 팔리지 않은 집입니다. " if v[n] and done and done[n] else "다 짓고도 팔리지 않은 집은 없습니다. " if v[n] and done and done[n] == 0 else ""
+    text += "모두 다 짓고도 팔리지 않은 집입니다. " if v[n] and done and done[n] == v[n] else f"이 가운데 {done[n]:,}호는 다 짓고도 팔리지 않은 집입니다. " if v[n] and done and done[n] else "다 짓고도 팔리지 않은 집은 없습니다. " if v[n] and done and done[n] == 0 else ""
     b = n - ago
     if b >= 0 and v[b] is not None:
         then = f"{ago // 12}년 전" if ago % 12 == 0 else f"{ago}개월 전"
@@ -90,7 +90,7 @@ def reply(q, data, today):
     small = any(level not in ("시도", "나라") for _, level, _ in got)
     area = [g for g in got if g[1] == "시도"]
     ask, who = re.search(UNIT, q), re.search(WHO, q)
-    sido = bool(re.search(r"시도(?![가-힣])|광역", q)) and not ask
+    sido = bool(re.search(r"시도(?=[는은가이에의별\s?.!]|$)|광역", q)) and not ask
     if sido and not built:
         return None
     grew = re.search(r"(?P<위>늘어?난|늘었|늘고|증가)|(?:줄어?든|줄었|줄고|감소|팔린)", q)

@@ -72,7 +72,7 @@ def ranking(q, x, n, y, side, unit, front):
         pick, what = {k: v for k, v in at.items() if " " not in k and k != "전국" and v[0][n] is not None and v[1][n] is not None}, "시도"
     if len(pick) < 2:
         return None
-    low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, q)) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q)), words[1] == "%"
+    low, rate, share = bool(re.search(LOW, q)), bool(re.search(RATE, q.replace("경로당", " "))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q)), words[1] == "%"
     whole = words[0].split()[1].removesuffix("의") if share else ""  # 집 · 주민
     j = 1 if rate and not single else 0
     cut = lambda k: k.split(" ", 1)[1] if side else k  # noqa: E731
@@ -113,7 +113,7 @@ def one_place(x, k, n, ys, far, front, rate=False):
     if k == "전국" or r[n] is None or base is None:
         text += f"수로는 {fit(v[n])}입니다. " if rate else "" if single or r[n] is None else f"{per(kind, r[n], words)}입니다. "
     else:
-        up, down = ("높", "낮") if words[1] == "%" else ("많", "적")
+        up, down = ("높", "낮") if words[1] == "%" or rate and kind in LIVES else ("많", "적")
         same = round(r[n], 2) == round(base, 2)
         than = "과 같" if same else f"보다 {up if r[n] > base else down}"
         lead = f"전국 평균({fit(base)})" if single else f"전국({per(kind, base, ('', words[1]))})" if rate else f"{per(kind, r[n], words)}로, 전국({per(kind, base, ('', words[1]))})"
@@ -169,8 +169,8 @@ def reply(q, data, today):
     key = ("중등 학급" if re.search(r"중학|중등", q) else "초등 학급") if single else kind
     name = "중학교 한 반의 학생" if key == "중등 학급" else name
     ask, who = re.search(UNIT, q), re.search(WHO, q)
-    rate = bool(re.search(RATE, q)) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q))
-    sido = bool(re.search(r"시도(?![가-힣])", q)) and not ask
+    rate = bool(re.search(RATE, q.replace("경로당", " "))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q))
+    sido = bool(re.search(r"시도(?=[는은가이에의별\s?.!]|$)", q)) and not ask
     if sido and not (kind in LIVES and rate) or kind in LIVES and re.search(r"교통|사고|산재|산업\s*재해|자살|화재|암(?![가-힣])|음주|영아|외국인|다문화|(?<!\d)\d{1,2}\s*월|이번\s*달|지난\s*달|상반기|분기|올해", q):
         return None
     rank = bool(re.search(rf"{TOP}|많|적|높|낮|덜|부족|모자라|과밀|콩나물", q) and re.search(rf"{UNIT}|{WHO}|어디|곳|지역|데(?=[는가\s?.!]|$)|순위|과밀|콩나물", q) and not re.search(r"언제|(?:어느|무슨|[은던한])\s*해(?=[는가\s?]|$)|년도|연도", q))
