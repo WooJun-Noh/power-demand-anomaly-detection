@@ -31,7 +31,7 @@ ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(HERE)]
 
 WEATHER, FIT, WIDTH = ROOT / "analyst" / "history" / "solar_weather.csv", HERE / "solar_fit.csv", HERE / "solar_width.csv"
-FAR_WIDTH, BAND = HERE / "solar_far.csv", HERE / "solar_band.csv"
+FAR_WIDTH, BAND, HOURS = HERE / "solar_far.csv", HERE / "solar_band.csv", HERE / "solar_hours.csv"
 FAR = range(2, 7)  # 예보가 시작한 날에서 며칠 뒤까지 더 내다보나. 1이 내일이다
 LATS, LONS = np.arange(33, 38.6, .5), np.arange(126, 130.1, .5)
 CELLS = [(a, o) for a in LATS for o in LONS]
@@ -376,6 +376,33 @@ def limits(total, usual, band, times=1.0):
     return max(0, round(total + usual * times * np.interp(x, band["몇 배"], band["아래"]))), round(total + usual * times * np.interp(x, band["몇 배"], band["위"]))
 
 
+ZONES = [(0, 8, "이른 아침"), (8, 11, "오전"), (11, 15, "한낮"), (15, 17, "오후"), (17, 24, "저녁")]
+LEAST = 50  # 최근 네 주에 이 시각의 평균이 이보다 적으면(MW) 이것에 견준다
+
+
+def hour_hints(g):
+    """시각마다의 폭을 정하는 것: 하루의 때, 예상이 네 주 평균의 몇 배인지, 네 모델의 답이 서로 얼마나 다른지."""
+    unit, h = g["네 주"].clip(lower=LEAST), g.index.hour
+    x, gap = (g["모델"] / unit).clip(0, 2), lambda a, b: (g[a] - g[b]).abs() / unit  # noqa: E731
+    return pd.DataFrame({**{name: ((h >= a) & (h < b)).astype(float) for a, b, name in ZONES}, "몇 배": x, "몇 배 제곱": x ** 2,
+                         "나무와 닮은 날": gap("나무", "닮은 날").fillna(0), "나무와 신경망": gap("나무", "신경망"), "모델과 비례": gap("모델", BASE)}, g.index)
+
+
+def learn_hours(g, real):
+    """→ 힌트마다의 몫. 빗나간 크기를 네 주 평균에 견준 것의 5% · 95% 자리를 일차식으로 맞힌다."""
+    import sky_mix
+    g = g[(g["네 주"] > LEAST) & real.reindex(g.index).notna()]
+    x, off = hour_hints(g), (real.reindex(g.index) - g["모델"]) / g["네 주"]
+    return pd.DataFrame({name: sky_mix.quantile(x.to_numpy(), off.to_numpy(), q) for name, q in (("아래", .05), ("위", .95))}, ["밑", *x.columns]).rename_axis("무엇")
+
+
+def hour_limits(g, w):
+    """시각마다의 아래와 위(MW). 해가 없는 시각은 0."""
+    x, unit = hour_hints(g).assign(밑=1.)[w.index], g["네 주"].clip(lower=LEAST)
+    out = pd.DataFrame({k: g["모델"] + x @ w[k] * unit for k in ("아래", "위")})
+    return pd.DataFrame({"아래": out["아래"].clip(lower=0).clip(upper=g["모델"]), "위": np.maximum(out["위"], g["모델"])}).where(g["모델"] > 0, 0)
+
+
 def by_day(guess, real):
     """날마다의 (평균 절대 오차 표, 하루 발전량이 빗나간 비율 %)"""
     g, r = guess[real.reindex(guess.index).notna()], real.reindex(guess.index).dropna()
@@ -429,13 +456,16 @@ def far_score(out: Path, real: pd.Series) -> pd.DataFrame:
 def sheet(out: Path, real: pd.Series, scores: pd.DataFrame) -> dict:
     """질문 화면이 읽는 것. 최근 여덟 날의 예측과 채점."""
     width = pd.read_csv(WIDTH, index_col="무엇")["값"]
-    band, days = pd.read_csv(BAND), {}
+    band, hours, days = pd.read_csv(BAND), pd.read_csv(HOURS, index_col="무엇"), {}
     for p in sorted(out.glob("20*.csv"))[-8:]:
         g = pd.read_csv(p, index_col="시각", parse_dates=True)
         total = g["모델"].sum()
         low, high = limits(total, g["네 주"].sum(), band)
         days[p.stem] = {"예상": [round(v) for v in g["모델"]], "하루": round(total), "아래": low, "위": high,
                         "이레": round(g["최근 이레 평균"].sum()), "예보 수": int(g["예보 수"].iloc[0]), "만든 시각": g["만든 시각"].iloc[0]}
+        if {"닮은 날", "네 주"} <= set(g):  # 2027-01-01 것부터 있는 칸
+            each = hour_limits(g, hours).round(-1).astype(int)
+            days[p.stem] |= {"시각 아래": each["아래"].tolist(), "시각 위": each["위"].tolist()}
     files = sorted((out / "far").glob("20*.csv"))
     if files and files[-1].stem == max(days, default=""):  # 가장 최근 내일 예상과 함께 만든 것만
         far = pd.read_csv(FAR_WIDTH, index_col="며칠 뒤")
@@ -551,6 +581,12 @@ def check() -> None:
         inside = got.mean() * 100
         print(f"\n{name} {len(miss)}일 · 실제 평균 {real.reindex(g.index).dropna().sum() / 24 / len(miss):,.0f}MW")
         print(miss.mean().round(1).to_string(), "\n하루 발전량이 빗나간 비율(%)", share.abs().mean().round(1).to_dict(), f"· 범위 안 {inside:.1f}%, 흐린 날부터 {(got.groupby(x, observed=False).mean() * 100).round().tolist()}")
+    for name, learn, a, b in (("고르는 기간", guess["2025-07-01":], "2024-07-01", "2025-06-30"), ("확인 기간", guess[:"2025-06-30"], "2025-07-01", "2026-12-31")):
+        g = guess[a:b][lambda v: (v["네 주"] > LEAST) & real.reindex(v.index).notna()]
+        r, each = real.reindex(g.index), hour_limits(g, learn_hours(learn, real))
+        loss = each["위"] - each["아래"] + 20 * ((each["아래"] - r).clip(lower=0) + (r - each["위"]).clip(lower=0))
+        print(f"시각마다의 범위, 다른 기간으로 배워 {name}에: 점수 {loss.mean():.0f}, 든 비율 {r.between(each['아래'], each['위']).mean():.1%}")
+    learn_hours(guess, real).round(4).to_csv(HOURS)
     learn_band(totals(guess, real)).round(4).to_csv(BAND, index=False)
     d = (miss[BASE] - miss["모델"]).to_numpy()
     import train

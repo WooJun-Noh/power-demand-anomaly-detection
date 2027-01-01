@@ -7,6 +7,8 @@
 import re
 from datetime import timedelta
 
+from . import hours
+
 SHEET = "ask/solar.json"
 SUN = r"태양광|태양\s*발전|햇빛\s*발전|솔라"
 OTHER = r"주가|주식|종목|설치|수익|요금|보조금|패널|가격|도매|SMP|smp|수요|풍력|원전|원자력|석탄|가스|때문|영향|관계"
@@ -52,7 +54,34 @@ def _made(d):
 ONLY = "- 전력시장에 들어온 태양광만 셉니다. 집이나 공장에서 바로 쓰는 것은 들어 있지 않습니다."
 
 
-def _day(s, day, name, front=""):
+PARTS = {"아침": (6, 9), "오전": (5, 12), "점심": (11, 14), "오후": (12, 20), "저녁": (18, 21), "새벽": (0, 6), "밤": (20, 24)}
+
+
+def _hour(s, day, name, q, front):
+    """「내일 낮 12시 태양광 몇 MW야?」 「내일 오후에 얼마나 나와?」. 하루의 때를 묻지 않았으면 None."""
+    d, m = s["날"][f"{day}"], re.search(hours.OCLOCK, q)
+    h = hours.clock(m) if m else None
+    part = None if m else re.search(r"아침|오전|점심|오후|저녁|새벽|(?<![가-힣])밤(?=에|\s)", q)
+    if h is None and not part:
+        return None
+    day_said = f"{name}({day.month}월 {day.day}일)"
+    if part:
+        a, b = PARTS[part[0]]
+        v, share = sum(d["예상"][a:b]), sum(d["예상"][a:b]) / max(sum(d["예상"]), 1) * 100
+        text = f"{day_said} {part[0]}({a}~{b}시) 태양광은 " + (f"{_r(v):,}MWh쯤 나올 것으로 예상합니다. 그날 하루 {_r(d['하루']):,}MWh의 {share:.0f}%입니다." if v >= 50 else "거의 나오지 않을 것으로 예상합니다.")
+    else:
+        v = d["예상"][h]
+        text = f"{day_said} {h}시에서 {h + 1}시 사이의 태양광은 " + (f"평균 {round(v, -1):,}MW쯤으로 예상합니다." if v >= 5 else "거의 나오지 않을 것으로 예상합니다.")
+        if v >= 5 and "시각 위" in d:
+            text += f" 열에 아홉은 {d['시각 아래'][h]:,}~{d['시각 위'][h]:,}MW 안에 듭니다."
+        text += f" 하루로는 {_r(d['하루']):,}MWh쯤입니다."
+    chart = {"꼴": "막대", "제목": f"{name} 태양광 예상", "단위": "MW", "x": [f"{x}시" for x in range(5, 21)], "값": [{"이름": "예상", "y": d["예상"][5:21]}]}
+    return _out(front + text, f"{day} {f'{h}시' if h is not None else part[0]} 태양광 발전량 예상", [ONLY, _made(d)], [chart])
+
+
+def _day(s, day, name, front="", q=""):
+    if r := _hour(s, day, name, q, front):
+        return r
     d = s["날"][f"{day}"]
     top = max(range(24), key=d["예상"].__getitem__)
     text = (f"{front}{name}({day.month}월 {day.day}일) 태양광은 하루 {_r(d['하루']):,}MWh쯤 나올 것으로 예상합니다. {_than(d)}. "
@@ -119,19 +148,19 @@ def reply(question, data, today):
         return _right(s)
     next_day, have = today + timedelta(days=1), s["날"]
     if now and not tomorrow and not far:
-        return _day(s, today, "오늘") if f"{today}" in have else _no("오늘 태양광 예상은 만들어지지 않았습니다. 예상은 날마다 밤 10시가 지나면 다음 날 것부터 나옵니다.")
+        return _day(s, today, "오늘", q=q) if f"{today}" in have else _no("오늘 태양광 예상은 만들어지지 않았습니다. 예상은 날마다 밤 10시가 지나면 다음 날 것부터 나옵니다.")
     front = ""
     if far and not re.search(r"내일(?!\s*모레)", q):
         when = _when(q, today)
         if when is None:
             front, when = "태양광은 엿새 뒤까지만 예상합니다. ", [today + timedelta(days=k) for k in range(1, 7)]
         if isinstance(when, tuple) and f"{when[0]}" in have:
-            return _day(s, *when)
+            return _day(s, *when, q=q)
         days = [d for d in when if f"{d}" in have] if isinstance(when, list) else []
         if len(days) > 1:
             return _days(s, days, front)
         front = front or "말씀하신 날의 태양광 예상은 아직 없습니다. "
     if f"{next_day}" in have:
-        return _day(s, next_day, "내일", front)
+        return _day(s, next_day, "내일", front, q)
     wait = front + "내일 태양광 예상은 오늘 밤 10시가 지나면 나옵니다. "
-    return _day(s, today, "오늘", wait + "먼저 오늘 것을 알려 드립니다. ") if f"{today}" in have else _no(wait.strip())
+    return _day(s, today, "오늘", wait + "먼저 오늘 것을 알려 드립니다. ", q) if f"{today}" in have else _no(wait.strip())
