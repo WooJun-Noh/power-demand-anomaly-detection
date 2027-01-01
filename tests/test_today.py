@@ -30,6 +30,15 @@ class TodayTest(unittest.TestCase):
         self.assertIn("전력수요 수집이 멈춤", [p["제목"] for p in got["문제"]])
         json.dumps(got)
 
+    def test_price_of_coming_days_starts_after_the_known_day(self):
+        """며칠 뒤까지의 도매가격을 답에서만 쓰고 첫 화면에 올리지 않던 것."""
+        v = [100.0] * 24
+        v[4], v[8] = 90.0, 170.0
+        w = {"만든 시각": "2027-01-04 09:40", "날": {f"2027-01-0{i}": {"평균": 102.5, "아래": 90.0, "위": 115.0, "시각": v} for i in (5, 6)}}
+        self.assertEqual(today.price_days(w, "2027-01-05"), [["2027-01-06", 102.5, 90.0, 115.0, 8, 170.0, 4, 90.0]])
+        self.assertEqual(today.price_days(w, "2027-01-08"), [])  # 이틀 넘게 멈춘 예측
+        self.assertEqual(today.price_days(w, None), [])
+
     def test_weather_uses_whole_days_only(self):
         d = self.root / "raw" / "kma_asos"
         d.mkdir(parents=True)

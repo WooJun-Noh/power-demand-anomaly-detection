@@ -7,7 +7,7 @@
 import itertools
 import re
 from collections import Counter
-from datetime import timedelta
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -1123,7 +1123,34 @@ def ranking(q, d):
     return out(front + text, "거래대금 순위" if paid else "시가총액 순위" if size else f"{word} 많이 {'떨어진' if down else '오른'} 순위", d["출처"], _table(["종목", "종가", *(c for c, _ in cols), "거래대금" if paid else "시가총액"], rows), [bar], STOCK_ASKS[:2])
 
 
-def stock(q, d, power=None):
+def asked_day(k, x, d, q, today):
+    """「작년 마지막 거래일 삼성전자 얼마였어」 「12월 30일 삼성전자 주가」의 첫 문장. 그날의 종가가 아직 없으면 없다고 말한다. 다른 날은 모아 두지 않으므로 빈 글."""
+    from .closed import no_trade
+    m = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월\s*(3[01]|[12]\d|[1-9])\s*일", q)
+    close = re.search(r"(?:작년|지난해)\S*\s*(?:증시\s*|주식\s*(?:시장\s*)?|12월\s*)?(?:마지막\s*(?:거래일|날|종가|장)|폐장|연말)", q) or m and m[0].replace(" ", "") == "12월31일"
+    if not close and not m or re.search(r"재작년|최고|최저|보다|대비|부터|이후", q) or re.search(rf"(?!{today.year - 1})20\d\d\s*년", q):
+        return ""
+    last, on = date.fromisoformat(d["날"]), date(today.year - 1, 12, 31)
+    if not close:
+        try:
+            on = date(today.year, int(m[1]), int(m[2]))
+            on = on if on <= today else on.replace(year=today.year - 1)
+        except ValueError:
+            return ""
+    rest = no_trade(on)
+    while no_trade(on):
+        on -= timedelta(days=1)
+    if on == last:
+        return f"{josa(k, '은', '는')} {'지난해 마지막 거래일인 ' if close else ''}{on}에 {x[1]:,}원으로 마쳤습니다. "
+    if on > last:
+        return (f"지난해 마지막 거래일은 {on}이고, 그날의 {k} 종가는" if close else f"{f'그날은 주식시장이 쉬었고, 그 앞 거래일인 {on}의 {k} 종가는' if rest else f'{k}의 {on} 종가는'}") + f" 아직 들어오지 않았습니다. 가장 최근 값은 {last}의 {x[1]:,}원입니다. 자료는 영업일 기준으로 하루 늦게 들어옵니다. "
+    v = (d.get("올해") or {}).get(k)
+    if not close or v is None or last.year != today.year:
+        return ""
+    return f"{josa(k, '은', '는')} 지난해 마지막 거래일인 {on}에 {float(f'{x[1] / (1 + v / 100):.3g}'):,.0f}원쯤으로 마쳤습니다. 그 뒤 {last}까지 " + (f"{abs(v):.1f}% {'올랐' if v > 0 else '떨어졌'}습니다. " if v else "그대로입니다. ")
+
+
+def stock(q, d, power=None, today=None):
     if re.fullmatch(r"(?:한전|한국\s*전력(?:\s*공사)?)\s*(?:이라는\s*게|이란|란|이|은)?\s*(?:뭐|무엇|무슨\s*(?:회사|뜻))(?!\s*때문)[가-힣\s]*[?.!]*", q.strip()):
         return None  # 주가가 아니라 무엇을 하는 곳인지를 물었다. talk.py의 낱말 뜻이 답한다
     names, all_ = named(q, d["종목"]), d["종목"]
@@ -1160,7 +1187,7 @@ def stock(q, d, power=None):
         return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
     k = names[0]
     x = all_[k]
-    if first := year_ends(k, x, d, q) or week_of(k, x, d, q) or day_move(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
+    if first := today and asked_day(k, x, d, q, today) or year_ends(k, x, d, q) or week_of(k, x, d, q) or day_move(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
         front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
         if "최고가" in first and re.search(r"역대|통틀어|사상|상장|(?:[2-9]|두|세|삼|오|십)\s*년|20\d\d", q):
             if len(all_time := (d.get("길게") or {}).get(k) or []) > 2:  # 2020년부터 이어 붙인 값
@@ -1311,7 +1338,7 @@ def reply(q, data, today):
         return last_year(ranking(q, d), d["날"], today)
     if (re.search(BIG, q) and not re.search(r"매장|지점|근처|맵|지도|몇\s*곳|전기|요금|채용|취업|면접|연봉|본사|서비스|제품|고객", q) or re.search(STOCK, q)) and not re.search(r"코스피|코스닥|증시|주가\s*지수", q) and not power and not home:
         d = data.live.get(STOCKS)
-        return last_year(stock(q, d), d["날"], today) if d else _no(WAIT) if re.search(BIG, q) else None
+        return last_year(stock(q, d, today=today), d["날"], today) if d else _no(WAIT) if re.search(BIG, q) else None
     if town is None or home or power or re.search(r"수요", q) or re.search(r"투자|재테크", q):
         return None
     for pat, f in ((AIR, lambda s: air(q, town, s, today)), (CRIME, lambda s: crime(q, town, s)), (DENSE, lambda s: density(q, town, s)), (EMERGENCY, lambda s: emergency(q, town, s, data.live.get(OPEN))), (CAR, lambda s: cars(q, town, s, data.live))):

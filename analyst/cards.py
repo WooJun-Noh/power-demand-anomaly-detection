@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import marks, store
-from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, firm_news, gold as ask_gold, homes_ahead, jobs_town as ask_jobs_town, land as ask_land, living, loan, long_ago as ask_long_ago, moves as ask_moves, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit, trip as ask_trip, town_stats as ask_town_stats, unsold as ask_unsold
+from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, firm_news, gold as ask_gold, homes_ahead, jobs_town as ask_jobs_town, land as ask_land, living, loan, long_ago as ask_long_ago, moves as ask_moves, oil, ozone, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit, trip as ask_trip, town_stats as ask_town_stats, unsold as ask_unsold
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -201,6 +201,13 @@ def coming_dust(d, today):
     """우리 모델이 낸 오늘부터 엿새 뒤까지의 하루 평균 초미세먼지. 날마다 {시도: [값, 아래, 위, 「나쁨」일 가능성(%)]}. 지난 것뿐이면 None."""
     days = {k: v for k, v in sorted(d["날"].items()) if k >= str(today)}
     return {"날": days, "빗나감": d["빗나감"]} if days and d["만든 날"] >= str(today - timedelta(days=1)) else None
+
+
+def coming_ozone(d, today):
+    """우리 모델이 낸 오늘부터 엿새 뒤까지의 하루 최고 오존(ppb). 날마다 {시도: [값, 아래, 위, 주의보 기준에 이를 가능성(%)]}. 지난 것뿐이면 None. 달마다는 시도를 평균한 지난 세 해의 값."""
+    days = {k: v for k, v in sorted(d["날"].items()) if k >= str(today)}
+    months = [round(sum(v[i] for v in d["달마다"].values()) / len(d["달마다"])) for i in range(12)]
+    return {"날": days, "빗나감": d["빗나감"], "달마다": months} if days and d["만든 날"] >= str(today - timedelta(days=1)) else None
 
 
 def wind(s, today):
@@ -620,7 +627,7 @@ def build(root, now):
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)), "ETF": safe("ETF", etfs, read(ask_etf.ETFS)), "미국": safe("미국", america, read(ask_etf.US)),
             "회사 예상": safe("회사 예상", lambda s, t: firms_ahead(s, t, read(firm_ahead.PRICE)), read(firm_ahead.SHEET), read(facts.STOCKS)), "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "회사 기사": safe("회사 기사", headlines, read(firm_news.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
-            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
+            "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "오존 예상": safe("오존 예상", lambda s: coming_ozone(s, now.date()), read(ozone.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
             "이사": safe("이사", movers, read(ask_moves.SHEET)), "인구 10년": safe("인구 10년", decade, read(ask_town_stats.SHEET)), "고용률": safe("고용률", employed, read(ask_jobs_town.SHEET)),
             "시군구 미분양": safe("시군구 미분양", unsold, read(ask_unsold.SHEET)), "혼인": safe("혼인", weddings, read(ask_town_stats.SHEET)),
             "시군구 땅값": safe("시군구 땅값", land_towns, read(ask_land.SHEET)), "시군구 사고와 불": safe("시군구 사고와 불", risks, read(ask_town_stats.SHEET)),

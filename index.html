@@ -350,6 +350,18 @@ function priceCards(p) {
         p.채점 ? `${dayName(p.채점.날짜)} 예측은 시간마다 평균 ${won(p.채점.오차)} 빗나갔습니다.` : "아직 실제 가격과 비교해 본 날이 없습니다. 지난 자료로 시험했을 때는 시간마다 평균 8원쯤 빗나갔습니다."],
       lines: [l], unit: "원/kWh", digits: 1, mini: l });
   }
+  priceWeekCard(f, p.며칠);
+}
+/* 내일부터 엿새 뒤까지의 도매가격. 내일 것은 내일 예측의 평균이라 범위가 없다 */
+const priceWeek = (f, rows) => [f && [f.날짜, mean(f.값), null, null, at(f.값, Math.max), Math.max(...f.값), at(f.값, Math.min), Math.min(...f.값)], ...(rows || [])].filter(r => r && dayGap(r[0]) > 0);
+const priceTable = v => table(["날", "평균", "범위", "가장 비쌀 때"], v.map(r => [short(r[0]), `${num(r[1])}원`, r[2] == null ? "–" : `${num(r[2])}~${num(r[3])}`, `${r[4]}시 ${num(r[5])}원`]));
+function priceWeekCard(f, rows) {
+  const v = priceWeek(f, rows);
+  if (v.length < 2) return;
+  const top = v.reduce((m, r) => r[1] > m[1] ? r : m), low = v.reduce((m, r) => r[1] < m[1] ? r : m), name = r => dayGap(r[0]) === 1 ? "내일" : `${day(r[0])}(${wd(r[0])})`;
+  card({ ai: true, title: "앞으로 며칠 동안의 도매가격", big: `하루 평균 ${num(low[1])}~${num(top[1])}원`, line: `가장 비쌀 날은 ${name(top)}, 가장 쌀 날은 ${name(low)}입니다.`,
+    notes: ["1kWh의 값이고, 실제 값은 열에 여덟쯤 범위 안에 듭니다. 지난 자료로 시험해 보니 시간마다 평균 8~9원쯤 빗나갔고, 값이 크게 오르내린 2026년 가을에는 14원쯤 빗나갔습니다. 집에서 내는 전기요금과는 다릅니다. 출처: 직접 만든 모델, 한국전력거래소"],
+    mini: { 값: v.map(r => r[1]), 점선: true }, body: priceTable(v) });
 }
 
 function fuelCard(f) {
@@ -896,6 +908,18 @@ function dustAheadCard(s, to) {
     notes: [risk.length ? `「나쁨」일 가능성이 30%를 넘는 때와 곳: ${risk.join(", ")}.` : "앞으로 며칠 사이 「나쁨」일 가능성이 30%를 넘는 곳은 없습니다.", `하루 평균을 예측한 값입니다. 2025년으로 시험해 보니 평균 ${num(Math.min(...s.빗나감), 1)}~${num(Math.max(...s.빗나감), 1)}${un} 빗나갔습니다. 「나쁨」인 날은 ${days.length > 3 ? "글피까지는 셋에 하나쯤, 그 뒤로는 열에 한두 번" : "셋에 하나쯤"}만 미리 맞혔으니 공식 예보를 먼저 보세요.`, "출처: 직접 만든 모델, 미국 해양대기청의 먼지와 날씨 예보(GEFS)"],
     body: table(["곳", ...days.map(k => `${+k.slice(8)}(${wd(k)})`)], rows.map(n => [n, ...days.map(k => s.날[k][n] ? num(s.날[k][n][0]) : "–")])) });
 }
+/* 우리 모델이 낸 하루 최고 오존. 공식 예보에는 숫자가 없다. 값은 ppb로 오고 ppm으로 적는다 */
+function ozoneCard(s, to) {
+  const days = Object.keys(s ? s.날 : {}).sort().filter(k => dayGap(k) > 0);
+  if (!days.length) return;
+  const ppm = v => `${(v / 1000).toFixed(3)}ppm`, grade = v => v < 30.5 ? "좋음" : v < 90.5 ? "보통" : v < 150.5 ? "나쁨" : "매우 나쁨", v = s.날[days[0]], rows = Object.keys(v).sort((a, b) => v[b][0] - v[a][0]), top = rows[0];
+  const risk = days.flatMap(k => rows.filter(n => (s.날[k][n] || [])[3] >= 30).map(n => `${dayName(k)} ${n}`)), m = s.달마다, hi = at(m, Math.max), lo = at(m, Math.min);
+  card({ ai: true, to, title: `${dayName(days[0])} 오존`, big: `서울 ${ppm(v.서울[0])}`, line: `「${grade(v.서울[0])}」에 드는 값입니다. 가장 높을 곳은 ${top}(${ppm(v[top][0])}, 「${grade(v[top][0])}」)입니다.`,
+    notes: [risk.length ? `오존주의보 기준(0.12ppm)에 이를 가능성이 30%를 넘는 때와 곳: ${risk.join(", ")}. 햇볕이 강한 오후 2시부터 5시 사이에 높습니다.` : "앞으로 며칠 사이 오존주의보 기준(0.12ppm)에 이를 가능성이 30%를 넘는 곳은 없습니다.",
+      `오존은 강한 햇볕을 받아 생기는 기체라 마스크로 걸러지지 않습니다. 보통 ${hi + 1}월에 가장 높고(${ppm(m[hi])}), ${lo + 1}월에 가장 낮습니다(${ppm(m[lo])}).`,
+      `하루 가운데 가장 높은 때의 값을 예측한 것입니다. 2025년으로 시험해 보니 평균 ${ppm(Math.min(...s.빗나감))}~${ppm(Math.max(...s.빗나감))} 빗나갔습니다.`, "출처: 직접 만든 모델, 미국 해양대기청의 날씨와 먼지 예보(GEFS), 국립환경과학원 대기오염도 확정자료", "표의 숫자는 ppm의 1,000분의 1입니다. 30은 0.030ppm이고, 30까지가 「좋음」, 90까지가 「보통」입니다."],
+    body: table(["곳", ...days.map(k => `${+k.slice(8)}(${wd(k)})`)], rows.map(n => [n, ...days.map(k => s.날[k][n] ? num(s.날[k][n][0]) : "–")])) });
+}
 function windCard(s, from) {
   const next = s && s.날.find(r => r[0] > from);
   if (!next) return;
@@ -979,6 +1003,7 @@ function soonCards(d) {
   if (t && t.length) card({ to: "날씨/예보", title: `${dayName(t[0][0])} 전국 평균기온`, big: `${num(t[0][1], 1)}°C`, line: `열에 아홉은 ${num(t[0][2], 1)}°C 넘게 빗나가지 않았습니다. 비와 지역별 기온은 「예보」에 있습니다.`,
     notes: [AHEAD_FROM], mini: t.length > 1 && { 값: t.map(x => x[1]), 점선: true }, body: table(["날", "평균기온 예상"], t.map(x => [short(x[0]), `${num(x[1], 1)}°C`])) });
   dustAheadCard(d["먼지 예상"], "날씨/미세먼지");
+  ozoneCard(d["오존 예상"], "날씨/미세먼지");
 }
 /* 모든 분야의 지금과 앞날을 한자리에. 모델이 낸 것과 지난 움직임으로 본 것을 줄마다 가려 적는다 */
 const KIND = { 모델: "모델 예상", 흐름: "지난 흐름", 범위: "범위만", 계산: "계산" };
@@ -1116,7 +1141,7 @@ const NOW = {
   "경제/일과 물가": d => d.통계 && (d.통계.물가 || d.통계.실업률) && ["일자리와 물가는 이렇습니다", "나라가 낸 통계입니다. 다른 것은 「계란값 올랐어?」처럼 물어보세요.", () => { livingCards(d.통계); if (d.품목) goodsCards(d.품목); if (d["시도 물가"]) regionCard(d["시도 물가"]); if (d.최저임금) wageCard(d.최저임금); }],
   "날씨/예보": d => d.날씨 && ["내일 날씨는 이럴 것으로 봅니다", "다른 시와 군은 「내일 강릉 비 와?」처럼 물어보세요.", () => skyCards(d.날씨, d.바람)],
   "날씨/지난 날씨": d => d.날씨 && ["요즘 날씨는 이랬습니다", `${day(d.날씨.날[d.날씨.날.length - 1][0])}까지의 기록입니다.`, () => pastCards(d.날씨, d["올해 날씨"])],
-  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지 || d["먼지 예상"]) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `${stamped(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustAheadCard(d["먼지 예상"]); dustCard(d.먼지); }],
+  "날씨/미세먼지": d => ((d.지금 && d.지금.미세먼지) || d.먼지 || d["먼지 예상"] || d["오존 예상"]) && ["미세먼지는 이렇습니다", d.지금 && d.지금.미세먼지 ? `「지금」은 ${stamped(d.지금.미세먼지.때)}에 잰 값입니다. 동네는 「지금 부평구 미세먼지 어때?」처럼 물어보세요.` : LATER.replace("지금 값을", "지금 잰 값은"), () => { airCards(d.지금 && d.지금.미세먼지); dustAheadCard(d["먼지 예상"]); ozoneCard(d["오존 예상"]); dustCard(d.먼지); }],
   "날씨/해 뜨는 때": d => d.해 && ["해는 이때 뜨고 집니다", "다른 곳은 「정동진 해 몇 시에 떠?」처럼 물어보세요.", () => { sunCard(d.해); dayCard(d.낮); }],
   "날씨/특보와 자외선": ({ 지금: v }) => v && (v.특보 || v.자외선) && ["특보와 자외선은 이렇습니다", `${v.특보 ? `특보는 ${stamped(v.특보.때)}에 나온 발표입니다. ` : ""}동네는 「부평구 자외선 지수 어때?」처럼 물어보세요.`, () => alertCards(v)],
   "동네/인구": d => d.동네 && ["사람은 여기에 많이 삽니다", "전국을 비교한 것입니다. 다른 동네는 「송도에 사람 얼마나 살아?」처럼 이름을 넣어 물어보세요.", () => { townCards(d.동네, d.밀도); if (d["인구 10년"]) decadeCards(d["인구 10년"]); if (d.이사) moveCards(d.이사); fitCard(d["맞춘 동네"]); aloneCard(d.통계 && d.통계.혼자, d.통계 && d.통계["혼자 수"]); }],
