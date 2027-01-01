@@ -17,10 +17,11 @@ def say(q, day=DAY):
 class ChildAidTest(unittest.TestCase):
     def test_money_for_a_new_baby(self):
         """「아기 낳으면 얼마 줘」에 태어난 아기 수로 답하던 것."""
-        for q in ("아기 낳으면 얼마 줘", "아기 낳으면 얼마 받아?", "출산지원금 얼마야", "애 낳으면 나라에서 얼마 나와"):
+        for q in ("아기 낳으면 얼마 줘", "아기 낳으면 얼마 받아?", "출산지원금 얼마야", "애 낳으면 나라에서 얼마 나와", "새해에 태어난 아기는 지원금 얼마 받아"):
             self.assertTrue(say(q).startswith("2027년에 아이가 태어나면 아이맞이지원금을 첫째 1,000만 원, 둘째 1,200만 원, 셋째부터 1,500만 원"), q)
         self.assertIn("셋째부터는 아이맞이지원금 1,500만 원", say("셋째 낳으면 혜택 뭐 있어"))
-        self.assertIn("둘째는 아이맞이지원금 1,200만 원", say("둘째 낳으면 얼마 받아"))
+        for q in ("둘째 낳으면 얼마 받아", "둘째 계획 중인데 나라에서 뭐 해줘"):
+            self.assertIn("둘째는 아이맞이지원금 1,200만 원", say(q), q)
 
     def test_first_sentence_is_what_was_asked(self):
         self.assertTrue(say("아이맞이지원금 언제부터 줘").startswith("아이맞이지원금은 2027년 7월에 시작합니다."))
