@@ -2,10 +2,12 @@
 
     python -m part6_ahead.stocks_raw prices --out 폴더            # price_연도.parquet, index.parquet
     python -m part6_ahead.stocks_raw reports --out 폴더           # filings.parquet(낸 날), accounts_연도.parquet(값)
+    python -m part6_ahead.stocks_raw outside --out 폴더           # outside.parquet(날마다의 지수, 환율, 금리)
 
 자료
 - 주가: 금융위원회 주식시세정보와 지수시세정보(한국거래소), 공공데이터포털, 2020년부터. 그날 상장해 있던 회사가 모두 오므로 나중에 없어진 회사도 들어 있다.
 - 재무제표: 금융감독원 OPEN DART의 정기보고서 주요 계정, 2015년부터.
+- 시장 밖: 한국은행 경제통계시스템의 지수 · 환율 · 금리(1995년부터), 미국 지수는 금융위원회 증권상품시세정보에 적힌 기초지수(2020년부터).
 
 주가 원자료에는 제3자 권리가 걸려 있어 공개 저장소에 쌓지 않는다.
 재무제표의 값에는 접수번호가 붙어 온다. 앞 여덟 자리가 그 값이 공시된 날이다. 나중에 고쳐 낸 보고서는 고쳐 낸 날이 붙으므로, 그 값은 그날부터만 알 수 있는 것으로 다룬다. 처음 낸 날은 filings에 따로 있다.
@@ -40,6 +42,29 @@ def items(pages):
         x = find_key(p, "item") or []
         out += x if isinstance(x, list) else [x]
     return out
+
+
+OUTSIDE = {"코스피": ("802Y001", "0001000"), "코스닥": ("802Y001", "0089000"), "외국인": ("802Y001", "0030000"), "달러": ("731Y001", "0000001"), "엔": ("731Y001", "0000002"),
+           "국고채": ("817Y002", "010200000"), "국고채10": ("817Y002", "010210000"), "회사채": ("817Y002", "010300000"), "CD": ("817Y002", "010502000")}
+
+
+def outside(bank, key, today):
+    """날 × 이름의 표. 한 가지를 못 받으면 그 칸만 빠진다. 주소에 열쇠가 들어 있으므로 오류의 글은 찍지 않는다."""
+    from facts.stats import ecos
+    from part5_money import etf
+    got = {}
+    for name, (table, item) in OUTSIDE.items():
+        try:
+            s = ecos(bank, table, "D", "19950101", f"{today:%Y%m%d}", item)
+            got[name] = pd.Series({pd.Timestamp(t): v for t, v in s.items()}, dtype=float)
+        except Exception as e:  # noqa: BLE001
+            print(name, "못 받음:", type(e).__name__, flush=True)
+    for name, (code, said, *_) in etf.US.items():
+        try:
+            got[name] = etf.index(etf.rows(key, srtnCd=code, beginBasDt="20200101"), said)
+        except Exception as e:  # noqa: BLE001
+            print(name, "못 받음:", type(e).__name__, flush=True)
+    return pd.DataFrame({k: v for k, v in got.items() if len(v)}).sort_index().rename_axis("날")
 
 
 def patient(f, tries=5, wait=20):
@@ -132,14 +157,22 @@ def due(new):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=("prices", "reports"))
+    p.add_argument("what", choices=("prices", "reports", "outside"))
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--since", type=int, help="이 해부터 통째로. 안 적으면 쌓아 둔 것의 끝에서 이어 받는다")
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     today, begun = pd.Timestamp(now_kst().date()), time.monotonic()
-    (prices_to if a.what == "prices" else reports_to)(a.out, a.since, today, lambda *w: print(*w, f"{time.monotonic() - begun:.0f}초", flush=True))
+    {"prices": prices_to, "reports": reports_to, "outside": outside_to}[a.what](a.out, a.since, today, lambda *w: print(*w, f"{time.monotonic() - begun:.0f}초", flush=True))
     return 0
+
+
+def outside_to(out, since, today, say):
+    d, f = outside(os.environ["ECOS_KEY"].strip(), service_key(), today), out / "outside.parquet"
+    if f.exists():  # 이번에 못 받은 이름은 지난번 것을 그대로 둔다
+        d = d.combine_first(pd.read_parquet(f))
+    d.to_parquet(f, compression="zstd")
+    say("시장 밖", {c: int(n) for c, n in d.notna().sum().items()})
 
 
 def prices_to(out, since, today, say):

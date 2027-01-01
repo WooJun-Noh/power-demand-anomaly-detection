@@ -37,21 +37,20 @@ function moved(t, k) {
   const [v, p] = t.하루;
   return v ? `하루 전보다 ${won(v, k)}(${nf(p, 2)}%) ${v > 0 ? "올랐습니다" : "내렸습니다"}.` : "하루 전과 같습니다.";
 }
-/* 고른 회사와 ETF의 앞날. 가운데 값이 없으면 움직일 폭만 적는다. 회사는 part6_ahead/firms.py의 한 달 폭을 쓰고, ETF는 지난 달마다의 종가에서 석 달 동안 열에 여덟이 든 폭을 잰다. 지수는 analyst/ahead.py가 낸다 */
+/* 고른 회사와 ETF의 앞날: 한 주, 한 달, 석 달 뒤의 값 하나와 범위. 회사는 part6_ahead/price.py, ETF는 funds.py가 낸다. 지수는 analyst/ahead.py가 낸다 */
 const given = {};  // 갈래마다 analyst/ahead.py가 낸 지수의 앞날
-let wide = null;  // 회사마다의 폭. 그래프와 함께 받아, 줄이 뒤늦게 늘어나 아래가 밀리는 일이 없게 한다
+const will = {};  // 회사(s)와 ETF(e)마다의 예상. 그래프와 함께 받아, 줄이 뒤늦게 늘어나 아래가 밀리는 일이 없게 한다
+const mine = (k, id, t) => will[k.file] && (k.file === "s" ? will.s.회사[t.이름] : will.e.ETF[id]);
 function outlook(path, id, t) {
   const k = KIND[path], far = (n, m = 0) => { const d = new Date(t.날짜 + "T00:00:00Z"); if (m) { const was = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + m); if (d.getUTCDate() !== was) d.setUTCDate(0); } d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   let o = null;
   if (k.of) {  // 지수: 달마다의 예상(part6_ahead/lines.py). 그 달의 지금 값에 견준 비율로 옮겨, 그날의 종가에 잇는다
     const x = given[path] && given[path].find(x => x.이름 === id && x.그림), g = x && x.그림, was = g && g.지난[g.지난.length - 1];
     if (was) o = { 근거: x.근거, 곁: x.곁, 끝: g.앞.map((_, i) => far(0, i + 1)), 앞: g.앞.map(r => r.map(v => v == null ? null : v / was * t.값)) };
-  } else if (k.file === "s") {
-    const w = wide && wide[t.이름];
-    if (w) o = { 근거: "모델", 곁: "직접 만든 모델이 본 한 달 동안 움직일 폭입니다.", 끝: [far(0, 1)], 앞: [[null, t.값 * (1 + w[0] / 100), t.값 * (1 + w[1] / 100)]] };
   } else {
-    const v = (t.달 || []).filter(x => x > 0), q = [1, 2, 3].map(n => { const m = v.slice(n).map((x, i) => Math.abs(Math.log(x / v[i]))).sort((a, b) => a - b); return m.length < 24 ? null : m[Math.floor(.8 * (m.length - 1))]; });
-    if (q[2]) o = { 근거: "범위", 곁: "모델의 예측이 아니라, 지난 몇 해 동안 열에 여덟이 든 폭입니다.", 끝: q.map((_, i) => far(0, i + 1)), 앞: q.map(w => [null, t.값 * Math.exp(-w), t.값 * Math.exp(w)]) };
+    const w = mine(k, id, t), f = w && will[k.file], at = f ? f.끝.map((_, i) => i).filter(i => f.끝[i] > t.날짜) : [];
+    const won = at.map(i => [i, (f.안 || [])[i]]).filter(x => x[1]), thin = won.some(x => x[1] < .7) ? ` 지난 시험에서 실제 값이 이런 범위에 든 것은 ${won.map(([i, v]) => `${["한 주", "한 달", "석 달"][i]} 뒤 ${Math.round(v * 100)}%`).join(", ")}였습니다.` : "";
+    if (at.length && t.값 / w.지금 > .6 && t.값 / w.지금 < 1.6) o = { 근거: k.file === "s" ? "모델" : "흐름", 곁: k.file === "s" ? `${day(f.날)} 종가와 재무제표, 기사, 환율, 금리를 함께 보고 냈습니다.${thin}` : `지난 세 해의 꾸준한 흐름을 이은 값입니다.${thin}`, 끝: at.map(i => f.끝[i]), 앞: at.map(i => w.앞[i]) };
   }
   if (!o) return null;
   const days = s => (Date.parse(s) - Date.parse(t.날짜)) / 864e5, room = { "1개월": 32, "3개월": 94 }[span] || 1e4, i = Math.max(0, o.끝.findLastIndex(s => days(s) <= room)), [m, lo, hi] = o.앞[i], c = v => { const s = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 3); return nf(Math.round(v / s) * s); }, u = k.u || "";
@@ -138,11 +137,43 @@ function draw(el, m, _, __, line) {
   const why = [s === "전체" && k.file && t.첫 < "2020-01-10" && "주가가 공개된 자료는 2020년부터입니다.", (s === "10년" || s === "전체") && id === "S&P 500" && "2020년 7월까지는 달마다의 평균입니다.", k.file === "s" && long && "주식을 쪼개거나 새로 찍은 때의 앞 값은 지금 기준으로 고쳤습니다.", t.분배락 && "이날은 분배금을 나눠 주는 날이어서, 하루의 변화는 그만큼을 뺀 값과 비교했습니다.", k.file === "e" && long && "나눠 준 분배금은 넣지 않았습니다.", k.us && long && "환율은 넣지 않았습니다."].filter(Boolean).join(" ");
   el.innerHTML = `<div class="trend"><div class="flow"><div class="spans n${have.length}" role="group" aria-label="기간">${have.map(h => `<button type="button" aria-pressed="${h === s}"><span>${h}</span><b class="${way(t.기간[h][0])}">${pct(t.기간[h][0])}</b></button>`).join("")}</div><div class="plot"></div><p class="over">${say}</p>${why ? `<p class="unit">${why}</p>` : ""}</div></div>`;
   const q = piece(t, s), color = getComputedStyle(document.documentElement).getPropertyValue(p < 0 ? "--down" : "--up").trim();
-  const o = outlook(path, id, t), go = o && onward(t, q, o), n = q.v.length, pad = go ? go.lab.map(() => null) : [], ahead = go ? [...Array(n - 1).fill(null), q.v[n - 1]] : [], mid = go && go.val.some(r => r[0] != null), plain = o && o.근거 !== "모델";
-  line(el.querySelector(".plot"), { n: `${t.이름} ${s}`, u: k.u || "", s: [[t.이름, [...q.v, ...pad]], ...(mid ? [["예상", [...ahead, ...go.val.map(r => r[0])], "d"]] : [])], x: q.x, lab: [...q.at, ...(go ? go.lab : [])], dd: k.u ? 0 : Math.abs(t.값) >= 1000 ? 0 : 1, base: q.v[0],
-    ...(go ? { hue: 1, plain, band: [1, 2].map(j => [...ahead, ...go.val.map(r => r[j])]), mark: n + pad.length - 1, near: 4, now: n - 1, nowt: "지금", keys: [["real", "종가"], ...(mid ? [["d", plain ? "예상" : "직접 만든 모델의 예상"]] : []), ["band", mid ? "범위" : plain ? "지난 움직임으로 본 범위(모델 아님)" : "직접 만든 모델이 본 범위"]] } : {}) }, color);
+  const o = outlook(path, id, t), go = o && onward(t, q, o), n = q.v.length, pad = go ? go.lab.map(() => null) : [], ahead = go ? [...Array(n - 1).fill(null), q.v[n - 1]] : [], mid = go && go.val.some(r => r[0] != null), plain = o && o.근거 !== "모델", was = before(k, id, q);
+  line(el.querySelector(".plot"), { n: `${t.이름} ${s}`, u: k.u || "", s: [[t.이름, [...q.v, ...pad]], ...(was ? [["한 달 앞서 냈을 예상", [...was, ...pad], "p"]] : []), ...(mid ? [["예상", [...ahead, ...go.val.map(r => r[0])], "d"]] : [])], x: q.x, lab: [...q.at, ...(go ? go.lab : [])], dd: k.u ? 0 : Math.abs(t.값) >= 1000 ? 0 : 1, base: q.v[0],
+    ...(go ? { hue: 1, plain, band: [1, 2].map(j => [...ahead, ...go.val.map(r => r[j])]), mark: n + pad.length - 1, near: 4, now: n - 1, nowt: "지금", keys: [["real", "종가"], ...(was ? [["p", "한 달 앞서 냈을 예상"]] : []), ...(mid ? [["d", plain ? "예상" : "직접 만든 모델의 예상"]] : []), ["band", mid ? "범위" : plain ? "지난 움직임으로 본 범위(모델 아님)" : "직접 만든 모델이 본 범위"]] } : {}) }, color);
   if (go) el.querySelector(".plot").insertAdjacentHTML("beforeend", `<p class="unit">${mid && !plain ? "직접 만든 모델의 " : ""}예상치일 뿐이고, 사거나 팔라는 뜻이 아닙니다.${o.곁 ? ` ${esc(o.곁.replace(/^직접 만든 모델의 예상치일 뿐입니다\. /, ""))}` : ""}</p>`);
+  proof(el.querySelector(".flow"), k, id, t, () => draw(el, m, 0, 0, line));
   el.querySelector(".spans").onclick = e => { const b = e.target.closest("button"); if (!b) return; span = b.firstChild.textContent; again(el, m, line, `.spans [aria-pressed="true"]`); told(outlook(path, id, t)); };
+}
+/* 한 달 앞서 냈던 예상을 지난 값 위에 겹친다. 예상한 날 사이는 곧게 잇는다. 한 해가 안 되는 기간에는 점이 몇 개뿐이라 그리지 않는다 */
+function before(k, id, q) {
+  const r = k.file === "s" && (q.week || q.x === "month") && (kept[part(id)] || {})[id];
+  if (!r || r.length < 3) return null;
+  const e = r.map(x => [Date.parse(x[1]), x[2]]), month = q.x === "month", by = new Map(r.map(x => [x[1].slice(0, 7), x[2]]));
+  const v = q.at.map(d => { if (month) return by.get(d.slice(0, 7)) ?? null; const t = Date.parse(d), i = e.findIndex(x => x[0] >= t); return i < 0 || !i && e[0][0] !== t ? null : e[i][0] === t ? e[i][1] : e[i - 1][1] + (e[i][1] - e[i - 1][1]) * (t - e[i - 1][0]) / (e[i][0] - e[i - 1][0]); });
+  const at = v.flatMap((x, i) => x == null ? [] : [i]);
+  for (let j = 1; j < at.length; j++) for (let i = at[j - 1] + 1; i < at[j]; i++) v[i] = v[at[j - 1]] + (v[at[j]] - v[at[j - 1]]) * (i - at[j - 1]) / (at[j] - at[j - 1]);  // 한 달에 두 번이 들어 건너뛴 달
+  return at.length > 2 ? v : null;
+}
+/* 그래프 아래: 무엇이 예상을 얼마나 움직였는지와, 지난 예상이 맞았는지. 회사만 있다 */
+const WHY = { "주가 흐름": "주가 흐름", 재무제표: "재무제표", 기사: "최근 기사", "시장과 환율": "시장, 환율, 금리", 평소: "비슷한 크기 회사의 평소" }, kept = {};  // kept: 회사 묶음마다의 지난 예상(ask/price)
+function proof(el, k, id, t, redraw) {
+  const w = mine(k, id, t), f = will[k.file];
+  if (k.file !== "s" || !w) return;
+  const top = Math.max(...w.까닭.map(Math.abs), .1), neg = w.까닭.some(v => v < 0), z = neg ? 50 : 0, sum = Math.round((w.앞[1][0] / w.지금 - 1) * 1000) / 10, b = w.되짚음;
+  const bars = f.재료.map((n, i) => [WHY[n] || n, w.까닭[i]]).map(([n, v]) => `<div><span>${n}</span><i><u class="${way(v)}" style="left:${v < 0 ? z - Math.abs(v) / top * 50 : z}%;width:${Math.max(.6, Math.abs(v) / top * (neg ? 50 : 100))}%"></u></i><b>${pct(v)}</b></div>`).join("");
+  const than = b && (b[2] < b[3] - .05 ? "그대로일 것이라고만 한 것보다 덜 빗나갔습니다" : b[2] > b[3] + .05 ? "그대로일 것이라고만 한 것보다 더 빗나갔습니다" : "그대로일 것이라고만 한 것과 같습니다");
+  el.insertAdjacentHTML("beforeend", `<div class="proof"><section><h3>한 달 뒤 예상을 움직인 것</h3><div class="why">${bars}</div><p class="unit">모두 더하면 ${pct(sum)}, ${nf(w.앞[1][0])}원입니다. ${w.까닭[2] === 0 ? "최근 한 달 사이 이 회사 이름이 든 기사가 거의 없어 기사는 보태지 않았습니다." : ""}</p></section>
+    <section><h3>지난 예상이 맞았나</h3>${b ? `<p>${nf(b[0])}번 가운데 오르내림을 ${nf(b[1])}번 맞혔습니다. 값은 평균 ${nf(b[2], 1)}% 빗나가, ${than}(${nf(b[3], 1)}%).</p>` : ""}<div class="past"><span class="sk"></span></div></section></div>`);
+  const out = el.querySelector(".past"), n = part(id);
+  let all = 0;
+  const show = () => {
+    const r = [...(kept[n][id] || [])].reverse(), head = r.some(x => x[5]);
+    out.innerHTML = r.length ? `<table><thead><tr><th>이날의 값</th><th>한 달 앞선 예상</th><th>실제</th><th>빗나감</th><th>방향</th></tr></thead><tbody>${(all ? r : r.slice(0, 6)).map(([, e, g, y, hit]) => `<tr><td>${e.slice(0, 4) === t.날짜.slice(0, 4) ? day(e) : day(e, 1)}</td><td>${nf(g)}</td><td>${nf(y)}</td><td>${nf((Math.max(g, y) / Math.min(g, y) - 1) * 100, 1)}%</td><td${hit ? "" : ' class="off"'}>${hit ? "맞힘" : "틀림"}</td></tr>`).join("")}</tbody></table>${r.length > 6 && !all ? `<button type="button" class="longer">${r.length - 6}번 더 보기</button>` : ""}${head ? '<p class="unit">2026년까지의 것은 그때까지의 자료만으로 배워 지난 때로 되짚어 본 시험입니다. 그 뒤는 미리 내고 고치지 않은 예상입니다.</p>' : ""}` : '<p class="unit">한 달이 지난 예상이 아직 없습니다. 2027년 1월 말부터 여기에 적습니다.</p>';
+    const more = out.querySelector(".longer");
+    if (more) more.onclick = () => { all = 1; show(); };
+  };
+  if (kept[n]) show();
+  else fetch(BASE.replace("dashboard/chart/", `ask/price/s${n}.json`)).then(r => r.ok ? r.json() : Promise.reject(Error(r.status))).then(r => { kept[n] = r; if (!el.contains(out)) return; if (before(k, id, piece(t, span in t.기간 ? span : Object.keys(t.기간).pop()))) redraw(); else show(); }, () => { if (el.contains(out)) out.innerHTML = '<p class="unit">지난 예상을 받지 못했습니다.</p>'; });
 }
 /* 기간만 바꾸면 머리의 값은 그대로이므로 그림만 다시 그린다 */
 function again(el, m, line, focus) { draw(el, m, 0, 0, line); el.querySelector(focus).focus({ preventScroll: true }); }
@@ -207,6 +238,6 @@ function choose(path, c, far, to) {
   get(k.file + part(c)).then(r => { (found[path] ||= []).unshift([c, { 축: r.축, 날짜: r.날짜, ...r.종목[c] }]); found[path].length = Math.min(3, found[path].length); set(); },
     () => { const o = document.querySelector("dialog[open] ol, .board .rows"); if (o) o.innerHTML = '<li class="note">값을 받지 못했습니다. 잠시 뒤에 다시 해 보세요.</li>'; });
 }
-const load = () => Promise.all([get("first"), fetch(BASE.replace("dashboard/chart/", "ask/firm_ahead.json")).then(r => r.json()).then(r => { wide = r.회사; }).catch(() => {})]).then(([r]) => { first = r; }, () => { first ||= null; });
+const load = () => Promise.all([get("first"), ...[["s", "firm_price"], ["e", "etf_price"]].map(([k, f]) => fetch(BASE.replace("dashboard/chart/", `ask/${f}.json`)).then(r => r.json()).then(r => { will[k] = r; }).catch(() => {}))]).then(([r]) => { first = r; }, () => { first ||= null; });
 return { has: p => p in KIND, waits: p => p in KIND && first === undefined, load, mode, rank, draw, on: (f, g) => { changed = f; told = g; } };
 })();
