@@ -1,10 +1,13 @@
-"""기사와 공시, 보도자료를 숫자로 만드는 것(part6_ahead/clues_raw.py, news_read.py)."""
+"""기사와 공시, 보도자료를 숫자로 만드는 것(part6_ahead/customs.py, news_read.py)."""
 
 import json
 import unittest
 from types import SimpleNamespace
 
-from part6_ahead import clues_raw, news_read
+import numpy as np
+import pandas as pd
+
+from part6_ahead import customs, lines, news_read
 
 
 def said(*answers, stop="end_turn"):
@@ -27,8 +30,38 @@ class Reading(unittest.TestCase):
 class Press(unittest.TestCase):
     def test_title(self):
         for t, want in (("’24년 6월 1일 ~ 6월 20일 수출입 현황", ("24", "6", "20")), ("2017년 12월 1일 ∼ 12월 10일 수출입 현황", ("17", "12", "10"))):
-            self.assertEqual(clues_raw.TITLE.search(t).groups(), want)
-        self.assertIsNone(clues_raw.TITLE.search("2026년 11월 수출입 현황 확정치"))
+            self.assertEqual(customs.TITLE.search(t).groups(), want)
+        self.assertIsNone(customs.TITLE.search("2026년 11월 수출입 현황 확정치"))
+
+    def test_numbers(self):
+        """보도자료의 글에서 수출과 수입을 뽑고, 천 단위 쉼표와 띄어쓰기에 흔들리지 않는다."""
+        self.assertEqual(customs.read("ㅇ (12.1.～12.20.) 수출 304억 달러, 수입 301억 달러로 전년 동기 대비 수출 △2.0%(6.2억 달러↓) 감소"), (304., 301.))
+        self.assertEqual(customs.read("수출은 1,012억 달러, 수입은 501.5억 달러"), (1012., 501.5))
+        self.assertEqual(customs.read("확정치를 알립니다"), (None, None))
+
+    def test_days(self):
+        """2026년 12월 20일까지 관세청이 적은 일하는 날은 15.5일이다."""
+        self.assertEqual(customs.days(pd.period_range("2026-12", "2026-12", freq="M"), 20).iloc[0], 15.5)
+
+    def test_this_month_is_not_seen(self):
+        """그 달 전체의 값은 그 달을 어림하는 데 쓰지 않는다. 20일까지의 값이 없는 달은 어림하지 않는다."""
+        t = pd.period_range("2017-01", "2026-12", freq="M")
+        part = pd.Series(300 + 20 * np.sin(np.arange(len(t))), t)
+        s = (part * customs.days(t) / customs.days(t, 20) * 1.1).iloc[:-1]
+        got = lines.flash(s, part)
+        self.assertEqual(got["달"], "2026-12")
+        self.assertLess(got["앞"][1], got["앞"][0])
+        self.assertLess(got["빗나감"], 5)
+        other = s.copy()
+        other.iloc[-1] *= 2
+        a, b = (customs.whole(np.log(v), np.log(part)) for v in (s, other))
+        self.assertEqual(a[t[-2]], b[t[-2]])
+        self.assertIsNone(lines.flash(s, part.iloc[:-1]))
+
+    def test_seed(self):
+        d = customs.load("없는 곳")
+        self.assertGreater(len(d), 110)
+        self.assertTrue(d["수출"].between(150, 1000).all() or d["수출"].isna().sum() < 4)
 
 
 if __name__ == "__main__":
