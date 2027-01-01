@@ -264,7 +264,7 @@ def wanted(q):
 
 def reply(question, data):
     town, q = data.town, question.strip()
-    if town is None or not wanted(q):
+    if town is None or not wanted(q) or re.search(rf"보증금\s*{rooms.BOND}", q):  # 「보증금 1000에 월세 55 어디 살까」는 rooms.py가 답한다
         return None
     around.attach(data)
     people = who(q)

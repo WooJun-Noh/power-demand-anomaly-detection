@@ -168,6 +168,7 @@ def country(sheet, kinds, one, size, what, pay, n, note):
     return {"됨": True, "답": (text + note).strip(), "읽은 뜻": f"시도마다의 {what} {pay}", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(s, x[n]) for s, x in v])], "예시": ASKS}
 
 
+BOND = r"(?<!\d)(\d{3,4})\s*(?:만\s*원?)?\s*(?:(?:에|/|,)\s*(?:월세\s*)?|월세\s*)(\d{2,3})(?!\d|\s*(?:%|평|년|층|살|대|㎡))"  # 「보증금 500에 월세 40」
 RATE = .06  # 보증금을 월세로 바꾸는 비율(한 해). part5_money/small.py와 같다
 MOVE = r"올랐|오른|올라|오르(?!기)|내렸|내린|내려(?:간|갔|가고)|떨어|비싸졌|비싸진|싸졌|싸진|저렴해|변화|추이|상승|하락|뛰었|뛴|(?:작년|지난해|재작년|\d\s*년\s*전|전년|지난달)\s*(?:보다|대비|이맘때)"  # 월세가 올랐는지를 묻는 말
 FELL = r"내렸|내린|내려(?:간|갔|가고)|떨어|(?<!비)싸졌|(?<!비)싸진|저렴해|하락"
@@ -203,6 +204,7 @@ def drift(q, sheet, places, kinds, one, size, what, lease):
     span = f"{last[:4]}년과 {int(last[:4]) - 1}년에" if last[4:] == "12" else f"{first[:4]}년 {int(first[4:])}월부터 열두 달과 그 앞 열두 달에"
     how = f"{span} 새로 맺은 계약을 같은 건물, 같은 크기의 집끼리 비교했습니다. " + ("" if lease else "보증금이 다르면 월세로 바꿔(한 해 6%) 더했습니다. ") + "계약을 갱신한 것과, 월세가 아주 싼 공공임대로 보이는 건물은 뺐습니다. "
     note = "자료가 2025년 1월부터 있어 1년 사이의 변화로 답합니다. " if re.search(r"재작년|20(?:1\d|2[0-5])\s*년|(?<!\d)(?:[2-9]|\d\d)\s*년|(?:몇|두|세|이|삼|오|십)\s*년\s*(?:전|사이|동안|간|새)|몇\s*(?:달|개월)|\d\s*(?:달|개월)|[한두세석]\s*달|지난달|이번\s*달|최근\s*들어", q) else ""
+    note = ("까닭은 이 자료로 알 수 없어 얼마나 오르내렸는지만 답합니다. " if re.search(r"(?<![가-힣])왜|이유|까닭|원인", q) else "") + note
     fell = bool(re.search(FELL, q))
 
     def at(p, key=f"{one} {size}"):
@@ -294,7 +296,7 @@ def drift(q, sheet, places, kinds, one, size, what, lease):
 def reply(q, data, today, wide=False):
     if data.live is None or not re.search(rf"{KIND}|월세", q) or not re.search(r"월세|전세|자취|원룸|투룸|얼마|시세|가격|값|비싸|싸|싼", q):
         return None
-    if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|인구|젊은|청년|노인|\d0대|일자리|직장|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", q):
+    if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|인구|젊은|청년|노인|\d0대|일자리|직장|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", re.sub(r"(?:어디(?:서|에|에서)?|어느\s*동네(?:에|에서|서)?)\s*살까", " ", q)):
         return None
     both = bool(re.search(MOVE, q) and re.search(r"전세.*월세|월세.*전세|전월세", q))  # 「전세랑 월세 중에 뭐가 더 올랐어」
     if not re.search(KIND, q) and re.search(r"\d+\s*평|집값|전세", q) and not both:
@@ -366,7 +368,7 @@ def reply(q, data, today, wide=False):
     side_ = edge(q[top.end():]) if top else "이하"
     band = bool(top and re.match(r"\s*원?\s*대(?=[\s인이의는은에로]|$)", q[top.end():]))  # 「40만 원대」
     top = int(top[1] or top[2]) if top else None
-    pair = re.search(r"(?<!\d)(\d{3,4})\s*(?:만\s*원?)?\s*(?:에|/)\s*(?:월세\s*)?(\d{2,3})(?!\d|\s*(?:%|평|년|층|살|대|㎡))", q) if not lease else None  # 「보증금 500에 월세 40」
+    pair = re.search(BOND, q) if not lease else None
     if pair:
         top, side_, band = int(pair[2]), "이하", False
     if lease and (m := re.search(r"(?:(\d+)\s*억)?\s*(?:(\d)\s*천\s*만?|(\d{3,4})\s*만)?(?:\s*원)?\s*(?:이하|아래|미만|안쪽|밑|까지|으로|짜리|정도|대(?=\s)|안\s*넘)", q)) and any(m.groups()):  # 「빌라 전세 1억 이하 동네」
@@ -385,7 +387,8 @@ def reply(q, data, today, wide=False):
             x = sheet["시도"][side]
             inside = merged(x, gu) or [gu]
             rows = [(f"{g} {d}" if len(inside) > 1 or not gu else d, v[f"{one} {size}"]) for g, ds in x["동"].items() if not gu or g in inside for d, v in ds.items() if f"{one} {size}" in v]
-        rows = sorted(((k, s) for k, s in rows if s[n]), key=lambda r: r[1][n], reverse=dear)
+        fair = lambda s: s[n] if lease or top else s[1] + s[2] * RATE / 12  # noqa: E731 — 보증금 5,000만 원에 월세 34만 원인 동을 가장 싸다고 하지 않는다
+        rows = sorted(((k, s) for k, s in rows if s[n]), key=lambda r: fair(r[1]), reverse=dear)
         only = by_gu is not True and by_gu and by_gu[1]  # 「가장 싼 시」에 군을, 「가장 싼 군」에 시를 말하지 않는다. 구가 있는 시는 구마다의 값이라 함께 둔다
         fit = [r for r in rows if (r[0][-1] == only if only != "시" else r[0][-1] != "군")] if only else []
         rows = fit if len(fit) > 1 else rows
@@ -405,6 +408,9 @@ def reply(q, data, today, wide=False):
             text = f"{name}에서 {what} {pay}의 중간값이 {won(top)}{'대인' if band else '을 넘는' if side_ == '초과' else f' {side_}인'} {eun(unit)} {len(rows)}곳 가운데 {len(hit)}곳입니다. " + (f"{('비싼' if dear else '싼') + ' 곳부터 ' if len(hit) > 1 else ''}{', '.join(map(show, hit[:5]))}입니다. " if hit else f"가장 {'비싼' if side_ in ('이상', '초과') else '싼'} 곳은 {show((max if side_ in ('이상', '초과') else min)(rows, key=lambda r: r[1][n]))}입니다. ")
             rows = hit or rows
         else:
+            if not lease and len({s[2] for _, s in rows[:4]}) > 1:
+                show = lambda r: f"{r[0]}({won(r[1][1])}, 보증금 {won(r[1][2])})"  # noqa: E731
+                note = "보증금이 다르면 월세로 바꿔(한 해 6%) 더한 값으로 줄을 세웠습니다. " + note
             text = f"{name}에서 {what} {eun(pay)[:-1]}{'이' if eun(pay)[-1] == '은' else '가'} 가장 {'비싼' if dear else '싼'} {eun(unit)} {show(rows[0])}입니다. 그다음은 {', '.join(map(show, rows[1:4]))}입니다. 계약이 10건 이상인 {len(rows)}곳을 비교했습니다. "
         lines = _table([unit, pay, "계약"] if lease else [unit, "월세", "보증금", "계약"], [(k, won(s[4]), f"{s[3]:,}건") if lease else (k, won(s[1]), won(s[2]), f"{s[0]:,}건") for k, s in rows[:40]])
         return {"됨": True, "답": (front + text + note).strip(), "읽은 뜻": f"{name} {what} {pay} 순위", "메모": [f"출처: {CREDIT}"], "줄": lines, "그래프": [_bar(f"{what} {pay} 중간값", "만 원", [(k.split()[-1], s[n]) for k, s in rows[:12]])], "예시": ASKS[:1]}
