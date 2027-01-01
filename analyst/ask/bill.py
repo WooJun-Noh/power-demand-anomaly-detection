@@ -118,6 +118,23 @@ def bands(q, today):
             "줄": _table(["1kWh에", "밤 10시~아침 8시", "나머지 시간", "가장 비싼 시간"], rows), "그래프": [_bar(f"{mon}월 평일 시간대별 전기요금(산업용)", "원/kWh", price)], "예시": ["내일 도매가격 제일 싼 시간은?", *ASKS[:2]]}
 
 
+def mill(q, today):
+    """「공장 전기요금 얼마야?」 「공장 전기요금이 집보다 싸?」. 산업용(을)의 시간대별 값을 집의 누진 단계와 나란히 말한다. 물은 것이 아니면 None."""
+    if not re.search(r"(?<![가-힣])(?:공장|산업용)", q) or not re.search(BILL, q) or not re.search(r"얼마|비싸|싸|싼|저렴|차이|비교|몇\s*원", q) or re.search(r"도매|SMP|smp|[랐렸]|오를|내릴|작년|지난|월세|매매|집\s*(?:값|앞)|누진세|많은|동네|주말|[토일]요일|휴일|\d", q):
+        return None
+    mon, summer, winter = season(q, today)
+    name = "겨울" if mon in (11, 12, 1, 2) else "여름" if mon in (6, 7, 8) else "봄·가을"
+    (low, mid, high), (a, c), (one, two, three) = BANDS[name], STEP[summer], UNIT[LOW]
+    shop = f"{mon}월 평일에 공장이 쓰는 산업용(을)은 1kWh에 밤 10시~아침 8시 {low:.1f}원, 가장 비싼 시간 {high:.1f}원, 나머지 시간 {mid:.1f}원입니다. "
+    house = f"집은 시간이 아니라 한 달 사용량으로 정해져, {a}kWh까지 {one:.1f}원, {c}kWh까지 {two:.1f}원, 그 위로는 {three:.1f}원입니다. "
+    versus = re.search(r"집|가정|주택", q)
+    head = f"전기를 {c}kWh 넘게 많이 쓰는 집보다는 공장이 싸고, {a}kWh 아래로 적게 쓰는 집보다는 공장이 싸지 않습니다. " if versus else ""
+    text = head + shop + house + "쓴 만큼 내는 값만 비교했습니다. 공장은 계약한 전력에 따라 기본요금을 따로 내므로, 실제로 내는 돈은 공장마다 크게 다릅니다. 계약전력 300kW 이상인 공장의 요금표로 답했습니다. "
+    rows = [("공장, 밤 10시~아침 8시", low), ("공장, 나머지 시간", mid), ("공장, 가장 비싼 시간", high), (f"집, {a}kWh까지", one), (f"집, {c}kWh까지", two), (f"집, {c}kWh 위", three)]
+    return {"됨": True, "답": " ".join((text + stale(today)).split()), "읽은 뜻": f"{mon}월 공장과 집의 1kWh 값", "메모": [f"출처: {WORK_CREDIT}, 전기요금표(주택용전력)"],
+            "줄": _table(["어디", "1kWh에"], [(k, f"{v:.1f}원") for k, v in rows]), "그래프": [_bar(f"{mon}월 전기 1kWh의 값", "원/kWh", rows)], "예시": ["공장 전기 몇 시가 제일 비싸?", ASKS[2], ASKS[0]]}
+
+
 def cost(kwh, summer=False, winter=False, kind=LOW):
     """한 달 청구 금액과 그 안의 몫들(원)."""
     a, c = STEP[summer]
@@ -266,7 +283,7 @@ def reply(q, today):
         return r
     if r := ahead(q, today):
         return r
-    if r := bands(q, today) or against(q) or hungry(q, today):
+    if r := bands(q, today) or mill(q, today) or against(q) or hungry(q, today):
         return r
     if r := when(q, today) or day_off(q, today) or scare(q, today):
         return r

@@ -143,10 +143,11 @@ def coming(s):
             "지난 예측": [[say(f"{int(t[:4]) + 1}{t[4:]}"), a, b] for t, a, b in s["지난 예측"]]}  # 예상을 낸 달이 아니라 예상한 열두 달이 끝난 달
 
 
-def firms_ahead(s, stocks):
-    """시가총액이 큰 열 회사마다 [이름, 한 달 사이 아래(%), 위(%), 다음 분기 영업이익이 늘 가능성(%)]. 차례는 시가총액이고, 예상으로 줄 세우지 않는다."""
+def firms_ahead(s, stocks, price=None):
+    """시가총액이 큰 열 회사마다 [이름, 한 달 사이 아래(%), 위(%), 다음 분기 영업이익이 늘 가능성(%)]과, 「주가」에 한 주 · 한 달 · 석 달 뒤의 예상 주가. 차례는 시가총액이고, 예상으로 줄 세우지 않는다."""
     top = [n for n in sorted(stocks["종목"], key=lambda n: -stocks["종목"][n][2]) if n in s["회사"]][:10]
-    return {"날": s["날"], "분기": s["분기"] and firm_ahead.profit(s), "곳": [[n, *s["회사"][n]] for n in top], "채점": s["점수"].get("폭", [])}
+    return {"날": s["날"], "분기": s["분기"] and firm_ahead.profit(s), "곳": [[n, *s["회사"][n]] for n in top], "채점": s["점수"].get("폭", []),
+            **({"주가": {"날": price["날"], "끝": price["끝"], "값": {n: [v["지금"], v["앞"]] for n in top if (v := price["회사"].get(n))}, "되짚음": price["되짚음"], "안": price.get("안"), "맞힌 기록": price["점수"][-30:]}} if price else {})}
 
 
 PRICED = re.compile(r"목표\s*(?:가|주가)|특징주|증시|급등|급락|상한가|하한가|매수|매도|장\s*(?:초반|중|마감)")  # 주가를 두고 하는 말은 뺀다. 기사가 주가의 까닭처럼 읽힌다
@@ -229,7 +230,7 @@ def cars(town, e):
 
 def record(root):
     """직접 만든 모델이 얼마나 맞았는지. 하루가 시작되기 전에 낸 예측만 센다.
-    전력: 날마다 [날, 모델, 지난주 같은 시각 그대로, 전력거래소 예측의 평균 오차(MW), 모델 오차율(%)]. 가격: [날, 예측 평균, 실제 평균, 모델 오차, 지난주 같은 시각의 오차(원)]."""
+    전력: 날마다 [날, 모델, 지난주 같은 시각 그대로, 전력거래소 예측의 평균 오차(MW), 모델 오차율(%)]. 가격: [날, 예측 평균, 실제 평균, 모델 오차, 지난주 같은 시각의 오차(원)]. 날씨: 기온과 비(part4_forecast/spots_score.py의 sheet)."""
     def rows(name, cols):
         path = Path(root) / name
         if not path.exists():
@@ -237,8 +238,9 @@ def record(root):
         d = pd.read_csv(path)
         d = d[d["만든 시각"].astype(str) < d["날짜"].astype(str) + " 01"].tail(14)
         return [[r["날짜"], *(None if pd.isna(r[c]) else round(float(r[c]), 2) for c in cols)] for _, r in d.iterrows()]
+    sky = Path(root) / "ask" / "spots_score.json"
     return {"전력": rows("forecast/scores.csv", ["모델", "지난주 같은 시각", "전력거래소 예측", "모델 오차율(%)"]),
-            "가격": rows("price_forecast/scores.csv", ["예측 평균 가격", "실제 평균 가격", "모델", "지난주 같은 시각"])}
+            "가격": rows("price_forecast/scores.csv", ["예측 평균 가격", "실제 평균 가격", "모델", "지난주 같은 시각"])} | ({"날씨": json.loads(sky.read_text(encoding="utf-8"))} if sky.exists() else {})
 
 
 def solar(s, today):
@@ -588,7 +590,7 @@ def build(root, now):
             "전기차": safe("전기차", cars, town, sheet.get("전기차")), "기록": safe("기록", record, root), "태양광": safe("태양광", lambda s: solar(s, now.date()), read(solar_ahead.SHEET)),
             "올해 날씨": safe("올해 날씨", year, root) if list((Path(root) / "history").glob("asos_*")) else None,
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)), "ETF": safe("ETF", etfs, read(ask_etf.ETFS)), "미국": safe("미국", america, read(ask_etf.US)),
-            "회사 예상": safe("회사 예상", firms_ahead, read(firm_ahead.SHEET), read(facts.STOCKS)), "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "회사 기사": safe("회사 기사", headlines, read(firm_news.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
+            "회사 예상": safe("회사 예상", lambda s, t: firms_ahead(s, t, read(firm_ahead.PRICE)), read(firm_ahead.SHEET), read(facts.STOCKS)), "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "회사 기사": safe("회사 기사", headlines, read(firm_news.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
             "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
             "이사": safe("이사", movers, read(ask_moves.SHEET)), "고용률": safe("고용률", employed, read(ask_jobs_town.SHEET)),
             "시군구 미분양": safe("시군구 미분양", unsold, read(ask_unsold.SHEET)), "혼인": safe("혼인", weddings, read(ask_town_stats.SHEET)),

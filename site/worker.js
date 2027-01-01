@@ -5,8 +5,8 @@ const LIVE = DATA.replace(/data\/$/, "now/");  // 지금 붐비는 정도와 충
 // 이 목록으로 충분한지는 tests/test_ask_page.py가 확인한다
 const FILES = ["analyst/store.py", "analyst/ahead.py", "analyst/analyses/anomaly.py",
   "analyst/sources/base.py", "analyst/sources/kpx_gen.py",
-  "analyst/ask/analyses.py", "analyst/ask/around.py", "analyst/ask/aside.py", "analyst/ask/births.py", "analyst/ask/budget.py", "analyst/ask/company.py", "analyst/ask/college.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/facts.py", "analyst/ask/firm_ahead.py", "analyst/ask/firm_news.py", "analyst/ask/figures.py", "analyst/ask/fuel.py", "analyst/ask/habit.py", "analyst/ask/home.py", "analyst/ask/homes_ahead.py", "analyst/ask/landmark.py", "analyst/ask/lines_ahead.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/nearby.py", "analyst/ask/rooms.py", "analyst/ask/sky.py", "analyst/ask/spare.py", "analyst/ask/spots.py", "analyst/ask/sun.py", "analyst/ask/talk.py", "analyst/ask/topic.py", "analyst/ask/town.py", "analyst/ask/mix.py",
-  "analyst/ask/ahead.py", "analyst/ask/air.py", "analyst/ask/left.py", "analyst/ask/living.py", "analyst/ask/people.py", "analyst/ask/solar_ahead.py", "analyst/ask/gen_ahead.py", "analyst/ask/wind.py", "analyst/ask/clear.py", "analyst/ask/fog.py", "analyst/ask/far.py", "analyst/ask/usual.py", "analyst/ask/usual.csv", "analyst/ask/old_air.py", "analyst/ask/fuel_hours.py", "analyst/ask/margin.py", "analyst/ask/oil.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/years.py", "analyst/ask/versus.py", "analyst/ask/dust_days.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
+  "analyst/ask/analyses.py", "analyst/ask/around.py", "analyst/ask/aside.py", "analyst/ask/births.py", "analyst/ask/budget.py", "analyst/ask/company.py", "analyst/ask/college.py", "analyst/ask/data.py", "analyst/ask/easy.py", "analyst/ask/ever.py", "analyst/ask/facts.py", "analyst/ask/firm_ahead.py", "analyst/ask/firm_news.py", "analyst/ask/figures.py", "analyst/ask/fuel.py", "analyst/ask/follow.py", "analyst/ask/habit.py", "analyst/ask/heed.py", "analyst/ask/home.py", "analyst/ask/homes_ahead.py", "analyst/ask/landmark.py", "analyst/ask/lines_ahead.py", "analyst/ask/live.py", "analyst/ask/llm.py", "analyst/ask/match.py", "analyst/ask/money.py", "analyst/ask/narrator.py", "analyst/ask/nearby.py", "analyst/ask/record.py", "analyst/ask/rooms.py", "analyst/ask/sky.py", "analyst/ask/spare.py", "analyst/ask/spots.py", "analyst/ask/sun.py", "analyst/ask/talk.py", "analyst/ask/topic.py", "analyst/ask/town.py", "analyst/ask/mix.py",
+  "analyst/ask/ahead.py", "analyst/ask/air.py", "analyst/ask/left.py", "analyst/ask/living.py", "analyst/ask/people.py", "analyst/ask/solar_ahead.py", "analyst/ask/gen_ahead.py", "analyst/ask/wind.py", "analyst/ask/clear.py", "analyst/ask/fog.py", "analyst/ask/far.py", "analyst/ask/feast.py", "analyst/ask/together.py", "analyst/ask/usual.py", "analyst/ask/usual.csv", "analyst/ask/old_air.py", "analyst/ask/fuel_hours.py", "analyst/ask/margin.py", "analyst/ask/oil.py", "analyst/ask/planner.py", "analyst/ask/words.py", "analyst/ask/years.py", "analyst/ask/versus.py", "analyst/ask/dust_days.py", "analyst/ask/web.py", "part3_tool/detect.py", "part3_tool/check_weather.py",
   "analyst/ask/hours.py", "analyst/ask/births_town.py", "analyst/ask/town_stats.py", "analyst/ask/moves.py", "analyst/ask/jobs_town.py", "analyst/ask/unsold.py", "analyst/ask/prices.py", "analyst/ask/prices_towns.py", "analyst/ask/policy.py", "analyst/ask/days.py", "analyst/ask/closed.py", "analyst/ask/rates.py", "analyst/ask/loan.py", "analyst/ask/whatif.py", "analyst/ask/bill.py", "analyst/ask/by_day.py",
   "analyst/ask/apply.py", "analyst/ask/child_aid.py", "analyst/ask/basket.py", "analyst/ask/gold.py", "analyst/ask/etf.py", "analyst/ask/doors.py", "analyst/ask/warn.py", "analyst/ask/visit.py", "analyst/ask/woods.py", "analyst/ask/trip.py", "analyst/ask/recap.py",
   "analyst/history/kpx_2021.csv", "analyst/history/kpx_2022.csv", "analyst/history/kpx_2023.csv",
@@ -61,13 +61,13 @@ onmessage = async e => {
   if (!f) return;
   let r;
   try {
-    r = JSON.parse(f.ask(e.data.q, e.data.home || ""));
+    r = JSON.parse(f.ask(e.data.q, e.data.home || "", e.data.before || ""));
     // 받는 것은 정해진 이름의 파일뿐이다. 지난 해의 지역 날씨와 미세먼지 · 주가 표(ask/ · dashboard/)는 자료 자리에서, 나머지는 지금 값 자리에서 받는다. 동네를 물으면 그 시군구의 충전소 목록 하나를 받고, 적은 질문은 보내지 않는다. 설정한 동네(home)로 답할 때도 같다
     for (let n = 0; r["받을 것"] && n < 12; n++) {
       const paths = [r["받을 것"], ...r["함께"] || []];  // 한 시도의 급속 충전기를 셀 때는 시군구마다 하나씩 여럿이다
       const got = await Promise.all(paths.map(p => get((/^analyst\//.test(p) ? "../" : /^(ask|dashboard)\//.test(p) ? DATA : LIVE) + p, "text").catch(() => "")));
       paths.forEach((p, i) => f.give(p, got[i]));
-      r = JSON.parse(f.again(e.data.q, e.data.home || ""));
+      r = JSON.parse(f.again(e.data.q, e.data.home || "", e.data.before || ""));
     }
     if (r["받을 것"]) throw new Error("지금 값을 다 받지 못함");
   }

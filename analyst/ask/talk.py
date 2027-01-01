@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import ahead, clear, far, hours, sky, spots, usual, words
+from . import ahead, clear, far, hours, record, sky, spots, usual, words
 from .easy import HOME_ASKS, PLACE_ASKS, POWER_ASKS, STOCK_ASKS
 
 HELLO = r"(?:안녕\S*|하이|헬로우?|hi|hello|반가\S*|도움말|사용법|help|처음\s*(?:왔|이|인|뵙|써)\S*|테스트|뭐\s*하는\s*(?:곳|데|사이트|거)\S*|(?:너|넌|너는)?\s*(?:뭐|뭘)\s*(?:할\s*(?:줄|수)\s*(?:알|있)|알)\S*|너\S?\s*(?:누구|뭐)\S*)"
@@ -120,7 +120,7 @@ def outlook(question, data, today):
     e = e[e.index.isin(said[0][1], level=1)] if said and len(e) else e
     asked = re.search(ENDS, question)
     if asked and len(e):
-        return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b, today)
+        return edges(question, asked[0], e.groupby(level=0).mean(), place, lead, a, b, today, record.after(data, "최저최고"))
     lead += "최저 · 최고기온 예상을 아직 받지 못해 하루 평균기온으로 답합니다. " if asked else ""
     lead += "이렇게 물으시면 평년과 견주지 못해 하루 전과 비교해 답합니다. " if re.search(r"평년|예년|평소", q) else ""
     part = re.search(r"저녁|(?<![가-힣])밤|오전|오후|아침|새벽|(?<![가-힣])(?:한|대)?낮(?=[에은\s?]|$)", question)
@@ -144,7 +144,7 @@ def outlook(question, data, today):
             text += f" 비나 눈이 올 확률은 전국 평균 {sky.odds(e['비'].mean())}입니다."
         if len(e) and place != "전국":
             text += f" {sky.ga(sky.what(e) if e['비'].mean() >= 40 or sky.what(e) == '비' else '비나 눈')} 올 확률은 {sky.odds(e['비'].mean())}입니다."
-        text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
+        text += f" 지난해 자료로 시험했을 때 평균기온은 열에 아홉이 {wide:.1f}°C 넘게 빗나가지 않았습니다." + record.after(data, "기온")
     else:
         low, high = d["기온"].idxmin(), d["기온"].idxmax()
         ends = [f"가장 추울 날은 {_day(low, d, today)}({d['기온'].min():.1f}°C)", f"가장 따뜻할 날은 {_day(high, d, today)}({d['기온'].max():.1f}°C)"]
@@ -153,7 +153,7 @@ def outlook(question, data, today):
         text = (f"{place} 평균기온은 {d.index[0]:%Y-%m-%d} {d['기온'].iloc[0]:.1f}°C, {_day(d.index[1], d, today)} {d['기온'].iloc[1]:.1f}°C쯤으로 예상합니다. 먼 날일수록 잘 맞지 않습니다. " if both else
                 f"{d.index[0]:%Y-%m-%d}~{d.index[-1]:%Y-%m-%d}에 {ends[0]}, {ends[1]}로 예상합니다. {place}의 하루 평균기온이고, 먼 날일수록 잘 맞지 않습니다. ")
         text += (
-                f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다.")
+                f"지난해 자료로 시험했을 때 열에 아홉은 첫날 {d['폭'].iloc[0]:.1f}°C, 마지막 날 {d['폭'].iloc[-1]:.1f}°C 넘게 빗나가지 않았습니다." + record.after(data, "기온"))
         monday = pd.Timestamp(today - timedelta(days=today.weekday()))
         now = known_week(real, t["기온"], monday) if weeks else None
         if now is not None and d.index[0] >= monday + pd.Timedelta(days=7):
@@ -173,9 +173,9 @@ def outlook(question, data, today):
                메모=["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값"])
 
 
-def edges(question, asked, d, place, lead, a, b, today):
+def edges(question, asked, d, place, lead, a, b, today, real=""):
     """앞날의 최저 · 최고기온. d는 날짜마다 한 줄(sky의 칸)."""
-    test = lambda r: f" 지난 예보로 시험했을 때 열에 아홉은 최저기온이 {r['최저폭']:.1f}°C, 최고기온이 {r['최고폭']:.1f}°C 넘게 빗나가지 않았습니다."  # noqa: E731
+    test = lambda r: f" 지난 예보로 시험했을 때 열에 아홉은 최저기온이 {r['최저폭']:.1f}°C, 최고기온이 {r['최고폭']:.1f}°C 넘게 빗나가지 않았습니다." + real  # noqa: E731
     low, high = d["최저"].idxmin(), d["최고"].idxmax()
     if len(d) == 1:
         r, day = d.iloc[0], f"{d.index[0]:%Y-%m-%d}"

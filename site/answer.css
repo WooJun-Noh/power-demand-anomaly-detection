@@ -31,6 +31,8 @@
 .a .send button { font-weight: 600; border: 1.5px solid var(--ink); border-radius: 6px; padding: 0 16px; min-height: 44px; margin-top: 10px; }
 .a .send button:disabled { opacity: .5; cursor: default; }
 .a .send button + p:not(:empty) { margin-top: 8px; }
+.a .doubt { margin: 10px 0 0; }
+.a .doubt button { min-height: 44px; padding: 0; font-size: var(--note); color: var(--sub); text-decoration: underline; text-underline-offset: 3px; }
 /* 결론에서 가장 중요한 숫자에 그 분야의 색으로 밑칠을 한다 */
 .a mark { color: inherit; background: linear-gradient(color-mix(in srgb, var(--c) 30%, transparent) 0 0) 0 92% / 100% .3em no-repeat; }
 @media (hover: hover) { .a .next button:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
