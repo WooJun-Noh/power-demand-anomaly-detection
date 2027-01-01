@@ -2999,7 +2999,22 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("아파트값이 비싼 시군구는 혼인율도 높은 편입니다.", together.reply("아파트 비싼 곳은 혼인율 높아?", it)["답"])
         self.assertIn("혼인율이 낮은 시군구는 아파트값도 싼 편입니다.", together.reply("혼인율 낮은 동네는 집값이 싸?", it)["답"])
         self.assertIn("이혼율이 높은 시군구라고 아파트값이 더 비싸지는 않았습니다.", together.reply("이혼율이랑 집값 관계 있어?", it)["답"])
-        for q in ("혼인율 제일 높은 동네", "집값 비싼 동네", "혼인율 높고 집값 싼 동네", "이혼율 높은데 집값 비싼 동네 부산", "노인 많은 동네는 집값 싸?", "노인 많은 동네는 병원도 많아?", "어르신 많고 병원 많은 동네 부산"):
+        for q in ("혼인율 제일 높은 동네", "집값 비싼 동네", "노인 많은 동네는 집값 싸?", "노인 많은 동네는 병원도 많아?", "어르신 많고 병원 많은 동네 부산"):
+            self.assertIsNone(together.reply(q, it), q)
+
+    def test_towns_that_meet_two_figures(self):
+        """「의사 많고 집값 싼 동네」에 의사를 빼고 집값 순위만 말하던 것. 시군구에서 두 조건을 모두 넘는 곳을 찾는다."""
+        names = [f"경기 {chr(0xAC00 + i * 28)}{'군' if i % 3 == 0 else '시'}" for i in range(60)] + ["서울 종로구"]
+        sheet = {"해": [2025], "값": {"의사": {"해": [2025], "값": {n: [[100], [3 + i / 20]] for i, n in enumerate(names)}}, "이혼": {"해": [2025], "값": {n: [[100], [1 + i / 20]] for i, n in enumerate(names)}}}}
+        nation = {"경기": {"구": [{"구": n.split()[1], "84㎡(만원)": 30000 + 500 * i} for i, n in enumerate(names[:-1])]}, "서울": {"구": [{"구": "종로구", "84㎡(만원)": 20000}]}}
+        it = SimpleNamespace(live=SimpleNamespace(get=lambda f: sheet), money={"nation": nation}, town=None)
+        say = lambda q: together.reply(q, it)["답"]  # noqa: E731
+        self.assertTrue(say("의사 많고 집값 싼 동네").startswith("주민 수에 비해 의사가 많고 아파트값이 싼 시군구 가운데 가장 잘 맞는 곳은 서울 종로구입니다."), say("의사 많고 집값 싼 동네"))
+        self.assertIn("경기에서 이혼율이 낮고 주민 수에 비해 의사가 적은 군", say("이혼율 낮고 의사 적은 군 경기"))
+        self.assertIn("군 가운데 가장 잘 맞는 곳은 가군입니다.", say("이혼율 낮고 의사 적은 군 경기"))
+        self.assertIn("서울에서 이혼율이 낮고 주민 수에 비해 의사가 많은 구는 없습니다.", say("이혼율 낮고 의사 많은 구 서울"))
+        self.assertIn("강원은 집값을 아직 다 모으지 못해", say("의사 많고 집값 싼 동네 강원"))
+        for q in ("의사 많고 카페 많은 동네", "노인 많고 집값 싼 동네", "노인 많고 병원 적은 동네", "이혼율 낮고 월세 싼 동네", "의사 많은 동네"):
             self.assertIsNone(together.reply(q, it), q)
 
     def test_turns_of_january_second(self):
