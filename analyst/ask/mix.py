@@ -49,8 +49,10 @@ def rivals(town, level, rows, kind, q):
     mean = town.t["인구"].sum() / town.t[cols].sum().sum()
     text = (f"{where}에서 주민 수에 비해 {_ga(name)} 가장 {'많은' if many else '적은'} {eun(thing)} {v[0][0]}입니다. 주민 {v[0][1]:,.0f}명에 한 곳꼴입니다({v[0][2]:,.0f}명, {v[0][3]:,.0f}곳). "
             f"그다음은 {', '.join(f'{k}({x:,.0f}명에 한 곳)' for k, x, *_ in v[1:4])}입니다. 전국 평균은 {mean:,.0f}명에 한 곳입니다. "
-            f"주민이 {PEOPLE:,}명이 넘고 {_ga(name)} {FEW}곳 이상인 {len(v):,}곳을 비교했습니다. 가게 수만 본 것이라 경쟁이 얼마나 심한지의 어림일 뿐이고, 장사가 잘될지는 알 수 없습니다. 다른 동네에서 오는 손님과 매출, 임대료 자료는 없습니다. ")
-    text += f"가게는 {when(town.month['가게'])} 말, 인구는 {when(town.month['인구'])} 말 자료입니다." + (f" {note}" if note else "")
+            f"주민이 {PEOPLE:,}명이 넘고 {_ga(name)} {FEW}곳 이상인 {len(v):,}곳을 비교했습니다. ")
+    sick = name == "병원과 의원" and not re.search(r"차리|차릴|개업|개원|경쟁|포화|장사|창업", q)  # 진료받을 곳을 찾는 사람에게 장사 이야기를 하지 않는다
+    text += "진료 과목과 병원의 크기는 가리지 않고 한 곳씩 센 수입니다. " if sick else "가게 수만 본 것이라 경쟁이 얼마나 심한지의 어림일 뿐이고, 장사가 잘될지는 알 수 없습니다. 다른 동네에서 오는 손님과 매출, 임대료 자료는 없습니다. "
+    text += f"{'병원 수는' if sick else '가게는'} {when(town.month['가게'])} 말, 인구는 {when(town.month['인구'])} 말 자료입니다." + (f" {note}" if note else "")
     return out(text, f"{where}에서 {name} 한 곳에 주민 몇 명", told("인구", "가게"), _table([thing, "한 곳에 주민", "주민", name], [(k, f"{x:,.0f}명", f"{p:,.0f}명", f"{n:,.0f}곳") for k, x, p, n in v[:30]]),
                [_bar(f"{name} 한 곳에 주민 수, {'적은' if many else '많은'} 곳부터", "명", [(k.split()[-1], round(x)) for k, x, *_ in v[:10]])])
 
