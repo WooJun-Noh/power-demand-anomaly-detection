@@ -1,0 +1,14 @@
+name: look
+on:
+  push:
+    branches: [claude/project-thread-ukj073]
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { try: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: python look/look.py
+        env: { KOSIS_KEY: "${{ secrets.KOSIS_KEY }}" }
