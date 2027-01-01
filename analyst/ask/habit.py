@@ -434,7 +434,73 @@ def year_end(q, data, today):
     return _out(text, f"연말 평일과 12월의 다른 평일 비교, {rows[0][0]}~{y}년", chart, ["내일 전기 얼마나 쓸까?", "주말에 전기 덜 써?"])
 
 
+SEASON = {"봄": (3, 4, 5), "여름": (6, 7, 8), "가을": (9, 10, 11), "겨울": (12, 1, 2)}
+
+
+def last_season(data, name):
+    """자료가 거의 다 있는 가장 최근의 그 철의 시각별 수요와 그 이름. 없으면 (None, "")."""
+    x = data.demand.dropna()
+    x = x[x.index.month.isin(SEASON[name])]
+    year = x.index.year + (x.index.month == 12)
+    for y in sorted(set(year), reverse=True):
+        s = x[year == y]
+        if len(s) >= 24 * 80 and s.groupby(s.index.month).size().min() >= 24 * 20 and s.index[-1].month == SEASON[name][-1]:
+            return s, f"{y - 1}년 12월~{y}년 2월" if name == "겨울" else f"{y}년 {SEASON[name][0]}~{SEASON[name][-1]}월"
+    return None, ""
+
+
+def season_hours(q, data, today):
+    """「전기 제일 많이 쓰는 시간이 겨울이랑 여름이랑 달라?」. 두 철의 하루를 시각마다 평균 내어 나란히 놓는다."""
+    said = list(dict.fromkeys(re.findall(r"(?<![가-힣])(봄|여름|가을|겨울)", q)))
+    if len(said) != 2 or not re.search(r"시간대?(?!\s*동안)|몇\s*시|때(?![가-힣])|피크", q) or not re.search(r"제일|가장|최대|최고|피크|시간대|몇\s*시", q) or re.search(rf"{PRICE}|예측|예상|요금|기온|발전|태양광|원전|20\d\d|재작년", q):
+        return None
+    got = [(n, *last_season(data, n)) for n in said]
+    if any(s is None for _, s, _ in got):
+        return None
+    by = [(n, span, s.groupby(s.index.hour).mean()) for n, s, span in got]
+    few = bool(re.search(r"적게|덜|최저|조금", q))
+    at = [(b.idxmin() if few else b.idxmax()) for _, _, b in by]
+    word = "적게" if few else "많이"
+    nun = lambda n: n + "에는"  # noqa: E731
+    head = f"{by[0][0]}과 {by[1][0]} 모두 {at[0]}시에 전기를 가장 {word} 씁니다. " if at[0] == at[1] else f"전기를 가장 {word} 쓰는 시각은 {by[0][0]} {at[0]}시, {by[1][0]} {at[1]}시로 서로 다릅니다. "
+    text = (head + f"그 시각의 평균은 {by[0][0]} {by[0][2][at[0]]:,.0f}MW, {by[1][0]} {by[1][2][at[1]]:,.0f}MW입니다. "
+            + " ".join(f"{nun(n)} {b.idxmin() if not few else b.idxmax()}시에 가장 {'적게' if not few else '많이'} 씁니다({b.min() if not few else b.max():,.0f}MW)." for n, _, b in by)
+            + f" {by[0][1]}과 {by[1][1]}의 날마다를 시각별로 평균 낸 값이라, 하루하루는 다를 수 있습니다.")
+    chart = {"꼴": "선", "제목": f"{by[0][0]}과 {by[1][0]}의 시간대별 평균 수요", "단위": "MW", "x": [f"{h}시" for h in range(24)], "값": [{"이름": n, "y": [round(float(v)) for v in b]} for n, _, b in by]}
+    return _out(text, f"{by[0][0]}과 {by[1][0]}의 시간대별 수요 비교", chart, ["여름이랑 겨울 전기 비교", "점심시간에 전기 줄어들어?"])
+
+
+def why_season(q, data, today):
+    """「여름에 전기 왜 많이 써」. 까닭을 단정하지 않고, 기온이 1°C 달라질 때 수요가 얼마나 움직였는지와 봄(가을)보다 얼마나 많았는지를 말한다."""
+    m = re.search(r"(?<![가-힣])(?:올\s*|지난\s*|작년\s*)?(여름|겨울)(?:철)?(?:에는|에|엔|이면|은|는)?\s", q)
+    if not m or not re.search(r"왜|이유|까닭", q) or not re.search(r"(?:전기|전력)(?!\s*(?:요금|세|료|값|가격|차))|수요", q) or not re.search(r"많이|늘|더\s|높", q) or re.search(rf"{PRICE}|발전|20\d\d|보다|비교|예측|[봄]\s|가을|역대|최고|최대", q):
+        return None
+    (s, span), (o, was) = last_season(data, m[1]), last_season(data, "봄" if m[1] == "여름" else "가을")
+    if s is None or o is None or not len(data.weather):
+        return None
+    d = s.groupby(s.index.normalize()).agg(["mean", "count"])
+    d = d[(d["count"] == 24) & workdays(d.index)]["mean"]
+    j = pd.concat([d.rename("수요"), data.weather["기온"]], axis=1, join="inner").dropna()
+    if len(j) < 30:
+        return None
+    r, slope = float(j["수요"].corr(j["기온"])), float(j["기온"].cov(j["수요"]) / j["기온"].var())
+    hot = m[1] == "여름"
+    if (slope > 0) != hot or abs(r) < .5:
+        return None
+    what = ("더울수록", "냉방", "높을") if hot else ("추울수록", "난방", "낮을")
+    text = (f"{what[0]} 전기를 많이 쓰기 때문으로 보입니다. {span}의 평일에는 하루 평균기온이 1°C {what[2]} 때마다 평균 {abs(slope):,.0f}MW를 더 썼습니다(상관계수 {r:.2f}). "
+            f"그 {m[1]} 전체로는 평균 {s.mean():,.0f}MW로, {was}({o.mean():,.0f}MW)보다 {(s.mean() / o.mean() - 1) * 100:.1f}% 많았습니다. "
+            f"{what[1]}에 쓴 전기만 따로 잰 자료는 없어 {what[1]} 때문이라고 확인한 것은 아니지만, 기온과 사용량은 이렇게 함께 움직였습니다.")
+    low = (j["기온"] // 2 * 2).astype(int)
+    by = j["수요"].groupby(low).agg(["mean", "count"])
+    by = by[by["count"] >= 3]
+    chart = {"꼴": "막대", "제목": f"{span} 평일, 하루 평균기온마다의 평균 수요", "단위": "MW", "x": [f"{t}~{t + 2}°C" for t in by.index], "값": [{"이름": "평균", "y": [round(float(v)) for v in by["mean"]]}]}
+    return _out(text, f"{m[1]}에 전기를 많이 쓰는 까닭, {span}", chart, ["역대 가장 많이 쓴 날은?", f"{'추우면' if hot else '더우면'} 전기 더 써?"])
+
+
 def reply(q, data, today):
+    if a := season_hours(q, data, today) or why_season(q, data, today):
+        return a
     if a := year_end(q, data, today) or rest_today(q, data, today) or red_days(q, data, today) or (top_days(q, data, today) if re.search(r"지난\s*달|저번\s*달|이번\s*달|\d\s*월", q) and re.search(POWER, q) else None):
         return a
     if not re.search(rf"{POWER}|{PRICE}", q) or re.search(ELSE, q):

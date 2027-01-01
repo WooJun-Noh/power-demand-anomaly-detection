@@ -1,12 +1,10 @@
-# 같은 앱(app/)이 가상 아이폰에서 도는지 본다. 아이폰에 까는 파일은 아직 만들지 않는다. 손으로 돌린다.
+# 같은 앱(app/)이 가상 아이폰에서 도는지 보고(look), 실제 아이폰용으로도 만들어지는지 본다(real). 손으로 돌린다.
+# 실제 아이폰에 까는 것은 서명이 있어야 해서 맥에서 app/iphone.sh로 한다. 여기서 만든 것에는 서명이 없어 깔리지 않는다.
 
 name: app-iphone
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/project-thread-u9nhf2"]
-    paths: ["app/src/**", ".github/workflows/app-iphone.yml"]
 
 permissions:
   contents: read
@@ -16,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  iphone:  # 아이폰에 까는 파일은 아직 만들지 않고, 같은 코드가 가상 아이폰에서 도는지만 본다
+  look:
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
@@ -31,37 +29,76 @@ jobs:
             ~/.cargo/registry
             app/target
           key: app-ios-${{ hashFiles('app/Cargo.lock') }}
+      - run: app/iphone.sh ready
       - working-directory: app
-        run: |
-          rustup target add aarch64-apple-ios-sim
-          npm ci --no-audit --no-fund
-          node make.mjs
-          npm run -s tauri -- icon icon/icon.json > /dev/null
-          npm run -s tauri -- ios init --ci
-          npm run -s tauri -- icon icon/icon.json > /dev/null
-          npm run -s tauri -- ios build --target aarch64-sim --features try --ci
-          find gen/apple/build -maxdepth 3 -name "*.app"
+        run: npm run -s tauri -- ios build --target aarch64-sim --features try --ci
       - name: 가상 아이폰에 깔고 열어 보기
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: |
           mkdir -p out
+          me=io.github.woojunnoh.siriusnaut
           app=$(find app/gen/apple/build -name "*.app" -maxdepth 4 | head -1)
+          plutil -p "$app/Info.plist"
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) for x in d[k] if 'iPhone' in x['name']][-1])")
           xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" > /dev/null
           xcrun simctl install "$id" "$app"
-          xcrun simctl launch "$id" io.github.woojunnoh.siriusnaut
-          for n in 1 2 3 4 5 6 7 8; do sleep 1; xcrun simctl io "$id" screenshot out/iphone-$n.png 2> /dev/null; done
-          log=$(find "$(xcrun simctl get_app_container "$id" io.github.woojunnoh.siriusnaut data)" -name try.log | head -1)
-          for n in $(seq 100); do grep -q "끝" "$log" && break; sleep 1; done
-          xcrun simctl io "$id" screenshot out/iphone-end.png
-          cut -c1-400 "$log" | tee out/iphone-try.log
-          grep -q "끝" out/iphone-try.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: iphone, path: out/, retention-days: 7 }
-
+          xcrun simctl privacy "$id" grant location $me
+          xcrun simctl location "$id" set 37.507,126.7218  # 부평구청
+          shot() { xcrun simctl io "$id" screenshot "out/iphone-$1.png" > /dev/null 2>&1; }
+          xcrun simctl io "$id" recordVideo --codec h264 --force out/iphone-open.mp4 & film=$!
+          sleep 3
+          xcrun simctl launch "$id" $me
+          dir=$(xcrun simctl get_app_container "$id" $me data) log=""; seen=0
+          for n in $(seq 1000); do
+            [ -n "$log" ] || log=$(find "$dir" -name try.log | head -1)
+            # 앱이 「그림 이름」이라고 적으면 그때의 화면을 찍는다(app/try.js의 shot)
+            if [ -n "$log" ]; then
+              if [ -n "$film" ] && grep -q " 첫 화면 " "$log"; then kill -INT $film; wait $film || true; film=""; fi  # 켜질 때부터 첫 장면이 끝날 때까지
+              want=$(grep -o "그림 [^ ]*$" "$log" | sed 's/그림 //' | sed -n "$((seen + 1))p" || true)
+              if [ -n "$want" ]; then shot "$want"; touch "$(dirname "$log")/shot-$want"; seen=$((seen + 1)); continue; fi
+              grep -q "끝$" "$log" && break
+            fi
+            sleep .5
+          done
+          shot end
+          [ -z "$film" ] || kill -INT $film
+          sleep 9; shot outside                       # 바깥 주소가 사파리로 열렸는지
+          xcrun simctl launch "$id" $me; sleep 3; shot back   # 다른 앱에 갔다가 돌아온 때
+          xcrun simctl terminate "$id" $me
+          # 한 번 더 연다. 깔고 처음 열 때는 느려서 첫 장면이 다르게 나올 수 있다
+          xcrun simctl io "$id" recordVideo --codec h264 --force out/iphone-again.mp4 & film=$!
+          sleep 2; xcrun simctl launch "$id" $me; sleep 11; kill -INT $film; wait $film || true
+          xcrun simctl terminate "$id" $me
+          if [ -n "$log" ]; then cut -c1-600 "$log" | tee out/iphone-try.log; fi
+          xcrun simctl spawn "$id" log show --last 15m --style compact --predicate 'process == "Siriusnaut" AND messageType == error' 2> /dev/null | grep -v "^Timestamp" | cut -c1-240 | sort -u -k5 | tail -30 || true
+          grep -q "끝$" out/iphone-try.log
+          ! grep "오류" out/iphone-try.log | grep -v "view transition"  # 화면을 빨리 옮기면 전환을 건너뛰었다고 적는다
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         if: always()
-        run: gh release upload app-build out/* --clobber
+        run: |
+          for n in $(gh release view app-build --json assets --jq '.assets[].name | select(startswith("iphone-"))'); do gh release delete-asset app-build "$n" --yes; done  # 지난번 그림과 섞이지 않게
+          gh release upload app-build out/*
+
+  real:  # 실제 아이폰의 칩으로 만들어지는지. 서명은 하지 않는다
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: app-ios-real-${{ hashFiles('app/Cargo.lock') }}
+      - run: app/iphone.sh ready
+      - working-directory: app
+        run: |
+          npm run -s tauri -- ios build --target aarch64 --no-sign --ci
+          ipa=$(find gen/apple/build -name "*.ipa" | head -1); ls -l "$ipa"
+          unzip -q "$ipa" -d /tmp/ipa; cd /tmp/ipa/Payload/*.app
+          file Siriusnaut; plutil -p Info.plist | grep -E "Location|Encryption|MinimumOS|Development|Version|Launch|Identifier"
+          ls

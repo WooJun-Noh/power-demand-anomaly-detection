@@ -42,7 +42,8 @@ class HomeBillTest(unittest.TestCase):
             r = bill.reply(q, TODAY)
             self.assertTrue(r["됨"] and r["답"].startswith(said), f"{q}: {r['답']}")
             self.assertIn("한국전력", r["메모"][0])
-        self.assertFalse(bill.reply("에어컨 하루 8시간 켜면 전기요금 얼마야?", TODAY)["됨"])
+        r = bill.reply("에어컨 하루 8시간 켜면 전기요금 얼마야?", TODAY)  # 에어컨은 제품과 날씨마다 크게 달라 하나로 정하지 않고 세 경우로 답한다
+        self.assertTrue(r["답"].startswith("에어컨을 하루 8시간씩 한 달 틀면 8월 전기요금이 적게는 31,690원, 많게는 147,960원쯤 늘어납니다."), r["답"])
         self.assertIn("2027년 1분기 값으로", bill.reply(bill.ASKS[0], date(2027, 4, 1))["답"])  # 석 달마다 바뀌는 값이 지난 것이면 밝힌다
 
     def test_appliances_without_watts(self):

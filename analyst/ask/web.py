@@ -189,7 +189,7 @@ ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 �
 
 def reply(question, data, today, now=None, home="", before=""):
     """답 하나. 내보내기 전에 질문과 대조해, 물었는데 쓰지 않은 것을 앞에 밝힌다(heed.py). before는 바로 앞에 물은 것(follow.py)."""
-    one = lambda q: heed.add(" ".join(q.split())[:200], _whole(q, data, today, now, home))  # noqa: E731
+    one = lambda q: heed.add(words.wordy(" ".join(q.split())[:200]), _whole(q, data, today, now, home))  # noqa: E731
     return follow.reply(before, question, one, data.town) or one(question)
 
 
@@ -200,6 +200,7 @@ def _whole(question, data, today, now=None, home=""):
     question = words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today))))
     if late:  # typo가 「출근할 때」를 「오늘 아침에」로 고쳐 쓴 것은 그 오늘을 내일로
         question = question.replace("오늘", "내일", 1) if "오늘" in question else words.coming_hour(question, now)
+    question = words.other_season(question, today)
     question = words.past_weekend(words.past_break(words.since_new_year(words.vacation(question), today), today), today)
     question = words.this_new_year(words.new_week(words.this_break(words.year_round(words.new_day(words.year_close(question, today), today)), today), today))
     question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
@@ -222,6 +223,10 @@ def _whole(question, data, today, now=None, home=""):
             return old | {"답": f"{tell} {old['답']}", "알림": " ".join(filter(None, (tell, old.get("알림"))))}
     if today.month == 1 and r.get("됨") and re.search(YEAR_YET, question) and re.search(r"(?:작년|지난해)\s*(?:보다|대비|에?\s*비해)", question) and r["답"].startswith(f"{today.year - 1}년 12월"):  # words._than_last_year가 최근 네 주를 견준 것
         tell = "올해는 이제 막 시작해, 최근 4주를 한 해 전의 같은 요일들과 비교했습니다."
+        when = r"20\d\d년 \d+월 \d+일~20\d\d년 \d+월 \d+일"
+        if m := re.match(rf"({when})에는 ({when})보다 (.+)$", r.get("한줄", "")):  # 날짜 범위 둘이 큰 글씨로 나오지 않게 뒤로 옮긴다
+            short, spans = f"최근 4주에는 한 해 전 같은 때보다 {m[3]}", f"{m[1]}과 {m[2]}을 비교한 값입니다."
+            r = r | {"답": r["답"].replace(r["한줄"], f"{short} {spans}", 1), "한줄": short, "본문": [spans, *r["본문"]]}
         return r | {"답": f"{tell} {r['답']}", "알림": " ".join(filter(None, (tell, r.get("알림"))))}
     return r
 

@@ -207,7 +207,7 @@ def reply(q, data, today):
     small = bool(got) and any(level not in ("시도", "나라") for _, level, _ in got) or bool(OLD.search(q))
     inside = bool(got) and len(got) == 1 and got[0][1] == "시도"
     rank = rank or sido
-    if kind in OWN and not alone and not small and not twin and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
+    if kind in OWN and not alone and not small and not twin and not (kind == "고령인구" and inside) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
         return None
     if kind == "자동차" and not small and not twin and not rank and not inside:
         return None

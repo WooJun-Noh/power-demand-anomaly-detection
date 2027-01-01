@@ -11,6 +11,8 @@ Windows와 안드로이드에 까는 Siriusnaut 앱이다. 같은 코드가 아�
 | `make.mjs` | 앱 안에 담을 것을 `web/`에 모은다 |
 | `src/lib.rs` | 화면이 여는 주소에 대답한다(화면 · 자료 · 계산 도구), 새 화면을 받는다 |
 | `android.mjs`, `android/` | 안드로이드에만 있는 것: 시계 줄의 색, 위치 허락 |
+| `ios.mjs`, `iphone/`, `Info.ios.plist` | 아이폰에만 있는 것: 켜지는 화면의 표지, 위치를 묻는 말 |
+| `iphone.sh` | 맥에 이은 아이폰에 까는 명령 |
 | `try.js` | 만든 앱을 스스로 해 보는 것. 시험용으로 만들 때(`--features try`)만 들어간다 |
 | `icon/` | 아이콘의 원본 |
 
@@ -23,3 +25,9 @@ GitHub Actions의 `app` 워크플로가 만들고, 실제 Windows와 가상 휴�
 - 새 판을 낼 때는 `tauri.conf.json`과 `Cargo.toml`의 `version`을 함께 올린다.
 - 새 화면이 `src/lib.rs`의 새 기능을 필요로 하면 `make.mjs`의 `NEED`와 `lib.rs`의 `LEVEL`을 함께 올린다. 그러면 옛 앱은 그 화면을 받지 않고 쓰던 화면을 계속 쓴다.
 - 사이트 주소가 바뀌면 `lib.rs`의 `SITE` 한 줄을 고친다.
+
+## 아이폰
+
+맥과 Xcode, 선으로 이은 아이폰이 있으면 `app/iphone.sh` 하나로 깔린다. 처음 한 번 해 둘 것은 그 파일의 맨 위에 적었다. 무료 Apple 계정으로 깐 앱은 7일 동안 열리고, 그 뒤에는 같은 명령을 다시 돌린다.
+
+맥이 없어도 `app-iphone` 워크플로가 GitHub의 맥에서 두 가지를 본다. 가상 아이폰에서 앱을 열어 `try.js`를 끝까지 해 보며 화면을 찍고, 실제 아이폰의 칩으로 만들어지는지 본다. 그림과 기록은 초안 릴리스 `app-build`의 `iphone-*`에 있다. 서명하고 실제 아이폰에 까는 것은 아직 해 보지 못했다.

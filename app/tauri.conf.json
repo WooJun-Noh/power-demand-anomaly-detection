@@ -12,6 +12,6 @@
     "publisher": "Siriusnaut",
     "windows": { "nsis": { "installMode": "currentUser", "languages": ["Korean"], "installerIcon": "icons/icon.ico" } },
     "android": { "minSdkVersion": 26 },
-    "iOS": { "minimumSystemVersion": "16.4" }
+    "iOS": { "minimumSystemVersion": "16.4", "frameworks": ["CoreLocation"] }
   }
 }

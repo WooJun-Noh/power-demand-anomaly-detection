@@ -286,8 +286,68 @@ def panel(q, today):
                [_bar(f"{size:g}kW를 달면 한 달에 줄어드는 돈", "원", [(f"{k:,g}kWh 쓰는 집", b - c) for k, b, c in rows])] if len(rows) > 1 else [], ["내일 태양광 많이 나올까?", *ASKS[:2]]) | {"메모": [f"출처: {CREDIT}, {SUN_CREDIT}"]}
 
 
+COOLER = r"(?:에어컨|에어콘|냉방기)"
+COOL_W = (500, 1000, 1800)  # 켜 둔 동안의 평균 소비전력으로 두는 세 경우. 제품과 날씨에 따라 달라 하나로 말하지 않는다
+
+
+def cooler(q, today):
+    """「에어컨 계속 틀면 한 달에 얼마 나와」. 쓰는 전기가 제품마다 크게 달라, 평균 소비전력을 셋으로 두고 얼마씩 늘어나는지 답한다."""
+    if not re.search(rf"{COOLER}[^?]*(?:{RUN}|트는)", q) or not re.search(r"얼마|요금|전기\s*(?:세|값|비)|전깃세|많이\s*나|폭탄", q) or re.search(WORK, q) or re.search(r"\d\s*(?:kw|w|와트|킬로)|몇\s*시|언제|밤|새벽|선풍기|제습기|히터|중에|보다|차이|아끼|절약|줄이|도매|SMP|작년|올랐|물가|에어(?:컨|콘)\s*(?:값|가격)", q, re.I):
+        return None
+    mon, summer, winter = season(q if re.search(r"\d\s*월|여름|겨울|(?:이번|지난|저번|다음)\s*달", q) else "8월", today)
+    hour = re.search(r"(?<!\d)(\d+(?:\.\d+)?)\s*시간", q)
+    h = float(hour[1]) if hour else 24 if re.search(r"하루\s*종일|온종일|계속|안\s*끄|안\s*꺼|켜\s*놓|풀로", q) else 8
+    if not 0 < h <= 24:
+        return None
+    base = 300
+    use = [w / 1000 * h * 30 for w in COOL_W]
+    more = [cost(base + k, summer, winter)["청구"] - cost(base, summer, winter)["청구"] for k in use]
+    text = (f"에어컨을 하루 {h:g}시간씩 한 달 틀면 {mon}월 전기요금이 적게는 {more[0]:,}원, 많게는 {more[2]:,}원쯤 늘어납니다. "
+            + ("" if hour or h == 24 else "몇 시간 트는지 적지 않으셔서 8시간으로 보았습니다. ")
+            + f"켜 둔 동안 평균 {COOL_W[0]}W를 쓰면 {more[0]:,}원, {COOL_W[1]:,}W면 {more[1]:,}원, {COOL_W[2]:,}W면 {more[2]:,}원이고, 에어컨 말고 한 달에 {base}kWh를 쓰는 집으로 계산했습니다. "
+            + "제품에 적힌 소비전력은 세게 돌 때의 값이라, 방이 시원해진 뒤에는 그보다 적게 쓰는 제품이 많습니다. "
+            + ("맞춘 온도에 따라 얼마나 달라지는지는 자료에 없습니다. " if re.search(r"\d\s*도", q) else "")
+            + "소비전력과 시간을 적어 주시면 그 값으로 계산합니다. ")
+    return out(text + "주택용 저압 요금표로 계산했습니다. " + stale(today), f"에어컨을 하루 {h:g}시간 틀 때 늘어나는 {mon}월 전기요금",
+               _table(["평균 소비전력", "한 달 전기", "늘어나는 요금"], [(f"{w:,}W", f"{k:,.0f}kWh", f"{m:,}원") for w, k, m in zip(COOL_W, use, more)]),
+               [_bar(f"에어컨을 하루 {h:g}시간 틀 때 늘어나는 요금", "원", [(f"평균 {w:,}W", m) for w, m in zip(COOL_W, more)])], ["1.8kW 에어컨 하루 8시간 켜면 8월 전기요금 얼마 늘어?", ASKS[0], "전기 많이 먹는 가전 뭐야?"])
+
+
+EATS = r"\s*(?:은|는|이|가|도)?\s*(?:전기|전력)(?:를|을|세|요금)?\s*(?:많이|얼마나|마니)\s*(?:먹|잡아먹|쓰|써|나가|나오|나와|드나|들어|소비)[가-힣]*\s*[?.!]*"
+THING = r"(?:전기\s*)?(?:밥솥|포트|주전자|그릴)|에어\s*프라이어|안마\s*의자|식기\s*세척기|정수기|비데|스타일러|의류\s*관리기|헤어\s*드라이어|전자\s*레인지"
+
+
+def eats(q, today):
+    """「온풍기 전기 많이 먹어?」. 흔한 소비전력을 두는 제품은 한 달 요금으로, 나머지는 소비전력을 알려 달라고 한다."""
+    m = re.fullmatch(rf"\s*(?P<것>[가-힣A-Za-z\s]{{2,12}}?){EATS}", q)
+    if not m or re.search(WORK, q):
+        return None
+    if any(re.fullmatch(t[0], m["것"].strip(), re.I) for t in TYPICAL):
+        return reply(f"{m['것'].strip()} 켜면 전기요금 얼마 나와?", today)
+    if re.fullmatch(COOLER, m["것"].strip()):
+        return cooler("에어컨 틀면 전기요금 얼마 나와?", today)
+    if not re.fullmatch(rf"(?:{THING}|{APPLIANCE})", m["것"].strip(), re.I):
+        return None
+    name = m["것"].strip()
+    return _no(f"{name}{'이' if (ord(name[-1]) - 0xAC00) % 28 else '가'} 쓰는 전기는 제품마다 달라 자료에 없습니다. 제품 뒷면이나 설명서에 적힌 소비전력(W)과 하루에 켜는 시간을 적어 주시면 한 달 전기요금이 얼마나 늘어나는지 계산합니다.") | {"예시": [f"1200W {name} 하루 1시간 켜면 전기요금 얼마 나와?", "전기 많이 먹는 가전 뭐야?", ASKS[0]]}
+
+
+FAMILY = r"(?:(?<!\d)[1-9]\s*인|혼자\s*사는|네\s*식구|세\s*식구|두\s*식구)\s*(?:가구|가족|집|식구)?"
+
+
+def household(q, today):
+    """「4인 가구 평균 전기요금」. 식구 수마다의 평균은 자료에 없어, 쓴 양마다의 요금으로 답한다."""
+    if not re.search(rf"{FAMILY}[^?]*(?:{BILL})|(?:{BILL})[^?]*{FAMILY}", q) or re.search(WORK, q) or re.search(rf"{NOT}|{USED}|{RUN}|{APPLIANCE}|\d\s*(?:만|천)?\s*원|많이\s*나|줄이|아끼|할인|에너지\s*바우처", q, re.I):
+        return None
+    r = reply("전기요금 얼마야", today)
+    if not r or not r["됨"]:
+        return None
+    front = "식구 수에 따라 평균 얼마를 내는지는 자료에 없어, 한 달에 쓴 양마다의 요금으로 답합니다. "
+    return r | {"답": front + r["답"].replace("한 달에 몇 kWh를 썼는지 적어 주시면 계산합니다. ", "", 1).rstrip() + " 이번 달에 몇 kWh를 썼는지 적어 주시면 그 요금을 계산합니다."}
+
+
 def reply(q, today):
-    if r := panel(q, today):
+    if r := panel(q, today) or cooler(q, today) or eats(q, today) or household(q, today):
         return r
     if r := ahead(q, today):
         return r
