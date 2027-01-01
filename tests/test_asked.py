@@ -3424,6 +3424,12 @@ class HourAndHabitTest(unittest.TestCase):
         for q in ("석촌호수 안전해?", "전기차 안전해?", "노원구 안전한 동네 어디야 추천", "노원구 눈길 안전해?"):
             self.assertIsNone(aside.near_safe(q, data, ask), q)
 
+    def test_trip_weather_and_mask(self):
+        from analyst.ask import words
+        for q, want in (("이번 주말 제주 여행 날씨 어때", "이번 주말 제주 날씨 어때"), ("내일 마스크 필요해", "내일 마스크 써야 돼"),
+                        ("마스크 챙겨야 돼?", "오늘 마스크 써야 돼")):
+            self.assertEqual(words.typo(q), want)
+
     def test_least_and_fees(self):
         """「제일 조금 썼어」는 가장 적게. 관리비에는 집값을 말하지 않고 자료가 없다고 한다."""
         self.assertIn("제일 적게 썼어", words.typo("전기 어제 몇 시에 제일 조금 썼어"))
