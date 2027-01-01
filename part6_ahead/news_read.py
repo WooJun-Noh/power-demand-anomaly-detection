@@ -8,15 +8,16 @@
 
 import argparse
 import json
+import re
 import time
 from pathlib import Path
 
 import pandas as pd
 
 MODEL, PRICE = "claude-haiku-5-5", (.05, .25)  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것)
-SIZE = 40                                      # 한 번에 읽는 제목 수
+SIZE = 25                                      # 한 번에 읽는 제목 수
 KINDS = {"A": "실적", "B": "수주", "C": "자금", "D": "환원", "E": "인수", "F": "분쟁", "G": "법", "H": "사고", "I": "허가", "J": "신제품", "K": "투자", "L": "정책", "M": "평가", "N": "시세", "O": "상장", "P": "인사", "Q": "홍보", "R": "그 밖"}
-ASK = """한국 상장회사의 기사 제목들을 읽고, 제목마다 세 글자로 답하십시오. 대괄호 안이 살필 회사입니다.
+ASK = """한국 상장회사의 기사 제목들을 읽고, 제목마다 그 번호와 세 글자로 답하십시오. 대괄호 안이 살필 회사입니다.
 
 첫 글자는 사건의 종류입니다.
 A 실적: 매출 · 이익의 발표나 전망, 판매량, 점유율
@@ -41,8 +42,8 @@ R 그 밖: 위의 어느 것도 아니거나 그 회사 이야기가 아님
 둘째 글자는 제목에 적힌 사실이 그 회사에 좋은 일이면 +, 나쁜 일이면 -, 갈리거나 알 수 없으면 0입니다. 뒤에 주가가 어떻게 됐는지 아는 것은 쓰지 마십시오.
 셋째 글자는 이번에 처음 알려진 일을 전하면 1, 이미 알려진 일의 되풀이 · 해설 · 분석 · 전망이면 0입니다.
 
-보기: 「삼성전기, AI 서버용 MLCC 1.1조 공급계약」은 B+1, 「[특징주] 한미반도체, 급락」은 N-1, 「카카오 151억 과징금 2심 시작」은 G-0.
-제목의 순서대로 답하십시오."""
+보기: 「삼성전기, AI 서버용 MLCC 1.1조 공급계약」이 1번이면 1B+1, 「[특징주] 한미반도체, 급락」이 2번이면 2N-1, 「카카오 151억 과징금 2심 시작」이 3번이면 3G-0.
+번호를 빠뜨리지 말고 제목 하나에 답 하나씩 적으십시오."""
 SHAPE = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "string"}}}, "required": ["답"], "additionalProperties": False}}
 
 
@@ -53,7 +54,7 @@ def todo(stocks, out, begin, end):
         m = f.stem[5:]
         if begin <= m <= end:
             d = pd.read_parquet(f, columns=["제목", "회사"]).drop_duplicates()
-            was = Path(out) / f"kinds_{m}.parquet"
+            was = Path(out) / f"event_{m}.parquet"
             if was.exists():
                 d = d.merge(pd.read_parquet(was)[["제목", "회사"]], how="left", indicator=True).query("_merge == 'left_only'").drop(columns="_merge")
             if len(d):
@@ -67,14 +68,16 @@ def body(rows):
 
 
 def read(message, n):
-    """답 n개. 개수가 어긋나면 어느 제목의 것인지 알 수 없으므로 버린다."""
+    """번호가 붙은 답에서 n개. 못 읽은 것은 None이고, 번호가 겹치거나 열에 하나 넘게 빠지면 묶음을 버린다."""
     if message.stop_reason != "end_turn":
         return None
     try:
         got = json.loads(next(b.text for b in message.content if b.type == "text"))["답"]
     except (ValueError, KeyError, StopIteration):
         return None
-    return [g if len(g) == 3 and g[0] in KINDS and g[1] in "+-0" and g[2] in "01" else None for g in got] if len(got) == n else None
+    found = [(int(m[1]), m[2]) for g in got if (m := re.fullmatch(r"(\d+)\D*?([A-R][-+0][01])", g.replace(" ", "")))]
+    at = dict(found)
+    return [at.get(i) for i in range(1, n + 1)] if len(at) == len(found) and len(at) >= n * .9 and max(at) <= n else None
 
 
 def main(argv=None):
@@ -95,7 +98,7 @@ def main(argv=None):
         return
     one = body(next(iter(parts.values())))
     size = client.messages.count_tokens(**{k: v for k, v in one.items() if k != "max_tokens"}).input_tokens
-    guess = len(parts) * (size * PRICE[0] + SIZE * 7 * PRICE[1]) / 1e6
+    guess = len(parts) * (size * PRICE[0] + SIZE * 8 * PRICE[1]) / 1e6
     print(f"제목 {sum(map(len, parts.values()))}개, 묶음 {len(parts)}개, 들 돈 {guess:.2f}달러쯤", flush=True)
     if guess > a.dollars:
         raise SystemExit("정한 금액을 넘어 보내지 않음")
@@ -122,7 +125,7 @@ def main(argv=None):
             continue
         got.setdefault(r.custom_id[:6], []).append(parts[r.custom_id].assign(답=v))
     for m, v in got.items():
-        f = a.out / f"kinds_{m}.parquet"
+        f = a.out / f"event_{m}.parquet"
         d = pd.concat([*([pd.read_parquet(f)] if f.exists() else []), *v], ignore_index=True)
         d.to_parquet(f, compression="zstd", index=False)
     print(f"읽음 {sum(len(d) for v in got.values() for d in v)}개, 못 쓴 묶음 {lost}개, 쓴 돈 {spent:.2f}달러")
