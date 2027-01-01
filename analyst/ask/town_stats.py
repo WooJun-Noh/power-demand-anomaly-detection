@@ -45,7 +45,7 @@ KINDS = [  # (이름, 질문의 말, 부르는 말, 단위, 비율의 앞뒤, �
 
 LIVES = {"혼인": "혼인율", "이혼": "이혼율", "사망": "사망률"}  # 시도와 전국의 수는 births.py가 답하고, 여기서는 비율만 답한다
 NOT = r"집값|아파트값|시세|매매|전세|월세|분양|청약|전기(?!\s*자동차)|전력|주가|연봉|월급|파업|시간|몇\s*시|언제\s*(?:열|닫|문)|여는|지금|평점|추천|신청|정책|지원|방법|되려면|되는\s*법|살기|키우기|좋은|사려|사기|살\s*수|재건축|리모델링"
-RATE = r"비율|비중|률(?![가-힣])|대비|당(?=\s)|(?:천|만|한)\s*(?:명|사람)\s*(?:당|에)|인구에\s*비"
+RATE = r"비율|비중|률(?![가-힣])|대비|당(?=\s|$)|(?:천|만|한)\s*(?:명|사람)\s*(?:당|에)|인구에\s*비"
 LOW = r"적은|적어|적게|적나|부족|낮|꼴찌|꼴등|최저|하위|덜|모자라|드문|없는"
 SHOPS = r"카페|편의점|식당|치킨|학원|미용실|인구|일자리|노인|젊은|아파트값"  # 다른 조건을 함께 말한 것(「의사 많고 카페 많은 동네」)은 match.py가 답한다
 KNOWN = (r"(?:우리\s*나라|대한민국|전국|한국|전체)(?:에는|에서|에|의|은|는)?|병원|명\S*|(?<![가-힣])(?:총|다|요즘|지금|현재|작년|지난해|재작년|올해|최근|예전|그럼|진짜|혹시)|몇\s*(?:개|곳|채|명|대|군데|퍼센트|프로)?\S*|얼마\S*|[가-힣]*\s*수(?=[가는를은도\s?.!]|$)\S*|비율\S*|비중\S*|평균\S*|"
@@ -208,7 +208,7 @@ def reply(q, data, today):
     inside = bool(got) and len(got) == 1 and got[0][1] == "시도"
     rank = rank or sido
     merged = inside and kind in ("화재", "사망", "이혼") and re.search(r"광주|전남|전라남", rest) and not re.search(r"작년|지난해|보다", q)  # 달마다의 표에는 광주와 전남이 한데 묶여 있어 births.py와 figures.py가 나눠 답하지 못한다
-    if kind in OWN and not alone and not small and not twin and not merged and not (kind == "고령인구" and inside) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
+    if kind in OWN and not alone and not small and not twin and not merged and not (kind == "고령인구" and inside) and not (kind == "의사" and inside and not rank and (rate or re.search(r"부족|모자라|충분|비해|대비", q))) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
         return None
     if kind == "자동차" and not small and not twin and not rank and not inside:
         return None

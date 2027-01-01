@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, feast, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, together, usual, versus, web, words, years
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, feast, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, rooms, sky, spots, sun, talk, topic, town, together, usual, versus, web, words, years
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -285,7 +285,9 @@ class AskedTest(unittest.TestCase):
         self.assertIn("하루에 가장 많이 내린 날은 2024-03-13입니다. 20.00% 내려 80.00으로", money.reply("주식 언제 제일 많이 떨어졌어?", m)["답"])
         self.assertIn("하루에 가장 많이 오른 날은 2024-05-15입니다. 15.00% 올라", money.reply("코스피 제일 많이 오른 날", m)["답"])
         self.assertIn("한 달에 가장 많이 내린 때는 2024년 3월", money.reply("코스닥 폭락한 날", m)["답"])  # 예전 자료
-        self.assertTrue(money.reply("코스피 어제 올랐어?", m)["답"].startswith("가장 최근 거래일인 2024-06-28에 코스피는"))
+        self.assertTrue(money.reply("코스피 어제 올랐어?", m, date(2024, 7, 3))["답"].startswith("자료에 있는 마지막 거래일인 2024-06-28에 코스피는"))
+        self.assertTrue(money.reply("코스피 어제 왜 떨어졌어", m, date(2027, 1, 2))["답"].startswith("어제는 새해 첫날이라 주식시장이 열리지 않았습니다. 자료에 있는 마지막 거래일인"))
+        self.assertTrue(money.reply("오늘 코스피 올랐어?", m, date(2027, 1, 2))["답"].startswith("오늘은 토요일이라 주식시장이 열리지 않는 날입니다."))
 
     def test_was_there_ever(self):
         """있었는지를 물으면 평균이나 비중이 아니라 있었는지부터 답한다."""
@@ -3263,7 +3265,7 @@ class HourAndHabitTest(unittest.TestCase):
     def test_short_of_doctors_and_split_cities(self):
         """「의사 부족한 지역」에 사람이 적은 군을, 「일산 집값 5년 전보다」에 구마다의 값이 있는데도 거래가 모자라다고 답하던 것."""
         for q, want in (("의사 부족한 지역", "의사 비율 가장 낮은 시군구"), ("의사가 부족한 곳 어디야", "의사 비율 가장 낮은 시군구 어디야"), ("의사 부족한 군", "의사 비율 가장 낮은 군"), ("경기도에서 의사 부족한 시", "경기도에서 의사 비율 가장 낮은 시"),
-                        ("병원 부족한 군", "주민 수에 비해 병원 가장 적은 군"), ("약국 부족한 동네", "약국 적은 동네"), ("의사가 부족하대", "의사가 부족하대")):
+                        ("병원 부족한 군", "주민 수에 비해 병원 가장 적은 군"), ("약국 부족한 동네", "약국 적은 동네"), ("의사가 부족하대", "의사가 부족하대"), ("제주도 인구당 의사 수", "제주도 의사 비율"), ("서울 인구 천 명당 의사 수는", "서울 의사 비율는")):
             self.assertEqual(words.typo(q), want)
         gs = [{"구": "고양 일산동구", "5년(%)": -23.9, "1년(%)": -2.2}, {"구": "고양 일산서구", "5년(%)": -26.6, "1년(%)": -2.2}]
         self.assertEqual(money.each(gs, "5년(%)"), "일산동구 23.9%, 일산서구 26.6% 내렸습니다")
@@ -3278,10 +3280,19 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(town.named(r, "간이 음식점 많은 동네"), r)
         self.assertIsNone(town.named(None, "빵집"))
 
+    def test_rent_compared_with_last_year(self):
+        """「은평구 빌라 전세 작년과 비교」에 지금 값만 말하던 것."""
+        for q in ("은평구 빌라 전세 작년과 비교", "서울 원룸 월세 작년이랑 비교해줘", "빌라 전세 1년 전이랑 비교", "월세 작년하고 얼마나 비교돼"):
+            self.assertRegex(q, rooms.MOVE)
+        for q in ("은평구 빌라 전세 마포구와 비교", "작년에 지은 빌라 월세"):
+            self.assertNotRegex(q, rooms.MOVE)
+
     def test_air_of_the_capital_area(self):
         """「수도권 미세먼지」를 찾지 못했다고 하던 것. 서울과 인천, 경기를 한 문장씩 답한다."""
         ask = lambda q: {"됨": True, "답": f"{q}은 「좋음」입니다(오전 4시 기준). 뒤의 말입니다.", "알림": ""}  # noqa: E731
-        self.assertTrue(aside.turned("수도권 미세먼지 지금 어때", ask)["답"].startswith("서울 미세먼지 지금 어때은 「좋음」입니다(오전 4시 기준). 인천 미세먼지 지금 어때은 「좋음」입니다(오전 4시 기준). 경기 미세먼지"))
+        got = aside.turned("수도권 미세먼지 지금 어때", ask)
+        self.assertEqual([got["한줄"], *got["본문"][:2]], [f"{k} 미세먼지 지금 어때은 「좋음」입니다(오전 4시 기준)." for k in ("서울", "인천", "경기")])
+        self.assertIn(" ".join([got["한줄"], *got["본문"]]), got["답"])
         self.assertIsNone(aside.capital_air("수도권 내일 추워?", ask))
         self.assertIsNone(aside.capital_air("수도권 미세먼지", lambda q: ask(q) | {"됨": "인천" not in q}))
 

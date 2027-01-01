@@ -252,7 +252,45 @@ def both(d, two, t, head, exact, front, leave):
     return out(front + text, f"{head} {a[0]}, {b[0]}의 이사로 늘고 준 사람", _table(["곳", "들어온 사람", "나간 사람", "차이"], [(k, many(x), many(y), f"{n:+,.0f}명") for k, x, y, n, _ in (a, b)]), [_bar("이사로 늘고 준 사람", "명", [(k, n) for k, _, _, n, _ in (a, b)])], [f"{a[0]}에서 어디로 많이 이사 가?", ASKS[0]])
 
 
+SEASON = (r"이사\s*(?:비수기|성수기|비성수기|극성수기)|(?:비수기|성수기)[^?]*이사|이사\s*철|(?:몇\s*월|언제|(?:무슨|어느|어떤)\s*[달월]|(?:어느|무슨|어떤)\s*(?:계절|철))[^?]*이사[^?]*(?:많|적|몰리|몰려|붐비|한가|덜|싸|저렴|비싸|비싼|좋)"
+          r"|이사[^?]*(?:많|적|몰리|몰려|붐비|한가|덜|싸|저렴|비싸|비싼|좋)[^?]*(?:몇\s*월|언제|[달월](?![가-힣])|달[은이가](?![가-힣])|계절|철(?![가-힣]))|이사[^?]*(?:몇\s*월|언제|무슨\s*달|어느\s*달)[^?]*(?:많|적|몰|붐비|한가|덜|싸|저렴|비싸|비싼|좋)|(?<!\d)(?:1[0-2]|[1-9])\s*월[^?]*이사[^?]*(?:많|적|몰|붐비|한가)")
+NO_SEASON = r"집값|전세|월세|매매|시세|청약|대출|날씨|비\s|눈\s|춥|추[워울]|더[워울]|기온|동네|도시|어디|시군구|시도|떠나|나가|빠져|들어온|이사\s*온|손\s*없는|내일|모레|주말|오늘|이번|다음|지난|작년|올해|20\d\d|전기|대표|이사회"
+
+
+def season(q, data):
+    """「이사 비수기가 언제야」 「이사 제일 많이 하는 달」 「2월에 이사 많이 해?」. 다섯 해의 달마다 이사한 사람을 평균해 줄을 세운다."""
+    if data.live is None or not re.search(SEASON, q) or re.search(NO_SEASON, q):
+        return None
+    d = data.live.get(SHEET)
+    if not d:
+        return _no(WAIT)
+    each = d.get("달마다")
+    if not each:
+        return None
+    ys = sorted(each)
+    v = {m + 1: sum(each[y][m] for y in ys) / len(ys) for m in range(12)}
+    order, mean = sorted(v, key=v.get, reverse=True), sum(v.values()) / 12
+    top, low, say = order[0], order[-1], lambda m: f"{m}월({v[m] / 1e4:.1f}만 명)"
+    one = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월", q)
+    few = re.search(r"비수기|비성수기|적|한가|덜|싸|저렴|좋", q)
+    most, least = f"이사하는 사람이 가장 많은 달은 {say(top)}입니다. 그다음은 {', '.join(map(say, order[1:3]))}입니다. ", f"이사하는 사람이 가장 적은 달은 {say(low)}입니다. 그다음은 {', '.join(map(say, order[:-1][::-1][:2]))}입니다. "
+    if one:
+        m = int(one[1])
+        gap, n = (v[m] / mean - 1) * 100, order.index(m) + 1
+        text = f"{m}월에 이사하는 사람은 한 달 평균{'과 비슷합니다' if abs(gap) < 2 else f'보다 {abs(gap):.0f}% {'많' if gap > 0 else '적'}습니다'}. {v[m] / 1e4:.1f}만 명으로 열두 달 가운데 {'가장 많습니다' if n == 1 else '가장 적습니다' if n == 12 else f'{n}번째로 많습니다'}. " + (f"그다음은 {', '.join(map(say, order[1:3]))}이고, 가장 적은 달은 {say(low)}입니다. " if n == 1 else most)
+    else:
+        text = least + most if few else most + least
+    text += f"{ys[0]}년부터 {ys[-1]}년까지 {len(ys)}년을 평균한 수입니다. " + ("이사 비용이 달마다 얼마나 다른지는 자료가 없어, 값이 싼 달이 아니라 사람이 덜 몰리는 달입니다. " if re.search(r"싸|저렴|비싸|비싼", q) else "")
+    text = ("달마다의 수는 전국만 담아 두어 전국으로 답합니다. " if data.town is not None and asked(data.town, q) != [] else "") + text
+    text += "주소를 옮겼다고 신고한 달로 센 수라 실제로 짐을 옮긴 날과는 며칠 다를 수 있습니다."
+    lines = _table(["달", "이사한 사람", "한 달 평균과 비교"], [(f"{m}월", f"{v[m]:,.0f}명", f"{(v[m] / mean - 1) * 100:+.0f}%") for m in range(1, 13)])
+    return out(text, f"달마다 이사한 사람, {ys[0]}~{ys[-1]}년 평균", lines, [_bar("달마다 이사한 사람", "만 명", [(f"{m}월", round(v[m] / 1e4, 1)) for m in range(1, 13)])],
+               ["이사 제일 많이 하는 달은?", "사람들이 제일 많이 이사 온 도시는?", "서울 떠나는 사람 어디로 가?"])
+
+
 def reply(q, data, today):
+    if r := season(q, data):
+        return r
     if data.live is None or data.town is None or re.search(NOT, q) or re.search(AHEAD_SAY + rf"|{today.year + 1}", q):
         return None
     come, leave, go = (bool(re.search(p, q)) for p in (IN, OUT, GO))

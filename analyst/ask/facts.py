@@ -1174,6 +1174,8 @@ def stock(q, d, power=None, today=None):
             return _no("그 회사의 주가를 찾지 못했습니다. 상장된 이름을 그대로 적어 주세요.") | {"예시": STOCK_ASKS}
         return None
     day = (d.get("하루") or {}).get("변화") or {}
+    if len(names) == 1 and not said and day.get(names[0]) is not None and re.search(r"어제|오늘", q):  # 하루의 변화를 아래에서 그대로 말한다
+        front = front.replace(f"정해진 기간의 변화만 있어 {word} 사이로 답합니다. ", "")
     sign = lambda v: f"{v:+.1f}%" if v is not None else "-"  # noqa: E731
     span_of = lambda k: [*all_[k][3:8], None][:5]  # 한 달 · 석 달 · 1년 · 3년 · 5년  # noqa: E731
     table = _table(["종목", "종가", "하루", "1달", "1년", "3년", "5년"], [(k, f"{all_[k][1]:,}원", sign(day.get(k)), *(sign(span_of(k)[i]) for i in (0, 2, 3, 4))) for k in names])

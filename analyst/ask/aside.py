@@ -403,7 +403,9 @@ def capital_air(q, ask):
     lead = [re.match(r".+?니다(?:\([^)]*\))?\.(?=\s|$)", r["답"]) for r in got]
     if not all(lead):
         return None
-    return got[0] | {"답": " ".join(m[0] for m in lead) + " 시나 구 이름을 넣어 물으면 그곳의 수치까지 답합니다.", "한줄": "", "알림": "", "읽은 뜻": "서울, 인천, 경기의 공기", "줄": [], "그래프": []}
+    front, tail = "수도권을 합친 값은 없어 서울, 인천, 경기를 차례로 답합니다.", "시나 구 이름을 넣어 물으면 그곳의 수치까지 답합니다."
+    one, *rest = (m[0] for m in lead)  # 화면은 「답」이 아니라 나눈 칸을 그린다
+    return got[0] | {"답": " ".join([front, one, *rest, tail]), "알림": front, "한줄": one, "본문": [*rest, tail], "읽은 뜻": "서울, 인천, 경기의 공기", "줄": [], "그래프": []}
 
 
 def turned(q, ask):

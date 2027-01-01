@@ -331,7 +331,7 @@ def single(q, name, d, today, front=""):
         text += price + together([(a, p) for a, p in (("한 달", v[6]), ("1년", v[9]), ("3년", v[10]), *(() if five else (("5년", far[0]),))) if p is not None])
     if not text and x and words_[1] and not words_[0] and (long := since(name, x, words_[1])):
         text = won(fix(long, name, d, today)) + " "
-    if not text and words_[1] and not words_[0]:
+    if not text and words_[1] and not words_[0] and not re.search(r"어제|오늘", q_):  # 어제와 오늘은 아래에서 하루의 변화로 답한다
         front += "정해진 기간의 변화만 있어 1년 사이로 답합니다. "
     if not text and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q_):
         text = f"{is_} {md(d['비교한 날']['주'], today)}보다 {moved(v[5])}. {price}" if v[5] is not None else ""
@@ -342,7 +342,7 @@ def single(q, name, d, today, front=""):
         elif v[n] is None:
             text = f"{name}의 {price}{w}의 변화는 그때 상장하지 않아 비교하지 못합니다. "
         elif n == 4:
-            text = f"가장 최근 거래일인 {at}에 {is_} {moved(v[4])}. 종가는 {v[1]:,}원입니다. "
+            text = f"자료에 있는 마지막 거래일인 {at}에 {is_} {moved(v[4])}. 종가는 {v[1]:,}원입니다. "
         else:
             text = f"{is_} {w} {moved(v[n])}. {price}"
         if n in (9, 10):
