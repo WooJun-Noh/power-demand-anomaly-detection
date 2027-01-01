@@ -1,6 +1,6 @@
-# 회사마다 앞으로 한 달 동안 주가가 움직일 폭과 다음 분기 영업이익이 늘 확률을 예측한다(part6_ahead/firms.py).
-# 먼저 비공개 저장소(STORE)의 stocks 브랜치에 새 주가와 새 정기보고서를 이어 받아 둔다(part6_ahead/stocks_raw.py). 주가 원자료에는 제3자 권리가 걸려 있어 이 저장소에는 올리지 않는다.
-# 이 실행의 기록은 누구나 보므로 개수만 찍는다. 내는 것은 data 브랜치의 ask/firm_ahead.json과 learn/회사/(남긴 예측과 채점)이다.
+# 회사마다 한 주 · 한 달 · 석 달 뒤의 주가(part6_ahead/price.py), 주가가 움직일 폭과 다음 분기 영업이익이 늘 확률(firms.py), ETF의 값(funds.py)을 예측하고 지난 예측을 채점한다.
+# 먼저 비공개 저장소(STORE)의 stocks 브랜치에 새 주가와 정기보고서, 지수 · 환율 · 금리(part6_ahead/stocks_raw.py), 기사(news_raw.py)를 이어 받아 둔다. 주가 원자료에는 제3자 권리가 걸려 있어 이 저장소에는 올리지 않는다.
+# 이 실행의 기록은 누구나 보므로 개수만 찍는다. 내는 것은 data 브랜치의 ask/firm_ahead.json · firm_price.json · etf_price.json과 learn/회사/ · learn/ETF/(남긴 예측과 채점)이다.
 # 주가는 이튿날 낮에 나온다. GitHub 예약은 자주 빠지므로 dart가 끝날 때도 이어서 돈다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
 
 name: firms-ahead
@@ -30,6 +30,7 @@ jobs:
       STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
       DART_KEY: ${{ secrets.DART_KEY }}
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      ECOS_KEY: ${{ secrets.ECOS_KEY }}
     steps:
       - name: 비공개 여부 확인
         run: |
@@ -44,7 +45,7 @@ jobs:
 
       - run: pip install -q pandas numpy pyarrow scikit-learn lightgbm holidays
 
-      - name: 새 주가와 정기보고서를 이어 받기
+      - name: 새 주가와 정기보고서, 기사를 이어 받기
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -55,6 +56,8 @@ jobs:
           python -m part6_ahead.stocks_raw prices --out stocks
           # 처음 한 번은 두 시간 넘게 걸려 따로 받는다(--since 2015). 여기서는 있는 것에 이어 받기만 한다
           if [ -f stocks/filings.parquet ]; then python -m part6_ahead.stocks_raw reports --out stocks || echo "::warning::정기보고서를 다 받지 못함. 있는 것으로 예측한다"; fi
+          python -m part6_ahead.stocks_raw outside --out stocks || echo "::warning::지수와 환율을 받지 못함. 있는 것으로 예측한다"
+          timeout 1800 python -m part6_ahead.news_raw --stocks stocks --out stocks || echo "::warning::기사를 받지 못함. 있는 것으로 예측한다"
           cd stocks
           if [ "$(ls *.parquet | wc -l)" -lt "$was" ]; then echo "::error::파일이 줄어 올리지 않음"; exit 1; fi
           git add -A
@@ -66,7 +69,11 @@ jobs:
         run: |
           git clone -q --depth 1 --branch data "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store
           python -W ignore -m part6_ahead.firms --stocks stocks --store store --out store/ask/firm_ahead.json
-          cd store && git add ask/firm_ahead.json learn/회사
+          python -W ignore -m part6_ahead.price --stocks stocks --store store --out store/ask/firm_price.json || echo "::error::주가 예측을 하지 못함"
+          git clone -q --depth 1 --branch charts "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" charts
+          python -W ignore -m part6_ahead.funds --charts charts/etf.parquet --store store --out store/ask/etf_price.json || echo "::error::ETF 예측을 하지 못함"
+          cd store && git add ask/firm_ahead.json learn
+          for f in ask/firm_price.json ask/etf_price.json; do if [ -f "$f" ]; then git add "$f"; fi; done
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git commit -qm "firms-ahead: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
           for i in 1 2 3 4 5; do

@@ -1,5 +1,6 @@
 """지난 기사를 훑어 회사 이름이 제목에 든 것만 골라, 기사의 말투와 함께 비공개 저장소(business-data)의 stocks 브랜치에 쌓는다. 주가를 예측할 때 배우는 자료다.
 
+    python -m part6_ahead.news_raw --stocks 폴더 --out 폴더                                          # 쌓아 둔 것에 이어 받기
     python -m part6_ahead.news_raw --stocks 폴더 --out 폴더 --begin 2026-12-01 --end 2026-12-31   # news_202612.parquet, all_202612.parquet
 
 자료: GDELT Project의 GKG 2.0 번역판(part5_money/articles.py와 같은 파일). 한국어 기사의 제목은 2019년 10월부터 들어 있다.
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from analyst.sources.base import now_kst
 from part5_money.articles import TAIL, TITLE, URL, finder
 
 FINANCE = {"나쁨": re.compile(r"(?:^|,)c6\.4:(\d+)"), "좋음": re.compile(r"(?:^|,)c6\.5:(\d+)"), "불확실": re.compile(r"(?:^|,)c6\.6:(\d+)")}
@@ -127,10 +129,15 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--stocks", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--begin", required=True)
-    p.add_argument("--end", required=True)
+    p.add_argument("--begin", help="안 적으면 쌓아 둔 것의 마지막 날부터")
+    p.add_argument("--end", help="안 적으면 오늘까지")
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
+    had = sorted(a.out.glob("all_*.parquet"))
+    a.begin = a.begin or (pd.read_parquet(had[-1], columns=["날"])["날"].max() if had else None)
+    a.end = a.end or f"{now_kst():%Y-%m-%d}"
+    if not a.begin:
+        raise SystemExit("쌓아 둔 기사가 없음. --begin을 적을 것")
     for m in pd.period_range(a.begin, a.end, freq="M"):
         begun = time.monotonic()
         b, e = max(pd.Timestamp(a.begin), m.start_time.normalize()), min(pd.Timestamp(a.end), m.end_time.normalize())

@@ -123,7 +123,7 @@ class Width:
 
 # ── 실적 ──────────────────────────────────────────────
 
-NAMES = {"매출액": "rev", "수익(매출액)": "rev", "영업수익": "rev", "매출": "rev", "영업이익": "op", "영업이익(손실)": "op", "자산총계": "assets", "부채총계": "debt", "자본총계": "equity"}
+NAMES = {"매출액": "rev", "수익(매출액)": "rev", "영업수익": "rev", "매출": "rev", "영업이익": "op", "영업이익(손실)": "op", "당기순이익": "net", "당기순이익(손실)": "net", "자산총계": "assets", "부채총계": "debt", "자본총계": "equity"}
 SEE = {1: "05-20", 2: "08-20", 3: "11-20", 4: "04-05"}  # 그 분기의 보고서가 거의 다 나온 날. 이날 다음 분기를 예측한다
 EARN = ["d0", "d1", "d2", "d3", "ago", "ago2", "now", "now1", "now2", "over", "gap", "gap1", "g0", "g1", "g2", "g3", "lev", "opm", "size", "dilu", "all", "allg", "quarter"]
 TREE = dict(n_estimators=300, learning_rate=.03, num_leaves=15, min_child_samples=100, subsample=.7, subsample_freq=1, colsample_bytree=.5, reg_lambda=5, verbose=-1, n_jobs=-1, seed=1)
@@ -137,10 +137,10 @@ def quarters(folder):
     key = ["corp_code", "t"]
     both = d.groupby(key)["fs_div"].transform(lambda s: (s == "CFS").any())
     d = d[(d["fs_div"] == "CFS") | ~both].drop_duplicates([*key, "k"])
-    flow = d["k"].isin(["rev", "op"])
+    flow = d["k"].isin(["rev", "op", "net"])
     d["v"] = np.where(flow & d["분기"].isin([2, 3]), d["thstrm_add_amount"], d["thstrm_amount"])  # 손익은 그해 첫날부터의 누적
     k = d.pivot(index=key, columns="k", values="v").join(d.groupby(key).agg(filed=("filed", "max"), code=("stock_code", "first"), 분기=("분기", "first")))
-    for c in ("rev", "op"):
+    for c in ("rev", "op", "net"):
         k[c] = np.where(k["분기"] == 1, k[c], k[c] - back(k, c, 1))
     return k
 
@@ -173,7 +173,7 @@ def clues(k):
     x["up"] = np.where(np.isnan(nxt.astype(float)) | np.isnan(ago.astype(float)), np.nan, nxt > ago)
     seen = pd.concat([pd.Series(back(k, "filed", n), k.index) for n in range(8)], axis=1).max(axis=1)  # 힌트에 든 값이 모두 공시된 날
     x["day"] = pd.to_datetime([f"{v // 4 + (v % 4 == 3)}-{SEE[v % 4 + 1]}" for v in t])
-    x["known"], x["code"] = seen < x["day"], k["code"]
+    x["seen"], x["known"], x["code"] = seen, seen < x["day"], k["code"]
     return x
 
 
