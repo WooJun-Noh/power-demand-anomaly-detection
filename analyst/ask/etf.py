@@ -342,7 +342,7 @@ def single(q, name, d, today, front=""):
         elif v[n] is None:
             text = f"{name}의 {price}{w}의 변화는 그때 상장하지 않아 비교하지 못합니다. "
         elif n == 4:
-            text = f"가장 최근 거래일인 {at}에 {is_} {moved(v[4])}. 종가는 {v[1]:,}원입니다. "
+            text = f"자료에 있는 마지막 거래일인 {at}에 {is_} {moved(v[4])}. 종가는 {v[1]:,}원입니다. "
         else:
             text = f"{is_} {w} {moved(v[n])}. {price}"
         if n in (9, 10):

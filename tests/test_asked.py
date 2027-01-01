@@ -285,8 +285,8 @@ class AskedTest(unittest.TestCase):
         self.assertIn("하루에 가장 많이 내린 날은 2024-03-13입니다. 20.00% 내려 80.00으로", money.reply("주식 언제 제일 많이 떨어졌어?", m)["답"])
         self.assertIn("하루에 가장 많이 오른 날은 2024-05-15입니다. 15.00% 올라", money.reply("코스피 제일 많이 오른 날", m)["답"])
         self.assertIn("한 달에 가장 많이 내린 때는 2024년 3월", money.reply("코스닥 폭락한 날", m)["답"])  # 예전 자료
-        self.assertTrue(money.reply("코스피 어제 올랐어?", m, date(2024, 7, 3))["답"].startswith("가장 최근 거래일인 2024-06-28에 코스피는"))
-        self.assertTrue(money.reply("코스피 어제 왜 떨어졌어", m, date(2027, 1, 2))["답"].startswith("어제는 새해 첫날이라 주식시장이 열리지 않았습니다. 가장 최근 거래일인"))
+        self.assertTrue(money.reply("코스피 어제 올랐어?", m, date(2024, 7, 3))["답"].startswith("자료에 있는 마지막 거래일인 2024-06-28에 코스피는"))
+        self.assertTrue(money.reply("코스피 어제 왜 떨어졌어", m, date(2027, 1, 2))["답"].startswith("어제는 새해 첫날이라 주식시장이 열리지 않았습니다. 자료에 있는 마지막 거래일인"))
         self.assertTrue(money.reply("오늘 코스피 올랐어?", m, date(2027, 1, 2))["답"].startswith("오늘은 토요일이라 주식시장이 열리지 않는 날입니다."))
 
     def test_was_there_ever(self):

@@ -1769,7 +1769,7 @@ def stock(q, m, today=None):
             and not (a["됨"] and (re.fullmatch(THEN, w) or w in ("올해", "금년")) and re.search(r"(?:^|답합니다\. )코스[피닥][이가] \d{4}년에 가장 ", a["답"]))
             and not (a["됨"] and w in ("작년", "지난해") and re.search(rf"^코스[피닥][이가] 하루에 가장 많이 \S+ 날은 {(today or now_kst().date()).year - 1}-", a["답"]))
             and not (a["됨"] and "한 해 마지막 거래일" in a["읽은 뜻"] and re.match(rf"올해|금년|작년|지난해|연말|한|해|12월|31일|날|{YEAR_END}|끝|마감|마지막|거래일", w))
-            and not (a["됨"] and w in ("오늘", "어제", "하루") and "가장 최근 거래일" in a["답"])]
+            and not (a["됨"] and w in ("오늘", "어제", "하루") and "자료에 있는 마지막 거래일" in a["답"])]
     a["답"] = lead(left, "주가지수의 지난 기록만 답합니다." if a["됨"] else "") + a["답"]
     return last_year(a, m["지수"]["코스피"]["날"], today or now_kst().date())
 
@@ -1926,7 +1926,7 @@ def _stock(q, m, today=None):
         word = re.search(r"오늘|어제|$", q)[0]
         day = (today or now_kst().date()) - timedelta(days=word == "어제")
         shut = no_trade(day) if word else ""
-        text = (f"{word}{'은' if word == '오늘' else '는'} {shut}{'이라' if (ord(shut[-1]) - 0xAC00) % 28 else '라'} 주식시장이 열리지 않{'는 날입' if word == '오늘' else '았습'}니다. " if shut else "") + (f"가장 최근 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
+        text = (f"{word}{'은' if word == '오늘' else '는'} {shut}{'이라' if (ord(shut[-1]) - 0xAC00) % 28 else '라'} 주식시장이 열리지 않{'는 날입' if word == '오늘' else '았습'}니다. " if shut else "") + (f"자료에 있는 마지막 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     elif said and not key:
         text = since(name, x, said) or text
