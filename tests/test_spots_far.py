@@ -108,7 +108,7 @@ class Answer(unittest.TestCase):
         days = [f"{d:%Y-%m-%d}" for d in pd.date_range("2027-01-07", periods=8)]
         rows = lambda a, b: [[a, b]] * 8  # noqa: E731
         rain = [[70, 10] if i <= 3 else [None, None] for i in range(8)]
-        self.sheet = {"만든 날": "2026-12-31", "지점": ["서울", "부산"], "날": days, "폭": {"평균": [2.4, 2.5, 2.7, 2.8, 2.9, 3., 3.1, 3.2]},
+        self.sheet = {"만든 날": "2026-12-31", "지점": ["서울", "부산"], "날": days, "폭": {"평균": [2.4, 2.5, 2.7, 2.8, 2.9, 3., 3.1, 3.2], "최저": [3.0] * 8, "최고": [4.0] * 8},
                       "값": {"평균": rows(-4., 3.), "최저": rows(-8., -1.), "최고": rows(0., 7.), "비": rain, "그맘때": rows(-1., 3.2), "그맘때 비": rows(20, 20)}}
         self.data.live.put(far.SHEET, json.dumps(self.sheet))
 
@@ -122,10 +122,26 @@ class Answer(unittest.TestCase):
 
     def test_width_of_the_place_and_day(self):
         self.sheet["그날 폭"] = [[3. + i / 10, 2.] for i in range(8)]
+        self.sheet["끝의 폭"] = {"최저": [[4. + i / 10, 3.] for i in range(8)], "최고": [[5., 4.]] * 8}
         self.data.live.put(far.SHEET, json.dumps(self.sheet))
         self.assertIn("열에 여덟이 3.2°C", self.ask("1월 9일 서울 추워?")["답"])
         self.assertIn("열에 여덟이 2.0°C", self.ask("1월 9일 부산 추워?")["답"])
         self.assertIn("열에 여덟이 2.6°C", self.ask("1월 9일 추워?")["답"])  # 전국은 지점들의 평균
+        self.assertIn("최저기온은 열에 여덟이 4.2°C", self.ask("1월 9일 서울 최저기온")["답"])
+        self.assertIn("최고기온은 열에 여덟이 4.0°C", self.ask("1월 9일 부산 최고기온")["답"])
+
+    def test_part_of_a_far_day(self):
+        """이레 뒤부터는 때마다의 예상이 없다. 아침은 최저로, 낮은 최고로 답하고 그렇다고 밝힌다."""
+        for q, want in (("1월 12일 부산 아침 기온", ("아침만 따로 예상하지 않아 하루 최저기온으로", "부산 최저기온은 -1.0°C")), ("1월 12일 아침 7시 서울 몇 도야?", ("아침 7시만 따로", "서울 최저기온은 -8.0°C")),
+                        ("1월 12일 낮에 서울 추워?", ("낮만 따로", "서울 최고기온은 0.0°C")), ("1월 12일 저녁 서울 추워?", ("저녁만 따로 예상하지 않아 하루 전체로", "평균기온은 -4.0°C")),
+                        ("1월 9일 아침 서울 비 와?", ("하루 전체로", "70%")), ("1월 12일 서울 아침 최저기온", ("최저기온은 -8.0°C",))):
+            text = self.ask(q)["답"]
+            for part in want:
+                self.assertIn(part, text, q)
+        self.assertNotIn("따로", self.ask("1월 12일 서울 아침 최저기온")["답"])
+        self.assertIsNone(self.ask("내일 아침 서울 추워?"))
+        self.assertIn("최저기온은 1월 9일 -8.0°C, 1월 10일 -8.0°C", self.ask("다음 주말 서울 최저기온")["답"])
+        self.assertIn("일교차는 8.0°C", self.ask("1월 9일 서울 일교차")["답"])
 
     def test_rain_after_ten_days_is_unknown(self):
         text = self.ask("12일 뒤 서울 비 와?")["답"]
