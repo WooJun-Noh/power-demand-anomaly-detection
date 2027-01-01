@@ -202,7 +202,7 @@ def one(town, level, rows, items, q):
         text += "" if not total else f"{head}{_ga(name if name != '초중고' else '초등학교와 중학교, 고등학교가 모두')[: None if name != '초중고' else -1]} {total:,.0f}곳{parts} 있습니다. "
         if base and total:
             r = mine / them if them else 1
-            text += f"주민 1만 명에 {mine:.1f}곳꼴로, {base[0] if base[0] == "전국" else base[0] + " 전체"}({them:.1f}곳)" + ("와 비슷합니다. " if abs(r - 1) < .1 else f"보다 {'많' if r > 1 else '적'}습니다. ")
+            text += f"주민 1만 명에 {mine:.1f}곳꼴로, {base[0] if base[0] == "전국" else base[0] + " 전체"}({them:.1f}곳)" + (f"{'과' if base[0] == '전국' else '와'} 비슷합니다. " if abs(r - 1) < .1 else f"보다 {'많' if r > 1 else '적'}습니다. ")
         elif base:
             text += f"{base[0]} 전체로는 주민 1만 명에 {them:.1f}곳꼴입니다. "
         if far and level == "동" and len(v := d[far].dropna()):
@@ -471,8 +471,9 @@ def reply(question, data):
         return None
     if not attach(data):  # 여기서 자료를 청해 두면 조건을 묶는 답(match.py)도 쓴다
         return None
+    named = re.fullmatch(rf"[가-힣\d]+(?:\s+[가-힣\d]+)?\s+(?:{WORD})\s*[?.!]*", q)  # 「강남구 초등학교」처럼 곳과 시설의 이름만 적은 것
     live = re.search(LIVES, q) and (re.search(SHARE, q) or re.search(r"사는\s*(?:사람|주민|인구)(?:은|는|수)?\s*[?.!]*$", q)) and not re.search(r"청년|노인|어르신|아이|어린이|청소년|여자|남자|여성|남성|외국인|1인|혼자|\d\s*[세대]", q)
-    if not live and not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|{MANY}|{FEW}|멀|먼|없|알려|어때|목록|뭐|무슨|이름", q):
+    if not live and not re.search(rf"{COUNT}|{HAVE}|{WHERE}|{CLOSE}|{MANY}|{FEW}|멀|먼|없|알려|어때|목록|뭐|무슨|이름", q) and not named:
         return None
     items = things(q)
     said = re.sub(rf"{LIVES}|{SHARE}|{CLOSE}|사[는람]", " ", re.sub(WORD, " ", q)) if live else re.sub(WORD, " ", q)
@@ -520,6 +521,9 @@ def reply(question, data):
         return None  # 조건을 묶은 질문은 match.py가 답한다
     if not spots:
         if not nation:
+            if re.search(r"알려|목록|이름", q) and not left:
+                name = items[0][1]
+                return _no(f"어느 동네를 물으셨는지 알 수 없습니다. 「부평구 {name} 알려줘」처럼 구나 동네의 이름을 함께 적어 주세요.") | {"예시": asks}
             return None
         spots = [("나라", frozenset(town.t.index))]
     r = one(town, *spots[0], items, q)
