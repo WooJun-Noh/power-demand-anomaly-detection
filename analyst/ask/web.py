@@ -21,7 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
-from . import firm_ahead, firm_news, follow, heed, lines_ahead, record, season, together
+from . import firm_ahead, firm_news, follow, heed, lines_ahead, price_week, record, season, together
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
@@ -206,7 +206,7 @@ def _whole(question, data, today, now=None, home=""):
     ask_ = lambda q: _whole(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r
-    if r := season.reply(question, data, today):
+    if r := season.reply(question, data, today) or price_week.reply(question, data, today):
         return finish(r | {"답": human(r["답"], today, True)}, question)
     if re.search(YEAR_YET, question) and re.search(r"(?:전기|전력)(?!\s*(?:요금|세|값|가격|차|생산|부족|회사))|수요", question) and re.search(r"쓸|(?:늘|줄|늘어날|줄어들|될|어떨)까|늘어날|줄어들|예상|전망|예측", question) and not re.search(NO_YEAR, question):
         old = ask_("작년 전기 사용량")  # 「올해 전기 사용량 늘까?」에 오늘 값으로 답하던 것
@@ -319,7 +319,7 @@ def coming_month(q, steps, today):
     ends = [pd.Timestamp(st["끝"]) for st in steps if st["종류"] in ("요약", "가격", "비교")]
     if not m or not re.search(COMING, q) or re.search(r"[썼왔았었였겼쳤렸웠했]|작년|지난|저번|20\d\d|\d\s*일", q) or not ends or max(ends) >= pd.Timestamp(today) or max(ends).month != int(m[1]):
         return ""
-    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 날마다 두 주 뒤까지와 달마다 여덟 달 뒤까지, 도매가격이 내일까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
+    return f"그때를 미리 예측한 값은 없습니다. 예측은 전력수요가 날마다 두 주 뒤까지와 달마다 여덟 달 뒤까지, 도매가격이 엿새 뒤까지입니다. 가장 최근의 {m[1]}월 값으로 답합니다. "
 
 
 def early(steps, today):
