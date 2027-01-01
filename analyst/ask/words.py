@@ -228,7 +228,9 @@ def typo(q):
     q = re.sub(r"(?<![가-힣])(?:우리|저희)\s*집(?:이|은)?\s+(?=[가-힣]{2,}인데)", "", q)
     q = re.sub(r"(?<=\s)(?:더\s*)?(?:적게|덜|조금)\s*(?=왔|내렸|온\s*거)", "많이 ", q) if re.search(r"(?<![가-힣])(?:비|눈)[^?]*보다|보다[^?]*(?<![가-힣])(?:비|눈)", q) else q  # 어느 쪽이 많은지는 답이 말한다
     q = re.sub(r"(?:밤|새벽)?(?:에|에는)?\s*몇\s*도(?:까지|로)?\s*(?:내려|떨어)(?![졌갔])\S*", " 최저기온은?", q)
-    q = re.sub(r"(?:낮)?(?:에|에는)?\s*몇\s*도(?:까지|로)?\s*(?:올라)\S*", " 최고기온은?", q)
+    if not re.search(r"새벽|아침|밤|저녁|낮", q):  # 「어제 서울 몇 도까지 내려갔어」. 「새벽에 몇 도까지」는 그 시각의 기온으로 답한다
+        q = re.sub(r"\s*몇\s*도(?:까지|로)?\s*(?:내려|떨어)\S*", " 최저기온은?", q)
+    q = re.sub(r"(?:낮)?(?:에|에는)?\s*몇\s*도(?:까지|로)?\s*(?:올라|올랐)\S*", " 최고기온은?", q)
     q = re.sub(r"공기(?:가|는)?\s*(요새|요즘)(?=\s)", r"요즘 공기", re.sub(r"(공기(?:가|는)?\s*(?:요새|요즘)?\s*)안\s*좋(?:아|은가|나|니|지)\S*", r"\1나빠", q))
     q = re.sub(r"[가-힣]+(?:\s*가게)?(?:를|을)?\s*(?:차리면|열면|하면)\s+(?=(?:어디|어느)\S*\s*사람\S*\s*많)", "", q)
     q = re.sub(r"나이(?:가)?\s*(?:더\s*)?어린\s*(?:데|곳|쪽|동네)(?:은|는|가|이)?(?:\s*어디\S*)?(?=\s*[?.!]*$)", "어디가 더 젊어", q)
@@ -268,6 +270,51 @@ def new_day(q, today):
         if today == first and re.search(rf"{FORESEEN}|추웠|더웠|전기|도매", q):
             q = re.sub(r"(?<!년 )(?<!년)(?:새해\s*첫\s*날|(?<![가-힣])신정|(?<!\d)1월\s*1일)(?!\s*(?:부터|~|이|과|와|하고|보다|해|인))(?:에는|에|은|는)?", "오늘", q)
     return q
+
+
+PAST = "[" + "".join(c for c in map(chr, range(0xAC00, 0xD7A4)) if (ord(c) - 0xAC00) % 28 == 20 and c not in "있겠") + "]"  # 지난 일을 말하는 ㅆ 받침
+DAILY = r"전기(?!\s*(?:요금|세|료|차|밥솥|장판))|전력|도매|SMP|smp|추[워웠]|더[워웠]|따뜻했|날씨|기온|(?<![가-힣])(?:비|눈)(?:이|가)?\s*(?:많이\s*)?(?:왔|내렸)|미세\s*먼지|공기|발전|태양광|바람"
+
+
+def since_new_year(q, today):
+    """「새해 들어 태양광 얼마나 나왔어」 「올 1월」의 새해와 올은 올해다. 두면 말없이 최근 네 주로 답하거나 막힌다."""
+    q = re.sub(r"(?<![가-힣])올\s*(?=(?:1[0-2]|[1-9])\s*월|들어)", "올해 ", q)
+    if today.month > 3:
+        return q
+    m = re.search(r"(?<![가-힣])(?:새해|신년)(?:에)?\s*들어(?:서)?(?:는)?(?=\s)", q)
+    if m and re.search(DAILY, q) and not re.search(r"작년|지난해|보다|비교|예상|예측|[ㄹ을를]까", q):  # 며칠뿐이어도 그 며칠을 물은 것이다
+        return q.replace(m[0], "오늘" if today.timetuple().tm_yday == 1 else f"1월 1일부터 {today.month}월 {today.day}일까지", 1)
+    return q.replace(m[0], "올해 들어", 1) if m else q
+
+
+def vacation(q):
+    """「작년 여름 휴가철에 전기 얼마나 썼어」. 여름휴가가 몰리는 7월 25일부터 8월 10일까지로 본다(답이 날짜를 밝힌다)."""
+    return re.sub(r"(20\d\d년|작년|지난해|재작년|올해)\s*여름\s*(?:휴가철|휴가\s*(?:때|기간|시즌))(?:에는|에|엔)?", r"\1 7월 25일부터 8월 10일까지", q) if re.search(DAILY, q) else q
+
+
+def past_break(q, today):
+    """「새해 연휴에 비 왔어?」 「새해 연휴 전기 얼마나 썼어」를 1월 1일이 든 연휴의 날짜로. 두면 어제 하루나 최근 네 주로 답한다."""
+    m = re.search(r"(?<![가-힣])(?:지난\s*)?(?:새해|신정)\s*연휴(?:\s*(?:때|동안|기간|내내))?(?:에는|에|엔|은|는)?(?=\s|$)", q)
+    if not m or today.month > 2 or not re.search(DAILY, q) or re.search(r"작년|지난해|보다|비교|20\d\d|끝나|지나", q):
+        return q
+    first = date(today.year, 1, 1)
+    near = near_break(first)
+    if not near or near[0] > first or not (re.search(PAST, q) or near[1] >= today and re.search(r"전기|전력|도매", q)):
+        return q
+    a, b = near[0], min(near[1], today) if re.search(PAST, q) else near[1]
+    return q.replace(m[0], f"{f'{a.year}년 ' if a < first else ''}{a.month}월 {a.day}일부터 {b.month}월 {b.day}일까지" if a < b else f"{a.month}월 {a.day}일", 1)
+
+
+def past_weekend(q, today):
+    """「주말에 전기 얼마나 썼어」 「주말에 비 왔어?」는 가장 가까운 지난 주말이다. 두면 최근 네 주의 평균이나 어제로 답한다. 평일과 견주는 말(덜 · 더)은 그대로 둔다."""
+    wet = r"(?<![가-힣])(?:비|눈)(?:이|가|은|는|도)?\s*(?:\S+\s*)?(?:왔|내렸)"
+    if re.search(wet, q) and re.search(r"(?<![가-힣])(?:지난|저번)\s*주말", q) and not re.search(r"작년|평일|보다|비교|\d|주말\s*(?:전기|전력)|전기|전력", q):  # 비와 눈의 답은 「주말」을 평일과 견주는 말로 읽어 거절한다
+        sat = today - timedelta(days=today.weekday() + 2)
+        return re.sub(r"(?<![가-힣])(?:지난|저번)\s*주말(?:에는|에|엔)?", _span(sat, sat + timedelta(days=1)), q, count=1)
+    if not re.search(PAST, q) or not re.search(DAILY, q) or re.search(r"지난|지지난|저번|이번|오는|다음|작년|올해|매주|매번|마다|평일|평균|보통|별로|대개|보다|비교|차이|덜|더\s|많이\s*[썼쓴]|적게|제일|가장|\d|월|봄|여름|가을|겨울|최근|요즘|요새|[은는이가]\s*평|연휴|추석|설", q):
+        return q
+    q = re.sub(r"(?<![가-힣])주말(?=에|은|동안|날씨|\s|$)", "이번 주말" if today.weekday() > 4 else "지난 주말", q, count=1)
+    return past_weekend(q, today) if re.search(wet, q) and "지난 주말" in q else q
 
 
 def new_week(q, today):
@@ -569,13 +616,13 @@ def plain(q, today, demand, smp):
             return str(_back(today - timedelta(days=m[2] == "어제"), n))
         if m[2].endswith("달"):  # 「지난달 도매가격이 작년 같은 달보다 비싸?」
             return m[1] if re.match(r"\s*(?:보다|대비|에?\s*비해|(?:과|와|이?랑|하고)?\s*비교)", q[m.end():]) else f"{today.year - n}년 {today.month}월"
-        said = re.search(r"올해|금년|최근|요즘|요새|(?:지난|이번)\s*(?:주|달)|(?<!\d)\d+\s*월|올\s*(?:봄|여름|가을|겨울)", q)
+        said = re.search(r"올해|금년|최근|요즘|요새|어제|오늘|그제|그저께|(?:지난|이번)\s*(?:주|달)|(?<!\d)\d+\s*월|올\s*(?:봄|여름|가을|겨울)", q)
         if n == 1 and said and re.match(r"\s*(?:에|의)?\s*(?:보다|대비|에?\s*비해|(?:과|와|이?랑|하고)?\s*비교)", q[m.end():]):  # 「이번 달 작년 이맘때보다」는 「이번 달 작년보다」와 같은 말이다. 아래의 _than_last_year가 같은 날수끼리 비교한다
             return m[1]
         a, b = last - timedelta(days=6), last
         then = _span(_back(a, n), _back(b, n))
         return f"{_span(a, b)} 비교 {then} " if re.search(r"보다|비교|대비|비해|차이", q) and not re.search(r"올해|최근|지난\s*주|이번", q) else then + " "
-    q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간)|같은\s*달)", last_year, q)
+    q = re.sub(rf"(작년|지난해|{today.year - 2}년)\s*(?:의\s*)?(오늘|어제|이맘때|이맘쯤|이때쯤|(?:같은|이)\s*(?:때|시기|기간|날짜?)|같은\s*달)", last_year, q)
 
     q = re.sub(r"(?<![\d가-힣])(?:1|일|한)\s*(?:년|해)\s*전\s*(?=(?:보다|대비|에?\s*비해))", "작년", q)  # 「1년 전보다 비싸?」
     q = _than_last_year(q, last, today)

@@ -21,6 +21,10 @@ BASE = {"취업률": ("취업 대상자", 300), "충원율": ("모집 정원", 3
 NICK = {"이대": "이화여대", "외대": "한국외대", "카이스트": "한국과학기술원", "KAIST": "한국과학기술원", "포스텍": "포항공대", "시립대": "서울시립대", "성대": "성균관대", "홍대": "홍익대", "건대": "건국대", "인천대": "인천대", "한국외대": "한국외국어대"}
 
 
+OWNER = r"국\s*[·,]?\s*공립|국립|공립|사립"
+OWNED = {"국립": ("국립", "국립대법인", "특별법국립"), "공립": ("공립",), "사립": ("사립",)}  # 자료의 「설립」. 카이스트 같은 특별법법인은 어느 쪽에도 넣지 않는다
+
+
 def show(kind, v):
     return f"{v:.1f}{' 대 1' if kind == '경쟁률' else '%'}"
 
@@ -86,6 +90,11 @@ def reply(q, data, today):
     group = "전문대" if junior else "4년제 대학"
     label = lambda r: r["짧은"] + ("" if r["캠퍼스"] == "본교" else f" {r['캠퍼스']}")  # noqa: E731
     who = named(q, d)
+    owner = re.search(rf"(?<![가-힣])(?:{OWNER})(?=\s*(?:대|전문|4년제))", q)
+    if owner and not who:  # 「경쟁률 낮은 국립대 어디야」
+        q, owner = q[:owner.start()] + " " + re.sub(r"^\s*대(?!학)", "대학", q[owner.end():]), re.sub(r"[\s·,]", "", owner[0])
+        peers = peers[peers["설립"].isin(OWNED["국립"] + OWNED["공립"] if owner == "국공립" else OWNED[owner])]
+        group = f"{owner} {group}"
     if who:
         v = t[t["이름"].isin(who)].copy()
         if v.empty and any(d["학교"][k][0] in who and k not in d["값"][kind] for k in d["학교"]):
@@ -110,7 +119,7 @@ def reply(q, data, today):
             if len(v) > 1:
                 text += f"캠퍼스가 나뉘어 있어, {', '.join(f'{r["캠퍼스"]}는 {show(kind, r["값"])}' for _, r in v.iloc[1:].iterrows())}입니다. "
         return out(text + note, f"{', '.join(map(short, who))} {kind}", rows, [_bar(f"{kind}", "대 1" if kind == "경쟁률" else "%", [(label(r), r["값"]) for _, r in v.iterrows()])] if len(v) > 1 else [])
-    if re.search(r"[가-힣]{2,}대(?=$|[\s,은는이가의랑와과하])", re.sub(r"(?:전문|\S*년제)\s*대|비대|최대|상대|기대|시대|세대|대대", "", q)) and not re.search(r"대학", q):
+    if re.search(r"[가-힣]{2,}대(?=$|[\s,은는이가의랑와과하])", re.sub(r"(?:전문|\S*년제)\s*대|비대|최대|상대|기대|시대|세대|대대", "", q)) and not re.search(r"대학|지방대", q):
         return _no("그 이름의 대학을 찾지 못했습니다. 대학 이름을 줄이지 않고 적어 주세요.") | {"예시": ASKS}
     if few:
         return _no(f"대학마다의 {eun(kind)} 아직 받는 중이라 순위나 평균을 말하지 못합니다. 며칠 뒤에 다시 물어봐 주세요.") | {"예시": ["출산율이 어떻게 변했어?"]}

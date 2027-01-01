@@ -97,8 +97,9 @@ def gone(q, today, ask):
     m = re.search(r"(?<![가-힣])(?:지난|저번|지난번)\s*(?:황금\s*)?연휴(?:\s*(?:때|동안|기간|내내))?(?:에는|에|엔|은|는)?(?=\s)", q)
     if not m or not re.search(rf"{SKY}|추웠|더웠|[왔렸]|{POWER}|미세\s*먼지|공기", q) or re.search(r"설|추석|명절|크리스마스|보다|비교|요금", q) or not (got := last_break(today)):
         return None
-    r = ask(f"{q[:m.start()]}{span(*got, True)} {q[m.end():].strip()}")
     a, b = got
+    when = f"{a} ~ {b}" if re.search(r"(?<![가-힣])(?:비|눈)(?:이|가|은|는|도)?\s", q) else span(a, b, True)  # 눈의 답은 해를 두 번 적은 기간을 읽지 못한다
+    r = ask(f"{q[:m.start()]}{when} {q[m.end():].strip()}")
     return _front(r, f"지난 연휴는 {a.month}월 {a.day}일~{b.month}월 {b.day}일로 보았습니다. ") if r["됨"] else None
 
 
