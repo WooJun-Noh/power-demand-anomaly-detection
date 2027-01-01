@@ -1169,7 +1169,8 @@ def stock(q, d, power=None, today=None):
     blank = "주식 수가 크게 바뀌었거나 그때 상장하지 않아 비교하지 못합니다"
     if not names:
         if re.search(RANK, q) and not re.search(WHICH_DAY, q):
-            return ranking(q, d)
+            a = ranking(q, d)
+            return a | {"답": no_deal(q, today) + a["답"]} if today and a and a["됨"] else a
         if re.search(BIG, q) or re.search(r"회사|기업|종목", q) and re.search(r"주가|수익률", q):
             return _no("그 회사의 주가를 찾지 못했습니다. 상장된 이름을 그대로 적어 주세요.") | {"예시": STOCK_ASKS}
         return None

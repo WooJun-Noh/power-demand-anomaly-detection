@@ -1300,6 +1300,11 @@ def peak_near(q, kind, p, where, r):
     if kind == "동":
         g, where = next((x for x in r["구"] if x["구"] == p["구"]), {}), p["구"]
         why = f"집값이 가장 비쌌던 때는 동마다 계산해 두지 않아 {where} 전체로 답합니다. "
+    parts = [x for x in r["구"] if g is not r and not g.get("최고") and x["구"] in g.get("안", []) and x.get("최고")]
+    if len(parts) > 1 and asks_peak(q):  # 「일산」처럼 구 몇을 묶어 부르는 곳
+        a = peak_time(q, parts[0], parts[0]["구"], r)
+        return a | {"답": f"{where} 전체를 합친 값은 없어 구마다 답합니다. " + " ".join(f"{_un(x['구'])} {peaked(x)}." for x in parts) + " 그때와 지금 모두 팔린 같은 단지, 같은 크기끼리 비교했습니다.",
+                    "줄": _table(["구", "가장 비쌌던 때", "그때와 비교한 지금"], [(x["구"], season_of(x["최고"]["때"]), pct(x["최고"]["그때보다(%)"]) if x["최고"]["그때보다(%)"] else "지금이 최고") for x in parts])}
     if g is not r and not g.get("최고"):
         g, why, where = r, f"{_un(where)} 거래가 적어 가장 비쌌던 때를 가려내지 못했습니다. {r['지역']} 전체로 답합니다. ", r["지역"]
     a = peak_time(q, g, where, r)

@@ -3308,6 +3308,20 @@ class HourAndHabitTest(unittest.TestCase):
         g = {"지역": "세종", "최고": {"때": ["2021-07", "2021-09"], "그때보다(%)": -25.0}, "구": []}
         self.assertTrue(money.peak_time("세종 아파트 반토막?", g, "세종시", g)["답"].startswith("절반까지 내리지는 않았습니다. 세종시 아파트값이 가장 비쌌던 때는 2021년 7~9월입니다."))
 
+    def test_which_province(self):
+        """「인구 제일 많은 도」에 읍면동 순위로 답하던 것."""
+        for q, want in (("인구 제일 많은 도", "인구 제일 많은 시도"), ("노인 제일 적은 도는 어디야", "노인 제일 적은 시도는 어디야"), ("도별 인구 순위", "시도별 인구 순위")):
+            self.assertEqual(words.typo(q), want)
+        for q in ("인구 제일 많은 도시", "가게 많은 도로", "차 많은 도심", "기온 높은 도시는"):
+            self.assertNotIn("시도", words.typo(q), q)
+
+    def test_dearest_where_several_gu_make_one_name(self):
+        """「일산」은 구 둘이다. 거래가 적다고 하지 않고 구마다 말한다."""
+        top = lambda v: {"때": ["2021-10", "2021-12"] if v else ["2026-10", "2026-12"], "그때보다(%)": v}  # noqa: E731
+        r = {"지역": "경기", "최고": top(-9.0), "구": [{"구": "고양 일산동구", "최고": top(-20.0)}, {"구": "고양 일산서구", "최고": top(0.0)}]}
+        a = money.peak_near("일산 집값 고점", "구", {"구": "일산", "안": ["고양 일산동구", "고양 일산서구"]}, "일산", r)
+        self.assertTrue(a["답"].startswith("일산 전체를 합친 값은 없어 구마다 답합니다. 고양 일산동구는 2021년 10~12월이 가장 비쌌고, 지금은 그때보다 20.0% 낮습니다. 고양 일산서구는 지금이 가장 비쌉니다."), a["답"])
+
     def test_stock_on_the_day_after_a_holiday(self):
         """「삼성전자 어제 종가」를 1월 2일에 물으면 어제 시장이 쉬었다는 말이 먼저다."""
         self.assertEqual(money.no_deal("삼성전자 어제 종가", date(2027, 1, 2)), "어제는 새해 첫날이라 주식시장이 열리지 않았습니다. ")
