@@ -3310,7 +3310,7 @@ class HourAndHabitTest(unittest.TestCase):
 
     def test_which_province(self):
         """「인구 제일 많은 도」에 읍면동 순위로 답하던 것."""
-        for q, want in (("인구 제일 많은 도", "인구 제일 많은 시도"), ("노인 제일 적은 도는 어디야", "노인 제일 적은 시도는 어디야"), ("도별 인구 순위", "시도별 인구 순위")):
+        for q, want in (("인구 제일 많은 도", "인구 제일 많은 시도"), ("노인 제일 적은 도는 어디야", "노인 제일 적은 시도는 어디야"), ("도별 인구 순위", "시도별 인구 순위"), ("제일 추운 도 어디야", "제일 추운 곳 어디야"), ("오늘 제일 더운 시도는", "오늘 제일 더운 곳은")):
             self.assertEqual(words.typo(q), want)
         for q in ("인구 제일 많은 도시", "가게 많은 도로", "차 많은 도심", "기온 높은 도시는"):
             self.assertNotIn("시도", words.typo(q), q)
