@@ -8,6 +8,7 @@ import re
 import pandas as pd
 
 from . import feast, hours, months, spots
+from .fuel import FULL_FROM, NAMES, NOT_POWER
 from .facts import STOCKS, as_share, worth_a_look
 from .left import lead
 from .nearby import drop_side, reply as nearby
@@ -46,7 +47,7 @@ def clothes(q, today, ask):
 
 
 ASIDE = re.compile(r"^(?P<말>[^?!.,]{1,24}?(?:인데|는데|은데|던데|건데|신데|이라서?|라서|니까|끝나고|마치고))(?:요)?[,.]?\s+(?P<뒤>\S.*)$")  # 묻기 전에 하는 제 사정. 「할머니인데 …」
-WHO = (r"전기차|살까|먹으러|떡국|렌터카|렌트카|경비원?|미화원|아파트|도는데|치매|편찮으신|있는|모시|해돋이|일출|해맞이|보러|할머니|할아버지|할머님|할아버님|할미|할멈|할매|할배|할망|물어보|여쭤보|여쭈|묻|사장님|팀장님?|소장님|과장님|반장님|하래|하라|시켜|시키|관리하|피크|어머니|아버지|아부지|어무니|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|여자|남자|친구|당뇨|고혈압|환자|아프|아파|신데|사려|걸어|걸어서|걸어다니|타고|"
+WHO = (r"전기차|살까|먹으러|떡국|렌터카|렌트카|경비원?|미화원|아파트|도는데|치매|편찮으신|있는|모시|해돋이|일출|해맞이|보러|할머니|할아버지|할머님|할아버님|할미|할멈|할매|할배|할망|물어보|여쭤보|여쭈|묻|사장님|팀장님?|소장님|과장님|반장님|하래|하라|시켜|시키|관리하|피크|어머니|아버지|아부지|어무니|엄마|아빠|어머님|아버님|부모님|시부모님|장모님|장인|손주|손자|손녀|아들|딸|아이|애기|애들?|아기|조카|동생|언니|오빠|누나|형|남편|아내|와이프|가족|여자|남자|친구|당뇨|고혈압|무릎|허리|어깨|발목|손목|관절|다리|이번에|요번에|곧|환자|아프|아파|신데|사려|걸어|걸어서|걸어다니|타고|"
        r"자취방|원룸|방|집|구하|구하려|시골|퇴직|은퇴|내려|귀농|귀촌|이사|발령|났|전학|입학|"
        r"군대|휴가|외박|외출|면회|버스|택시|트럭|화물차?|화물|신병|훈련병|신혼\s*부부|노부부|부부|둘|셋|하나|키우|수험생|군인|회사원|회사|학부모|임산부|임신부|선생님|교사|간호사|간호조무사|의사|약사|한의사|변호사|세무사|회계사|공인중개사|공무원|경찰관?|소방관|미용사|요리사|개발자|디자이너|프리랜서|농부|어부|농사|짓|배달|배송|택배|운동|조깅|러닝|달리기|출근|퇴근|등교|하교|장사|운전|기사|사장|직원|알바|학생|초등학생|중학생|고등학생|대학생|외국인|"
        r"가게|매장|매일|날마다|늘|항상|혼자|밖|바깥|야외|오토바이|자전거|청년|취준생|취업\s*준비생|자취생|자취|신혼|은퇴|간|전기|전력|시설|설비|공장|건물|빌딩|안전|에너지|관리|담당|관리자|담당자|관리원|관리인|기술자|일|일하|근무|사람|살|사시|사|계시|있|가|오|오시|가시|놀러|보러|끝나고|마치고|교대|야간|주간|캠핑|낚시|등산|골프|스키|산책|나들이|소풍|가야|가려|갈|해돋이|일출|여행|출장|공부|시험|준비|자격증|기능사|기사|생신|생일|환갑|칠순|결혼식|면접|장례식|돌잔치|병문안|콘서트|공연|우리|저희|저|제|나|내|저는|나는|모시고|데리고|함께|같이|치러|하러|타러|만나러|친정|시댁|처가|고향")
@@ -408,6 +409,47 @@ def capital_air(q, ask):
     return got[0] | {"답": " ".join([front, one, *rest, tail]), "알림": front, "한줄": one, "본문": [*rest, tail], "읽은 뜻": "서울, 인천, 경기의 공기", "줄": [], "그래프": []}
 
 
+FEES = r"(?:아파트|오피스텔|빌라|원룸|집)?\s*관리비"
+
+
+def near_safe(q, data, ask):
+    """「노원구 안전해?」. 그곳의 범죄 통계로 답한다. 아는 지역 이름 하나만 적었을 때만."""
+    m = re.fullmatch(r"(?P<곳>[가-힣]{2,6}(?:\s[가-힣]{2,6})?)(?:은|는|이|가)?\s*(?:살기(?:에)?\s*|동네(?:가|는)?\s*)?(?:안전(?:해|한가|하나|할까|한\s*편|한\s*(?:동네|곳))|위험(?:해|한가|하나|한\s*(?:동네|곳)))\S*\s*[?.!]*", q)
+    if not m or data.town is None or m["곳"].split()[-1] not in data.town.at:
+        return None
+    r = ask(f"{m['곳']} 범죄 얼마나 일어나?")
+    front = "안전하거나 위험한 곳을 가려 드리지는 못하고, 범죄 통계로만 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
+
+
+def safe(q, ask):
+    """「혼자 사는 여자 안전한 동네 서울」. 누가 살지를 떼고 범죄 통계로 묻는다. 두면 혼자 사는 집의 비율로 답한다."""
+    if not re.search(r"안전한|치안", q) or re.search(r"비율|몇\s*(?:명|집)|많은|늘|줄", q):
+        return None
+    bare = re.sub(r"(?:(?:여자|여성|딸|여동생|여학생|여대생)(?:이|가|애)?\s*)?(?:혼자|홀로)\s*(?:서\s*)?(?:사는|살기(?:에|는)?|살|지내기(?:에)?|지낼)\s*(?:만\s*한\s*)?(?:(?:여자|여성|사람|딸|여동생|여학생|여대생|직장인)(?:이|가|한테|에게)?\s*(?:살기(?:에)?\s*)?)?", "", q)
+    return ask(" ".join(bare.split())) if bare != q else None
+
+
+def since(q, today, ask):
+    """「전기 5년 전보다 많이 써?」 「석탄 비중 3년 전보다 줄었어?」. 그해 것만 말하지 않고, 가장 최근의 온전한 해와 비교한다. 자료가 그해까지 없으면 있는 첫해와 비교하고 밝힌다."""
+    m = re.search(r"(?<!\d)(?P<n>\d{1,2}|두|세|네|다섯)\s*(?:년|해)\s*전(?:에)?\s*(?:보다|대비|에?\s*비해(?:서)?|(?:이랑|하고|과|와)\s*비교(?:해서|하면|해)?)", q)
+    fuel = re.search(NAMES, q)
+    if not m or re.search(NOT_POWER, q) or re.search(r"요금|전기\s*(?:세|차|값|료)|전기자동차|[구시군]\s|도시|날씨|기온|예측|예상|전망|\d\s*월|봄|여름|가을|겨울|지난|어제|오늘|이번|이맘때|같은", q) or not (fuel or re.search(r"전기|전력|수요|도매|SMP|smp", q)):
+        return None
+    n = {"두": 2, "세": 3, "네": 4, "다섯": 5}.get(m["n"]) or int(m["n"])
+    if n < 2:
+        return None
+    here = today.year - (today.month == 1)
+    what, first = ("발전원", FULL_FROM) if fuel else ("도매가격", 2022) if re.search(r"도매|SMP|smp|가격|비싸|싸", q) else ("전기 사용량", 2021)
+    then = max(here - n, first)
+    rest = " ".join(re.sub(r"(?<![가-힣])(?:지금|요즘|요새|최근|올해|현재)(?:은|는|이|가|에)?(?=\s)", " ", f"{q[:m.start()]} {q[m.end():]}").split())
+    r = ask(f"{here}년 {rest.rstrip('?!. ')} {then}년보다" if fuel else f"{then}년보다 {rest}")
+    if not r["됨"] or not (str(then) in r["답"] and str(here) in r["답"]):
+        return None
+    front = f"{what} 자료는 {first}년부터 있어 {first}년과 비교해 답합니다. " if here - n < first else ""
+    return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()}
+
+
 def turned(q, ask):
     if r := capital_air(q, ask):
         return r
@@ -432,10 +474,10 @@ def outing(q, ask):
         bare = re.sub(rf"\s*{OUT}\s*{FIT}\s*[?.!]*$", "", two["앞"])
         word = "바람 세" if two["말"] == "바람" else "더워" if two["말"][0] in "더덥" else "추워"
         return ask(f"{bare if re.search(WHEN, bare) else f'오늘 {bare}'.strip()} {word}?".replace("한강", "서울"))
-    m = re.fullmatch(rf"(?P<앞>.*?)\s*(?P<일>{OUT})\s*(?P<말>{FIT})\s*(?P<뒤>(?:(?:오늘|내일|모레|이번\s*주말|주말)(?:에)?)?)\s*[?.!]*", q)
+    m = re.fullmatch(rf"(?P<앞>.*?)\s*(?P<일>{OUT})\s*(?P<말>{FIT})\s*(?P<뒤>(?:(?:오늘|내일|모레|이번\s*주말|주말)(?:에)?|(?<=\s)[가-힣]{{2,6}})?)\s*[?.!]*", q)
     if not m or re.search(r"좋은\s*(?:날|동네|곳|데|시간)|대여|남아|전기|도매|집|인구|가게|미세|공기|비용|얼마", q) or m["앞"].strip() and not re.fullmatch(rf"(?:(?:{WHEN}|{TIME}|\S{{2,6}})(?:에서|에|은|는)?\s*){{0,4}}", m["앞"].strip() + " "):
         return None
-    rest = " ".join(re.sub(r"한강(?:\s*(?:공원|변))?(?:에서|에)?", "서울", f"{m['뒤']} {m['앞']}").split())
+    rest = " ".join(re.sub(r"한강(?:\s*(?:공원|변))?(?:에서|에)?", "서울", f"{m['뒤']} {m['앞']}" if re.search(WHEN, m["뒤"]) else f"{m['앞']} {m['뒤']}").split())  # 「내일 골프 쳐도 돼 여주」는 곳을 뒤에 말했다
     rest = rest if re.search(WHEN, rest) else f"오늘 {rest}".strip()
     r = ask(f"{rest} 바람 세?" if "바람" in m["말"] else f"{rest} 추워?" if re.search(r"추|춥", m["말"]) else f"{rest} 날씨 어때?")
     front = "" if re.search(r"바람|추|춥|더[워운울]|덥", m["말"]) else "나가도 될지 고르실 수 있게 날씨 예상으로 답합니다. "
@@ -737,13 +779,18 @@ def share(q, data, sure=False):
     return as_share(q, d["종목"], sure) if d else q
 
 
+NO_FEES = "아파트 관리비는 단지마다 달라 자료에 없습니다. 단지마다의 관리비는 공동주택관리정보시스템(k-apt.go.kr)에서 볼 수 있습니다. 여기서는 집값과 전세금, 월세, 집에서 쓴 전기의 요금을 물어보실 수 있습니다."
+
+
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := share(q, data)) != q or (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)
+    if re.fullmatch(rf"(?:[^?]*\s)?{FEES}(?:는|가|은|이)?\s*(?:(?:보통|평균|한\s*달에?|대충)\s*)*(?:얼마\S*|알려\S*|비싼\s*(?:곳|데|동네)\S*)?(?:\s*나[와오]\S*)?\s*[?.!]*", q) and not re.search(r"월세|전세|집값|올랐|오른|물가", q):
+        return {"됨": False, "답": NO_FEES, "예시": ["송도 아파트 얼마야?", "400kWh 쓰면 전기요금 얼마야?", "서울 원룸 월세 얼마야?"]}
     if months.reply(q, data, today):  # 두 주보다 먼 달이나 철의 날씨는 지난 열 해로 답한다
         return plain(q)
-    if r := feast.reply(q, today, ask) or washed(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
+    if r := since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r

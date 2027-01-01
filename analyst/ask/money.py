@@ -13,6 +13,7 @@ from ..sources.base import now_kst
 
 HOME = r"평당|자취방?|집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
 DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))|(?:많이|적게|덜|잘|안|몇\s*(?:채|건)(?:나|이나)?)\s*(?:팔[린리렸]|거래된)"  # 얼마나 많이 팔렸나
+JUST_NAME = r"(?:집\s*값|아파트|아파트\s*(?:값|가격|시세|매매가?)|전세(?:금|값|가)?|매매가?|시세)(?:은|는|이|가)?\s*[?.!]*$"  # 「부평구 전세」처럼 이름만 적은 말은 얼마인지를 물은 것이다
 PRICED = r"얼마(?!나)|얼마나\s*(?:해|하(?=[나니는])|할까)|평당|가격|시세|평균|몇\s*억"
 STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금|도매\s*가격"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
@@ -1416,13 +1417,13 @@ def _home(q, nation, left):
         if len(many) > 1:
             a = _pair(many, q, r)
         elif kind == "동":
-            a = _dong(p, r, lease, bool(re.search(PRICED, q)))
+            a = _dong(p, r, lease, bool(re.search(rf"{PRICED}|{JUST_NAME}", q)))
         elif kind == "구":
-            a = _gu(p, r, lease, bool(re.search(PRICED, q)))
+            a = _gu(p, r, lease, bool(re.search(rf"{PRICED}|{JUST_NAME}", q)))
         elif any(re.fullmatch(r"[가-힣]{2,}(?:동|구|군|읍|면)", w) and w != "학군" for w in left):
             return _no(f"{r['지역']}에서 그런 이름의 구나 동을 찾지 못했습니다. 최근 한 해 거래가 20건이 안 되는 동도 나오지 않습니다.")
         else:
-            a = _all(r, lease, bool(re.search(PRICED, q)))
+            a = _all(r, lease, bool(re.search(rf"{PRICED}|{JUST_NAME}", q)))
         said = asked_span(q, p or r) if len(many) < 2 else (None, "")
         key = LEASE if lease else "84㎡(만원)"
         if a["됨"] and p and len(many) < 2 and p.get(key) and (one := fair(q, f"{p['구']} {p['동']}" if kind == "동" else p["구"], p[key], "아파트 전세금" if lease else "아파트")):
@@ -1849,6 +1850,7 @@ def stock(q, m, today=None):
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"에서 (?:그[해달] 마지막 날|20\d\d-\S+) ", a["답"]))
             and not (a["됨"] and re.fullmatch(THEN, w) and re.search(r"^(?:코스[피닥][은는] )?\d{4}년(?: \d+월)?(?:부터 | 말보다 |의 값은 자료에 없어)", a["답"]))
             and not (a["됨"] and (re.fullmatch(THEN, w) or w in ("올해", "금년")) and re.search(r"(?:^|답합니다\. )코스[피닥][이가] \d{4}년에 가장 ", a["답"]))
+            and not (a["됨"] and (re.fullmatch(THEN, w) or w in ("올해", "금년")) and re.search(r"^\d{4}년에 코스[피닥][이가] 하루에 가장 많이 ", a["답"]))
             and not (a["됨"] and w in ("작년", "지난해") and re.search(rf"^코스[피닥][이가] 하루에 가장 많이 \S+ 날은 {(today or now_kst().date()).year - 1}-", a["답"]))
             and not (a["됨"] and "한 해 마지막 거래일" in a["읽은 뜻"] and re.match(rf"올해|금년|작년|지난해|연말|한|해|12월|31일|날|{YEAR_END}|끝|마감|마지막|거래일", w))
             and not (a["됨"] and w in ("오늘", "어제", "하루") and "자료에 있는 마지막 거래일" in a["답"])]
@@ -1939,6 +1941,25 @@ def big_move(name, x, fell):
     return _out(text, f"{un} 가장 많이 {word} 때", [], [_line(f"{name} 달 끝 값", "", {name: x["달마다"]})], "주식")
 
 
+def big_day(name, x, q, today):
+    """「코스닥 작년에 제일 많이 떨어진 날」. 그해의 하루를 찾는다. 해를 말하지 않았거나 그해의 날을 모르면 None."""
+    if not re.search(BIG, q) or not re.search(r"날|언제|며칠|하루", q):
+        return None
+    years = re.findall(r"(20\d\d)\s*년", q)
+    y = int(years[0]) if len(years) == 1 else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) else today.year if re.search(r"올해|금년", q) else None
+    if not y or len(years) > 1 or re.search(r"부터|까지|이후|사이|(?<!\d)(?:1[0-2]|[1-9])\s*월", q):
+        return None
+    fell = bool(re.search(FELL, q))
+    key, word = ("가장 내린 날", "내린") if fell else ("가장 오른 날", "오른")
+    got = x.get("해마다", {}).get(str(y), {}).get(key) or x.get(key, [""])
+    if not got[0].startswith(str(y)):
+        return None
+    un, (day, v, close) = "코스닥이" if name == "코스닥" else f"{name}{'가' if name == '코스피' else '이'}", got
+    text = (f"{y}년에 {un} 하루에 가장 많이 {word} 날은 {day}입니다. {abs(v):.2f}% {'내려' if fell else '올라'} {ro(f'{close:,.2f}')} 마감했습니다. "
+            + (f"{x['처음'][:4]}년부터의 자료를 통틀어서도 가장 많이 {word} 날입니다. " if x.get(key, [""])[0] == day and "처음" in x else "") + f"가장 최근 종가는 {x['날']}의 {x['종가']:,.2f}입니다.")
+    return _out(text, f"{y}년에 {un} 가장 많이 {word} 날", [], [_line(f"{name} 달 끝 값", "", {name: {k: v for k, v in x["달마다"].items() if k[:4] == str(y)}})], "주식")
+
+
 def week(name, x, q, today):
     """이번 주나 지난주에 얼마나 움직였나. 이번 주 자료가 아직 없으면 그렇다고 말하고 마지막 주로 답한다."""
     begin, un = date.fromisoformat(x["주 시작"]), name + ("은" if name == "코스닥" else "는")
@@ -1966,7 +1987,7 @@ def _stock(q, m, today=None):
     x = m["지수"][name]
     if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
         return a
-    if not ("코스피" in q and "코스닥" in q) and (a := back_then(name, x, q, today or now_kst().date())):
+    if not ("코스피" in q and "코스닥" in q) and (a := big_day(name, x, q, today or now_kst().date()) or back_then(name, x, q, today or now_kst().date())):
         return a
     if "코스피" in q and "코스닥" in q and (a := both_then(m, q, today or now_kst().date())):
         return a

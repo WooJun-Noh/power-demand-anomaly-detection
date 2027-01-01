@@ -136,7 +136,14 @@ def outlook(question, data, today):
         if known.index[0] < day:
             base = known[known.index < day].index[-1] if a > today and not re.search(than, q) else known.index[0]
             gap = v - known[base]
-            text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
+            if re.search(than, question) and day.date() == today and " 평균기온은" in text:  # 물은 비교를 첫 문장에서 말한다
+                late = (day - base).days
+                old_day = {1: "어제", 2: "그저께"}.get(late, f"{base:%Y-%m-%d}")
+                lead += "" if late == 1 else f"어제 잰 기온은 아직 들어오지 않아 {old_day}{'와' if late == 2 else '과'} 비교해 답합니다. "
+                first, *more = text.split(" ", 1)[1].split("예상합니다.", 1)
+                text = f"{day:%Y-%m-%d} {place} 평균기온은 {v:.1f}°C쯤으로, {old_day}({known[base]:.1f}°C)" + ("와 비슷할" if abs(gap) < .5 and late <= 2 else "과 비슷할" if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높을' if gap > 0 else '낮을'}") + " 것으로 예상합니다." + more[0]
+            else:
+                text += f" {base:%Y-%m-%d}({known[base]:.1f}°C)" + ("과 비슷합니다." if abs(gap) < .5 else f"보다 {abs(gap):.1f}°C {'높습니다' if gap > 0 else '낮습니다'}.")
         past = real.get(pd.Timestamp(_last_year(day)))
         text += f" {'작년' if day.year == today.year else '1년 전'} 같은 날은 {past:.1f}°C였습니다." if past is not None else ""
         text += clear.glance(data, day.date(), said[0][1] if place != "전국" else None) if "날씨" in question else ""

@@ -323,7 +323,7 @@ def air(q, town, sheet, today):
 
 # ── 범죄 · 인구밀도 ──
 
-CRIME = r"(?:더|제일|가장)\s*(?:안전|위험)|(?:안전|위험)한\s*(?:동네|곳|지역|[구시군](?=[은는이\s?]))|범죄|치안|절도|도둑|강력\s*사건|폭력\s*(?:사건|범죄)"
+CRIME = r"어디\S*\s*안전|(?:더|제일|가장)\s*(?:안전|위험)|(?:안전|위험)한\s*(?:동네|곳|지역|[구시군](?=[은는이\s?]))|범죄|치안|절도|도둑|강력\s*사건|폭력\s*(?:사건|범죄)"
 DENSE = r"(?:인구\s*)?밀도|면적|넓이|빽빽|(?:제일|가장)\s*(?:넓은|좁은)"
 SHOP = r"카페|커피|가게|상가|점포|식당|음식점|편의점|병원|의원|약국|학원|치킨|미용실|빵집|업종|경쟁|직장|일자리|회사|충전|공원|나무"  # 「카페 밀도」는 넓이 자료로 답하지 않는다
 CRIME_CREDIT, AREA_CREDIT = "경찰청 범죄 발생 지역별 통계", "국토교통부 지적기본통계집계"
@@ -367,7 +367,7 @@ def crime(q, town, sheet):
         return out(text, "인구밀도와 범죄 발생률의 관계", credit + ", " + AREA_CREDIT, _table(["곳", "1,000명당 범죄", "1㎢에 사는 사람"], [(show(k), f"{v['율']:.1f}건", f"{v['밀도']:,.0f}명") for k, v in top.head(30).iterrows()]),
                    [{"꼴": "점", "제목": "인구밀도와 주민 1,000명당 범죄", "단위": "건", "x단위": "명/㎢", "x": [round(x) for x in big["밀도"]], "값": [{"이름": "시군구", "y": [round(x, 1) for x in big["율"]]}], "이름표": [show(k) for k in big.index]}], CRIME_ASKS[:2])
     side = next((w for w in where if w[1] == "시도"), None)
-    if not where or side and re.search(TOP, q) and re.search(WHERE, q):
+    if not where or side and (re.search(TOP, q) and re.search(WHERE, q) or re.search(r"(?:안전|위험)한\s*(?:동네|곳|지역|데|구)|(?:안전|위험)\S*\s*어디|어디\S*\s*(?:안전|위험)", q)):  # 「서울 안전한 동네」에 서울 전체의 건수만 말하던 것
         v, broad = d[d["인구"] >= MIN], not where and re.search(r"시도|광역|도시", q)
         if broad:
             v = d.groupby(d.index.str.split().str[0])[["인구", col]].sum()
