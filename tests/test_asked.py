@@ -3157,5 +3157,23 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(gold.reply("서울은 지금 살까", None, jan))
 
 
+    def test_outing_home_size_and_last_trading_day(self):
+        """「놀이공원 가는데」에 공지로 답하고, 「겨울에 전기세 얼마나 나올까 30평」을 거절하고, 아직 받지 못한 마지막 거래일의 주가를 한 해 변화로 답하던 것."""
+        from analyst.ask import bill, facts, words
+        self.assertNotIn("놀이공원", words.wordy("오늘 놀이공원 가는데 많이 추워?"))
+        self.assertNotIn("수목원", words.wordy("내일 수목원 가는데 비 와?"))
+        self.assertNotIn("30평", words.wordy("원주 겨울에 전기세 얼마나 나올까 30평"))
+        self.assertEqual("다음 공휴일 언제야", words.wordy("공휴일 다음에 언제야"))
+        self.assertIn("30평", words.wordy("송도 아파트 30평"))  # 집값의 넓이는 그대로 둔다
+        self.assertIsNotNone(bill.reply("겨울에 전기세 얼마나 나올까", date(2027, 1, 2)))
+        self.assertIsNone(bill.reply("전기세 나라마다 얼마야", date(2027, 1, 2)))
+        old, new = {"날": "2026-12-29"}, {"날": "2027-01-06", "올해": {"삼성전자": 25.0}}
+        ask = lambda q, d, t: facts.asked_day("삼성전자", (0, 100000), d, q, t)  # noqa: E731
+        self.assertIn("2026-12-30이고, 그날의 삼성전자 종가는 아직 들어오지", ask("작년 마지막 거래일 삼성전자 얼마였어", old, date(2027, 1, 2)))
+        self.assertIn("2026-12-30에 100,000원으로 마쳤습니다", ask("12월 30일 삼성전자 주가", {"날": "2026-12-30"}, date(2027, 1, 2)))
+        self.assertIn("2026-12-30에 80,000원쯤으로", ask("작년 마지막 거래일 삼성전자", new, date(2027, 1, 7)))
+        self.assertEqual("", ask("작년보다 삼성전자 올랐어?", old, date(2027, 1, 2)))
+
+
 if __name__ == "__main__":
     unittest.main()

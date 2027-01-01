@@ -149,7 +149,7 @@ def line(x, now):
     if name == "전국 주민등록 인구":
         less = lambda v: abs(round(v - x["값"], -3))  # noqa: E731
         out["글"] = f"1년 뒤에는 지금보다 {less(m):,}명쯤 {'줄' if m < x['값'] else '늘'} 것으로 봅니다." + (f" 열에 여덟은 {less(lo):,}명 주는 것과 {less(hi):,}명 {'주' if hi < x['값'] else '느'}는 것 사이입니다." if lo < x["값"] else "")
-        out["앞"] = f"{less(m):,}명 {'줄어듦' if m < x['값'] else '늘어남'}"
+        out |= {"앞": f"{less(m):,}명 {'줄어듦' if m < x['값'] else '늘어남'}", "끝": f"{t[:4]}년 {when(t, now).split()[-1]}까지"}  # 지금 값도 11월이라 해를 적지 않으면 지난 일로 읽힌다
         del out["폭"]
     elif rise:
         out["글"] = f"{when(t, now)}에는 한 해 전보다 {a}쯤 오를 것으로 봅니다. 열에 여덟은 {b} 사이입니다."
@@ -284,8 +284,10 @@ def days(d, root, now):
     if p.get("예측"):
         f, a = p["예측"], p.get("실제")
         mean = lambda v: sum(v) / len(v)  # noqa: E731
-        put("전기/도매가격", "전기 도매가격", r"도매가격", f"{day(f['날짜'])}에는 평균 {mean(f['값']):.1f}원으로 봅니다.", "직접 만든 모델의 예상입니다. 맞힌 기록은 「예상」에 있습니다.", a and f"{mean(a['값']):.1f}원", f"평균 {mean(f['값']):.1f}원", day(f["날짜"]),
-            drawing(None, tried("가격", lambda: dated(full(store.load_smp(root)["SMP"].dropna()).mean()), {}), [[f["날짜"], mean(f["값"]), None, None]], "원", 1))
+        rows = [[f["날짜"], mean(f["값"]), None, None], *(r[:4] for r in p.get("며칠") or [])]
+        k, v, lo, hi = next((r for r in rows if r[0] > today), rows[0])
+        put("전기/도매가격", "전기 도매가격", r"도매가격", f"{day(k)}에는 평균 {v:.1f}원으로 봅니다." + (f" 열에 여덟은 {lo:.0f}~{hi:.0f}원 사이입니다." if lo is not None else ""), "직접 만든 모델의 예상입니다. 맞힌 기록은 「예상」에 있습니다.", a and f"{mean(a['값']):.1f}원", f"평균 {v:.1f}원", day(k),
+            drawing("앞으로 며칠" if len(rows) > 1 else None, tried("가격", lambda: dated(full(store.load_smp(root)["SMP"].dropna()).mean()), {}), rows, "원", 1), wide=f"{lo:.0f}~{hi:.0f}원" if lo is not None else None)
     path = Path(root) / "ask/gen_mix.json"
     if path.exists() and d.get("발전원"):
         g = json.loads(path.read_text(encoding="utf-8"))["날"]

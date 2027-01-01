@@ -49,6 +49,13 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(list(cards.coming_dust(s, date(2027, 1, 5))["날"]), ["2027-01-05", "2027-01-06"])
         self.assertIsNone(cards.coming_dust(s, date(2027, 1, 6)))  # 멈춘 예측은 카드에 올리지 않는다
 
+    def test_coming_ozone_drops_days_gone_by(self):
+        """오존 예측을 답에서만 쓰고 첫 화면에 올리지 않던 것."""
+        s = {"만든 날": "2027-01-04", "날": {"2027-01-04": {"서울": [27.0, 15, 40, 0]}, "2027-01-05": {"서울": [30.0, 18, 44, 1]}}, "빗나감": [6.0, 6.4], "달마다": {"서울": [30] * 12, "제주": [41] * 12}}
+        got = cards.coming_ozone(s, date(2027, 1, 5))
+        self.assertEqual((list(got["날"]), got["빗나감"], got["달마다"][0]), (["2027-01-05"], [6.0, 6.4], 36))
+        self.assertIsNone(cards.coming_ozone(s, date(2027, 1, 6)))  # 멈춘 예측은 카드에 올리지 않는다
+
     def test_wind_keeps_the_coming_days(self):
         s = {"만든 날": "2027-01-04", "지점": ["서울", "흑산도"], "날": ["2027-01-04", "2027-01-05", "2027-01-06"], "빗나감": {"최저 체감": [1.4, 1.5]},
              "예상": {"최저 체감": [[-5.0, 1.0]] * 3, "최대 바람": [[3.0, 9.0]] * 3, "습도": [[50, 80]] * 3}}

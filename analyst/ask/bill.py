@@ -432,7 +432,7 @@ def reply(q, today):
         o = STEP[not summer]
         text += f"{'9월부터 이듬해 6월까지' if summer else '7월과 8월에'}는 {o[0]}kWh와 {o[1]}kWh로 구간이 {'좁아' if summer else '넓어'}집니다. " + (f"{'7~8월과 12~2월'}에 1,000kWh를 넘게 쓰면 넘은 몫은 1kWh에 {SUPER[kind]}원입니다. ")
         return out(text + f"여기에 1kWh마다 기후환경요금 {CLIMATE}원과 연료비조정요금 {FUEL}원, 세금이 더 붙습니다. " + stale(today), f"{mon}월 주택용 전기요금의 누진 단계", _table(["한 달 사용량", "기본요금", "1kWh에"], tiers(kind, summer)), [_bar(f"{mon}월 사용량마다의 전기요금({name})", "원", ladder(summer, winter, kind))], [ASKS[0], ASKS[1], ASKS[3]])
-    if re.search(r"계산|(?:전기\s*(?:요금|세)|전깃세)(?:은|는|이|가)?\s*(?:보통\s*|평균\s*|한\s*달에?\s*)?얼마(?:야|예요|에요|인가\S*|지|나와\S*|쯤\S*|나\s*나와\S*|\s*나[와오]\S*)?\??$|(?:우리\s*집|집|가정|자취방|원룸|아파트|혼자)[^?]*(?:얼마|나와|나올|계산)", q) or re.search(APPLIANCE, q):
+    if re.search(r"계산|(?:전기\s*(?:요금|세)|전깃세)(?:은|는|이|가)?\s*(?:보통\s*|평균\s*|한\s*달에?\s*)?얼마(?:야|예요|에요|인가\S*|지|나와\S*|쯤\S*|나\s*(?:나[와올오]|내)\S*|\s*나[와올오]\S*)?\??$|(?:우리\s*집|집|가정|자취방|원룸|아파트|혼자)[^?]*(?:얼마|나와|나올|계산)", q) or re.search(APPLIANCE, q):
         if re.search(APPLIANCE, q):
             return _no("그 제품의 소비전력(W)과 하루에 켜는 시간을 적어 주시면 전기요금이 얼마나 늘어나는지 계산합니다. 소비전력은 제품 뒷면이나 설명서에 있습니다.") | {"예시": ["1500W 히터 하루 5시간 켜면 전기요금 얼마 나와?", "1.8kW 에어컨 하루 8시간 켜면 8월 전기요금 얼마 늘어?", ASKS[0]]}
         r = dict(ladder(summer, winter, kind))

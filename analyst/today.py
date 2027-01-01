@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import ahead, alert, cards, store
-from .ask import data as ask_data, past, spots, town
+from .ask import data as ask_data, past, price_week, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
 from part4_forecast import outlook, spots_ahead, spots_sky, update_today, week_top
@@ -53,7 +53,17 @@ def prices(root, smp):
         s = pd.read_csv(folder / "scores.csv")
         if len(s):
             out["채점"] = {"날짜": s["날짜"].iloc[-1], "오차": _num(s["모델"].iloc[-1], 1)}
+    if (path := Path(root) / price_week.SHEET).exists():
+        out["며칠"] = price_days(json.loads(path.read_text(encoding="utf-8")), (out["예측"] or out["실제"] or {}).get("날짜", ""))
     return out
+
+
+def price_days(w, known):
+    """이미 낸 내일 예측(known) 뒤의 날마다 [날, 평균, 아래, 위, 가장 비쌀 때, 그 값, 가장 쌀 때, 그 값]. 이틀 넘게 멈춘 예측은 빈 목록."""
+    if not known or w["만든 시각"][:10] < f"{pd.Timestamp(known) - pd.Timedelta(days=2):%Y-%m-%d}":
+        return []
+    ends = lambda v: [x for f in (max, min) for h in [f(range(24), key=v.__getitem__)] for x in (h, v[h])]  # noqa: E731
+    return [[k, v["평균"], v["아래"], v["위"], *ends(v["시각"])] for k, v in sorted(w["날"].items()) if k > known and "아래" in v]
 
 
 def yesterday(root):

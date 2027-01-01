@@ -125,7 +125,7 @@ function lineChart(el, m, color) {
     g += `<text x="${x(m.now) + (left ? -6 : 6)}" y="${T - 10}" text-anchor="${left ? "end" : "start"}" style="fill:var(--ink)">${m.nowt || "지금"}</text>`;
   }
   const last = S.find(s => !s.kind) || S[0], li = last.v.findLastIndex(v => v != null);
-  if (S.length < 4 && n < 500 && !sun) g += `<circle class="pop" cx="${x(li)}" cy="${y(last.v[li])}" r="4.5" fill="${last.c}" stroke="var(--bg)" stroke-width="2"/>`;
+  if (S.length < 4 && n < 500 && !sun && last.kind !== "g") g += `<circle class="pop" cx="${x(li)}" cy="${y(last.v[li])}" r="4.5" fill="${last.c}" stroke="var(--bg)" stroke-width="2"/>`;
   if (m.mark != null) {  // 예상의 값을 그 자리에 바로 적는다. 가운데가 없으면 범위의 위아래를 적는다
     const d = S.find(s => s.kind === "d"), v = d && d.v[m.mark], X = x(m.mark), an = X > W - R - 34 ? "end" : "middle", at = (v, dy) => `<text class="nm" x="${Math.min(X + (an === "end" ? 8 : 0), W)}" y="${y(v) + dy}" text-anchor="${an}" style="fill:${m.plain ? "var(--sub)" : color}">${say(near(v), m)}</text>`, near = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(v) || 1)) - (m.near || 3) + 1); return v >= 1e4 ? Math.round(v / k) * k : v; }, [a, b] = m.band || [[], []];
     const from = last.v[li];
@@ -432,9 +432,10 @@ const MODES = {
   "날씨/지난 날씨": (d, s) => [s && s.기온 && line("올해와 작년", "°C", [[`${s.기온.해 - 1}년`, s.기온.작년, "g"], [`${s.기온.해}년`, s.기온.올해]], { x: "year" })],
   "날씨/미세먼지": (d, s) => {
     const w = d["먼지 예상"], days = Object.keys(w ? w.날 : {}).sort().filter(k => k > kst(new Date())), first = days[0];
-    const now = d.지금 && d.지금.미세먼지;
+    const now = d.지금 && d.지금.미세먼지, o = d["오존 예상"], air = Object.keys(o ? o.날 : {}).sort().find(k => k > kst(new Date()));
     return [now && bars("지금", "µg/m³", now.시도.map(r => [r[0], r[5]]).sort((a, b) => b[1] - a[1]), { unit: "시도마다 지금 가장 높은 측정소의 초미세먼지", dd: 0 }),
       first && bars("내일 예상", "µg/m³", Object.entries(w.날[first]).sort((a, b) => b[1][0] - a[1][0]).map(([k, v]) => [k, v[0]]), { unit: `${md(dayOf(first))} 하루 평균 초미세먼지`, dd: 0, card: /^내일 초미세먼지$/ }),
+      air && bars("내일 오존", "ppm", Object.entries(o.날[air]).sort((a, b) => b[1][0] - a[1][0]).map(([k, v]) => [k, v[0] / 1000]), { unit: `${md(dayOf(air))} 하루 가운데 가장 높은 때의 오존`, dd: 3, card: /오존$/ }),
       s && s.먼지 && { n: "나빴던 날", unit: "한 해 가운데 초미세먼지가 나빴던 날", k: "map", u: "일", years: 1, card: /나빴던 날$/, f: s.먼지.해.map((y, j) => [String(y), Array.from({ length: s.시군구.length }, (_, i) => (s.먼지.값[i] || [])[j] ?? null)]) }];
   },
   "날씨/해 뜨는 때": (d, s) => [s && s.해 && line(`${s.해.해}년 서울`, "", [["지는 때", s.해.값.map(r => r[1])], ["뜨는 때", s.해.값.map(r => r[0])]], { x: "year", every: 5, sun: 1 })],
