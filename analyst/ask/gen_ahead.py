@@ -46,6 +46,14 @@ def _low(v, hours, pick=min):
     return h, s[h]
 
 
+def _wide(v, h, a):
+    """「(51~59%)」. 열에 아홉이 드는 범위. 예전 파일에는 폭이 없다."""
+    if "폭" not in v:
+        return ""
+    w = sum(v["폭"][h:h + 3]) / 3
+    return f"({max(a - w, 0):.0f}~{min(a + w, 100):.0f}%)"
+
+
 def _memo(d, i):
     return [CREDIT, f"{d['만든 날']} 자정이 지나 AI가 만든 예상입니다. {'2026년으로' if i == 0 else '2024~2026년으로'} 시험하면 {'이만큼 앞의 날은 ' if i > 1 else ''} 석탄과 가스의 비중이 평균 {d['빗나감'][i]}%포인트 빗나갔고, {'지난주' if i < 6 else '두세 주 전 같은 요일'}{'와' if i < 6 else '과'} 같다고 짐작하면 {d['지난주로 짐작'][i]}%포인트 빗나갑니다.",
             "비중은 전력시장에 들어온 발전량을 더한 것에서 석탄과 가스가 차지하는 몫입니다. 유류는 아주 적어 넣지 않았습니다.",
@@ -56,7 +64,7 @@ def _clean(d, i, v, name, front, start=0):
     """start는 오늘 남은 첫 시각. 이미 지난 때를 권하지 않는다."""
     low, a = _low(v["비중"], range(start, 24))
     high, b = _low(v["비중"], range(start, 24), max)
-    text = f"{front}{name}{" 남은 시간에" if start else ""} 석탄과 가스를 가장 덜 태우고 전기를 만들 때는 {_span(low)}로 예상합니다. 이때 석탄과 가스의 비중은 {a:.0f}%이고, 가장 높을 {_span(high)}는 {b:.0f}%입니다."
+    text = f"{front}{name}{" 남은 시간에" if start else ""} 석탄과 가스를 가장 덜 태우고 전기를 만들 때는 {_span(low)}로 예상합니다. 이때 석탄과 가스의 비중은 {a:.0f}%{_wide(v, low, a)}이고, 가장 높을 {_span(high)}는 {b:.0f}%{_wide(v, high, b)}입니다."
     if not (low >= AWAKE[0] and low + 2 <= AWAKE[-1]) and max(start, AWAKE[0]) + 2 <= AWAKE[-1]:
         h, c = _low(v["비중"], range(max(start, AWAKE[0]), AWAKE[-1] - 1))
         text += f" 낮과 저녁 가운데서는 {_span(h)}가 {c:.0f}%로 가장 낮습니다."
@@ -151,4 +159,4 @@ def _say(d, day, name, what, clean, mix, front, start):
     y = v[key] if key == "비중" else [round(k * 1000) for k in v[key]]
     title, unit = ("석탄과 가스의 비중 예상", "%") if key == "비중" else (f"{key} 발전 예상", "MW")
     chart = {"꼴": "선", "제목": f"{name} {title}", "단위": unit, "x": [f"{h}시" for h in range(24)], "값": [{"이름": "예상", "y": y}]}
-    return {"됨": True, "답": text, "읽은 뜻": f"{day} {title}", "메모": _memo(d, i), "줄": [], "그래프": [chart], "예시": ASKS}
+    return {"됨": True, "답": text, "읽은 뜻": f"{day} {title}", "메모": _memo(d, i) + ["괄호는 열에 아홉이 드는 범위입니다."] * ("~" in text), "줄": [], "그래프": [chart], "예시": ASKS}

@@ -45,6 +45,7 @@ REST = "그 밖"  # 수력과 유류. 작아서 최근 이레의 같은 시각 �
 AHEAD = (1, 2)  # 1이 오늘, 2가 내일
 FAR = (3, 4, 5, 6, 7)  # 모레부터 엿새 뒤까지. 오늘과 내일을 낸 뒤 따로 낸다
 FILE = Path(__file__).with_name("gen_mix.csv")
+SHAPE = Path(__file__).with_name("gen_width.csv")  # 오늘과 내일의 폭이 시각 · 철 · 쉬는 날마다 몇 배인지의 계수
 NEAR, SHARE = "닮은 날", .5  # alike.py의 셈으로 만든 모델과 그 몫
 WAYS = ("나무", "신경망", NEAR)
 WEIGHTS = Path(__file__).with_name("gen_alike.csv")
@@ -297,10 +298,33 @@ def predict(g: pd.DataFrame, near: pd.DataFrame, weather: dict, day: pd.Timestam
     return p.assign(비중=burned(p)).round(1)
 
 
+def width_hints(ix):
+    """폭이 시각 · 철 · 쉬는 날마다 얼마나 다른지를 정할 재료."""
+    h, w, out = 2 * np.pi * ix.hour / 24, 2 * np.pi * ix.dayofyear / 365.25, set(holidays.KR(years=range(ix[0].year, ix[-1].year + 1)))
+    off = (ix.dayofweek > 4) | np.isin(ix.date, list(out))
+    return np.column_stack([np.cos(h), np.sin(h), np.cos(2 * h), np.sin(2 * h), np.cos(w), np.sin(w), off]).astype(float)
+
+
+def fit_width(miss):
+    """오늘 예측이 시간마다 빗나간 크기 → 계수. 햇빛이 드는 낮에 넓고 밤에 좁다."""
+    import sky_mix
+    x = width_hints(miss.index)
+    c = sky_mix.quantile(x, np.log(miss.to_numpy() + .01), .9)
+    c[0] = np.log(np.quantile(miss / np.exp(x @ c[1:]), .9) / miss.quantile(.9))  # 모두에 쓰던 폭 하나의 몇 배인지로 적는다
+    return pd.Series(c, pd.Index(["밑", "시1", "시2", "시3", "시4", "철1", "철2", "쉬는 날"], name="이름"), name="계수")
+
+
+def widths(ix, flat):
+    """시각마다의 폭(%포인트). flat은 그날의 폭 하나."""
+    c = pd.read_csv(SHAPE, index_col=0)["계수"].to_numpy()
+    return (flat * np.exp(c[0] + width_hints(ix) @ c[1:])).round(1)
+
+
 def sheet(p: pd.DataFrame, day: pd.Timestamp) -> dict:
     """질문 화면이 읽는 것."""
     t = pd.read_csv(FILE, index_col="며칠 뒤")
-    return {"만든 날": f"{day:%Y-%m-%d}", "날": {f"{d:%Y-%m-%d}": {"비중": q["비중"].tolist()} | {k: (q[k] / 1000).round(1).tolist() for k in ("가스", "석탄", "원자력")} for d, q in p.groupby(p.index.normalize())},
+    wide = lambda d, q: widths(q.index, t["폭"][(d - day).days + 1]).tolist() if (d - day).days + 1 in AHEAD else [round(t["폭"][(d - day).days + 1], 1)] * len(q)  # noqa: E731
+    return {"만든 날": f"{day:%Y-%m-%d}", "날": {f"{d:%Y-%m-%d}": {"비중": q["비중"].tolist(), "폭": wide(d, q)} | {k: (q[k] / 1000).round(1).tolist() for k in ("가스", "석탄", "원자력")} for d, q in p.groupby(p.index.normalize())},
             "빗나감": t["비중 오차"].round(1).tolist(), "지난주로 짐작": t["지난주"].round(1).tolist(), "폭": t["폭"].round(1).tolist()}
 
 
@@ -412,6 +436,8 @@ def report(d: pd.DataFrame) -> pd.DataFrame:
     m = miss[test | few].groupby(d["며칠 뒤"]).mean()
     new = pd.DataFrame({"비중 오차": m["예측"], "지난주": m["지난주"], "폭": miss["예측"].groupby(d["며칠 뒤"]).quantile(.9)}).round(2)
     keep(new)
+    today = d["며칠 뒤"] == 1
+    fit_width(miss["예측"][today].set_axis(pd.DatetimeIndex(d["때"][today]))).round(4).to_csv(SHAPE, encoding="utf-8")
     return d
 
 
