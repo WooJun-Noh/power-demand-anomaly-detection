@@ -280,7 +280,7 @@ def season(q, data):
         text = f"{m}월에 이사하는 사람은 한 달 평균{'과 비슷합니다' if abs(gap) < 2 else f'보다 {abs(gap):.0f}% {'많' if gap > 0 else '적'}습니다'}. {v[m] / 1e4:.1f}만 명으로 열두 달 가운데 {'가장 많습니다' if n == 1 else '가장 적습니다' if n == 12 else f'{n}번째로 많습니다'}. " + (f"그다음은 {', '.join(map(say, order[1:3]))}이고, 가장 적은 달은 {say(low)}입니다. " if n == 1 else most)
     else:
         text = least + most if few else most + least
-    text += f"{ys[0]}년부터 {ys[-1]}년까지 {len(ys)}년을 평균한 수입니다. " + ("이사 비용 자료는 없어 값이 싼지는 말할 수 없고, 사람이 덜 몰리는 때만 압니다. " if re.search(r"싸|저렴|비싸|비싼", q) else "")
+    text += f"{ys[0]}년부터 {ys[-1]}년까지 {len(ys)}년을 평균한 수입니다. " + ("이사 비용이 달마다 얼마나 다른지는 자료가 없어, 값이 싼 달이 아니라 사람이 덜 몰리는 달입니다. " if re.search(r"싸|저렴|비싸|비싼", q) else "")
     text = ("달마다의 수는 전국만 담아 두어 전국으로 답합니다. " if data.town is not None and asked(data.town, q) != [] else "") + text
     text += "주소를 옮겼다고 신고한 달로 센 수라 실제로 짐을 옮긴 날과는 며칠 다를 수 있습니다."
     lines = _table(["달", "이사한 사람", "한 달 평균과 비교"], [(f"{m}월", f"{v[m]:,.0f}명", f"{(v[m] / mean - 1) * 100:+.0f}%") for m in range(1, 13)])

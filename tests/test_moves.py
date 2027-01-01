@@ -67,7 +67,7 @@ class MovesTest(unittest.TestCase):
             self.assertTrue(ask(q)["답"].startswith("이사하는 사람이 가장 많은 달은 2월(70.0만 명)입니다."), q)
         self.assertTrue(ask("2월에 이사 많이 해?")["답"].startswith("2월에 이사하는 사람은 한 달 평균보다 33% 많습니다. 70.0만 명으로 열두 달 가운데 가장 많습니다. 그다음은 3월(60.0만 명), 12월(53.0만 명)이고, 가장 적은 달은 11월(45.0만 명)입니다."))
         self.assertTrue(ask("서울에서 이사 제일 많이 하는 달")["답"].startswith("달마다의 수는 전국만"))
-        self.assertIn("이사 비용 자료는 없어", ask("이사 언제 하는 게 싸")["답"])
+        self.assertIn("이사 비용이 달마다 얼마나 다른지는 자료가 없어", ask("이사 언제 하는 게 싸")["답"])
         for q in ("이사하기 좋은 날씨 언제", "손 없는 날 언제야", "사람들이 제일 많이 이사 온 도시는?"):
             self.assertIsNone(moves.season(q, SimpleNamespace(live=live, town=self.data.town)), q)
 
