@@ -7,6 +7,7 @@
     pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install chronos-forecasting==3.0.0
     python part4_forecast/pretrained.py --store store --date 2027-01-02            # store/price_forecast/big/2027-01-02.csv
     python part4_forecast/pretrained.py --store store --past 2026-09-01 2026-12-30 --out big.csv  # 지난 날들(learn_past.py가 읽음)
+    python part4_forecast/pretrained.py --store store --past 2024-06-30 2026-12-25 --week --out big_week.csv  # 엿새씩, 이틀에 한 번
     python part4_forecast/pretrained.py --frame 표.csv --want 가스,석탄 --out 답.csv   # 표의 끝에 빈 칸으로 둔 시각을 채운다. 다른 열은 힌트
 """
 
@@ -29,6 +30,7 @@ FILES = {"config.json": "ef1143bfdc9c0376d9a056eefca46cb4b1ec3d0ffacd541ff56feb4
          "model.safetensors": "ddcda3c7508bf2528087723e98a20707cc04b7f370ae275a9fd88078ddba4f42"}
 LONG = 4096  # 보는 지난 시간. 1,024시간이면 7.49원, 4,096시간이면 7.38원(혼자 낸 검증 오차)
 KEEP = "price_forecast/big"  # data 브랜치에 날마다 남기는 자리
+WEEK = 6  # 내일부터 엿새의 가격도 한 번에 낸다(price_week.py가 모레부터의 것을 읽음)
 
 
 def fetch(folder: Path) -> Path:
@@ -95,6 +97,12 @@ def predict(values: pd.Series, days, folder: Path) -> pd.Series:
     return pd.Series(np.concatenate(middle), index, name="큰 모델").clip(lower=0)
 
 
+def week(values: pd.Series, days, folder: Path) -> pd.DataFrame:
+    """days(내일)마다 그 앞의 값까지만 보고 엿새를 이어 낸다. 며칠 뒤는 오늘에서 센 날수."""
+    got = [g[0].reshape(WEEK, 24) for g in ask([{"target": w} for w in windows(values, days)], WEEK * 24, folder)]
+    return pd.DataFrame([(d + pd.Timedelta(days=k), h, k + 1, max(float(g[k, h]), 0)) for d, g in zip(pd.DatetimeIndex(days), got) for k in range(WEEK) for h in range(24)], columns=["날짜", "시각", "며칠 뒤", "큰 모델"])
+
+
 def load(store: Path, day) -> pd.Series | None:
     """그날 치를 남겨 두었으면 24시간, 아니면 None."""
     path = store / KEEP / f"{pd.Timestamp(day):%Y-%m-%d}.csv"
@@ -110,6 +118,7 @@ def main():
     ap.add_argument("--frame", type=Path, help="채울 표(CSV, 첫 열이 시각)")
     ap.add_argument("--want", help="표에서 채울 열들. 쉼표로 나눔")
     ap.add_argument("--model", type=Path, default=Path(tempfile.gettempdir()) / "chronos-2", help="가중치를 둘 폴더")
+    ap.add_argument("--week", action="store_true", help="--past에서 하루가 아니라 엿새씩, 이틀에 한 번")
     args = ap.parse_args()
     if args.frame:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -119,18 +128,24 @@ def main():
     from analyst import store as collected
     wide = price_live.all_prices(collected.load_smp(args.store)["SMP"].dropna())
     values = pd.Series(wide.to_numpy().ravel(), pd.date_range(wide.index[0], periods=wide.size, freq="h"))
+    if args.past and args.week:
+        return week(values, pd.date_range(*args.past, freq="2D"), args.model).round(2).to_csv(args.out, index=False, encoding="utf-8")
     if args.past:
         return predict(values, pd.date_range(*args.past), args.model).round(2).to_csv(args.out, encoding="utf-8")
     day = pd.Timestamp(args.date) if args.date else pd.Timestamp.now("Asia/Seoul").tz_localize(None).normalize() + pd.Timedelta(days=1)
     path = args.store / KEEP / f"{day:%Y-%m-%d}.csv"
-    if path.exists():
+    far = path.parent / "week" / path.name
+    if path.exists() and far.exists():
         return print(f"이미 있음: {path.name}")
     if pd.isna(values.reindex([day - pd.Timedelta(hours=1)]).iloc[0]):
         raise SystemExit(f"{day:%Y-%m-%d} 예측 못 함 — 전날 가격이 아직 없음")
-    out = predict(values, [day], args.model)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    out.round(2).to_csv(path, encoding="utf-8")
-    print(f"큰 모델: {path.name} 평균 {out.mean():.1f}원")
+    far.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        out = predict(values, [day], args.model)
+        out.round(2).to_csv(path, encoding="utf-8")
+        print(f"큰 모델: {path.name} 평균 {out.mean():.1f}원")
+    w = week(values, [day], args.model)
+    w.set_index(pd.DatetimeIndex(w["날짜"] + pd.to_timedelta(w["시각"], unit="h"), name="시각"))[["큰 모델"]].round(2).to_csv(far, encoding="utf-8")
 
 
 if __name__ == "__main__":

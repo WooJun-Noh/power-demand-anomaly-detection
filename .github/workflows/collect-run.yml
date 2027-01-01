@@ -336,7 +336,7 @@ jobs:
         run: |
           if [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ]; then echo "오전 9시 전"; exit 0; fi
           DAY=$(TZ=Asia/Seoul date -d tomorrow +%F)
-          if [ -f "store/price_forecast/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
+          if [ -f "store/price_forecast/week/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
           python -m venv /tmp/big && /tmp/big/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           /tmp/big/bin/pip install -q chronos-forecasting==3.0.0 scikit-learn holidays
           /tmp/big/bin/python part4_forecast/pretrained.py --store store --date "$DAY"
@@ -352,6 +352,18 @@ jobs:
           if [ -f "store/price_forecast/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
           pip install -q scikit-learn eccodes
           python part4_forecast/price_live.py --store store --date "$DAY"
+
+      # 모레부터 엿새 뒤까지의 가격. 위의 두 단계가 낸 것을 읽는다(「다음 주 도매가격 오를까?」의 답, 1분 안)
+      - name: 모레부터의 전력가격 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          if [ "$(TZ=Asia/Seoul date +%-H)" -lt 9 ]; then echo "오전 9시 전"; exit 0; fi
+          DAY=$(TZ=Asia/Seoul date -d tomorrow +%F)
+          if [ -f "store/price_forecast/week/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
+          pip install -q scikit-learn
+          python part4_forecast/price_week.py --store store --date "$DAY"
 
       # 내일 태양광 발전량. 전날 15시에 시작한 예보가 다 나오는 밤 10시부터 만들고, 못 만들었으면 새벽 6시 전까지 다시 한다
       - name: 태양광 발전량 예측
