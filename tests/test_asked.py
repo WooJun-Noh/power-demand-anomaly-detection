@@ -2995,6 +2995,7 @@ class HourAndHabitTest(unittest.TestCase):
         got = together.reply("혼인율 높은 동네는 집값도 비싸?", it)
         self.assertIn("혼인율이 높은 시군구는 아파트값도 비싼 편입니다. 시군구 60곳을", got["답"])  # 시 안의 구는 두 번 세지 않는다
         self.assertIn("원인이라는 뜻은 아닙니다", got["답"])
+        self.assertIn("아파트값이 비싼 시군구는 혼인율도 높은 편입니다.", together.reply("아파트 비싼 곳은 혼인율 높아?", it)["답"])
         self.assertIn("혼인율이 낮은 시군구는 아파트값도 싼 편입니다.", together.reply("혼인율 낮은 동네는 집값이 싸?", it)["답"])
         self.assertIn("이혼율이 높은 시군구라고 아파트값이 더 비싸지는 않았습니다.", together.reply("이혼율이랑 집값 관계 있어?", it)["답"])
         for q in ("혼인율 제일 높은 동네", "집값 비싼 동네", "혼인율 높고 집값 싼 동네 찾아줘", "노인 많은 동네는 집값 싸?"):
@@ -3002,7 +3003,7 @@ class HourAndHabitTest(unittest.TestCase):
 
     def test_turns_of_january_second(self):
         for q, want in (("오늘 낮이 몇 시간이야?", "오늘 낮의 길이는?"), ("강아지 미용실 많은 동네 인천", "동물병원 많은 동네 인천"), ("삼십 년 된 아파트 많은 동네", "30년 된 아파트 많은 동네"), ("전기 많이 쓰는 시간 피하려면 언제야?", "내일 전기 제일 많이 쓰는 시간은?"),
-                        ("화이트 크리스마스 될까?", "크리스마스에 눈 올까?"), ("다음 주 설이야?", "설 언제야?"), ("국제유가 올랐어?", "기름값 올랐어?")):
+                        ("화이트 크리스마스 될까?", "크리스마스에 눈 올까?"), ("다음 주 설이야?", "설 언제야?"), ("오늘 금요일인데 강릉 바람 세?", "오늘 강릉 바람 세?"), ("국제유가 올랐어?", "기름값 올랐어?")):
             hit = [re.sub(t[0], t[1], q) for t in aside.TURN if re.search(t[0], q)]
             self.assertIn(want, [" ".join(h.split()) for h in hit], q)
         self.assertEqual(aside.kin("할머니 모시고 갈 병원 많은 동네 대전", SimpleNamespace(town=None)), "병원 많은 동네 대전")
