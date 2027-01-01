@@ -1,25 +1,21 @@
-import os, json
+import os, json, urllib.parse
 from facts import stats
 K = os.environ["KOSIS_KEY"]
-def go(org, t, show=12, **q):
-    for lv in range(1, 6):
-        try:
-            d = stats.table(K, t, org=org, itmId="ALL", **{f"objL{n}": "ALL" for n in range(1, lv + 1)}, **q)
-            break
-        except Exception as e:
-            print(t, lv, type(e).__name__, str(e)[:120].replace(K, "*"))
-    else:
-        return
-    print("##", t, lv, len(d), sorted({r["PRD_DE"] for r in d}), {r["ITM_ID"]: (r["ITM_NM"], r.get("UNIT_NM")) for r in d}, d[0].get("LST_CHN_DE"))
-    for n in range(1, lv + 1):
-        x = {r[f"C{n}"]: r[f"C{n}_NM"] for r in d if f"C{n}" in r}
-        print(n, d[0].get(f"C{n}_OBJ_NM"), len(x), str(x)[:900])
-    print("|".join(" ".join(str(r.get(f"C{n}_NM")) for n in range(1, lv + 1)) + f' {r["ITM_NM"]} {r["DT"]}' for r in d[:show]))
-    return d
-go("116", "DT_MLTM_5328", 260, prdSe="M", newEstPrdCnt=1)
-go("101", "DT_1YL202004E", 60, prdSe="M", newEstPrdCnt=1)
-for a, b in (("202605", "202607"),):
-    d = stats.table(K, "DT_MLTM_2082", org="116", itmId="ALL", objL1="ALL", objL2="ALL", prdSe="M", startPrdDe=a, endPrdDe=b)
-    print("SPLIT", "|".join(f'{r["PRD_DE"]} {r["C1_NM"]} {r["C2_NM"]} {r["DT"]}' for r in d if r["C1_NM"] in ("인천", "광주", "전남", "전남광주")))
-d = stats.table(K, "DT_1B8000I", itmId="T40+T50", objL1="ALL", prdSe="Y", newEstPrdCnt=11)
-print("OLD", len(d), {r["C1"]: r["C1_NM"] for r in d if r["PRD_DE"] == "2016" and (r["C1"][:2] in ("23", "31", "33", "37", "47") or "변" in r["C1_NM"])})
+d = stats.fetch("https://kosis.kr/openapi/statisticsData.do?" + urllib.parse.urlencode({"method": "getMeta", "type": "ITM", "apiKey": K, "orgId": "116", "tblId": "DT_MLTM_5328", "format": "json", "jsonVD": "Y"}))
+obj = {}
+for r in d:
+    obj.setdefault((r.get("OBJ_ID_SN"), r["OBJ_ID"], r["OBJ_NM"]), []).append((r["ITM_ID"], r["ITM_NM"]))
+for k, v in obj.items():
+    print("##", k, len(v), str(v)[:1500])
+ks = sorted((k for k in obj if k[1] != "ITEM"), key=lambda k: int(k[0] or 0))
+pick = lambda k: next((i for i, n in obj[k] if n in ("계", "합계", "소계", "전국", "총계")), obj[k][0][0])
+q = {"itmId": "ALL", "prdSe": "M", "newEstPrdCnt": 1}
+big = max(ks, key=lambda k: len(obj[k]))
+for n, k in enumerate(ks, 1):
+    q[f"objL{n}"] = "ALL" if k == big or len(obj[k]) in (16, 17, 18, 19, 20) else pick(k)
+print(q)
+try:
+    d = stats.table(K, "DT_MLTM_5328", org="116", **q)
+    print("ROWS", len(d), "|".join(" ".join(str(r.get(f"C{n}_NM")) for n in range(1, 5)) + f' {r["ITM_NM"]} {r["PRD_DE"]} {r["DT"]}' for r in d[:270]))
+except Exception as e:
+    print(str(e)[:200].replace(K, "*"))
