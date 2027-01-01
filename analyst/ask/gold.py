@@ -63,7 +63,12 @@ def weight(q):
     return n * UNIT[unit], f"{head} {unit}({n * UNIT[unit]:g}g)"
 
 
+SILVER = r"(?<![가-힣])은(?:\s*(?:값|시세|가격)|\s*한\s*돈|\s+(?:지금|요즘)?\s*(?:팔까|살까|사도|팔아도|팔면|사면))"
+
+
 def reply(q, data, today):
+    if re.search(SILVER, q):
+        return _no("은값은 자료에 없습니다. 금값은 날마다의 값으로 답할 수 있습니다.") | {"예시": ASKS}
     if not re.search(GOLD, q) or re.search(NOT, q) or data.live is None:
         return None
     s = data.live.get(SHEET)
