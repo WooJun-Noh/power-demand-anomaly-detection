@@ -83,12 +83,12 @@ function lineChart(el, m, color) {
   lo = sun ? 280 : Math.min(lo, Y[0]); hi = sun ? 1230 : Math.max(hi, top);
   const dd = m.u === "" || Y.every(Number.isInteger) ? 0 : Y.every(q => Number.isInteger(+(q * 10).toFixed(4))) ? 1 : 2;
   const yl = v => sun ? clock(v).replace(" 0분", "") : say(v, { ...m, dd }, true), G = Math.max(...Y.map(v => wideOf(yl(v)))) + 12;
-  const multi = m.s.length > 1, dots = m.s.some(z => z[2] === "d"), names = big && multi, R = names ? Math.max(...m.s.map(s => s[0].length)) * 13 + 22 : 8, T = 26, B = 28, ax = axis(m, n, big);
+  const multi = m.s.length > 1, dots = m.s.some(z => z[2] === "d"), names = big && multi && !m.keys && !m.pair, R = names ? Math.max(...m.s.map(s => s[0].length)) * 13 + 22 : 8, T = 26, B = 28, ax = axis(m, n, big);
   const x = i => G + 1 + i / (n - 1 || 1) * (W - R - G - 2), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   const path = (v, hop) => { let s = "", pen = 0; v.forEach((z, i) => { if (z == null) { if (!hop) pen = 0; return; } s += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(z).toFixed(1)}`; pen = 1; }); return s; };
   const tint = [color, "var(--ink)", mix(color, paper(), .45), "var(--base)", mix(color, Prefs.dark ? "#ffffff" : "#000000", .45)];
   let k = 0;
-  const S = m.s.map(([nm, v, kind]) => ({ nm, v, kind, c: kind === "g" ? "var(--faint)" : kind === "d" && !m.each ? color : multi && dots && !m.each ? "var(--ink)" : tint[k++ % 5] }));
+  const S = m.s.map(([nm, v, kind]) => ({ nm, v, kind, c: kind === "g" ? "var(--faint)" : m.hue ? color : (kind === "d" || kind === "p") && !m.each ? m.plain ? "var(--sub)" : color : multi && dots && !m.each ? "var(--ink)" : tint[(m.pair ? k++ >> 1 : k++) % 5] }));
   if (S.length === 1) S[0].c = color;
   if (m.s.some(z => z[2] === "g") && !dots) S[1].c = color;
   let g = "";
@@ -97,11 +97,11 @@ function lineChart(el, m, color) {
   if (m.base != null) g += `<line x1="${G}" x2="${W - R}" y1="${y(m.base)}" y2="${y(m.base)}" stroke="var(--edge)" stroke-dasharray="2 4"/>`;  // 처음 값. 선이 이 위에 있으면 오른 것이다
   if (m.band) {
     const [a, b] = m.band, I = a.map((_, i) => i).filter(i => a[i] != null);
-    if (I.length > 1) g += `<path class="draw" d="M${I.map(i => `${x(i).toFixed(1)} ${y(b[i]).toFixed(1)}`).join("L")}L${[...I].reverse().map(i => `${x(i).toFixed(1)} ${y(a[i]).toFixed(1)}`).join("L")}Z" fill="${mix(color, paper(), .84)}"/>`;
+    if (I.length > 1) g += `<path class="draw" d="M${I.map(i => `${x(i).toFixed(1)} ${y(b[i]).toFixed(1)}`).join("L")}L${[...I].reverse().map(i => `${x(i).toFixed(1)} ${y(a[i]).toFixed(1)}`).join("L")}Z" ${m.plain ? 'fill="var(--sub)" fill-opacity=".16"' : `fill="${mix(color, paper(), .8)}"`}/>`;
   }
   if (sun) g += `<path class="draw" d="${path(S[0].v)}L${[...S[1].v.keys()].reverse().map(i => `${x(i).toFixed(1)} ${y(S[1].v[i]).toFixed(1)}`).join("L")}Z" fill="${mix(color, paper(), .9)}"/>`;
   if (m.now != null) g += `<line x1="${x(m.now)}" x2="${x(m.now)}" y1="${T - 8}" y2="${H - B}" stroke="var(--ink)" stroke-dasharray="2 3"/>`;
-  g += `<g class="draw">${[...S].sort((a, b) => (a.kind === "g" ? 0 : 1) - (b.kind === "g" ? 0 : 1)).map(s => `<path d="${path(s.v, s.kind === "d")}" fill="none" stroke="${s.c}" stroke-width="${s.kind === "g" ? 1.6 : n > 300 ? 1.8 : 2.4}" stroke-linejoin="round" stroke-linecap="round"${s.kind === "d" && (n < 200 || s.v.filter(z => z != null).length < 3) ? ' stroke-dasharray="1 5"' : ""}/>`).join("")}</g>`;
+  g += `<g class="draw">${[...S].sort((a, b) => (a.kind === "g" ? 0 : 1) - (b.kind === "g" ? 0 : 1)).map(s => `<path d="${path(s.v, s.kind === "d")}" fill="none" stroke="${s.c}"${s.kind === "p" ? ' stroke-opacity=".6"' : ""} stroke-width="${s.kind === "g" ? 1.6 : s.kind === "p" ? 1.5 : n > 300 ? 1.8 : 2.4}" stroke-linejoin="round" stroke-linecap="round"${s.kind === "d" && (m.keys || n < 200 || s.v.filter(z => z != null).length < 3) ? ' stroke-dasharray="1 5"' : ""}/>`).join("")}</g>`;
   for (const v of Y) g += `<text x="${G - 9}" y="${y(v) + 4.5}" text-anchor="end">${yl(v)}</text>`;
   if (m.u) g += `<text x="${G}" y="${T - 12}"${m.now != null && x(m.now) < G + 60 ? ' visibility="hidden"' : ""}>${m.u}</text>`;
   let end = -99, high = false;  // high: 선의 이름이 「지금」과 같은 높이에 적혔는지
@@ -126,7 +126,12 @@ function lineChart(el, m, color) {
   }
   const last = S.find(s => !s.kind) || S[0], li = last.v.findLastIndex(v => v != null);
   if (S.length < 4 && n < 500 && !sun) g += `<circle class="pop" cx="${x(li)}" cy="${y(last.v[li])}" r="4.5" fill="${last.c}" stroke="var(--bg)" stroke-width="2"/>`;
-  const keys = multi && !big ? `<div class="keys">${S.map(s => `<span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M1 4H19" stroke="${s.c}" stroke-width="2.5" stroke-linecap="round"${s.kind === "d" ? ' stroke-dasharray="1 5"' : ""}/></svg>${esc(s.nm)}</span>`).join("")}</div>` : "";
+  if (m.mark != null) {  // 예상의 값을 그 자리에 바로 적는다. 가운데가 없으면 범위의 위아래를 적는다
+    const d = S.find(s => s.kind === "d"), v = d && d.v[m.mark], X = x(m.mark), an = X > W - R - 34 ? "end" : "middle", at = (v, dy) => `<text class="nm" x="${Math.min(X + (an === "end" ? 8 : 0), W)}" y="${y(v) + dy}" text-anchor="${an}" style="fill:${m.plain ? "var(--sub)" : color}">${say(near(v), m)}</text>`, near = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(v) || 1)) - (m.near || 3) + 1); return v >= 1e4 ? Math.round(v / k) * k : v; }, [a, b] = m.band || [[], []];
+    const from = last.v[li];
+    g += v != null ? `<circle class="pop" cx="${X}" cy="${y(v)}" r="4.5" fill="var(--bg)" stroke="${d.c}" stroke-width="2"/>${at(v, v >= from ? -12 : 22)}` : b[m.mark] != null ? at(b[m.mark], -8) + at(a[m.mark], 18) : "";
+  }
+  const keys = m.keys ? `<div class="keys">${m.keys.map(([k, t]) => `<span><svg viewBox="0 0 20 8" aria-hidden="true">${k === "band" ? `<path d="M0 0H20V8H0Z" ${m.plain ? 'fill="var(--sub)" fill-opacity=".22"' : `fill="${mix(color, paper(), .7)}"`}/>` : `<path d="M1 4H19" stroke="${k === "real" ? last.c : m.plain ? "var(--sub)" : color}" stroke-width="${k === "p" ? 1.5 : 2.5}" stroke-linecap="round"${k === "d" ? ' stroke-dasharray="1 5"' : ""}${k === "p" ? ' stroke-opacity=".6"' : ""}/>`}</svg>${esc(t)}</span>`).join("")}</div>` : multi && (!big || m.pair) ? `<div class="keys">${S.filter(s => !m.pair || s.kind !== "d").map(s => `<span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M1 4H19" stroke="${s.c}" stroke-width="2.5" stroke-linecap="round"${s.kind === "d" ? ' stroke-dasharray="1 5"' : ""}/></svg>${esc(s.nm)}</span>`).join("")}${m.pair ? `<span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M1 4H19" stroke="var(--sub)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 5"/></svg>${WHO[m.plain ? "흐름" : "모델"]}</span>` : ""}</div>` : "";
   el.innerHTML = `${keys}<div class="chart" tabindex="0" role="img" aria-label="${esc(m.n)} 그래프. 좌우 화살표로 값을 볼 수 있습니다"><svg height="${H * z}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}<g class="cur" visibility="hidden"><line y1="${T - 8}" y2="${H - B}" stroke="var(--ink)"/>${S.map(s => `<circle r="4.5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`).join("")}</g></svg><div class="tip" aria-live="polite"></div></div>${m.note ? `<p class="unit">${m.note}</p>` : ""}`;
   /* 손을 대거나 화살표를 누르면 그 자리의 값을 보인다 */
   const box = el.querySelector(".chart"), cur = box.querySelector(".cur"), tip = box.querySelector(".tip"), marks = cur.querySelectorAll("circle");
@@ -311,21 +316,52 @@ const ahead = (h, city, more) => {  // 석 달 뒤 집값의 예상과, 앞서 �
     note: "석 달마다 변할 만큼을 미리 예상한 값과 실제로 변한 값입니다. 옅은 띠는 열에 아홉이 든 폭입니다.", ...more });
 };
 /* 지난 값에 이어 앞날을 그린다. 가운데를 예측하지 않는 것은 범위의 띠만 있다. x는 analyst/ahead.py의 한 줄 */
+const WHO = { 모델: "직접 만든 모델의 예상", 흐름: "지난 흐름을 이은 값(모델 아님)", 계산: "태어난 아기 수로 센 값(모델 아님)", 범위: "예상" };  // 그림 위의 이름표. 모델의 예상은 갈래의 색, 모델이 아닌 것은 회색이다
+/* 그림에 보일 만큼만 자른다. 예상이 오른쪽에서 눈에 띄게, 휴대폰에서는 지난 값을 짧게 둔다. 작은 그림(tiny)은 더 짧다 */
+function cut(g, tiny) {
+  const P = g.지난 || [], F = g.앞 || [], f = F.length, room = g.꼴 === "month" ? tiny ? Math.max(12, f * 3) : innerWidth < 700 ? Math.max(24, f * 3) : 48 : g.꼴 === "days" ? tiny ? 10 : innerWidth < 700 ? 14 : 21 : 99, off = Math.max(0, P.length - room);
+  return { P: P.slice(off), F, W: g.되짚음 && g.되짚음.slice(off), off };
+}
 const future = x => {
-  const g = x.그림, L = [], P = g.지난 || [], N = P.length, F = g.앞 || [], gone = Array(N).fill(null), more = { dd: g.자리, note: esc(x.곁), card: new RegExp(x.카드 || `^${x.이름}$`) };
-  if (g.여럿) return line(g.보기, g.단위, g.여럿.map(([k, v]) => [k, v, "d"]), { ...more, each: 1, zero: 1, lab: g.여럿[0][1].map((_, i) => md(dayOf(g.첫, i))) });
-  if (g.꼴 === "month") for (let i = 0, [y, k] = g.첫.split("-").map(Number); i < N + F.length; i++) { L.push(`${y}-${String(k).padStart(2, "0")}`); if (++k > 12) { k = 1; y++; } }
-  const real = P[N - 1], join = N ? [...gone.slice(1), real] : [], at = j => [...join, ...F.map(r => r[j])], one = N ? [[x.이름, [...P, ...F.map(() => null)]]] : [];
-  return line(g.보기, g.단위, F[0][0] == null ? one : [...one, ["예상", at(0), "d"]], { ...more, band: [at(1), at(2)], ...(N ? { now: N - 1, nowt: g.지금 ? "지금" : g.꼴 === "month" ? `${+L[N - 1].slice(5)}월까지` : `${+g.첫 + N - 1}년` } : {}),
-    ...(g.꼴 === "month" ? { x: "month", lab: L } : g.꼴 === "years" ? { x: "years", first: +g.첫 } : { lab: F.map((_, i) => md(dayOf(g.첫, i))) }) });
+  const g = x.그림, L = [], { P, F, W, off } = cut(g), N = P.length, step = g.걸음 || 1, plain = x.근거 !== "모델", more = { of: x.이름, plain, dd: g.자리, note: esc([g.말, x.곁].filter(Boolean).join(" ")), card: new RegExp(x.카드 || `^${x.이름}$`) };
+  if (g.여럿) {  // 여러 줄은 색으로 가르고, 예상은 같은 색의 점선으로 잇는다
+    const n = g.지난수 || 0, skip = Math.max(0, n - (innerWidth < 700 ? 10 : 21)), all = g.여럿.map(([k, v]) => [k, v.slice(skip)]), m = n - skip;
+    return line(g.보기, g.단위, all.flatMap(([k, v]) => m ? [[k, v.map((z, i) => i < m ? z : null)], [`${k} 예상`, v.map((z, i) => i < m - 1 ? null : z), "d"]] : [[k, v, "d"]]), { ...more, each: 1, pair: m ? 1 : 0, zero: 1, lab: all[0][1].map((_, i) => md(dayOf(g.첫, i + skip))), ...(m ? { now: m - 1, nowt: "어제까지" } : {}) });
+  }
+  if (g.꼴 === "month") for (let i = 0, [y, k] = g.첫.split("-").map(Number), t = y * 12 + k - 1 + off * step; i < N + F.length; i++, t += step) L.push(`${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`);
+  const join = N ? [...Array(N - 1).fill(null), P[N - 1]] : [], at = j => [...join, ...F.map(r => r[j])], mid = F.some(r => r[0] != null), wide = F.some(r => r[1] != null), none = F.map(() => null), ends = F.map((r, i) => r[0] != null || r[1] != null ? i : -1).filter(i => i >= 0);
+  const s = [N && [x.이름, [...P, ...none]], W && [`${g.앞서 > 6 ? "한 해" : "석 달"} 앞서 냈을 예상`, [...W, ...none], "p"], mid && ["예상", at(0), "d"]].filter(Boolean);
+  return line(g.보기 || x.이름, g.단위, s, { ...more, band: wide ? [at(1), at(2)] : null, mark: N + (g.짚음 ?? ends[ends.length - 1]), keys: [N && ["real", "지난 값"], mid && ["d", x.근거 === "범위" ? "예상" : WHO[x.근거]], wide && ["band", mid ? "범위" : "지난 움직임으로 본 범위(모델 아님)"], W && ["p", s[1][0]]].filter(Boolean),
+    ...(N ? { now: N - 1, nowt: g.지금 ? "지금" : g.꼴 === "month" ? `${+L[N - 1].slice(5)}월까지` : g.꼴 === "years" ? `${+g.첫 + N - 1}년` : `${md(dayOf(g.첫, off + N - 1)).replace(/\(.*/, "")}까지` } : {}),
+    ...(g.꼴 === "month" ? { x: "month", lab: L } : g.꼴 === "years" ? { x: "years", first: +g.첫 } : { lab: Array.from({ length: N + F.length }, (_, i) => md(dayOf(g.첫, i + off))) }) });
 };
-/* 갈래마다의 보는 법에 앞날을 끼운다. 선 그래프로 시작하는 갈래는 맨 앞에, 지도나 막대로 시작하는 갈래는 둘째에 */
+/* 글자 옆에 두는 작은 그림. 지난 값은 실선, 예상은 이어지는 점선, 범위는 옅은 띠. 큰 그래프가 지도나 막대일 때와 카드에서 쓴다 */
+function trail(x) {
+  let g = x.그림;
+  if (!g) return "";
+  if (g.여럿) { const [, v] = g.여럿[0], n = g.지난수 || 0; g = { ...g, 지난: v.slice(0, n), 앞: v.slice(n).map(z => [z, null, null]) }; }
+  const { P, F } = cut(g, 1), N = P.length, v = [...P, ...F.flat()].filter(z => z != null), lo = Math.min(...v), hi = Math.max(...v), n = N + F.length, X = i => (4 + i / (n - 1 || 1) * 112).toFixed(1), Y = z => (5 + (hi - z) / (hi - lo || 1) * 34).toFixed(1), c = x.근거 === "모델" ? "var(--c)" : "var(--sub)";
+  const pts = F.map((r, i) => [N + i, ...r]), mid = [...(N ? [[N - 1, P[N - 1]]] : []), ...pts.filter(r => r[1] != null)], band = [...(N ? [[N - 1, 0, P[N - 1], P[N - 1]]] : []), ...pts.filter(r => r[2] != null)];
+  let d = "", pen = 0;
+  P.forEach((z, i) => { if (z == null) { pen = 0; return; } d += `${pen ? "L" : "M"}${X(i)} ${Y(z)}`; pen = 1; });
+  const end = mid[mid.length - 1];
+  return `<svg class="trail" viewBox="0 0 120 44" aria-hidden="true">${band.length > 1 ? `<path d="M${band.map(r => `${X(r[0])} ${Y(r[3])}`).join("L")}L${[...band].reverse().map(r => `${X(r[0])} ${Y(r[2])}`).join("L")}Z" fill="${c}" fill-opacity=".18"/>` : ""}<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>${mid.length > 1 ? `<path d="M${mid.map(r => `${X(r[0])} ${Y(r[1])}`).join("L")}" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray=".1 4.6"/><circle cx="${X(end[0])}" cy="${Y(end[1])}" r="3" fill="var(--bg)" stroke="${c}" stroke-width="1.8"/>` : ""}</svg>`;
+}
+/* 갈래마다의 보는 법에 앞날을 끼운다. 선 그래프로 시작하는 갈래는 맨 앞에, 지도나 막대로 시작하는 갈래는 둘째에. 큰 값이 전국의 값 하나인 기름값과 장바구니는 선을 먼저 둔다.
+   이미 있는 그래프와 이름이 같으면 예상을 이은 쪽만 두고, 그보다 훨씬 긴 것은 처음 해를 이름에 적어 남긴다 */
+const LINE_FIRST = new Set(["경제/기름값", "경제/장바구니", "날씨/지난 날씨"]);
 function outlook(path, list, d) {
-  const box = d.앞날 && d.앞날[path], all = box ? box.줄.filter(x => x.그림).map(future).filter(Boolean) : [], k = box && box.품목;
+  const box = d.앞날 && d.앞날[path], trend = list[0] && list[0].k === "trend", rows = box ? box.줄.filter(x => x.그림 && (x.그림.보기 || trend)) : [], k = box && box.품목;
+  if (trend) { const x = rows.find(x => x.이름 === list[0].top.name), m = x && future(x); return m ? [list[0], { ...m, n: "맞힌 기록" }, ...list.slice(1)] : list; }
+  const all = rows.map(future).filter(Boolean), have = new Set(all.map(m => m.n));
+  list = list.map(m => !have.has(m.n) ? m : m.lab && m.lab.length > 100 ? { ...m, n: `${m.n}, ${m.lab[0].slice(0, 4)}년부터` } : null).filter(Boolean);
   if (k) all.push(bars("석 달 뒤", "%", k.값, { sign: 1, dd: 0, unit: `${k.끝}에는 지금보다 얼마나 다를지, 지난 열 해 같은 때의 움직임으로 본 값`, card: /^먹거리/ }));
-  const at = list[0] && list[0].k === "line" && list[0].x !== "hour" && list[0].x !== "year" ? 0 : 1;
+  const at = LINE_FIRST.has(path) || list[0] && list[0].k === "line" && list[0].x !== "hour" && list[0].x !== "hours" && list[0].x !== "year" ? 0 : 1;
   return [...list.slice(0, at), ...all, ...list.slice(at)];
 }
+/* 다른 갈래에 실린 앞날의 그래프를 가져온다. 없으면 null */
+const rowsOf = (d, path) => (d.앞날 && d.앞날[path] || { 줄: [] }).줄;
+const borrow = (d, path, name, n) => { const x = rowsOf(d, path).find(x => x.이름 === name && x.그림), m = x && future(x); return m ? { ...m, ...(n ? { n } : {}) } : null; };
 const babies = (b, n, more) => {
   if (!b) return null;
   const lab = [], N = b.값.length, pad = n ? 12 : 0;
@@ -361,12 +397,12 @@ const MODES = {
   "집값/대출": d => [d.대출 && bars("값의 절반을 빌리면", "만 원", d.대출.시도.map(r => [r[0], Math.round(r[2] / 1e4)]), { unit: "84㎡ 아파트값의 절반을 30년 동안 갚을 때 한 달에", dd: 0 }), d.대출 && bars("빌린 돈마다", "만 원", d.대출["빌린 돈"].map(r => [`${r[0]}억 원`, Math.round(r[2] / 1e4)]), { unit: "30년 동안 갚을 때 한 달에", dd: 0, card: /^3억 원을/ })],
   "집값/청약": d => { const c = d.청약; if (!c) return []; const price = c.값.filter(r => r[7] && /^8[45]/.test(r[6])).sort((a, b) => b[7] - a[7]).slice(0, 12);
     return [bars("시도마다", "건", c.시도.map(r => [r[0], r[1]]), { unit: "접수하고 있거나 곧 접수할 청약", dd: 0 }), bars("분양가", "억 원", price.map(r => [r[0].replace(/\(.*?\)/g, ""), r[7] / 1e4]), { unit: "84㎡ 안팎에서 가장 비싼 층의 분양가", dd: 1 })]; },
-  "집값/앞으로": d => d["집값 예상"] ? Object.keys(d["집값 예상"].시도).sort((a, b) => Prefs.home ? (b === Prefs.home.side) - (a === Prefs.home.side) : 0).map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `) })) : [],
-  "경제/주가지수": (d, s) => Trend.mode("경제/주가지수") ? [Trend.mode("경제/주가지수")] : s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
+  "집값/앞으로": d => { const of = d["집값 예상"] ? Object.keys(d["집값 예상"].시도).sort((a, b) => Prefs.home ? (b === Prefs.home.side) - (a === Prefs.home.side) : 0) : [], go = of.map(c => borrow(d, "집값/매매", `${c} 아파트값`, c)).filter(Boolean).map((m, i) => ({ ...m, card: new RegExp(`^${of[i]} `) })); return [...go, ...of.map(c => ahead(d["집값 예상"], c, { card: new RegExp(`^${c} `), ...(go.length ? { n: `${c}, 맞힌 기록` } : {}) }))]; },
+  "경제/주가지수": (d, s) => Trend.mode("경제/주가지수", rowsOf(d, "경제/주가지수")) ? [Trend.mode("경제/주가지수", rowsOf(d, "경제/주가지수"))] : s && s.주가 ? ["코스피", "코스닥"].filter(n => s.주가[n]).map(n => line(n, "", [[n, s.주가[n]]], { x: "month", lab: s.주가.달, card: new RegExp(`^${n}`) })) : [],
   "경제/회사 주가": d => [Trend.mode("경제/회사 주가") || d.종목 && bars("1년 사이 주가", "%", d.종목.종목.filter(r => r[3] != null).map(r => [r[0], r[3], null, `${nf(r[1])}원`]), { sign: 1 }), Trend.rank("경제/회사 주가"), d.회사 && bars("영업이익", "조 원", d.회사.이익.map(r => [r[0], r[1] / 1e4, r[2] == null ? null : r[2] / 1e4]), { unit: `${d.회사.올해}년 ${d.회사.때}`, cmp: "한 해 전", card: /영업이익이 가장 많은/ })],
-  "경제/ETF": d => { const e = d.ETF; if (!e) return []; return [Trend.mode("경제/ETF") || bars("1년 사이 값", "%", e.종목.filter(r => r[4] != null).map(r => [r[0], r[4], null, `${nf(r[1])}원`]), { sign: 1, unit: "순자산이 큰 열 ETF의 1년 사이 변화(분배금 빼고)" }), ...(Trend.rank("경제/ETF") ? [Trend.rank("경제/ETF")] : [bars("순자산", "조 원", e.종목.map(r => [r[0], r[2] / 1e4]), { dd: 1 }),
+  "경제/ETF": d => { const e = d.ETF; if (!e) return []; return [Trend.mode("경제/ETF", rowsOf(d, "경제/ETF")) || bars("1년 사이 값", "%", e.종목.filter(r => r[4] != null).map(r => [r[0], r[4], null, `${nf(r[1])}원`]), { sign: 1, unit: "순자산이 큰 열 ETF의 1년 사이 변화(분배금 빼고)" }), ...(Trend.rank("경제/ETF") ? [Trend.rank("경제/ETF")] : [bars("순자산", "조 원", e.종목.map(r => [r[0], r[2] / 1e4]), { dd: 1 }),
     bars("많이 오르내린 것", "%", [...e.큰.위, ...e.큰.아래].map(r => [r[0], r[4]]), { sign: 1, unit: "순자산 1,000억 원이 넘는 ETF의 1년 사이 변화", card: /^ETF 가운데/ })])]; },
-  "경제/미국 증시": (d, s) => Trend.mode("경제/미국 증시") ? [Trend.mode("경제/미국 증시")] : s && s.미국 ? Object.entries(s.미국.값).map(([n, v]) => line(n.replace("필라델피아 ", ""), "", [[n, v]], { x: "month", lab: s.미국.달, card: new RegExp(`^${n.replace("&", "&(?:amp;)?")}`) })) : [],
+  "경제/미국 증시": (d, s) => Trend.mode("경제/미국 증시", rowsOf(d, "경제/미국 증시")) ? [Trend.mode("경제/미국 증시", rowsOf(d, "경제/미국 증시"))] : s && s.미국 ? Object.entries(s.미국.값).map(([n, v]) => line(n.replace("필라델피아 ", ""), "", [[n, v]], { x: "month", lab: s.미국.달, card: new RegExp(`^${n.replace("&", "&(?:amp;)?")}`) })) : [],
   "경제/환율": (d, s) => s && s.환율 ? [["1달러", "달러", /^환율/], ["100엔", "엔", /엔/], ["1유로", "유로", /유로/], ["1위안", "위안", /위안/]].filter(r => s.환율[r[1]]).map(([n, k, card]) => line(n, "원", [[n, s.환율[k]]], { x: "month", lab: s.환율.달, card })) : [],
   "경제/금": d => { const g = d.금; return g ? [line(`${g.첫.slice(0, 4)}년부터`, "만 원", [["금 한 돈", g.흐름]], { x: "month", lab: since(g.첫, g.흐름.length), zero: 1 }), line("최근 1년", "만 원", [["금 한 돈", g.날마다.map(r => r[1])]], { lab: g.날마다.map(r => md(dayOf(r[0]))) })] : []; },
   "경제/금리": (d, s) => {
@@ -398,27 +434,29 @@ const MODES = {
   "날씨/해 뜨는 때": (d, s) => [s && s.해 && line(`${s.해.해}년 서울`, "", [["지는 때", s.해.값.map(r => r[1])], ["뜨는 때", s.해.값.map(r => r[0])]], { x: "year", every: 5, sun: 1 })],
   "날씨/특보와 자외선": d => { const u = d.지금 && d.지금.자외선, flat = u && !Prefs.home && u.시도.every(r => r[1] === u.시도[0][1]); return [u && !flat && bars("자외선", "", u.시도.map(r => [r[0], r[1], null, `${r[1]} ${r[2]}`]), { unit: `${md(dayOf(u.날))} 하루 가운데 가장 높은 자외선지수(11부터 위험)`, full: 11, dd: 0 })]; },
   "동네/인구": (d, s) => [s && s.동네 && map("1년 사이 늘거나 준 사람", "%", s.동네.값, { kind: "both", cuts: [-2, -1, -.3, .3, 1, 2] }), s && s.이사 && map("이사로 늘거나 준 사람", "%", s.이사.값, { unit: `${s.이사.해}년에 이사로 늘거나 준 사람, 주민 수에 견준 비율`, kind: "both", cuts: [-2, -1, -.3, .3, 1, 2], card: /^이사로 사람이 가장 많이 늘어난/ })],
-  "동네/출생": (d, s) => { const f = d.생활 && d.생활.출산율; return [babies(s && s.출생, s && s.출생 && s.출생.예상), f && line("합계출산율", "명", [["합계출산율", f.값]], { x: "years", first: f.첫, zero: 1, dd: 2, card: /합계출산율/ })]; },
+  "동네/출생": (d, s) => { const f = d.생활 && d.생활.출산율; return [babies(s && s.출생, !(d.앞날 && d.앞날["동네/출생"]) && s && s.출생 && s.출생.예상, { n: "1981년부터" }), f && line("합계출산율", "명", [["합계출산율", f.값]], { x: "years", first: f.첫, zero: 1, dd: 2, card: /합계출산율/ })]; },
   "동네/가게와 일자리": (d, s) => s && s.가게 ? [map("가게", "곳", s.가게.가게, { unit: "주민 1,000명에 가게", dd: 0 }), map("일자리", "개", s.가게.일자리, { unit: "주민 1,000명에 일자리", dd: 0, card: /^일하는 사람/ }), s.고용률 && map("고용률", "%", s.고용률.값, { unit: `${s.고용률.때} 고용률(15세가 넘은 주민 가운데 일하는 사람)`, dd: 1, cuts: [55, 60, 65, 70, 75], card: /^고용률이/ })] : [],
   "동네/역과 학교": (d, s) => s && s.둘레 ? [map("지하철역", "%", s.둘레.지하철역, { unit: "지하철역에서 1km 안에 사는 사람", dd: 0, cuts: [1, 20, 40, 60, 80] }), map("초등학교", "%", s.둘레.초등학교, { unit: "초등학교에서 500m 안에 사는 사람", dd: 0, card: /^초등학교에서/ }), map("소아과", "%", s.둘레.소아과, { unit: "소아과에서 1km 안에 사는 사람", dd: 0, card: /^소아과에서/ })] : [],
   "동네/병원과 안전": (d, s) => [s && s.응급실 && map("가장 가까운 응급실까지", "km", s.응급실.값)],
   "동네/밤과 휴일": (d, s) => [s && s["일요일 약국"] && map("일요일에 여는 약국", "곳", s["일요일 약국"], { unit: "주민 10만 명에 일요일에 여는 약국", dd: 0, cuts: [4, 7, 10, 13, 16] })],
   "동네/축제와 장날": (d, s) => [s && s.축제 && map("지난 한 해의 축제", "개", s.축제, { unit: "지난 한 해 동안 열린 축제", dd: 0, cuts: [1, 3, 5, 8, 12] })],
   "동네/예산": (d, s) => s && s.예산 ? [["자립", "재정자립도", "%", { card: /^재정자립도가 가장 높은/ }], ["복지", "복지에 쓰는 몫", "%", { head: "예산에서 복지의 몫이 가장 큰 곳", low: "작은" }], ["한 사람", "한 사람에 예산", "만 원", { head: "주민 한 사람에 돌아가는 예산이 가장 많은 곳", low: "적은" }]].map(([k, n, u, more]) => map(n, u, s.예산.값[k], more)) : [],
-  "지금/붐비는 곳": d => { const s = d.지금 && d.지금.서울; return s ? [bars("사람이 많은 곳", "명", (s["사람 많은 곳"] || s["붐비는 곳"]).map(r => [r[0].replaceAll("·", ", "), r[2]]).sort((a, b) => b[1] - a[1]), { unit: "지금 있는 사람" }), s.흐름.length > 2 && bars("앞으로 몇 시간", "곳", s.흐름.slice(0, 9).map(r => [r[0] ? `${+r[0].slice(11, 13)}시` : "지금", r[1]]), { unit: "붐비는 곳의 수, 지금 다음은 예상", card: /^서울 주요 장소/ })] : []; },
+  "지금/붐비는 곳": d => { const s = d.지금 && d.지금.서울; return s ? [bars("사람이 많은 곳", "명", (s["사람 많은 곳"] || s["붐비는 곳"]).map(r => [r[0].replaceAll("·", ", "), r[2]]).sort((a, b) => b[1] - a[1]), { unit: "지금 있는 사람" }), s.흐름.length > 2 && line("앞으로 몇 시간", "곳", [["붐비는 곳", s.흐름.slice(0, 12).map((r, i) => i ? null : r[1])], ["예상", s.흐름.slice(0, 12).map(r => r[1]), "d"]], { plain: 1, zero: 1, dd: 0, lab: s.흐름.slice(0, 12).map(r => r[0] ? `${+r[0].slice(11, 13)}시` : "지금"), keys: [["d", "서울시가 낸 예상"]], mark: s.흐름.slice(0, 12).reduce((a, r, i, v) => i && r[1] > v[a][1] ? i : a, 1), card: /^서울 주요 장소/ })] : []; },
   "지금/차와 자전거": d => { const { 충전기: c, 주차장: p, 자전거: k } = d.지금 || {}; return [c && bars("빈 충전기", "대", sent(c.시도)), p && bars("주차장 빈자리", "자리", sent(p.시도), { card: /주차장/ }), k && bars("남은 자전거", "대", sent(k.도시), { card: /자전거/ })]; },
   "지금/공항": d => { const g = d.지금 && d.지금.출국장; return [g && bars("길면 기다리는 시간", "분", g.곳.map(r => [r[0], +(/(\d+)분/.exec(r[1]) || [0, 0])[1], null, r[1]]))]; },
   "지금/도서관과 민원실": d => { const { 도서관: b, 민원실: o } = d.지금 || {}, busy = o && o.곳.filter(r => r[1]); return [b && bars("남은 자리", "자리", b["많은 곳"].map(r => [r[0], r[2]])), busy && bars("민원실에서 기다리는 사람", "명", sent(busy), { card: /민원실/ })]; },
   "예상/모든 지표": d => {
     const all = Object.values(d.앞날 || {}).flatMap(v => v.줄).filter((x, i, a) => x.잰 && x.근거 !== "범위" && a.findIndex(y => y.이름 === x.이름) === i), gain = all.map(x => [x.이름, Math.round((1 - parseFloat(x.잰[0]) / parseFloat(x.잰[1])) * 100)]).sort((a, b) => b[1] - a[1]);
-    return [bars("얼마나 잘 맞나", "%", gain, { dd: 0, unit: "「지금 값이 그대로」라고 볼 때보다 덜 빗나간 만큼. 지난 10년을 되짚어 잰 값" })];
+    return [bars("얼마나 잘 맞나", "%", gain, { dd: 0, unit: "「지금 값이 그대로」라고 볼 때보다 덜 빗나간 만큼. 0보다 작으면 더 빗나간 것입니다. 지난 10년을 되짚어 잰 값" })];
   },
   "예상/내일과 이번 주": (d, s) => {
     const a = s && s.예측 && s.예측.앞, p = d.가격 && d.가격.예측, from = kst(new Date()), t = (d.날씨 && d.날씨.예상 || []).filter(r => r[0] > from), sun = (d.태양광 && d.태양광.며칠 || []).filter(r => r[0] >= from), days = r => ({ lab: r.map(x => md(dayOf(x[0]))) });
-    return [a && line("전력 사용", "MW", [["예상", a.값, "d"]], { x: "hours", start: a.시작 }), p && line("도매가격", "원", [["예상", p.값, "d"]], { x: "hour", card: /도매가격/ }), sun.length > 1 && line("태양광", "MWh", [["예상", sun.map(r => r[1]), "d"]], { ...days(sun), zero: 1, band: [sun.map(r => r[2]), sun.map(r => r[3])], card: /태양광/ }),
-      t.length > 1 && line("평균기온", "°C", [["예상", t.map(r => r[1]), "d"]], { ...days(t), band: [t.map(r => r[1] - r[2]), t.map(r => r[1] + r[2])], card: /평균기온/ })];
+    const e = s && s.예측, real = e ? e.실제.slice(-72) : [], k = real.findLastIndex(v => v != null), fit = a && k > 0 && ymd(e.시작, e.실제.length / 24) === a.시작.slice(0, 10), was = d.가격 && d.가격.실제, join = p && was && ymd(was.날짜, 1) === d.가격.예측.날짜, more = { keys: [["real", "지난 값"], ["d", WHO.모델]] };
+    return [fit ? line("전력 사용", "MW", [["실제", [...real.slice(0, k + 1), ...Array(real.length - k - 1 + a.값.length).fill(null)]], ["예상", [...Array(k).fill(null), real[k], ...e.예측.slice(-72).slice(k + 1), ...a.값], "d"]], { x: "hours", start: ymd(e.시작, e.실제.length / 24 - 3), now: k, ...more }) : a && line("전력 사용", "MW", [["예상", a.값, "d"]], { x: "hours", start: a.시작 }),
+      join ? line("도매가격", "원", [["실제", [...was.값, ...Array(24).fill(null)]], ["예상", [...Array(23).fill(null), was.값[23], ...p.값], "d"]], { x: "hours", start: was.날짜, now: 23, nowt: "자정", card: /도매가격/, ...more }) : p && line("도매가격", "원", [["예상", p.값, "d"]], { x: "hour", card: /도매가격/ }), borrow(d, "전기/발전원", "태양광 발전량", "태양광") || sun.length > 1 && line("태양광", "MWh", [["예상", sun.map(r => r[1]), "d"]], { ...days(sun), zero: 1, band: [sun.map(r => r[2]), sun.map(r => r[3])], card: /태양광/ }),
+      borrow(d, "날씨/지난 날씨", "전국 평균기온", "평균기온") || t.length > 1 && line("평균기온", "°C", [["예상", t.map(r => r[1]), "d"]], { ...days(t), band: [t.map(r => r[1] - r[2]), t.map(r => r[1] + r[2])], card: /평균기온/ })];
   },
-  "예상/몇 달 뒤": (d, s) => { const h = d["집값 예상"], f = d["회사 예상"]; return [...(h ? Object.keys(h.시도).map(c => ahead(h, c, { n: `${c} 집값`, top: { title: `${c} 아파트값, 앞으로 석 달`, ai: true, big: `${say(h.시도[c][0], { u: "%", sign: 1 })}`, line: Math.abs(h.시도[c][0]) < h.폭.시도 ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "" } })) : []), babies(s && s.출생, s && s.출생 && s.출생.예상, { n: "태어날 아기", card: /태어날 아기/ }), f && bars("회사 주가의 폭", "%p", f.곳.map(r => [r[0], r[2] - r[1], null, `${Math.round(r[1])}% ~ +${Math.round(r[2])}%`]), { unit: "막대가 길수록 크게 움직일 것으로 봅니다", card: /주가가 움직일 폭/ })]; },
+  "예상/몇 달 뒤": (d, s) => { const h = d["집값 예상"], f = d["회사 예상"]; return [...(h ? Object.keys(h.시도).map(c => ({ ...(borrow(d, "집값/매매", `${c} 아파트값`) || ahead(h, c)), card: null, n: `${c} 집값`, top: { title: `${c} 아파트값, 앞으로 석 달`, ai: true, big: `${say(h.시도[c][0], { u: "%", sign: 1 })}`, line: Math.abs(h.시도[c][0]) < h.폭.시도 ? "빗나가는 폭이 더 커서, 오르내리는 방향도 틀릴 수 있습니다." : "" } })) : []), ((m => m && { ...m, card: /태어날 아기/ })(borrow(d, "동네/출생", "태어나는 아기", "태어날 아기"))) || babies(s && s.출생, s && s.출생 && s.출생.예상, { n: "태어날 아기", card: /태어날 아기/ }), f && bars("회사 주가의 폭", "%p", f.곳.map(r => [r[0], r[2] - r[1], null, `${Math.round(r[1])}% ~ +${Math.round(r[2])}%`]), { unit: "막대가 길수록 크게 움직일 것으로 봅니다", card: /주가가 움직일 폭/ })]; },
   "예상/맞힌 기록": (d, s) => { const f = s && s.예측, e = d.기록 && d.기록.전력.filter(r => r[4] != null); return [f && line("시간마다", "MW", [["예상", f.예측, "d"], ["실제", f.실제]], { x: "hours", start: f.시작 }), e && e.length > 2 && line("빗나간 정도", "%", [["평균", e.map(r => r[4])]], { lab: e.map(r => md(dayOf(r[0]))), zero: 1 })]; }
 };
 /* 「2016년 12월」부터 n달의 이름 */
@@ -439,5 +477,5 @@ function draw(el, m, big, g) {
   const color = getComputedStyle(document.documentElement).getPropertyValue(`--${big}`).trim();
   ({ line: lineChart, map: mapView, bars: barView, trend: Trend.draw })[m.k](el, m, color, g, lineChart);
 }
-return { MODES, modes, draw, stop, top, lands: p => LANDS.has(p), wide };
+return { MODES, modes, trail, draw, stop, top, lands: p => LANDS.has(p), wide };
 })();

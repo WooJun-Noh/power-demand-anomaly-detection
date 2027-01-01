@@ -35,7 +35,9 @@ jobs:
           git -C store checkout -q -B data
           # 국제 유가(브렌트): 미국 에너지정보청의 값을 datasets/oil-prices가 옮겨 둔 것. 못 받으면 기름값만 빠진다
           curl -sSf --retry 3 -o brent.csv https://raw.githubusercontent.com/datasets/oil-prices/main/data/brent-daily.csv || echo "::warning::국제 유가를 받지 못함"
-          python part6_ahead/lines.py --store store --brent brent.csv
+          # 국제 금값(달마다, 달러): 세계은행의 값을 datasets/gold-prices가 옮겨 둔 것. 국내 금값은 2020년부터뿐이라 함께 배운다
+          curl -sSf --retry 3 -o gold.csv https://raw.githubusercontent.com/datasets/gold-prices/main/data/monthly.csv || echo "::warning::국제 금값을 받지 못함"
+          python part6_ahead/lines.py --store store --brent brent.csv --gold gold.csv
           cd store
           git add learn ask/lines_ahead.json
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
