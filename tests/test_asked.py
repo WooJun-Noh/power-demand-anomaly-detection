@@ -2875,6 +2875,30 @@ class HourAndHabitTest(unittest.TestCase):
         for q, want in (("시어머니 모시고 온천 가는데 내일 아산 추워?", "내일 아산 추워?"), ("퇴사하고 카페 차릴 건데 카페 적은 동네 수원", "카페 차리려는데 카페 적은 동네 수원"), ("새해 첫 해 봤는데 내일은 몇 시에 떠", "내일 해 몇 시에 떠")):
             self.assertEqual(words.typo(q), want)
 
+    def test_sun_of_today_is_past_once_it_rose(self):
+        """새해 첫날 아침 열 시에 「해 떴어?」를 물었는데 「뜹니다」라고 하던 것."""
+        day = date(2027, 1, 1)
+        self.assertIn("해가 떴습니다", sun.reply("새해 첫날 해 떴어?", day, now=datetime(2027, 1, 1, 10, 0))["답"])
+        self.assertIn("해가 뜹니다", sun.reply("오늘 해 언제 떠?", day, now=datetime(2027, 1, 1, 5, 0))["답"])
+        self.assertIn("해가 집니다", sun.reply("오늘 해 언제 져?", day, now=datetime(2027, 1, 1, 10, 0))["답"])
+        self.assertIn("해가 졌습니다", sun.reply("오늘 해 언제 져?", day, now=datetime(2027, 1, 1, 19, 0))["답"])
+
+    def test_worry_first_and_size_alone(self):
+        for q, want in (("전세 사기 무서운데 전세가율 높은 동네 인천", "전세가율 높은 동네 인천"), ("서울 84㎡ 작년보다 얼마나 올랐어", "서울 84㎡ 아파트 작년보다 얼마나 올랐어"), ("수원 국평 얼마야", "수원 국평 아파트 얼마야"),
+                        ("전세 사기 많이 나는 동네", "전세 사기 많이 나는 동네"), ("서울 84㎡ 전세 얼마야", "서울 84㎡ 전세 얼마야")):
+            self.assertEqual(words.typo(q), want)
+
+    def test_new_or_old_homes_are_counted_together(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        for q, want in (("의정부 신축 말고 그냥 아파트 얼마야", "의정부 아파트 얼마야"), ("부평 신축 아파트 얼마야", "부평 아파트 얼마야")):
+            got = aside.turned(q, ask)
+            self.assertIn("나누어 계산하지 않아", str(got), q)
+            self.assertEqual(seen[-1], want)
+
 
 if __name__ == "__main__":
     unittest.main()
