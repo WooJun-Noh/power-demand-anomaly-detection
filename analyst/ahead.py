@@ -19,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import store
+from .ask.facts import josa
 
 SHEET = "ask/lines_ahead.json"
 NONE = {
@@ -307,8 +308,14 @@ def days(d, root, now):
         put("동네/출생", "태어나는 아기", r"^태어난 아기|아기", f"앞으로 열두 달에는 약 {n[1]:,}명으로 봅니다. 지난 열두 달보다 {abs(n[2])}% {'많습니다' if n[2] > 0 else '적습니다'}.", f"직접 만든 모델의 예상입니다. 열에 아홉은 {e['폭']}%p 안으로 빗나가, 늘지 줄지도 틀릴 수 있습니다.", None, f"{n[1]:,}명", e["끝"] + "까지", tried("출생", lambda: born(root, n[1], e["폭"]), None), short=f"열두 달 동안 {n[1]:,}명쯤", wide=f"{round(n[1] * (1 - e['폭'] / 100), -3):,.0f}~{round(n[1] * (1 + e['폭'] / 100), -3):,.0f}명")
     f = d.get("회사 예상")
     if f:
-        price = {r[0]: r[1] for r in (d.get("종목") or {}).get("종목", [])}
-        for r in f["곳"]:
+        price, said_ = {r[0]: r[1] for r in (d.get("종목") or {}).get("종목", [])}, f.get("주가")
+        for n, (name, (was, v)) in enumerate(said_["값"].items() if said_ else ()):
+            m, lo, hi = v[1]
+            end = f"{int(said_['끝'][1][5:7])}월 {int(said_['끝'][1][8:])}일"
+            put("경제/회사 주가", name, rf"^{name}, " if n else rf"^(?:{name}|시가총액이 큰)", f"{josa(name, '은', '는')} {end}에 {m:,}원쯤일 것으로 봅니다. 범위는 {lo:,}~{hi:,}원입니다.", "직접 만든 모델의 예상치일 뿐입니다. 주가 흐름과 재무제표, 기사, 환율, 금리를 함께 보고 냈습니다. " + (f"지난 시험에서 실제 값이 이런 범위에 든 것은 {said_['안'][1]:.0%}였습니다. " if (said_.get("안") or [1, 1])[1] < .7 else "") + "사거나 팔라는 뜻이 아닙니다.", f"{was:,}원", f"{m:,}원쯤", end, wide=f"{lo:,}~{hi:,}원")
+            if n:
+                out["경제/회사 주가"][-1]["접음"] = True  # 회사를 고를 때와 「모든 지표」에만 보인다
+        for r in f["곳"] if not said_ else ():
             if r[0] in price:
                 a, b = (f"{round(price[r[0]] * (1 + v / 100), -2):,.0f}" for v in r[1:3])
                 put("경제/회사 주가", r[0], rf"^{r[0]}, " if r is not f["곳"][0] else rf"^(?:{r[0]}|시가총액이 큰)", f"{'' if r is not f['곳'][0] else r[0] + ' 주가는 '}한 달 뒤에는 {a}~{b}원 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.", "직접 만든 모델이 본 움직일 폭입니다. 열에 여덟쯤이 이 안에 듭니다. 사거나 팔라는 뜻이 아닙니다.", *((f"{price[r[0]]:,}원", f"{a}~{b}원", "한 달 뒤") if r is f["곳"][0] else ()))  # 나머지는 고를 때만 보인다

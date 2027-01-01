@@ -83,7 +83,7 @@ def accounts(folder, late=()):
                 if (y, q) > (2026, 3):
                     continue
                 filed = f"{y + (q == 4)}{day}" if (j, y, q) not in late else late[j, y, q]
-                for name, sj, v in (("매출액", "IS", 100 + y - 2019), ("영업이익", "IS", 10 + (y - 2019) * (1 if j % 2 else -1)), ("자산총계", "BS", 1000), ("자본총계", "BS", 500), ("부채총계", "BS", 500)):
+                for name, sj, v in (("매출액", "IS", 100 + y - 2019), ("영업이익", "IS", 10 + (y - 2019) * (1 if j % 2 else -1)), ("당기순이익(손실)", "IS", 8), ("자산총계", "BS", 1000), ("자본총계", "BS", 500), ("부채총계", "BS", 500)):
                     flow = sj == "IS"
                     rows.append((f"{filed}{j:06d}", f"{j:08d}", f"{j + 1:05d}0", str(y), q, "CFS", sj, name, v * 4 if flow and q == 4 else v, v * q if flow and q in (2, 3) else np.nan, "KRW"))
     d = pd.DataFrame(rows, columns=["rcept_no", "corp_code", "stock_code", "bsns_year", "분기", "fs_div", "sj_div", "account_nm", "thstrm_amount", "thstrm_add_amount", "currency"])
@@ -129,21 +129,146 @@ class Raw(unittest.TestCase):
             self.assertEqual(pd.read_parquet(f)["v"].tolist(), [1, 9, 3])
 
 
+PRICE = {"만든 때": "2027-01-01 15:00", "날": "2026-12-29", "끝": ["2027-01-07", "2027-01-29", "2027-04-02"], "재료": ["주가 흐름", "재무제표", "기사", "시장과 환율", "평소"], "점수": [], "되짚음": None,
+         "회사": {"삼성전자": {"지금": 181100, "앞": [[180500, 166300, 199300], [184000, 149300, 221500], [174600, 130600, 257000]], "까닭": [0.8, 0.4, 0.9, -0.1, -0.4], "되짚음": [23, 12, 9.8, 9.5],
+                          "결과": {"한 주": ["2026-12-21", "2026-12-29", 180000, 181100]}, "맞힘": {"한 주": [4, 3, 2.1, 2.4]}}}}
+
+
+class Price(unittest.TestCase):
+    """주가를 값 하나로 예측하고 채점하는 것(part6_ahead/price.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from part6_ahead import price
+        cls.dir, cls.m = tempfile.TemporaryDirectory(), price
+        d = Path(cls.dir.name)
+        prices(d, 40)
+        accounts(d)
+        days = pd.bdate_range("2023-12-01", "2025-09-30")
+        g = np.random.default_rng(3)
+        walk = lambda a, s: a * np.exp(np.cumsum(g.normal(0, s, len(days))))  # noqa: E731
+        pd.DataFrame({"코스피": walk(2500, .01), "코스닥": walk(800, .01), "달러": walk(1300, .004), "엔": walk(900, .004), "국고채": 3 + np.cumsum(g.normal(0, .02, len(days))), "나스닥 100": walk(18000, .01)}, index=days).rename_axis("날").to_parquet(d / "outside.parquet")
+        for m in pd.period_range("2024-01", "2025-08", freq="M"):
+            at = [t for t in days if m.start_time <= t <= m.end_time]
+            pd.DataFrame([(f"{t:%Y-%m-%d} 1{j % 8}:00", "ㄱ", f"회사{j} 새 공장 {t:%m%d}", f"회사{j}", float(j % 3 - 1), 300, 1., 2., 0.) for t in at for j in range(0, 40, 3)], columns=["때", "언론사", "제목", "회사", "말투", "낱말", "나쁨", "좋음", "불확실"]).to_parquet(d / f"news_{m.strftime('%Y%m')}.parquet")
+            pd.DataFrame([(f"{t:%Y-%m-%d}", 100, 0., 10, 0., 1., 1.) for t in at], columns=["날", "기사", "말투", "증시기사", "증시말투", "나쁨", "좋음"]).to_parquet(d / f"all_{m.strftime('%Y%m')}.parquet")
+        cls.p = price.Panel(d)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def test_only_past(self):
+        """판단하는 날 뒤의 주가와 기사를 지워도 그날의 힌트는 그대로다."""
+        import copy
+        i, q = 340, copy.copy(self.p)
+        a = self.p.look(i)
+        q.w = {k: v.copy() for k, v in self.p.w.items()}
+        for v in q.w.values():
+            v.iloc[i + 1:] = 99.
+        q.price, q.market, q.out = q.w["종가"], q.market.where(np.arange(len(q.market)) <= i, 9.), q.out.copy()
+        q.out.iloc[i + 1:] = 9.
+        pd.testing.assert_frame_equal(a, q.look(i))
+
+    def test_late_news_belongs_to_the_next_day(self):
+        """오후 3시 30분이 지나 잡힌 기사는 다음 거래일의 것이다."""
+        r = self.p.news.rows
+        r = r[r["때"] >= f"{self.p.days[0]:%Y-%m-%d}"]
+        late = r["때"].str[11:] > "15:30"
+        same = self.p.days[r["자리"]].strftime("%Y-%m-%d") == r["때"].str[:10]
+        self.assertTrue(late.any() and not same[late].any() and same[~late].all())
+
+    def test_no_news_keeps_its_place(self):
+        """기사가 없는 회사의 자리는 그날 기사가 난 회사가 몇 곳이든 같다. 달라지면 회사가 아니라 날짜를 외운다."""
+        x = pd.DataFrame(np.random.default_rng(2).normal(size=(50, len(self.m.USED))), columns=self.m.USED)
+        few = x.assign(n5=[1.] * 5 + [0.] * 45, tone5=[2.] * 5 + [0.] * 45)
+        many = x.assign(n5=[1.] * 30 + [0.] * 20, tone5=[2.] * 30 + [0.] * 20)
+        a, b = self.m.rank(few), self.m.rank(many)
+        self.assertEqual((a["n5"].iloc[-1], a["tone5"].iloc[-1]), (-.5, 0))
+        self.assertEqual((b["n5"].iloc[-1], b["tone5"].iloc[-1]), (-.5, 0))
+        self.assertGreater(a["n5"].iloc[0], -.5)
+
+    def test_titles_learn_only_from_the_past(self):
+        """제목의 점수는 그 기사보다 앞의 기사와, 그때까지 나온 등락으로만 배운다. 뒤의 주가를 바꿔도 앞의 점수는 그대로다."""
+        p, m = self.p, self.m
+        with mock.patch.multiple(m.Words, FIRST=60, EVERY=40, LEAST=50):
+            a = m.Words(p.news, p.line, p.market)
+            at = p.news.rows["자리"]
+            line = p.line.copy()
+            line.iloc[300:] += np.random.default_rng(1).normal(0, 1, line.iloc[300:].shape)
+            b = m.Words(p.news, line, p.market)
+            cut = int(at.min()) + 60
+            safe = cut + (300 - cut) // 40 * 40
+            self.assertTrue(a.score[at < cut].isna().all() and a.score[at < safe].notna().any())
+            np.testing.assert_allclose(a.score[at < safe], b.score[at < safe])
+            self.assertFalse(np.allclose(a.score[at >= safe + 40], b.score[at >= safe + 40], equal_nan=True))
+
+    def test_predict_and_score(self):
+        """나눈 까닭을 더하면 예상이 되고, 낸 예상은 다시 돌려도 바뀌지 않으며, 그날이 오면 채점한다."""
+        p, m = self.p, self.m
+        with mock.patch.dict(m.TREE, n_estimators=5, min_child_samples=20), tempfile.TemporaryDirectory() as out:
+            i = len(p.days) - 1 - 21
+            parts, span = m.predict(p, p.w, i)
+            for h in m.AHEAD:
+                whole = m.Price(m.lessons(p, i), h)
+                x = p.look(i)
+                np.testing.assert_allclose(parts[h].drop(columns="기사").sum(axis=1), whole.tree.predict(m.rank(x)[whole.REST]) * m.steady(x, h) * m.PART, atol=1e-9)
+                self.assertTrue((parts[h]["기사"][x["n21"] == 0] == 0).all() and (parts[h]["기사"][x["n21"] > 0] != 0).any())  # 기사가 없는 회사의 예상은 기사로 움직이지 않는다
+                self.assertTrue((span[h][0] < 0).all() and (span[h][1] > 0).all())
+            d = Path(out)
+            g = {k: v for h in m.AHEAD for s in [parts[h].sum(axis=1)] for k, v in ((f"{h}", s), (f"아래{h}", s + span[h][0]), (f"위{h}", s + span[h][1]))}
+            (pd.DataFrame(g) * 1e4).round().astype(int).to_csv(d / f"{p.days[i]:%Y-%m-%d}.csv", index_label="코드")
+            rows, firm, new = m.score(p, d)
+            self.assertEqual([r["기간"] for r in rows], ["한 주", "한 달"])  # 석 달은 아직이다
+            c = parts[21].index[0]
+            made, end, guess, real = new[c]["한 달"]
+            self.assertEqual(real, int(p.price[c].iloc[-1]))
+            self.assertAlmostEqual(guess / (p.price[c].iloc[i] * np.exp(parts[21].loc[c].sum())), 1, delta=.002)
+            self.assertEqual(firm["한 달"][c][0], 1)
+
+    def test_tick_and_days(self):
+        self.assertEqual([self.m.tick(v) for v in (1234.4, 3212, 181140, 1157400)], [1234, 3210, 181100, 1157000])
+        self.assertEqual(self.m.opens(pd.Timestamp("2026-12-29"), (1, 2)), ["2026-12-30", "2027-01-04"])
+        self.assertAlmostEqual(float(self.m.miss(pd.Series([np.log(2)]), pd.Series([0.])).iloc[0]), 100)
+        self.assertAlmostEqual(float(self.m.miss(pd.Series([0.]), pd.Series([np.log(2)])).iloc[0]), 100)
+
+
 class Answer(unittest.TestCase):
     def setUp(self):
         self.data = SimpleNamespace(live=live.Files())
         self.data.live.put(firm_ahead.SHEET, json.dumps(SHEET))
         self.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))
+        self.data.live.put(firm_ahead.PRICE, json.dumps(PRICE))
 
     def ask(self, q):
         return firm_ahead.reply(q, self.data)
 
-    def test_width_and_profit(self):
-        r = self.ask("삼성전자 앞으로 오를까?")
-        self.assertIn("오를지 내릴지는 맞히지 못해", r["답"])
-        self.assertIn("10% 내린 값과 12% 오른 값 사이", r["답"])
-        self.assertIn("2026년 10~12월 영업이익은 한 해 전보다 늘 가능성을 63%로 봅니다", r["답"])
+    def test_one_price_and_record(self):
+        """값 하나와 예상치라는 말, 맞힌 기록, 규칙보다 못했다는 것까지 그대로 말한다."""
+        r = self.ask("삼성전자 앞으로 얼마 될까?")
+        for w in ("한 달 뒤(1월 29일) 184,000원쯤", "지금 181,100원보다 1.6% 높은 값", "예상치일 뿐", "149,300원과 221,500원 사이", "12월 21일에 낸 한 주 뒤 예상은 180,000원이었고, 12월 29일 실제 값은 181,100원이라 0.6% 빗나갔습니다",
+                  "4번 가운데 오르내림을 3번 맞혔습니다", "23번 가운데 12번 맞혔고, 값은 평균 9.8% 빗나가 그대로일 것이라고만 했을 때보다 더 빗나갔습니다(9.5%)", "2026년 10~12월 영업이익은 한 해 전보다 늘 가능성을 63%로 봅니다"):
+            self.assertIn(w, r["답"])
+        self.assertEqual(r["그래프"][0]["x"][2], "최근 기사")
         self.assertTrue(self.ask("삼성전자 다음 분기 실적 좋아질까?")["답"].startswith("삼성전자의 2026년 10~12월 영업이익은"))
+        for q in ("삼성전자 석 달 뒤 주가는?", "삼성전자 목표 주가 알려줘", "삼성전자 주가 예상치는?"):
+            self.assertIn("184,000원", self.ask(q)["답"], q)
+
+    def test_front_page(self):
+        """첫 화면: 회사마다 예상 주가가 「앞」과 「끝」에 실리고, 첫 회사가 아닌 것은 카드를 따로 만들지 않는다."""
+        from datetime import datetime
+        from analyst import ahead
+        two = PRICE | {"회사": PRICE["회사"] | {"현대차": {"지금": 318000, "앞": [[316000, 290500, 349500]] * 3, "까닭": [0, 0, 0, 0, -.6]}}}
+        got = cards.firms_ahead(SHEET, STOCKS, two)
+        rows = ahead.days({"회사 예상": got}, "없는 폴더", datetime(2027, 1, 1))["경제/회사 주가"]
+        self.assertEqual([(r["이름"], r["지금"], r["앞"], r["끝"], r.get("접음")) for r in rows], [("삼성전자", "181,100원", "184,000원쯤", "1월 29일", None), ("현대차", "318,000원", "316,000원쯤", "1월 29일", True)])
+        self.assertNotIn("주가", cards.firms_ahead(SHEET, STOCKS))
+
+    def test_width_when_no_price(self):
+        """예상 주가가 없는 회사는 움직일 폭으로 답한다."""
+        r = self.ask("현대차 앞으로 오를까?")["답"]
+        self.assertIn("8% 내린 값과 8% 오른 값 사이", r)
+        self.assertNotIn("원쯤", r)
 
     def test_leaves_others_alone(self):
         for q in ("삼성전자 주가 얼마야?", "삼성전자 작년 실적은?", "앞으로 집값 오를까?", "삼성전자 전기요금 오를까?", "삼성전자랑 현대차 중에 뭐가 오를까?"):
