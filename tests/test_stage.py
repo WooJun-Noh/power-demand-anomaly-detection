@@ -64,6 +64,11 @@ class StageTest(unittest.TestCase):
         got = stage.fuel(["경기 수원시 영통구", "서울 중구", "세종", "경기 화성시"], s)
         self.assertEqual([got["날"], got["값"], got["도시"]["서울"], got["도시"]["부산"]], ["2027-01-05", [1800, 2000, 1790, None], 2000, None])
 
+    def test_town_signs_are_the_last_year(self):
+        """65세 이상 · 혼자 사는 집 · 의사 · 빈집 지도. 두 번째 줄(비율)을 쓰고, 시에 딸린 구는 시의 값을, 아직 안 나온 곳은 비워 둔다."""
+        d = {"값": {"빈집": {"해": ["2024", "2025"], "값": {"경기 수원시": [[900, 1000], [3.9, 4.26]], "서울 중구": [[90, None], [5.1, None]]}}}}
+        self.assertEqual(stage.per_head(["경기 수원시 영통구", "서울 중구", "서울 종로구"], d, "빈집"), {"해": 2025, "값": [4.3, None, None]})
+
     def test_homes_are_yearly_prices(self):
         """달마다의 지수로 낸 한 해의 오르내림은 카드의 값과 크게 다르다. 그림에는 해마다의 값을 쓴다."""
         gu = lambda name, v: {"구": name, "해마다 84㎡(만원)": {"2025": 60000, "2026": v}, "지수": {}}  # noqa: E731

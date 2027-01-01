@@ -156,7 +156,7 @@ def land_prices(names, d):
 
 
 def per_head(names, d, kind):
-    """시군구마다 주민 수로 나눈 교통사고(1,000명에) · 화재(1만 명에) 건수. 시에 딸린 구는 시의 값."""
+    """시군구마다의 지표 하나: 주민 수로 나눈 교통사고(1,000명에) · 화재(1만 명에) · 의사(1,000명에), 비율(%)인 65세 이상 · 혼자 사는 집 · 빈집. 시에 딸린 구는 시의 값."""
     at = d["값"][kind]
     return {"해": int(at["해"][-1]), "값": [(lambda v: None if not v or v[1][-1] is None else round(v[1][-1], 1))(town_of(at["값"], n)) for n in names]}
 
@@ -457,6 +457,7 @@ def build(root, now):
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
                   "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "인구 10년": safe("인구 10년", lambda: decade(names, read(town_stats.SHEET)["값"].get("인구"))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))), "미분양": safe("미분양", lambda: unsold_homes(town, names, read(unsold.SHEET))),
                   "땅값": safe("땅값", lambda: land_prices(names, read(land.SHEET))), "교통사고": safe("교통사고", lambda: per_head(names, read(town_stats.SHEET), "교통사고")), "화재": safe("화재", lambda: per_head(names, read(town_stats.SHEET), "화재")),
+                  "사는 모습": safe("사는 모습", lambda: {k: per_head(names, read(town_stats.SHEET), k) for k in ("고령인구", "혼자 사는 집", "의사", "빈집")}),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
                   "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "일요일 약국": safe("일요일 약국", lambda: sundays(root, town, names)), "축제": safe("축제", lambda: fairs(names, read(visit.SHEET), now.date())), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}
