@@ -19,7 +19,7 @@ import pandas as pd
 from part4_forecast import spots_sky, week_top
 
 from . import store
-from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, moves, oil, past, rates, sun, unsold, visit
+from .ask import around, births as ask_births, births_town, budget, company, data as ask_data, facts, figures, homes_ahead, jobs_town, moves, oil, past, rates, sun, town_stats, unsold, visit
 from .cards import FUELS
 from .sources.base import now_kst
 from part5_money.regions import REGIONS, coming
@@ -116,6 +116,15 @@ def movers(names, d):
         a, b = (s[-1] for s in v["해"]) if v and v.get("해") else (None, None)
         return None if a is None or b is None or not v.get("인구") else round((a - b) / v["인구"] * 100, 2)
     return {"해": int(d["해"][-1]), "값": [one(town_of(d["값"], n)) for n in names]}
+
+
+def decade(names, d):
+    """시군구마다 열 해 사이 주민등록 인구가 몇 %나 늘거나 줄었는지. 해마다 12월 말의 값이고, 그사이 생긴 곳은 값이 없다(None)."""
+    if not d:
+        return None
+    at = {k: v[0] for k, v in d["값"].items()}
+    one = lambda v: None if not v or not v[-11] or not v[-1] else round((v[-1] / v[-11] - 1) * 100, 1)  # noqa: E731
+    return {"부터": int(d["해"][-11]), "까지": int(d["해"][-1]), "값": [one(town_of(at, n)) for n in names]}
 
 
 def workers(names, d):
@@ -424,7 +433,7 @@ def build(root, now):
                   "날씨": safe("날씨", lambda: weather(root, spots(d, names), now.date())), "집값": safe("집값", lambda: homes(root, names, now.date())),
                   "동네": safe("동네", lambda: {"달": town.month["인구"], "값": people(town, names), "사람": heads(town, names)}),
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
-                  "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))), "미분양": safe("미분양", lambda: unsold_homes(town, names, read(unsold.SHEET))),
+                  "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "인구 10년": safe("인구 10년", lambda: decade(names, read(town_stats.SHEET)["값"].get("인구"))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))), "미분양": safe("미분양", lambda: unsold_homes(town, names, read(unsold.SHEET))),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),
                   "가게": safe("가게", lambda: places(town, names)), "둘레": safe("둘레", lambda: near(town, names, read(around.SHEET))), "일요일 약국": safe("일요일 약국", lambda: sundays(root, town, names)), "축제": safe("축제", lambda: fairs(names, read(visit.SHEET), now.date())), "응급실": safe("응급실", lambda: rooms(town, names, sheet["동"]["곳"], read("ask/open.json")["응급실"]))}

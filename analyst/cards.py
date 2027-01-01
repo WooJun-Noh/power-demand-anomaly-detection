@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from . import marks, store
-from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, firm_news, gold as ask_gold, homes_ahead, jobs_town as ask_jobs_town, living, loan, moves as ask_moves, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit, trip as ask_trip, town_stats as ask_town_stats, unsold as ask_unsold
+from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, firm_news, gold as ask_gold, homes_ahead, jobs_town as ask_jobs_town, living, loan, long_ago as ask_long_ago, moves as ask_moves, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit, trip as ask_trip, town_stats as ask_town_stats, unsold as ask_unsold
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
 SMALL_ROOM = ("오피스텔 작은", "빌라 작은")  # 전용 40㎡ 이하
@@ -400,6 +400,16 @@ def movers(d):
             "수": len(rows), "늘어난": rows[:12], "줄어든": rows[:-13:-1], "비율": max((r for r in rows if r[2] is not None), key=lambda r: r[2])}
 
 
+def decade(d):
+    """열 해 사이 인구가 많이 늘고 준 시군구. 값은 질문의 답(ask/long_ago.py)과 같은 표에서 온다. 표를 아직 못 받았으면 None."""
+    d = d["값"].get("인구")
+    if not d:
+        return None
+    ys, at = [int(y) for y in d["해"]], {k: v[0] for k, v in d["값"].items()}
+    rows = sorted(([k, b - a, round((b / a - 1) * 100, 1)] for k, a, b in ask_long_ago.changes(at, ys, ys[-11], "")), key=lambda r: -r[1])
+    return {"부터": ys[-11], "까지": ys[-1], "수": len(rows), "줄어든 곳": sum(r[1] < 0 for r in rows), "늘어난": rows[:12], "줄어든": rows[:-13:-1], "비율": [max(rows, key=lambda r: r[2]), min(rows, key=lambda r: r[2])]}
+
+
 def employed(d):
     """고용률이 높은 시군구와 낮은 시군구. 값은 질문의 답(ask/jobs_town.py)과 같은 표에서 온다."""
     rows = sorted(([k, v[0][-1], v[0][-2]] for k, v in d["값"].items() if v[0][-1] is not None), key=lambda r: -r[1])
@@ -592,7 +602,7 @@ def build(root, now):
             "월세": safe("월세", room, read("ask/rent.json")), "집값 예상": safe("집값 예상", homes, read(homes_ahead.SHEET)), "종목": safe("종목", stocks, read(facts.STOCKS)), "ETF": safe("ETF", etfs, read(ask_etf.ETFS)), "미국": safe("미국", america, read(ask_etf.US)),
             "회사 예상": safe("회사 예상", lambda s, t: firms_ahead(s, t, read(firm_ahead.PRICE)), read(firm_ahead.SHEET), read(facts.STOCKS)), "회사": safe("회사", firms, read(company.SHEET), read(facts.STOCKS)), "회사 기사": safe("회사 기사", headlines, read(firm_news.SHEET), read(facts.STOCKS)), "예산": safe("예산", purse, budget.load()),
             "먼지": safe("먼지", dust, sheet.get("미세먼지")), "바람": safe("바람", lambda s: wind(s, now.date()), read(ask_wind.SHEET)), "먼지 예상": safe("먼지 예상", lambda s: coming_dust(s, now.date()), read(air.OURS)), "통계": safe("통계", nation, (read(figures.SHEET) or {}).get("지표")), "최저임금": wage(now.date()), "전기요금": bills(now.date()), "대출": safe("대출", mortgage, read(rates.SHEET), read("dashboard/nation.json")), "둘레": safe("둘레", near, town, read(ask_around.SHEET)),
-            "이사": safe("이사", movers, read(ask_moves.SHEET)), "고용률": safe("고용률", employed, read(ask_jobs_town.SHEET)),
+            "이사": safe("이사", movers, read(ask_moves.SHEET)), "인구 10년": safe("인구 10년", decade, read(ask_town_stats.SHEET)), "고용률": safe("고용률", employed, read(ask_jobs_town.SHEET)),
             "시군구 미분양": safe("시군구 미분양", unsold, read(ask_unsold.SHEET)), "혼인": safe("혼인", weddings, read(ask_town_stats.SHEET)),
             "장바구니": safe("장바구니", groceries, read(ask_basket.SHEET)), "금": safe("금", nugget, read(ask_gold.SHEET)), "청약": safe("청약", lambda d: homes_open(d, now.date()), read(ask_apply.SHEET)), "밤과 휴일": safe("밤과 휴일", lambda t: after_hours(root, t), town), "축제와 장날": safe("축제와 장날", lambda d: outings(d, now.date()), read(ask_visit.SHEET)), "관광지": safe("관광지", sights, read(ask_visit.CULTURE) if "관광지" in (read(ask_visit.CULTURE) or {}) else None), "금리": safe("금리", loans, read(rates.SHEET)), "나라 금리": safe("나라 금리", nations, read(rates.SHEET)), "시도 물가": safe("시도 물가", regions, read(prices_towns.SHEET)), "품목": safe("품목", goods, read(prices.SHEET)), "시군구 출생": safe("시군구 출생", cradles, read(births_town.SHEET)), "밀도": safe("밀도", lambda t, _: crowded(t, sheet), town, sheet.get("면적")),
             "맞춘 동네": safe("맞춘 동네", lambda t: ask_people.card(t, SimpleNamespace(get=read), read("dashboard/nation.json") or {}), town),
