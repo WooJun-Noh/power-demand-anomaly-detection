@@ -30,12 +30,14 @@ import spots_sky as sky  # noqa: E402
 from spots_ahead import GRID  # noqa: E402
 
 FIT, SCORE = HERE / "wind_fit.csv", HERE / "wind_score.csv"
+WIDTH, SPREAD = HERE / "wind_width.csv", HERE / "wind_spread.csv"  # 지점마다의 폭과 평소 값, 그날의 폭을 정하는 계수(며칠 뒤마다)
 FIELDS = (":UGRD:10 m above", ":VGRD:10 m above", ":RH:2 m above")  # 「above」까지 맞춰야 한다. 「10 m」만 보면 하늘 높은 곳의 10mb를 집는다
 HOURS = range(9, 31, 3)  # 그날 0시부터 세 시간마다
 WIND, DAMP, DRY, COLD, HOT = KEYS = ["최대 바람", "습도", "최저 습도", "최저 체감", "최고 체감"]
 WINTER, SUMMER = (10, 11, 12, 1, 2, 3, 4), (5, 6, 7, 8, 9)
 SEEN = 14  # 화면에 함께 보내는 지난 날 수
 INDEX = ["날짜", "지점"]
+FITTED = [WIND, DAMP, DRY]  # 폭을 지점과 그날에 맞추는 것. 체감온도는 나아지지 않아 며칠 뒤인지로만 정한다
 
 
 def month_ok(key, days):
@@ -130,6 +132,63 @@ def tidy(p):
     return p.assign(**{DRY: p[[DRY, DAMP]].min(axis=1)})
 
 
+# ---------- 빗나갈 폭 ----------
+
+def level(key, p):
+    return np.log(p) if key == WIND else p / 10
+
+
+def width_hints(key, p, usual, t):
+    """그날의 폭을 정할 재료: 철, 그 지점의 평소보다 센지(습한지), 두 예보가 갈린 정도, 비 확률. p와 t는 같은 차례."""
+    w = 2 * np.pi * t.index.get_level_values("날짜").dayofyear.to_numpy() / 365.25
+    more = level(key, p[key].to_numpy()) - t.index.get_level_values("지점").map(usual).to_numpy(float)
+    gap = (t["미국 최대"] - t["평균 최대"]) if key == WIND else (t["미국 습도"] - t["평균 습도"])
+    return np.column_stack([np.cos(w), np.sin(w), more, more ** 2, np.log(gap.abs() + .3), t["비"] / 100])
+
+
+def widths(p, t):
+    """예상 p와 입력 표 t(같은 차례) → FITTED마다의 폭. 실제 값은 열에 아홉 번꼴로 예상에서 이만큼 안에 든다."""
+    base, spread = pd.read_csv(WIDTH, index_col="지점"), pd.read_csv(SPREAD, index_col=["값", "며칠 뒤"])
+    ahead, place, out = t.index.get_level_values("며칠 뒤"), t.index.get_level_values("지점"), {}
+    for key in FITTED:
+        w = spread.loc[key].reindex(ahead).to_numpy()
+        out[f"{key} 폭"] = place.map(base[key]).to_numpy(float) * np.exp(w[:, 0] + (width_hints(key, p, base[f"{key} 평소"], t) * w[:, 1:]).sum(axis=1))
+    return pd.DataFrame(out, index=p.index)
+
+
+def fit_width(p, y, t, use):
+    """use인 줄로 WIDTH와 SPREAD의 내용을 구한다."""
+    base, spread = {}, {}
+    ahead, place = t.index.get_level_values("며칠 뒤").to_numpy(), t.index.get_level_values("지점")
+    for key in FITTED:
+        on = use & (p[key].notna() & y[key].notna()).to_numpy()
+        e = (p[key] - y[key]).abs()
+        base[key] = e[on & (ahead == 1)].groupby(level="지점").quantile(.9)
+        base[f"{key} 평소"] = level(key, p[key][on]).groupby(level="지점").mean()
+        x, r = width_hints(key, p, base[f"{key} 평소"], t), np.log(e.to_numpy() / place.map(base[key]).to_numpy(float) + 1e-3)
+        for a in sky.DAYS:
+            i = np.flatnonzero(on & (ahead == a))
+            i = i[::max(1, len(i) // 15000)]
+            spread[key, a] = sky_mix.quantile(x[i], r[i], .9)
+    return pd.DataFrame(base).rename_axis("지점"), pd.DataFrame(spread, index=["밑", "철1", "철2", "평소보다", "평소보다 제곱", "갈림", "비"]).T.rename_axis(["값", "며칠 뒤"])
+
+
+def keep_width(p, y, t):
+    """한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 것을 두 파일에 쓴다."""
+    year, ahead = t.index.get_level_values("날짜").year, t.index.get_level_values("며칠 뒤")
+    for out in [*sorted(set(year)), None]:
+        for part, path in zip(fit_width(p, y, t, np.asarray(year != out)), (WIDTH, SPREAD)):
+            part.round(4).to_csv(path, encoding="utf-8")
+        if out is None:
+            return
+        test, w = np.asarray(year == out), widths(p, t)
+        for key in FITTED:
+            e = (p[key] - y[key]).abs()
+            one = pd.Series(ahead.map(e[~test].groupby(ahead[~test]).quantile(.9)), e.index)
+            ok = test & e.notna().to_numpy()
+            print(f"{key} {out}년: 폭의 점수 " + " → ".join(f"{(2 * v[ok] + 20 * (e[ok] - v[ok]).clip(lower=0)).mean():.2f}(든 비율 {(e[ok] <= v[ok]).mean():.1%})" for v in (one, w[f'{key} 폭'])))
+
+
 # ---------- 실제 값 ----------
 
 def raw_days(store):
@@ -178,6 +237,7 @@ def sheet(p, day, real):
     s = pd.read_csv(SCORE, index_col=["값", "며칠 뒤"])
     return {"만든 날": f"{day:%Y-%m-%d}", "지점": places, "날": [f"{d:%Y-%m-%d}" for d in days], "예상": {k: table(p[k].unstack()[places], days, digits[k]) for k in KEYS},
             "지난 날": [f"{d:%Y-%m-%d}" for d in past], "실제": {k: table(real[k].reindex(columns=places), past, digits[k]) for k in KEYS} if past else {},
+            "그날 폭": {k: table(p[f"{k} 폭"].unstack()[places], days, digits[k]) for k in FITTED if f"{k} 폭" in p},
             "빗나감": {k: s.loc[k, "평균 차이"].round(1).tolist() for k in KEYS}, "폭": {k: s.loc[k, "폭"].round(1).tolist() for k in KEYS}}
 
 
@@ -191,6 +251,8 @@ def run(store, day, only_score=False):
         x = download([first])
         t = hints(x, pd.DatetimeIndex([first]), temps)
         p = with_maps(apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX), store, day, x)
+        t = t.droplevel(0).swaplevel().reindex(p.index).assign(**{"며칠 뒤": (p.index.get_level_values("날짜") - first).days}).set_index("며칠 뒤", append=True)
+        p = p.join(widths(p, t))
         folder.mkdir(parents=True, exist_ok=True)
         p.round(1).to_csv(path, encoding="utf-8")
         print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄")
@@ -262,6 +324,7 @@ def tune(folder, real_folder):
     miss, same = ((pd.concat(q).reindex(t.index) - y).abs() for q in (p, usual))
     s = pd.concat({k: pd.DataFrame({"평균 차이": miss[k].groupby(ahead).mean(), "폭": miss[k].groupby(ahead).quantile(.9), "그달 평균과 같다면": same[k].groupby(ahead).mean(), "수": miss[k].groupby(ahead).count()}) for k in KEYS}, names=["값", "며칠 뒤"])
     print(s.round(2).to_string())
+    keep_width(pd.concat(p).reindex(t.index), y, t)
     s.round(3).to_csv(SCORE, encoding="utf-8")
     learn(t, y, np.ones(len(t), bool)).map(lambda v: float(f"{v:.4g}")).to_csv(FIT, encoding="utf-8")
 
