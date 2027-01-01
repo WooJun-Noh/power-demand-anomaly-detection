@@ -155,7 +155,7 @@ def reply(q, data, today):
         if not rows:
             return out(f"{front}{when(ms[b])}보다 {where}{i(home)} {'늘어난' if up else '줄어든'} 곳은 없습니다. {note}", f"{i(home)} {'늘어난' if up else '줄어든'} 곳")
         word = "늘어난" if up else "줄어든"
-        text = f"{ago // 12}년 사이 {where}{i(home)} 가장 많이 {word} {what}{josa} {rows[0][0]}({abs(rows[0][1]):,}호)입니다. {rows[0][2]:,}호에서 {rows[0][3]:,}호가 되었습니다. "
+        text = f"{ago // 12}년 사이 {where}{i(home)} 가장 많이 {word} {what}{josa} {rows[0][0]}({abs(rows[0][1]):,}호)입니다. " + (f"{rows[0][2]:,}호에서 {rows[0][3]:,}호가 되었습니다. " if rows[0][3] else f"{rows[0][2]:,}호가 있었는데 지금은 하나도 없습니다. ")
         text += f"그다음은 {', '.join(f'{k}({abs(x):,}호)' for k, x, *_ in rows[1:5])}입니다. " if rows[1:] else ""
         text += f"{when(ms[b])}과 {when(ms[n])}을 비교했습니다. " + ("2026년 7월에 나뉜 인천의 구는 비교할 값이 없어 뺐습니다. " if side in ("", "인천") and b < n - 1 and any(v[b] is None for v in some.values()) else "")
         return out(front + text + note, f"{i(home)} {word} 곳, {when(ms[b])}~{when(ms[n])}", _table(["곳", word, "전", "지금"], [(k, f"{abs(x):,}호", f"{a:,}호", f"{c:,}호") for k, x, a, c in rows[:60]]), [_bar(f"{ago // 12}년 사이 {word} {home}", "호", [(k, abs(x)) for k, x, *_ in rows[:12]])])
