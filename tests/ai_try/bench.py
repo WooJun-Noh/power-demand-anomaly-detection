@@ -212,7 +212,15 @@ def main(go):
     (HERE / "out" / f"{go['이름']}.json").write_text(json.dumps({"쓴 달러": Model.spent, "줄": out}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+def count(go):
+    """캐시가 비어 있을 때 한 물음이 얼마인지 셈하려고 앞글의 토큰 수를 센다. 세는 것은 돈이 들지 않는다."""
+    cl, text = anthropic.Anthropic(), CHECK.replace("{menu}", (HERE / "menu2.txt").read_text(encoding="utf-8").strip())
+    for model in PRICE:
+        n = [cl.messages.count_tokens(model=model, system=s, messages=[{"role": "user", "content": "가"}]).input_tokens for s in (text, "가")]
+        print("앞글 토큰", model, n[0] - n[1], flush=True)
+
+
 if __name__ == "__main__":
     got = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     for one in got if isinstance(got, list) else [got]:
-        main(one)
+        count(one) if one.get("세기") else main(one)
