@@ -18,6 +18,7 @@ from .narrator import FUEL
 from .planner import SCAN, YEARLY, RulePlanner, _year_back, check
 
 YEARS = range(2023, 2027)
+FULL_FROM = 2024  # 2023년은 3월 28일부터라 한 해를 통째로 비교하지 못한다
 NAMES = r"발전원|발전량|원자력|원전|석탄|유연탄|국내탄|가스|LNG|유류|수력|양수|신재생|재생에너지|태양광"
 NOT_POWER = r"주가|주식|종목|코스피|코스닥|가스공사|아파트|집값|미세먼지"
 DAYS = r"오늘|어제|그제|그저께|지금|이번\s*주|지난\s*주|금주"  # 며칠만 보는 말. 쌓인 자료로 넉넉하다
@@ -97,14 +98,18 @@ def _when(a, b, year):
 
 def _two(question, plan, data, today):
     """두 기간의 발전원을 견준 답."""
-    steps, notes = check(plan, data)
+    (steps, notes), lately = check(plan, data), ""
     if len(steps) == 1 and re.search(AGO, question) and steps[0]["시작"].year == steps[0]["끝"].year == today.year:  # 「지난달 원전 비중 작년 같은 달이랑 비교」
         steps = [*steps, steps[0] | {k: _year_back(steps[0][k]) for k in ("시작", "끝")}]
     elif len(steps) == 1 and re.search(f"{AGO}|보다|대비|비해", question) and steps[0]["시작"].year < today.year and (steps[0]["끝"] - steps[0]["시작"]).days >= 364:  # 「신재생 작년보다 늘었나요」의 이쪽은 올해다
-        steps = [*steps, steps[0] | {"시작": date(today.year, 1, 1), "끝": data.gen.index[-1].date()}]
+        steps = [*steps, steps[0] | {"시작": date(today.year, 1, 1), "끝": data.gen.dropna(how="all").index[-1].date()}]
     if len(steps) != 2 or any(st["종류"] != "발전원" for st in steps):
         return None
     old, new = sorted(((st["시작"], st["끝"]) for st in steps))
+    end = data.gen.dropna(how="all").index[-1].date()
+    if today.month == 1 and new[0] == date(today.year, 1, 1) and old[0] == date(today.year - 1, 1, 1) and not re.search(r"\d\s*[월일]", question):  # 새해 초에는 올해가 며칠뿐이라 하루나 이틀을 비교하게 된다
+        old, new = ((end - timedelta(days=27 + n), end - timedelta(days=n)) for n in (364, 0))
+        lately = f" 새해가 막 시작해 최근 4주({new[0]}~{new[1]})를 한 해 전의 같은 요일들과 비교했습니다."
     g = data.gen.dropna(how="all")
     s1, s2, only = pair(g.sum(axis=1), *new, *old)
     if len(s1) < 24 or len(s2) < 24:
@@ -116,6 +121,7 @@ def _two(question, plan, data, today):
     g1, g2 = g.loc[s1.index], g.loc[s2.index]
     end = g.index[-1].date()
     name = [f"{a.year}년" if (a.month, a.day) == (1, 1) and b == min(end, b.replace(month=12, day=31)) else f"{a}~{b}" if a != b else str(a) for a, b in (old, new)]
+    name = ["한 해 전 같은 때", "최근 4주"] if lately else name
     called = [_when(a, b, old[0].year != new[0].year) if "-" in n else n for n, (a, b) in zip(name, (old, new))]
     said = _said(question)
     share_first = "비중" in question
@@ -144,7 +150,10 @@ def _two(question, plan, data, today):
             else:
                 out.append(f"{k} 발전량은 {amount.format(when[0] + '평균 ', when[1])} 전체에서 차지하는 비중은 {share.format(*bare)}")
         text = " ".join(out)
-    if only:
+    text += lately
+    if only and lately and (n := re.search(r"([\d,]+시간)만$", only)):  # 기간은 바로 앞에서 말했다
+        text += f" 그 가운데 두 해 모두 자료가 있는 {n[1]}만 넣었습니다."
+    elif only:
         text += f" {only} 비교했습니다."
     if any(k == "태양광" for k, _ in said):
         text += " 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."

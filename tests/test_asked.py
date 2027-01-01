@@ -3365,6 +3365,46 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertTrue(aside.turned(q, ask)["답"].endswith(f"답합니다. {want}") or aside.turned(q, ask)["답"].endswith(f"물어보세요. {want}"), aside.turned(q, ask))
         self.assertIsNone(aside.turned("영동고속도로 막혀?", ask))
 
+    def test_years_ago_is_a_comparison(self):
+        """「전기 5년 전보다 많이 써?」에 2022년 값만 말하던 것. 자료가 그해까지 없으면 첫해와 비교하고 밝힌다."""
+        asked = []
+        ask = lambda q: (asked.append(q), {"됨": True, "답": f"2026년에는 {re.search('20[01][0-9]년보다|202[0-5]년보다', q)[0]} 더 썼습니다.", "알림": ""})[1]  # noqa: E731
+        for q, today, want, front in (("전기 5년 전보다 많이 써?", date(2027, 1, 2), "2021년보다 전기 많이 써?", ""), ("전기 사용량 10년 전보다 늘었어", date(2027, 1, 2), "2021년보다 전기 사용량 늘었어", "전기 사용량 자료는 2021년부터"),
+                                      ("석탄 비중 5년 전보다 줄었어?", date(2027, 1, 2), "2026년 석탄 비중 줄었어 2024년보다", "발전원 자료는 2024년부터"), ("도매가격 3년 전보다 올랐어?", date(2026, 8, 2), "2023년보다 도매가격 올랐어?", "")):
+            got = aside.since(q, today, ask)
+            self.assertEqual(asked[-1], want)
+            self.assertTrue(got["답"].startswith(front or "2026년에는"), got["답"])
+        for q in ("전기요금 5년 전보다 올랐어?", "부산 인구 10년 전보다 줄었어", "전기 1년 전보다 늘었어?", "작년 여름 전기 3년 전보다 많이 썼어?", "전기차 3년 전보다 늘었어?", "가스공사 주가 3년 전보다 올랐어?"):
+            self.assertIsNone(aside.since(q, date(2027, 1, 2), ask), q)
+
+    def test_safe_town_is_about_crime(self):
+        """「혼자 사는 여자 안전한 동네 서울」에 혼자 사는 집의 비율을 답하던 것."""
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        for q in ("혼자 사는 여자 안전한 동네 서울", "여자 혼자 살기 안전한 동네 서울"):
+            self.assertEqual(aside.safe(q, ask)["답"], "안전한 동네 서울")
+        for q in ("서울 안전한 동네", "혼자 사는 여자 많은 동네", "혼자 사는 노인 비율"):
+            self.assertIsNone(aside.safe(q, ask), q)
+        self.assertRegex("부산에서 어디가 안전해?", facts.CRIME)
+
+    def test_golf_with_the_place_at_the_end(self):
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        self.assertTrue(aside.outing("내일 골프 쳐도 돼 여주", ask)["답"].endswith("내일 여주 날씨 어때?"))
+        self.assertTrue(aside.outing("대전 산책해도 돼 내일", ask)["답"].endswith("내일 대전 날씨 어때?"))
+
+    def test_index_day_of_that_year(self):
+        """「코스닥 작년에 제일 많이 떨어진 날」에 한 해의 변화를 말하던 것."""
+        x = {"날": "2026-12-29", "종가": 761.8, "처음": "2020-01-02", "달마다": {"2026-11": 736.5, "2026-12": 761.8}, "가장 내린 날": ["2026-03-04", -14.0, 978.44], "가장 오른 날": ["2020-03-20", 9.2, 467.75]}
+        q, today = "코스닥 작년에 제일 많이 떨어진 날", date(2027, 1, 2)
+        self.assertTrue(money.big_day("코스닥", x, q, today)["답"].startswith("2026년에 코스닥이 하루에 가장 많이 내린 날은 2026-03-04입니다. 14.00% 내려 978.44로 마감했습니다. 2020년부터의 자료를 통틀어서도"))
+        self.assertIsNone(money.big_day("코스닥", x, "코스닥 작년에 제일 많이 오른 날", today))  # 그해의 날을 아직 모른다
+        x["해마다"] = {"2026": {"가장 오른 날": ["2026-03-05", 14.1, 1116.41]}}
+        self.assertNotIn("통틀어서도", money.big_day("코스닥", x, "코스닥 작년에 제일 많이 오른 날", today)["답"])
+        self.assertIsNone(money.big_day("코스닥", x, "코스닥 작년에 얼마나 떨어졌어", today))
+
+    def test_cheapest_oil_in_any_order(self):
+        for q in ("기름 어디가 제일 싸 경기도", "기름 제일 싼 데", "기름 어디서 넣는 게 싸"):
+            self.assertRegex(q, oil.OIL)
+
 
 if __name__ == "__main__":
     unittest.main()
