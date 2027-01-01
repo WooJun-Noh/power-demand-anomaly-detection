@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from analyst import store
 from analyst.ask import past, usual
 
 WET = .1  # 이만큼(mm) 넘게 온 날을 비나 눈이 온 날로 센다
@@ -20,17 +21,18 @@ ENOUGH = 3 * 365  # 관측이 세 해가 안 되는 지점은 뺀다
 
 
 def load(root):
-    """(날짜, 지점 번호) → 평균 · 최저 · 최고 · 강수. 2023년까지는 줄여 둔 하루 값, 그 뒤는 시간 자료를 모은 것."""
+    """(날짜, 지점 번호) → 평균 · 최저 · 최고 · 강수. 2023년까지는 줄여 둔 하루 값, 그 뒤는 시간 자료를 모은 것과 매일 모은 것."""
     old = [pd.read_csv(f, parse_dates=["날짜"], dtype={"지점": str}).set_index(["날짜", "지점"])[["평균", "최저", "최고", "강수"]] for f in sorted((Path(root) / "history").glob("days_*.csv.gz"))]
     new = past.load(root).rename(columns={"기온": "평균"})[["평균", "최저", "최고", "강수"]].rename_axis(["날짜", "지점"])
-    return pd.concat([*old, new]).sort_index()
+    late = store.load_spots(root).rename(columns={"기온": "평균"})[["평균", "최저", "최고", "강수"]].rename_axis(["날짜", "지점"])
+    return pd.concat([*old, new, late[~late.index.isin(new.index)]]).sort_index()
 
 
 def full_years(t):
-    """다 끝난 해들. 하루 평균기온이 있는 날이 360일을 넘어야 한다. 자료의 마지막 해는 견주는 쪽이므로 뺀다."""
+    """다 끝난 해들. 하루 평균기온이 있는 날이 360일을 넘어야 한다. 12월 31일이 아직 없는 해는 견주는 쪽이므로 뺀다."""
     days = t["평균"].dropna().index.get_level_values(0).unique()
     n = pd.Series(1, days).groupby(days.year).sum()
-    return sorted(y for y in n[n > 360].index if y < days.max().year)[-MOST:]
+    return sorted(y for y in n[n > 360].index if days.max() >= pd.Timestamp(y, 12, 31))[-MOST:]
 
 
 def fit(t):

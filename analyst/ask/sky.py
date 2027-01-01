@@ -133,7 +133,8 @@ def rain(question, data, today):
     dry = bool(re.search(DRY, rest))  # 「비가 적게 오는 곳」은 확률이 낮은 곳부터
     rest = re.sub(DRY, " ", rest)
     where = re.search(rf"{spots.WHERE}|어느\s*게", rest) and (not said or len(said) == 1 and len(said[0][1]) > 1)
-    rest = re.sub("|".join([PILE, r"\d+\s*(?:cm|센티\S*|센치\S*)\s*(?:넘게|이상)?", UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*|나들이\S*|놀러\S*|여행\S*|가려고\S*|갈\s*건데|가기\S*|하는데|좋은|좋을까\S*"] + list(WHEN.values())), " ", rest)
+    hour = bool(re.search(HOUR, rest))
+    rest = re.sub("|".join([HOUR, PILE, r"\d+\s*(?:cm|센티\S*|센치\S*)\s*(?:넘게|이상)?", UMBRELLA, LAUNDRY, WASH, SKY, spots.WHERE, r"어느\s*게", FOLLOW, words.MOST, r"날씨|하루\s*종일|종일|혹시|밖에|전국\S*|우리나라\S*|외출\S*|나가\S*|나들이\S*|놀러\S*|여행\S*|가려고\S*|갈\s*건데|가기\S*|하는데|좋은|좋을까\S*"] + list(WHEN.values())), " ", rest)
     if re.search(r"\S", re.sub(r"[?.!,~]", " ", rest)) and (why := cannot(rest)):
         if small := spots.too_small(rest):
             return {"됨": False, "답": spots.no_small(small, f"내일 {said[0][0] if said else '서울'} 비 와?")}
@@ -167,7 +168,7 @@ def rain(question, data, today):
         by = d.groupby(level=1)[["비", *PARTS]].max()
         return _ok(nation(by, said, when, "비", kind, asked, where, dry) + " 날마다의 확률 가운데 가장 높은 값으로 비교했습니다." + late, read, asks[:2], **more)
     if n == 1 and (where or len(said) > 1 or not said):
-        return _ok(nation(d.droplevel(0), said, when + part, col, kind, asked, where, dry) + (heavy(near.droplevel(0), big, False) if kind != "눈" and not dry else "") + late, read, asks[:2], **more)
+        return _ok(nation(d.droplevel(0), said, when + part, col, kind, asked, where, dry) + (heavy(near.droplevel(0), big, False) if kind != "눈" and not dry else "") + (slots(near.droplevel(0), False) if hour and col == "비" and not where and len(said) < 2 else "") + late, read, asks[:2], **more)
     name, stations = said[0] if said else ("전국", None)
     here = d[d.index.isin(stations, level=1)] if stations else d
     by = here.groupby(level=0).mean()
@@ -183,7 +184,9 @@ def rain(question, data, today):
     text = will(p, f"{when}{part} {name}에", kind)
     if asked:
         text = advice(asked, p, f"{when}{part} {name}") + f" {ga(kind)} 올 확률은 {odds(p)}입니다."
-    if col == "비" and p >= 30:
+    if col == "비" and hour:
+        text += slots(here, True)
+    elif col == "비" and p >= 30:
         top = r[PARTS].astype(float).sort_values(ascending=False)
         text += f" 하루 가운데 {top.index[0]}에 올 가능성이 가장 높습니다({odds(top.iloc[0])})." if top.iloc[0] - top.iloc[-1] >= 10 else " 하루 가운데 언제든 올 수 있습니다."
     if col == "비" and p >= 40:
@@ -267,6 +270,19 @@ def advice(asked, p, name):
     if asked == "세차":
         return f"{name} 세차를 미루는 것이 좋습니다." if p >= 40 else f"{name} 세차를 해도 될 것 같습니다."
     return f"{name} 빨래를 밖에 말리지 않는 것이 좋습니다." if p >= 40 else f"{name} 빨래를 밖에 말려도 되지만 하늘을 살피세요." if p >= 20 else f"{name} 빨래를 밖에 말려도 될 것 같습니다."
+
+
+HOUR = r"몇\s*시\S*|언제\S*|그[쳐칠]\S*|그치(?:나|니|는|냐)\S*|(?<=[가-힣]\s)멈[춰출]\S*"
+
+
+def slots(d, one):
+    """「몇 시에 와?」 「언제 그쳐?」에 붙이는 말. d는 하루의 지점마다 한 줄, one은 한 곳을 물었는지."""
+    tail = " 여섯 시간씩 나누어 예상하므로 몇 시인지까지는 말하지 못합니다."
+    if one:
+        return " 때마다의 확률은 " + ", ".join(f"{k} {odds(d[k].mean())}" for k in PARTS) + "입니다." + tail
+    n = {k: int((d[k] >= 50).sum()) for k in PARTS}
+    top = max(n, key=n.get)
+    return (f" 확률이 절반을 넘는 곳은 {top}에 가장 많습니다(" + ", ".join(f"{k} {v}곳" for k, v in n.items()) + ")." if n[top] else " 어느 때에도 확률이 절반을 넘는 곳이 없습니다.") + tail
 
 
 def nation(d, said, when, col, kind, asked, where, dry=False):

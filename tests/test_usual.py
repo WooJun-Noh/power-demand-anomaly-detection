@@ -23,8 +23,8 @@ def year_round(days):
 
 class Curve(unittest.TestCase):
     def test_learns_the_season(self):
-        """해마다 다른 날씨를 고르고, 마지막 해는 쓰지 않는다."""
-        days = pd.date_range("2020-01-01", "2024-12-31")
+        """해마다 다른 날씨를 고르고, 아직 안 끝난 해는 쓰지 않는다."""
+        days = pd.date_range("2020-01-01", "2024-12-30")
         warm = year_round(days) + np.where(days.year == 2024, 50, np.where(days.dayofyear % 2 == 0, 2, -2))
         t = pd.DataFrame({"평균": warm, "최저": warm - 5, "최고": warm + 5, "강수": np.where(days.dayofyear % 4 == 0, 8., 0)}, index=pd.MultiIndex.from_arrays([days, ["108"] * len(days)], names=["날짜", "지점"]))
         out = usual_days.fit(t)

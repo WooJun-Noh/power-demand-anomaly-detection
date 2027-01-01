@@ -6,7 +6,7 @@
 import re
 from datetime import date, timedelta
 
-from . import old_air, sky, spots, words
+from . import hours, old_air, sky, spots, wind_hours, words
 from .spots import short, un
 
 SHEET = "ask/wind.json"
@@ -135,7 +135,8 @@ def reply(question, data, today):
     d = data.live.get(SHEET)
     if not d or not d.get("날"):
         return _no("바람과 습도 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
-    got = when_of(q, today, d["날"][0], d["날"][-1])
+    clock = re.search(hours.OCLOCK, q)
+    got = when_of(f"{q[:clock.start()]} {q[clock.end():]}" if clock else q, today, d["날"][0], d["날"][-1])  # 시각의 숫자를 날짜로 읽지 않게 뺀다
     if not got:
         return old_air.reply(q, kind, data, today) or _no(FAR)
     a, b, past, rest = got
@@ -170,9 +171,13 @@ def reply(question, data, today):
     top = {s: [x[s] for x in v.values() if s in x] for s in at}
     whole = {s: (min(x) if key in ("최저 체감", "최저 습도") else sum(x) / len(x) if key == "습도" else max(x)) for s, x in top.items() if x}
     title = f"{NAME[key]} {'실제' if past else '예상'}"
+    if not past and len(have) == 1 and (asked := wind_hours.when(q, clock, re.search(words.MOST, q))):
+        small = re.search(r"추|춥|낮[은을아]", q) if kind == "체감" else low
+        if r := wind_hours.reply(data, kind, have[0], said, where, asked, small, CREDIT):
+            return r | {"답": ("불쾌지수 대신 체감온도로 답합니다. " if "불쾌" in q else "") + r["답"], "예시": [x for x in ASKS if x != question]}
     out = lambda text, chart: {"됨": True, "답": text, "읽은 뜻": f"{when} {title}", "메모": _memo(d, key, i, past, "열에 아홉 번꼴" in text), "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
     bar = lambda pairs: {"꼴": "막대", "제목": f"{when} {title}", "단위": UNIT[key], "x": [k for k, _ in pairs], "값": [{"이름": "실제" if past else "예상", "y": [round(x, 0 if UNIT[key] == "%" else 1) for _, x in pairs]}]}  # noqa: E731
-    front = f"{eun(NAME[key].split()[-1])} 시각마다 나누어 예상하지 않아 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|출근|퇴근|등교|하교|(?<![가-힣])(?:한|대)?낮(?=에|\s|\?|$)", q) else ""
+    front = f"{eun(NAME[key].split()[-1])} {'지난 날에는 시각마다의 값이 없어' if past else '하루씩 물을 때만 시각을 나누어 답할 수 있어' if len(have) > 1 else '시각마다의 예상이 아직 없어'} 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|출근|퇴근|등교|하교|(?<![가-힣])(?:한|대)?낮(?=에|\s|\?|$)", q) else ""
     front += "불쾌지수 대신 체감온도로 답합니다. " if "불쾌" in q else ""
     if len(said) > 1:
         pairs = sorted(((k, x) for k, s in said if (x := _mean(whole, s)) is not None), key=lambda p: p[1], reverse=not low)

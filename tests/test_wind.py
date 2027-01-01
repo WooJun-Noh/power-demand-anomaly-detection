@@ -12,11 +12,12 @@ import pandas as pd
 
 ROOT = Path(__file__).parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "part4_forecast")]
-from analyst.ask import wind  # noqa: E402
+from analyst.ask import wind, wind_hours  # noqa: E402
 from analyst.ask.live import Files, Missing  # noqa: E402
 
 try:
     import wind_damp as model
+    import wind_hours as hourly
 except ImportError:  # eccodes가 없는 곳
     model = None
 
@@ -64,6 +65,25 @@ class Predict(unittest.TestCase):
         self.assertGreater(got[2.0].xs(7, level=0)["습도 폭"].median(), got[2.0].xs(1, level=0)["습도 폭"].median())
         self.assertGreater(got[2.0].xs(1, level=0)["최대 바람 폭"].nunique(), 50)
 
+    def test_every_three_hours(self):
+        """센 바람의 예보에는 센 바람을, 습한 예보에는 높은 습도를 시각마다 낸다. 화면이 읽는 표에는 체감온도까지 담긴다."""
+        run, got = pd.Timestamp("2026-01-10"), {}
+        for v, damp in ((2.0, 40.0), (9.0, 90.0)):
+            x = np.zeros((1, 7, 8, 3, len(model.GRID)), "f4")
+            x[:, :, :, 0], x[:, :, :, 2] = v, damp
+            got[v] = hourly.predict({"미국": x, "평균": x}, run, None)
+        calm, storm = got[2.0], got[9.0]
+        self.assertEqual(calm.shape, (7 * 97, 8 * 4))
+        self.assertFalse(calm.isna().any(axis=None))
+        for h in hourly.AT:
+            self.assertGreater((storm[f"바람 {h}시"] - calm[f"바람 {h}시"]).xs(pd.Timestamp("2026-01-11"), level=0).median(), 1)
+        self.assertGreater((storm["습도 15시"] - calm["습도 15시"]).median(), 10)
+        self.assertTrue((storm["습도 0시"] <= 100).all() and (calm["바람 3시 폭"] > 0).all())
+        sheet = hourly.sheet(storm, pd.DataFrame(-5.0, index=storm.index, columns=[f"{h}시" for h in hourly.AT]), run + pd.Timedelta(days=1))
+        self.assertEqual((len(sheet["바람"]), len(sheet["바람"][0]), len(sheet["바람"][0][0])), (7, 8, 97))
+        self.assertLess(max(sheet["체감"][0][5]), -5)
+        self.assertNotIn("체감", hourly.sheet(storm, pd.DataFrame(index=storm.index), run))  # 시각마다의 기온이 없는 날
+
 
 class Answer(unittest.TestCase):
     def setUp(self):
@@ -103,7 +123,23 @@ class Answer(unittest.TestCase):
         self.assertTrue(got.startswith("2026-12-30~2027-01-03 전국에서 체감온도가 가장 낮을 날은 2026-12-30("), got)
         self.assertIn("그날 체감온도가 가장 낮을 곳은 대관령(-15.0°C)입니다.", got)
         self.assertIn("바람이 가장 셀 날은 2027-01-03(", self.ask("이번 주말 바람 제일 센 날")["답"])
-        self.assertTrue(self.ask("내일 아침 출근할 때 서울 체감온도")["답"].startswith("체감온도는 시각마다 나누어 예상하지 않아 하루 전체로 답합니다."))
+        self.data.live.put(wind_hours.SHEET, "")  # 시각마다의 예상을 아직 받지 못한 날
+        self.assertTrue(self.ask("내일 아침 출근할 때 서울 체감온도")["답"].startswith("체감온도는 시각마다의 예상이 아직 없어 하루 전체로 답합니다."))
+
+    def test_hours_of_a_day(self):
+        places, n = self.sheet["지점"], range(7)
+        blow = [[1.0 + h * .5 + k for k in range(4)] for h in range(8)]  # 21시에 가장 세고 제주가 가장 세다
+        cold = [[-10.0 + h + k for k in range(4)] for h in range(8)]
+        self.data.live.put(wind_hours.SHEET, json.dumps({"만든 날": "2026-12-30", "지점": places, "날": self.sheet["날"], "시각": list(range(0, 24, 3)), "바람": [blow] * 7, "바람 폭": [[[1.0] * 4] * 8] * 7,
+                           "습도": [[[40 + 5 * h] * 4 for h in range(8)]] * 7, "습도 폭": [[[10] * 4] * 8] * 7, "체감": [cold] * 7, "빗나감": {k: [1.0] * 7 for k in ("바람", "습도", "추위", "더위")}}))
+        for q, want in (("내일 저녁 서울 바람 세?", "내일 저녁(18시) 서울의 바람은 4.0m/s쯤"), ("내일 저녁 서울 바람 세?", "3.0m/s에서 5.0m/s 사이에 듭니다."), ("내일 오후 4시 서울 바람", "내일 16시쯤 서울의 바람은 3.7m/s쯤"),
+                        ("내일 몇 시에 바람 제일 세?", "가장 셀 때는 21시 무렵"), ("내일 아침 서울 체감온도", "내일 아침(6시~9시) 서울의 체감온도는 -8.0°C쯤"), ("내일 아침 체감온도 제일 낮은 곳", "가장 낮을 곳은 서울(-8.0°C)로"),
+                        ("내일 저녁 서울이랑 부산 바람 어디가 더 세?", "부산에서 더 셉니다."), ("내일 오후 3시 부산 습도", "내일 15시쯤 부산의 습도는 65%쯤")):
+            with self.subTest(q):
+                self.assertIn(want, self.ask(q)["답"].replace("2026-12-31", "내일"))
+        self.assertTrue(self.ask("주말 아침 서울 바람 세?")["답"].startswith("바람은 하루씩 물을 때만 시각을 나누어 답할 수 있어"))
+        self.assertTrue(self.ask("어제 아침 서울 바람")["답"].startswith("바람은 지난 날에는 시각마다의 값이 없어"))
+        self.assertIn("4.0m/s로 예상합니다.", self.ask("내일 서울 바람 세?")["답"])  # 때를 묻지 않으면 하루의 가장 센 바람
 
     def test_leaves_other_questions(self):
         for q in ("풍력 발전 비중", "바람 쐬러 갈 만한 곳", "체감 물가", "내일 비 와?", "건조기 전기 얼마나 써?", "내일 미세먼지 어때?", "습도가 높으면 전기를 더 써?", "내일 비 오고 바람 불어?"):
