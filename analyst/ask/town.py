@@ -124,9 +124,10 @@ class Town:
         for (_, c), g in city.groupby(["시도", city["시군구"].str.split().str[0]]):
             for n in {c, c[:-1]}:
                 add(n, "시군구", g.index)
-            half = g[g["시군구"].str.contains("일산")]
-            if len(half):
-                add("일산", "시군구", half.index)
+            for name in ("일산", "마산"):  # 구 둘을 묶어 부르는 이름. 안 두면 「마산」을 김포의 마산동으로 읽는다
+                half = g[g["시군구"].str.contains(name)]
+                if len(half):
+                    add(name, "시군구", half.index)
         self.at.pop("동안", None)  # 안양시 동안구. 「1년 동안」과 헷갈린다
         named = t[t["동"] != ""]
         known = re.compile(rf"(?:{NOUN}|{VERB}|{PART}|{MORE})+")
@@ -148,7 +149,7 @@ class Town:
         sido, gu = d["시도"].iloc[0], d["시군구"].iloc[0]
         if level == "시군구":
             if d["시군구"].nunique() > 1:
-                gu = "고양시 일산동구와 일산서구" if d["시군구"].str.contains("일산").all() else gu.split()[0]
+                gu = "고양시 일산동구와 일산서구" if d["시군구"].str.contains("일산").all() else "창원시 마산합포구와 마산회원구" if d["시군구"].str.contains("마산").all() else gu.split()[0]
             return gu if short else f"{sido} {gu}".strip()
         names = list(d["동"])
         if len(names) == 1:
