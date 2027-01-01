@@ -60,7 +60,7 @@ class TownStatsTest(unittest.TestCase):
 
     def test_sheet(self):
         """광주와 전남은 표에서 「12」 아래에 옛 번호로 온다. 합이 전국과 다르면 내지 않는다."""
-        codes = [f"{s}{n:03d}" for s in ("11", "23", "31", "1224", "1236") for n in range(1, 47)][:228]
+        codes = [f"{s}{n:02d}0" for s in ("11", "23", "31", "1224", "1236") for n in range(1, 47)][:228]
 
         def get(url, off=0):
             ids = {i for name, (tbl, *i) in stats.LIFE.items() if f"tblId={tbl}&" in url for i in i}
@@ -69,8 +69,8 @@ class TownStatsTest(unittest.TestCase):
         got = stats.towns("열쇠", {}, get)
         self.assertEqual(set(got["값"]), set(stats.LIFE))
         one = got["값"]["빈집"]
-        self.assertEqual([one["해"], one["값"]["전국"][0], one["값"]["광주 1224001구"][0], "전남 1236001구" in one["값"]], [["2024", "2025"], [2300, 2300], [10, 10], True])
-        self.assertEqual(got["값"]["자동차"]["값"]["서울 11001구"][1], [1.0, 1.0])
+        self.assertEqual([one["해"], one["값"]["전국"][0], one["값"]["광주 1224010구"][0], "전남 1236010구" in one["값"]], [["2024", "2025"], [2300, 2300], [10, 10], True])
+        self.assertEqual(got["값"]["자동차"]["값"]["서울 11010구"][1], [1.0, 1.0])
         with mock.patch.object(stats, "table", side_effect=lambda key, tbl, get, **q: stats_rows(q)):
             self.assertEqual(stats.towns("열쇠", {"값": {k: {"판": ["2025", "", stats.WAY]} for k in stats.LIFE}}, get)["판"], ["2025"])  # 새 것이 없으면 다시 받지 않는다
         with self.assertRaises(ValueError):

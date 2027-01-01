@@ -61,7 +61,7 @@ def one(at, ms, k, n, ago, front, home, note, done):
     b = n - ago
     if b >= 0 and v[b] is not None:
         then = f"{ago // 12}년 전" if ago % 12 == 0 else f"{ago}개월 전"
-        text += f"{then}({v[b]:,}호)" + (f"보다 {move(v[n], v[b])}. ".replace("보다 거의 같습니다", "와 거의 같습니다" if v[n] != v[b] else "와 같습니다") if v[b] and v[n] else "에도 없었습니다. " if not v[b] and not v[n] else "에는 없었습니다. " if not v[b] else "에는 있었지만 모두 팔렸습니다. ")
+        text += f"{then}{f'({v[b]:,}호)' if v[b] else ''}" + (f"보다 {move(v[n], v[b])}. ".replace("보다 거의 같습니다", "와 거의 같습니다" if v[n] != v[b] else "와 같습니다") if v[b] and v[n] else "에도 없었습니다. " if not v[b] and not v[n] else "에는 없었습니다. " if not v[b] else "에는 있었지만 모두 팔렸습니다. ")
     elif (first := next(m for m, x in enumerate(v) if x is not None)) < n:  # 2026년 7월에 나뉜 구
         text += f"지금의 구로 나뉜 {when(ms[first])}에는 {v[first]:,}호였습니다. "
     side = k.split()[0]
