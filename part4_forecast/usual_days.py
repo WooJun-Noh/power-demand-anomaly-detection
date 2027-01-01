@@ -54,9 +54,25 @@ def fit(t):
     return out.set_axis(["지점", "값", "첫해", "끝해", *(f"c{i}" for i in range(out.shape[1] - 4))], axis=1)
 
 
+def months(t):
+    """지점 · 달마다 해들의 평균기온과 강수량. 「다음 달 추울까?」의 답(analyst/ask/months.py)이 읽는다. 스무닷새가 안 되는 달은 비워 둔다."""
+    from analyst.ask.months import KEYS
+    years = full_years(t)
+    t = t[t.index.get_level_values(0).year.isin(years)]
+    names = pd.read_csv(Path(past.__file__).parents[1] / "sources" / "asos_stations.csv", dtype=str).set_index("stnId")["stnNm"]
+    at = t.index.get_level_values(0)
+    g = t[t["평균"].notna()].groupby([t[t["평균"].notna()].index.get_level_values(1).map(names), at[t["평균"].notna()].month, at[t["평균"].notna()].year])
+    full = g["평균"].count() >= 25
+    out = pd.concat({KEYS[0]: g["평균"].mean()[full].round(1), KEYS[1]: g["강수"].sum()[full].round(0)}, names=["값", "지점", "달", "해"]).unstack()
+    return out[out.notna().sum(axis=1) >= 3]
+
+
 def main(root):
-    out = fit(load(root))
+    from analyst.ask.months import FILE
+    t = load(root)
+    out = fit(t)
     out.to_csv(usual.FILE, index=False, encoding="utf-8")
+    months(t).to_csv(FILE, encoding="utf-8", float_format="%g")
     print(f"{out['첫해'][0]}~{out['끝해'][0]}년, 지점 {out['지점'].nunique()}곳")
 
 
