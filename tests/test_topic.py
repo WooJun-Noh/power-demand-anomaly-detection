@@ -39,6 +39,7 @@ class TopicTest(unittest.TestCase):
         cls.data.live.put("dashboard/stocks.json", json.dumps(STOCKS))
         cls.data.live.put("ask/moves.json", json.dumps(moved()))
         cls.data.live.put("ask/town_stats.json", json.dumps(stats_sheet()))
+        cls.data.live.put("ask/season.json", "")
         cls.data.live.put("ask/firm_news.json", "")
         cls.data.live.put("ask/firm_ahead.json", "")
         cls.data.live.put("ask/dart.json", json.dumps(DART))

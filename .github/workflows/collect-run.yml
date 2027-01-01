@@ -293,6 +293,18 @@ jobs:
           pip install -q scikit-learn eccodes
           python part4_forecast/week_far.py --store store --date "$DAY"
 
+      # 이번 달부터 여덟 달 뒤까지 달마다의 최대와 평균 수요, 올겨울과 올여름의 최대(「올겨울 전기 최대 얼마나 될까?」의 답, 1분 안)
+      - name: 달과 철의 수요 예측
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          DAY=$(TZ=Asia/Seoul date +%F)
+          if [ ! -f "store/forecast/week/far/$DAY.csv" ]; then echo "아직 아님: $DAY"; exit 0; fi
+          if [ -f "store/forecast/season/$DAY.csv" ] && [ "$MODE" != daily ]; then echo "이미 있음: $DAY"; exit 0; fi
+          pip install -q scikit-learn eccodes
+          python part4_forecast/season.py --store store --date "$DAY"
+
       # 같은 먼 날씨로 이레 뒤부터 두 주 뒤까지의 발전원도 예측한다(「다음 주말 전기 언제 쓰면 깨끗해?」의 답, 1분 안)
       - name: 두 주 뒤까지의 발전원 예측
         if: always() && steps.collect.outcome != 'skipped'
