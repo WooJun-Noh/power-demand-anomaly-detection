@@ -1,0 +1,16 @@
+name: look
+on:
+  push:
+    branches: [claude/kosis-look-tmp]
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas holidays
+      - env: { KOSIS_KEY: "${{ secrets.KOSIS_KEY }}" }
+        run: python look.py
