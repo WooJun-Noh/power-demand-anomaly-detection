@@ -445,14 +445,25 @@ function leaseCards(h, rent) {
     card({ title: "원룸 크기 오피스텔 월세", big: `${top[0]} ${num(top[1])}만 원`, line: `시도 가운데 가장 비쌉니다. 가장 싼 곳은 ${low[0]}(${num(low[1])}만 원)입니다.`,
       notes: [ROOM], body: table(["곳", "오피스텔(만 원)", "빌라(만 원)"], rent.시도.map(won2)) });
   }
+  const went = rent && rent.변화;
+  if (went && went.시도.length > 3) {
+    const [a, b, c] = went.시도, z = went.시도[went.시도.length - 1];
+    card({ title: "원룸 크기 월세가 가장 많이 오른 시도", big: `${a[0]} ${sign(a[1])}`, line: `1년 사이 바뀐 비율입니다. 그다음은 ${b[0]}(${sign(b[1])}), ${c[0]}(${sign(c[1])})입니다. 가장 ${z[1] < 0 ? "많이 내린" : "적게 오른"} 곳은 ${z[0]}(${sign(z[1])})입니다.`,
+      notes: [WENT], body: table(["곳", "월세", "전세"], went.시도.map(r => [r[0], sign(r[1]), r[2] == null ? "–" : sign(r[2])])) });
+  }
   pickHome(names, () => {
     const gu = (all[homeAt].구 || []).filter(g => g[3] != null).sort((a, b) => b[3] - a[3]), unit = gu.some(g => /[시군]$/.test(g[0])) ? "시군구" : "구";
     if (gu.length > 1) card({ title: `${homeAt}에서 집값에 비해 전세금이 비싼 ${unit}`, big: `${gu[0][0]} ${num(gu[0][3])}%`, line: `집값의 ${num(gu[0][3])}%가 전세금입니다. 가장 낮은 ${unit}는 ${gu[gu.length - 1][0]}(${num(gu[gu.length - 1][3])}%)입니다.`,
       notes: ["이 비율이 높으면 집값이 내릴 때 전세금을 다 돌려받지 못할 위험이 커집니다. 출처: 국토교통부 실거래가"], body: table([unit, "전세금/집값", "전세 1년"], gu.map(g => [g[0], `${num(g[3])}%`, sign(g[2])])) });
     if (rent) rentCard(rent.구[homeAt]);
+    const rows = went && went.구[homeAt] || [];
+    if (rows.length > 2) { const unit = rows.some(r => /[시군]$/.test(r[0])) ? "시군구" : "구", z = rows[rows.length - 1];
+      card({ title: `${homeAt}에서 원룸 크기 월세가 가장 많이 오른 ${unit}`, big: `${rows[0][0]} ${sign(rows[0][1])}`, line: `1년 사이 바뀐 비율입니다. 가장 ${z[1] < 0 ? "많이 내린" : "적게 오른"} ${unit}는 ${z[0]}(${sign(z[1])})입니다.`,
+        notes: [WENT], body: table([unit, "월세", "전세"], rows.map(r => [r[0], sign(r[1]), r[2] == null ? "–" : sign(r[2])])) }); }
   });
 }
 const ROOM = "전용 40㎡ 이하인 집의 최근 1년 새 계약에서 가운데 있는 값(중간값)입니다. 보증금이 5,000만 원 이하인 계약만 썼습니다. 다가구나 단독주택의 원룸은 자료에 없습니다. 출처: 국토교통부 실거래가";
+const WENT = "전용 40㎡ 이하인 오피스텔과 빌라에서 최근 1년과 그 앞 1년에 새로 맺은 계약을, 같은 건물의 같은 크기 집끼리 비교했습니다. 월세는 보증금이 다르면 월세로 바꿔(한 해 6%) 더했습니다. 비교할 집이 20곳보다 적은 곳은 뺐습니다. 출처: 국토교통부 실거래가";
 const won2 = r => [r[0], num(r[1]), r[2] ? num(r[2]) : "–"];
 /* 석 달 뒤 아파트값. 방향까지 틀릴 수 있어, 지난 예상이 얼마나 빗나갔는지를 바로 아래 표로 보인다 */
 function aheadCard(s, homeAt) {

@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -35,6 +36,10 @@ SIZES = {"작은": (0, 40), "큰": (40, 85)}  # 전용 ㎡. 원룸이나 투룸 
 NEED = 10      # 계약이 이보다 적으면 중간값을 내지 않는다
 CHEAP = 25     # 월세 중간값이 이보다 싼 건물(만 원)은 공공임대로 보고 뺀다(realty.small_rent와 같음)
 COLS = ["월세 수", "월세", "월세 보증금", "전세 수", "전세"]
+PAIRS = 20     # 두 해에 모두 계약된 같은 건물 · 같은 크기가 이보다 적으면 올랐는지 말하지 않는다
+SWAY = 2.0     # 오른 폭의 흔들림(표준오차, %p)이 이보다 크면 내지 않는다
+RATE = .06     # 보증금을 월세로 바꾸는 비율(한 해). 서울에서 4.5%로 바꿔 봐도 결과가 0.1%p 안에서만 달랐다(2027-01-02)
+MOVED = ["월세 변화(%)", "월세 짝", "월세 흔들림", "전세 변화(%)", "전세 짝", "전세 흔들림"]
 
 
 def month(kind, code, ym, key, get=http_get):
@@ -96,12 +101,12 @@ def update(store, codes, key, today, left, get=http_get, until=None):
     return failed
 
 
-def complete(store, codes, today):
-    """최근 한 해의 달을 모두 받았으면 True. 답은 최근 한 해로만 낸다."""
+def complete(store, codes, today, back=12):
+    """최근 한 해(back달)의 달을 모두 받았으면 True. 답은 최근 한 해로만 내고, 올랐는지는 두 해가 있어야 낸다."""
     book = store / "months.json"
     done = json.loads(book.read_text()) if book.exists() else {}
     last = pd.Period(today.strftime("%Y%m"), "M") - 1
-    return all(m in done.get(f"{k}/{c}", []) for k in URL for c in codes for m in months((last - 11).strftime("%Y%m"), last.strftime("%Y%m")))
+    return all(m in done.get(f"{k}/{c}", []) for k in URL for c in codes for m in months((last - (back - 1)).strftime("%Y%m"), last.strftime("%Y%m")))
 
 
 def load(store, kind, codes, since):
@@ -122,6 +127,52 @@ def stats(d):
     m, j = d[(d["won"] > 0) & (d["deposit"] <= 5000)], d[(d["won"] == 0) & (d["deposit"] > 0)]
     mid = lambda s: int(round(s.median())) if len(s) >= NEED else None  # noqa: E731
     return [len(m), mid(m["won"]), mid(m["deposit"]), len(j), mid(j["deposit"])]
+
+
+def pairs(d, last):
+    """최근 열두 달과 그 앞 열두 달에 모두 계약된 같은 건물 · 같은 크기(㎡를 반올림)의 로그 변화. 새로 지은 건물이 늘어 중간값이 오르는 것을 오른 것으로 보지 않는다.
+
+    월세는 보증금을 RATE로 바꿔 더한 값끼리 견준다(보증금을 올리고 월세를 내린 계약이 내린 것으로 보이지 않게).
+    """
+    mid, start = (last - 11).strftime("%Y%m"), (last - 23).strftime("%Y%m")
+    d = d[(d["ym"] >= start) & (d["ym"] <= last.strftime("%Y%m"))]
+    d = d.assign(new=d["ym"] >= mid, size=d["m2"].round(), worth=d["won"] + d["deposit"] * RATE / 12 * (d["won"] > 0) + d["deposit"] * (d["won"] == 0))
+    out = {}
+    for name, x in (("월세", d[(d["won"] > 0) & (d["deposit"] <= 5000)]), ("전세", d[(d["won"] == 0) & (d["deposit"] > 0)])):
+        g = x.groupby(["code", "dong", "unit", "size", "new"])["worth"].median().unstack("new").dropna()
+        g = g if {True, False} <= set(g.columns) else pd.DataFrame({True: [], False: []}, index=g.index[:0])
+        out[name] = np.log(g[True] / g[False])
+    return out
+
+
+def shift(r):
+    """[변화(%), 짝의 수, 흔들림(%p)]. 위아래 열에 하나씩은 집을 고쳤거나 잘못 적은 것이 섞여 뺀다. 짝이 모자라거나 흔들리면 값을 내지 않는다."""
+    if len(r) < PAIRS:
+        return [None, len(r), None]
+    lo, hi = r.quantile(.1), r.quantile(.9)
+    sway = float(r.clip(lo, hi).std() / .8 / len(r) ** .5 * 100)  # 열에 둘을 뺀 평균의 표준오차
+    return [round(float(np.expm1(r[(r >= lo) & (r <= hi)].mean()) * 100), 1), len(r), round(sway, 1)] if sway <= SWAY else [None, len(r), None]
+
+
+def moves(got, codes, last):
+    """곳마다 한 해 사이 얼마나 오르내렸는지. 값이 하나도 없는 곳은 적지 않는다."""
+    out = {"모두": {}, "구": {}, "동": {}}
+    both = {kind: pairs(d, last) for kind, d in got.items()}
+    both["모두"] = {k: pd.concat([both[x][k] for x in got]) for k in ("월세", "전세")}
+    for kind, p in both.items():
+        for size, (lo, hi) in SIZES.items():
+            k = f"{kind} {size}"
+            w, j = ({n: r[(r.index.get_level_values("size") > lo) & (r.index.get_level_values("size") <= hi)] for n, r in p.items()}[n] for n in ("월세", "전세"))
+            out["모두"][k] = shift(w) + shift(j)
+            for level, keys in (("구", ["code"]), ("동", ["code", "dong"])):
+                a, b = ({i if isinstance(i, tuple) else (i,): shift(g) for i, g in r.groupby(keys if len(keys) > 1 else keys[0])} for r in (w, j))
+                for i in sorted({*a, *b}):
+                    v = a.get(i, [None, 0, None]) + b.get(i, [None, 0, None])
+                    if v[0] is None and v[3] is None:
+                        continue
+                    at = out[level].setdefault(codes[i[0]], {})
+                    (at if level == "구" else at.setdefault(i[1], {}))[k] = v
+    return out
 
 
 def summary(store, codes, today):
@@ -153,7 +204,7 @@ def main(argv=None):
         return 0
     today = datetime.now(timezone(timedelta(hours=9)))
     out = json.loads(a.old.read_text(encoding="utf-8")) if a.old and a.old.exists() else {}
-    out = {"본 날": today.date().isoformat(), "칸": COLS, "시도": out.get("시도", {})}  # 「본 날」은 워크플로의 다음 차례가 보고 건너뛴다
+    out = {"본 날": today.date().isoformat(), "칸": COLS, "변화 칸": MOVED, "시도": out.get("시도", {})}  # 「본 날」은 워크플로의 다음 차례가 보고 건너뛴다
     save = lambda: a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")  # noqa: E731
     left, failed, until = dict.fromkeys(URL, a.limit), [], time.monotonic() + 4 * 3600
     for sido, codes in REGIONS.items():
@@ -175,6 +226,9 @@ def main(argv=None):
             if not s["모두"]["빌라 작은"][0]:
                 failed.append(f"{sido}: 계약이 한 건도 없음. 지역 코드가 바뀌었는지 볼 것")
                 continue
+            last = pd.Period(today.strftime("%Y%m"), "M") - 1
+            if complete(store, codes, today, 24):
+                s["변화"] = {"까지": last.strftime("%Y%m"), **moves({k: load(store, k, codes, (last - 23).strftime("%Y%m")) for k in URL}, codes, last)}
             out["시도"][sido] = {"날": today.date().isoformat(), **s}
             print(sido, s["모두"], flush=True)
             save()
