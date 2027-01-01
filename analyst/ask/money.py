@@ -1276,7 +1276,7 @@ def peak_time(q, g, where, r):
     if not asks_peak(q) or not g.get("최고"):
         return None
     gap, when = g["최고"]["그때보다(%)"], season_of(g["최고"]["때"])
-    text = (f"{where} 아파트값은 지금이 가장 비쌉니다. 2006년부터 석 달씩 끊어 보아도 최근 석 달({when})보다 비쌌던 때가 없습니다. " if not gap else
+    text = (f"{where} 아파트값은 지금이 가장 비쌉니다. 지난 거래를 석 달씩 끊어 모두 비교해도 최근 석 달({when})보다 비쌌던 때가 없습니다. " if not gap else
             f"{where} 아파트값이 가장 비쌌던 때는 {when}입니다. 지금은 그때{'와 거의 같습니다' if gap > -1 else f'보다 {-gap:.1f}% 낮습니다'}. ")
     if re.search(r"회복|넘었|넘어|뚫|돌파", q):
         text = f"{where} 아파트값은 {'앞선 최고점을 넘었습니다' if not gap else '앞선 최고점을 거의 회복했습니다' if gap > -1 else '아직 앞선 최고점에 못 미칩니다'}. " + text

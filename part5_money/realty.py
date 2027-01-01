@@ -154,6 +154,7 @@ def peak(d, end, need=20, back=60):
     """집값이 가장 비쌌던 석 달. {"때": [첫 달, 끝 달], "그때보다(%)": 지금까지의 변화}. 지금부터 석 달씩 거슬러 끊어 지금(최근 석 달)에도 팔린 같은 단지 · 면적끼리 견준다(change와 같은 셈).
 
     지금이 가장 비싸면 "그때보다(%)"가 0이다. 짝이 need곳이 안 되는 석 달은 빼고, 남은 석 달이 back개월 치(20개)보다 적으면 None.
+    고른 석 달의 표준오차가 3%p를 넘어도 None이다(거래가 적은 곳에서 우연히 높게 나온 때일 수 있다).
     """
     won = d.assign(ago=(end.ordinal - d["month"].dt.year * 12 - d["month"].dt.month + 1 + 1970 * 12) // 3).groupby(["unit", "ago"])["won"].median().unstack()
     if 0 not in won:
@@ -164,6 +165,8 @@ def peak(d, end, need=20, back=60):
     if len(v) < back // 3:
         return None
     n = int(v.idxmin()) if v.min() < 0 else 0
+    if n and gap[n].std() / np.sqrt(many[n]) > .03:
+        return None
     return {"때": [str(end - 3 * n - 2), str(end - 3 * n)], "그때보다(%)": round(float(np.exp(v.min()) - 1) * 100, 1) if n else 0.0}
 
 
