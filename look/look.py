@@ -13,23 +13,15 @@ def get(path, **q):
     return {"err": err}
 if isinstance(get("statisticsList.do", method="getList", vwCd="MT_GTITLE01", parentListId=""), dict):
     raise SystemExit("안 닿음")
-def look(t):
-    L = [f"=== {t}"]
-    for o in ({}, {"objL2": "ALL"}):
-        d = get("Param/statisticsParameterData.do", method="getList", orgId="101", tblId=t, objL1="ALL", itmId="ALL", prdSe="Y", newEstPrdCnt=1, **o)
+for org, t, o in (("101", "DT_1YL20881E", {}), ("101", "DT_1YL20881E", {"objL2": "ALL"}), ("101", "DT_1YL20881E", {"objL2": "ALL", "objL3": "ALL"}), ("408", "DT_PLCAHTUSE", {"objL2": "ALL"})):
+    for se in ("M", "Y"):
+        d = get("Param/statisticsParameterData.do", method="getList", orgId=org, tblId=t, objL1="ALL", itmId="ALL", prdSe=se, newEstPrdCnt=1, **o)
+        print("===", org, t, se, list(o), str(d)[:150].replace(K, "") if isinstance(d, dict) else len(d), flush=True)
         if isinstance(d, list):
-            break
-    if not isinstance(d, list):
-        return L + [str(d)[:200].replace(K, "")]
-    for r in d:
-        if r["C1"] in ("00", "11", "23", "23090", "31010", "39", "39010", "11010") or len(d) < 30:
-            L.append(" | ".join(str(r.get(k, "")) for k in ("PRD_DE", "C1", "C1_NM", "C2_NM", "ITM_ID", "ITM_NM", "UNIT_NM", "DT")))
-    for it in sorted({(r["ITM_ID"], r.get("C2", "")) for r in d}):
-        v = [(r["C1"], r["DT"]) for r in d if (r["ITM_ID"], r.get("C2", "")) == it]
-        num = lambda x: float(x) if x.replace(".", "").replace("-", "").isdigit() else 0
-        L.append(f"{it} 곳 {len(v)} 5자리 {sum(len(c) == 5 for c, _ in v)} 합 {sum(num(x) for c, x in v if len(c) == 5):,.1f} 딸린구 {sum(len(c) == 5 and c[2] in '01' and c[4] != '0' for c, _ in v)} 빈값 {sum(not num(x) for _, x in v)} 마지막 {d[0].get('LST_CHN_DE')}")
-    return L
-T = ["DT_1YL20881E", "DT_1YL20832", "DT_1YL20842", "DT_1YL21051", "DT_1YL21081", "DT_1YL20921", "DT_1YL21321", "DT_1YL202105E", "DT_1YL21201", "DT_1YL20741", "DT_1YL14001", "DT_1YL202108"]
-with ThreadPoolExecutor(4) as ex:
-    for L in ex.map(look, T):
-        print("\n".join(L), flush=True)
+            for r in d[:14] + d[100:140] + d[-6:]:
+                print(" | ".join(f"{k}={v}" for k, v in r.items() if v and k not in ("TBL_NM", "TBL_ID", "ORG_ID") and "ENG" not in k and "OBJ" not in k))
+for org, t in (("101", "DT_1YL20881E"), ("408", "DT_PLCAHTUSE")):
+    d = get("statisticsData.do", method="getMeta", type="ITM", orgId=org, tblId=t)
+    print("== 분류", t, len(d))
+    for r in d[:60] + d[-30:] if isinstance(d, list) else [str(d)[:200].replace(K, "")]:
+        print(" | ".join(str(r.get(k)) for k in ("OBJ_ID", "OBJ_NM", "ITM_ID", "ITM_NM", "UP_ITM_ID", "UNIT_NM")) if isinstance(r, dict) else r)
