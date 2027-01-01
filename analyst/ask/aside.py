@@ -366,6 +366,8 @@ TURN = [
     (r"(?:혼자|자취)\s*(?:살기|하기)(?:에|에는)?\s*((?:제일|가장)\s*)?(?:싼|저렴한|부담\s*없는)\s*(?=(?:동네|곳|데|구|지역)(?![가-힣]{3}))", r"원룸 월세가 가장 싼 ", "혼자 사는 집은 작은 오피스텔과 빌라의 월세로 답합니다. "),
     (r"(?<![가-힣])전남\s*광주(?:\s*통합\s*특별\s*시)?(?:의|은|는)?\s*(?=(?:집값|아파트|화재|교통사고|사고|이혼|결혼|땅값|날씨|기온|미분양))", "광주 ", "전남과 광주를 합친 값은 없어 광주만 답합니다. 전남은 따로 물어보세요. "),
     (rf"(?P<길>{'|'.join(ROADS)})\s*(?:고속\s*도로)(?:에|은|는|가|이|에는)?\s*(?P<말>.*(?:눈|미끄|빙판|결빙|얼[었어음]|비\s*[와오올]|안개).*)", lambda m: f"{ROADS[re.sub(chr(32), '', m['길'])]} {'길 미끄러워?' if re.search('눈길|미끄|빙판|결빙|얼[었어음]', m['말']) else m['말']}", "고속도로의 상황은 자료에 없어 그 길이 지나는 지역의 날씨로 답합니다. "),
+    (r"(?<![가-힣\d])반\s*년(?=\s*(?:전|사이|동안|만에|새)(?![가-힣]*\s*(?:뒤|후)))", "6개월", ""),  # 「코스피 반년 전보다 올랐어?」
+    (r"^(?P<앞>[^?]*태양광[^?]*?)겨울(?:에는|에|엔|은)?\s*(?=(?:얼마나\s*)?(?:덜|적게|조금)\s*(?:나|만들|발전))", r"\g<앞>겨울에 여름보다 ", ""),  # 「태양광 겨울엔 얼마나 덜 나와」
 ]
 
 
@@ -449,7 +451,29 @@ def since(q, today, ask):
     return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()}
 
 
+def half(q, ask):
+    """「은평구 집값이 마포구 절반이야?」 「강남구 집값 노원구 두 배야?」. 두 곳의 1㎡ 값을 나누어 몇 %나 몇 배인지부터 말한다."""
+    m = re.fullmatch(r"\s*(?P<a>[가-힣\s]{2,12}?)\s*(?:아파트\s*)?(?:집값|아파트\s*값|아파트|매매가)(?:이|은|가|는)?\s*(?P<b>[가-힣\s]{2,12}?)(?:의|보다|에\s*비해)?\s*(?:집값(?:의)?\s*)?(?:반값|반|절반|(?:두|세|네|몇|\d+)\s*배)(?:\s*(?:정도|쯤|밖에|도|가격|값|수준))?\s*(?:이야|야|인가요?|인가|이에요|예요|될까|돼|되나|되나요|안\s*돼|비싸|비싼가)?요?\s*[?.!]*", q)
+    if not m:
+        return None
+    r = ask(f"{m['a'].strip()}랑 {m['b'].strip()} 집값 비교")
+    won = r"((?:\d+억 ?)?(?:[\d,]+만)?) 원"
+    v = re.search(rf"(1㎡ 값|84㎡ 안팎 아파트의 중간값)은 (\S+) {won}, (\S+) {won}", r["답"]) if r["됨"] else None
+    if not v:
+        return None
+    many = lambda s: sum(float(n.replace(",", "")) * (10_000 if u == "억" else 1) for n, u in re.findall(r"([\d,]+)(억|만)", s))  # noqa: E731
+    x = {v[2]: many(v[3]), v[4]: many(v[5])}
+    first = next((k for k in x if m["a"].split()[-1] in k), v[2])
+    other = next(k for k in x if k != first)
+    g = x[first] / x[other]
+    how = f"{g:.1f}배" if g >= 1.5 else f"{g * 100:.0f}%"
+    front = f"{first} 아파트값은 {'1㎡로 치면' if v[1].startswith('1') else '84㎡ 안팎의 중간값으로 보면'} {other}의 {how}쯤입니다. "
+    return r | {"답": front + r["답"], "한줄": front.strip(), "본문": [r["한줄"], *r["본문"]]}
+
+
 def turned(q, ask):
+    if r := half(q, ask):
+        return r
     if r := capital_air(q, ask):
         return r
     if r := villa(q, ask):
@@ -778,6 +802,7 @@ def share(q, data, sure=False):
     return as_share(q, d["종목"], sure) if d else q
 
 
+TAX = r"종부세|종합\s*부동산세|재산세|취득세|양도(?:소득)?세|보유세"
 NO_FEES = "아파트 관리비는 단지마다 달라 자료에 없습니다. 단지마다의 관리비는 공동주택관리정보시스템(k-apt.go.kr)에서 볼 수 있습니다. 여기서는 집값과 전세금, 월세, 집에서 쓴 전기의 요금을 물어보실 수 있습니다."
 
 
@@ -787,6 +812,9 @@ def answer(q, data, ask, plain, today):
         return ask(bare)
     if re.fullmatch(rf"(?:[^?]*\s)?{FEES}(?:는|가|은|이)?\s*(?:(?:보통|평균|한\s*달에?|대충)\s*)*(?:얼마\S*|알려\S*|비싼\s*(?:곳|데|동네)\S*)?(?:\s*나[와오]\S*)?\s*[?.!]*", q) and not re.search(r"월세|전세|집값|올랐|오른|물가", q):
         return {"됨": False, "답": NO_FEES, "예시": ["송도 아파트 얼마야?", "400kWh 쓰면 전기요금 얼마야?", "서울 원룸 월세 얼마야?"]}
+    if (tax := re.search(TAX, q)) and not re.search(r"넣|빼|포함|제외", q):
+        local = re.search(r"재산세|취득세", tax[0])
+        return {"됨": False, "답": f"집에 매기는 세금은 자료에 없어 「{tax[0]}」에는 답하지 못합니다. {'위택스(wetax.go.kr)' if local else '홈택스(hometax.go.kr)'}에서 집값을 넣고 미리 계산해 볼 수 있습니다. 여기서는 집값과 대출로 갚는 돈을 물어보실 수 있습니다.", "예시": ["서울 34평 아파트 얼마야?", "3억 빌리면 한 달에 얼마 갚아?"]}
     if months.reply(q, data, today):  # 두 주보다 먼 달이나 철의 날씨는 지난 열 해로 답한다
         return plain(q)
     if r := since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):

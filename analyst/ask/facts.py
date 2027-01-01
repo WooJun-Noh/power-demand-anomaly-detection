@@ -685,11 +685,16 @@ def cars(q, town, sheet, files):
         pick = pick.groupby(lambda k: k.split()[0]).sum()
         pick = pick[pick.index.isin(["부산", "대구", "인천", "대전", "울산"])] if wide[0] == "광역시" else pick
         name, lead = (lambda k: "전남과 광주" if k == "전남광주" else k), f"전국의 {'광역시' if wide[0] == '광역시' else '시도'} 가운데 "
+    town_ = not side and not wide and re.search(r"도시(?=[은는이가을의\s?.!]|$)", q)
+    if town_:  # 서울이나 인천은 구가 아니라 도시 하나로 센다
+        whole = lambda k: k.split()[0] if k.split()[0] in ("서울", "부산", "대구", "인천", "대전", "울산", "세종") else "광주" if k.startswith(("전남광주 ", "광주 ")) and k.endswith("구") else k if k.endswith("시") else ""  # noqa: E731
+        pick = pick.groupby(whole).sum().drop("", errors="ignore")
+        lead = "전국의 도시 가운데 "
     unit = re.search(r"(?:어느|어떤|무슨|[은는한])\s*([구군])(?=[은는이가을의\s?.!]|$)", q)
     if unit and re.search(TOP, q) and (few := pick[pick.index.str.endswith(unit[1])]).size > 2:  # 「제일 많은 구」에 시를 답하지 않는다
         pick, lead = few, lead or f"전국의 {unit[1]} 가운데 "
     v = pick.sort_values(ascending=False)
-    text = (f"{lead or '전국에서 '}전기차가 가장 많은 곳은 {name(v.index[0])}이고, {v.iloc[0]:,.0f}대입니다. " if wide or re.search(WHERE, q) else f"{where[0][0] if side else '전국'}에 등록된 전기차는 {v.sum():,.0f}대입니다. 가장 많은 곳은 {name(v.index[0])}({v.iloc[0]:,.0f}대)입니다. ")
+    text = (f"{lead or '전국에서 '}전기차가 가장 많은 곳은 {name(v.index[0])}이고, {v.iloc[0]:,.0f}대입니다. " if wide or town_ or re.search(WHERE, q) else f"{where[0][0] if side else '전국'}에 등록된 전기차는 {v.sum():,.0f}대입니다. 가장 많은 곳은 {name(v.index[0])}({v.iloc[0]:,.0f}대)입니다. ")
     text += f"그다음은 {', '.join(f'{name(k)}({x:,.0f}대)' for k, x in v.iloc[1:4].items())}입니다. " + note
     return out(text, "전기차 등록 대수", CAR_CREDIT, _table(["곳", "전기차"], [(name(k), f"{x:,.0f}대") for k, x in v.head(30).items()]), [_bar("전기차 등록 대수", "대", [(k.split()[-1], int(x)) for k, x in v.head(10).items()])], ["전기차 등록 대수에 비해 충전기가 부족한 시군구는?"])
 
@@ -895,6 +900,10 @@ def won(q, sheet, market, today, fresh=None):
         peak = f"가장 {'낮' if low else '높'}았던 때는 {top.year}년 {top.month}월({v[top]:,.1f}원)입니다. "
         text = (f"{what} 달마다 마지막 날의 환율로 보면 {n1}{'이' if coin in ('엔', '위안') else '가'} {n:,}원{'' if low else '을'} {word} 적은 " + (f"{len(hit)}번 있습니다. " + (f"처음은 {hit.index[0].year}년 {hit.index[0].month}월, 마지막은 {hit.index[-1].year}년 {hit.index[-1].month}월입니다. " if len(hit) > 1 else "") if len(hit) else "없습니다. ")
                 + peak + f"달 중간의 값은 자료에 없어, 그사이에 {word} 날이 있었는지는 알 수 없습니다. {end}")
+        if fresh and y is None and not re.search(r"적|언제|처음|번|최고|최저", q):  # 「1500원 넘었어?」는 지금을 물은 말일 수 있다
+            x = [v_[coin] for _, v_ in sorted(fresh["날"].items()) if coin in v_][-1]
+            hit = x < n if low else x > n
+            text = f"지금은 {n1}에 {x:,.1f}원으로, {n:,}원{'보다 낮습니다' if x < n else '을 넘습니다' if x > n else '과 같습니다'}. " + text
         return out(text.strip(), f"{pair} 환율이 {n:,}원{'' if low else '을'} {word} 때", credit, [], [line], ["코스피가 급락했을 때 환율은 어땠어?"])
     mon = re.search(r"(?<!\d)(1[0-2]|[1-9])\s*월(?!\s*\d)", q)
     if fresh and re.search(r"평균", q) and not re.search(r"보다|비교|대비", q):
@@ -1150,7 +1159,49 @@ def asked_day(k, x, d, q, today):
     return f"{josa(k, '은', '는')} 지난해 마지막 거래일인 {on}에 {float(f'{x[1] / (1 + v / 100):.3g}'):,.0f}원쯤으로 마쳤습니다. 그 뒤 {last}까지 " + (f"{abs(v):.1f}% {'올랐' if v > 0 else '떨어졌'}습니다. " if v else "그대로입니다. ")
 
 
-def stock(q, d, power=None, today=None):
+CHART = "dashboard/chart/"  # part5_money/charts.py가 회사마다 내는 흐름. 석 달은 날마다, 한 해는 주마다, 그 앞은 달마다
+SPAN_OF = r"(?<![\d년])\s*(\d+|한|두|네|넉|반)\s*(년|해|달|개월)(?:\s*(?:(\d+)\s*(?:개월|달)|(반)))?\s*(?:전|사이|동안|만에|새)"
+
+
+def months_back(k, x, d, q, live):
+    """「삼성전자 6개월 전보다」 「2년 사이」. 재어 둔 기간(한 달 · 석 달 · 1년 · 3년 · 5년)이 아니면 그 회사의 흐름에서 그때의 값을 찾는다. 없으면 빈 글."""
+    m = re.search(SPAN_OF, q)
+    if not m or live is None:
+        return ""
+    number = {"한": 1, "두": 2, "네": 4, "넉": 4}.get(m[1]) or (.5 if m[1] == "반" else int(m[1]))
+    months = int(number * (12 if m[2] in "년해" else 1) + int(m[3] or 0) + (6 if m[4] else 0))
+    if not months or months in (1, 3, 12, 36, 60) or months > 120:
+        return ""
+    code = dict((live.get(CHART + "names.json") or {}).get("회사") or []).get(k)
+    n = 0
+    for c in code or "":
+        n = (n * 7 + ord(c)) % 64  # charts.part와 같은 규칙
+    sheet = live.get(f"{CHART}s{n}.json") if code else None
+    one = (sheet or {}).get("종목", {}).get(code)
+    if not one:
+        return ""
+    last = date.fromisoformat(sheet["날짜"])
+    at = last.year * 12 + last.month - 1 - months
+    if months < 12:
+        want = date(at // 12, at % 12 + 1, min(last.day, 28)).isoformat()
+        rows = [(t, v) for key in ("주", "날") for t, v in zip(sheet["축"][key], one[key]) if v is not None and t <= want]
+        then = max(rows, default=None)
+        when = then and f"{then[0][:4]}년 {month_day(then[0])}"
+        if then and (date.fromisoformat(want) - date.fromisoformat(then[0])).days > 10:
+            return ""
+    else:
+        key = f"{at // 12}-{at % 12 + 1:02d}"
+        then = next(((t, v) for t, v in zip(sheet["축"]["달"], one["달"]) if t == key and v), None)
+        when = f"{at // 12}년 {at % 12 + 1}월의 마지막"
+    if not then:
+        return ""
+    year, month = divmod(months, 12)
+    said = " ".join(filter(None, [f"{year}년" if year else "", f"{month}개월" if month else ""]))
+    g = (one["값"] / then[1] - 1) * 100
+    return f"{josa(k, '은', '는')} {said} 사이 {abs(g):.1f}% {'올랐' if g > 0 else '떨어졌'}습니다. {when} 종가는 {then[1]:,.0f}원이었고, {sheet['날짜'][:4]}년 {month_day(sheet['날짜'])} 종가는 {one['값']:,}원입니다. "
+
+
+def stock(q, d, power=None, today=None, live=None):
     if re.fullmatch(r"(?:한전|한국\s*전력(?:\s*공사)?)\s*(?:이라는\s*게|이란|란|이|은)?\s*(?:뭐|무엇|무슨\s*(?:회사|뜻))(?!\s*때문)[가-힣\s]*[?.!]*", q.strip()):
         return None  # 주가가 아니라 무엇을 하는 곳인지를 물었다. talk.py의 낱말 뜻이 답한다
     names, all_ = named(q, d["종목"]), d["종목"]
@@ -1190,7 +1241,7 @@ def stock(q, d, power=None, today=None):
         return out(front + text + NO_TIP, f"{', '.join(names)}의 {word} 수익률", credit, table, [_bar(f"{word} 사이 변화", "%", [(k, all_[k][n]) for k in v])], STOCK_ASKS[1:])
     k = names[0]
     x = all_[k]
-    if first := today and asked_day(k, x, d, q, today) or year_ends(k, x, d, q) or week_of(k, x, d, q) or day_move(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
+    if first := today and asked_day(k, x, d, q, today) or months_back(k, x, d, q, live) or year_ends(k, x, d, q) or week_of(k, x, d, q) or day_move(k, x, d, q):  # 물은 것을 맨 앞에 말하고, 그 때문에 붙인 알림은 뺀다
         front = "앞으로 오를지는 알 수 없어 지난 기록으로만 답합니다. " if past else ""
         if "최고가" in first and re.search(r"역대|통틀어|사상|상장|(?:[2-9]|두|세|삼|오|십)\s*년|20\d\d", q):
             if len(all_time := (d.get("길게") or {}).get(k) or []) > 2:  # 2020년부터 이어 붙인 값
@@ -1227,7 +1278,7 @@ def stock(q, d, power=None, today=None):
         text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + re.sub(rf"^{re.escape(k)}의 \S+ \S+ 종가는 {x[1]:,}원(?:이고, |입니다\. )", f"{josa(k, '은', '는')} ", text.replace(f" {date}는 {x[1]:,}원입니다.", ""))
     else:
         text += f"시가총액은 {cap}. "
-    return out(cause + front + (first + ("" if said or f"{x[1]:,}원" in first else f"{on} 종가는 {x[1]:,}원입니다. ") + (together([r for r in span if r[0] not in ("석 달", "3년")]) if not said else re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text)) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
+    return out(cause + front + (first + ("" if said or f"{x[1]:,}원" in first else f"{on} 종가는 {x[1]:,}원입니다. ") + (together([r for r in span if r[0] not in ("석 달", "3년")]) if not said else re.sub(rf"^{re.escape(josa(k, '은', '는'))} (?={word} 사이)", "", text.replace(f"{date}는 {x[1]:,}원입니다. ", "") if f"종가는 {x[1]:,}원" in first or "가장 최근 값은" in first else text)) if first else text) + NO_TIP, f"{k} 주가", credit, table, [], STOCK_ASKS[:1] + STOCK_ASKS[2:])
 
 
 def beside_index(q, d, market):
@@ -1342,7 +1393,7 @@ def reply(q, data, today):
         return last_year(ranking(q, d), d["날"], today)
     if (re.search(BIG, q) and not re.search(r"매장|지점|근처|맵|지도|몇\s*곳|전기|요금|채용|취업|면접|연봉|본사|서비스|제품|고객", q) or re.search(STOCK, q)) and not re.search(r"코스피|코스닥|증시|주가\s*지수", q) and not power and not home:
         d = data.live.get(STOCKS)
-        return last_year(stock(q, d, today=today), d["날"], today) if d else _no(WAIT) if re.search(BIG, q) else None
+        return last_year(stock(q, d, today=today, live=data.live), d["날"], today) if d else _no(WAIT) if re.search(BIG, q) else None
     if town is None or home or power or re.search(r"수요", q) or re.search(r"투자|재테크", q):
         return None
     for pat, f in ((AIR, lambda s: air(q, town, s, today)), (CRIME, lambda s: crime(q, town, s)), (DENSE, lambda s: density(q, town, s)), (EMERGENCY, lambda s: emergency(q, town, s, data.live.get(OPEN))), (CAR, lambda s: cars(q, town, s, data.live))):

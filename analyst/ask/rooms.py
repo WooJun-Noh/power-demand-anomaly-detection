@@ -439,6 +439,14 @@ def reply(q, data, today, wide=False):
     if not parts:
         return _no(f"{name}에는 최근 1년 동안 새로 맺은 {what} {'전세' if lease else '월세'} 계약이 모자라 중간값을 내지 못합니다. 구나 시로 물어보세요.") | {"예시": ASKS}
     text = by_side(side, x["모두"].get(f"{one} {size}"), n, [(name, v.get(f"{one} {size}"))], pay) if gu and re.search(DEARER, q) else ""
+    if not gu and re.search(rf"{DEARER}|육지|비싼가|싼가", q) and not re.search(r"비싸졌|싸졌", q):  # 「제주 월세 비싼가요 육지보다」
+        ranks = []
+        for k in kinds:
+            v_ = {s_: x_["모두"][f"{k} {size}"][n] for s_, x_ in sheet["시도"].items() if (x_["모두"].get(f"{k} {size}") or [None] * 5)[n]}
+            if side in v_ and len(v_) > 2:
+                more_, less_ = (sum(f(z) for z in v_.values()) for f in (lambda z: z > v_[side], lambda z: z < v_[side]))
+                ranks.append(f"{k} {eun(pay)} 시도 {len(v_)}곳 가운데 " + ("가장 비쌉니다" if not more_ else "가장 쌉니다" if not less_ else f"{more_ + 1}번째로 비쌉니다"))
+        text += f"{side}의 " + ". ".join(ranks) + ". " if ranks else ""
     text += f"{name}에서 {', '.join(parts)}입니다. "
     if re.search(r"월세", q) and re.search(r"전세", q) and (both := [t for k in kinds if (t := tell(k, v.get(f"{k} {size}") or [0, None, None, 0, None], True))]):
         text += f"{', '.join(both)}입니다. "

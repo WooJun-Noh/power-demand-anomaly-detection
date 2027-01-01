@@ -23,7 +23,7 @@ INDEX = {"나스닥 100": r"나스[닥탁](?:\s*(?:100|백))?(?:\s*(?:종합)?\s
          "다우": r"(?<![가-힣])다우(?!기술|데이|닝|키움)(?:\s*존스)?(?:\s*(?:산업\s*)?(?:평균\s*)?지수)?", "필라델피아 반도체": r"필라델피아(?:\s*반도체)?(?:\s*지수)?|(?<![가-힣])필반(?![가-힣])|(?<![A-Z])SOX(?![A-Z])|미국\s*반도체\s*지수"}
 WALL = r"미국\s*(?:증시|주식\s*시장|주가\s*지수|주가|주식|지수|장)|미\s*증시|뉴욕\s*(?:증시|주식)|(?<![가-힣])미장(?![가-힣])|월가|나스닥\s*시장"
 KOREA = {"코스피 200": r"코스피\s*200(?!\d)", "코스피": r"코스피(?!\s*200(?!\d))|국내\s*(?:증시|주식)|(?:한국|우리\s*나라)\s*(?:증시|주식)|국장(?![가-힣])", "코스닥": r"코스닥"}
-FIRMS = r"애플|테슬라|엔비디아|마이크로소프트|구글|알파벳|아마존|메타(?!버스)|넷플릭스|AMD|인텔|팔란티어|TSMC|브로드컴|코카콜라|스타벅스|디즈니|나이키|버크셔|일라이\s*릴리|마이크론|오라클|퀄컴|아이온큐|월마트|코스트코"
+FIRMS = r"애플|테슬라|엔비디아|마이크로소프트|구글|알파벳|아마존|메타(?!버스)|넷플릭스|AMD|인텔|팔란티어|TSMC|브로드컴|코카콜라|스타벅스|디즈니|나이키|버크셔|일라이\s*릴리|마이크론|오라클|퀄컴|아이온큐|월마트|코스트코|쿠팡"
 SHARE = r"주가|주식|시가\s*총액|시총|수익률|상장|종가"
 ABROAD = {"QQQ": "나스닥100", "TQQQ": "나스닥100레버리지", "QLD": "나스닥100레버리지", "SPY": "S&P500", "VOO": "S&P500", "IVV": "S&P500", "SPLG": "S&P500", "SCHD": "배당다우존스", "SOXX": "필라델피아반도체", "SOXL": "필라델피아반도체레버리지", "DIA": "다우존스30"}
 OTHERS = {"니케이": ("일본의 니케이 지수", "니케이"), "닛케이": ("일본의 니케이 지수", "니케이"), "항셍": ("홍콩의 항셍 지수", "항셍"), "상해|상하이\\s*(?:종합|지수|증시)|(?i:CSI)\\s*300": ("중국의 주가지수", "CSI300"), "니프티|인도\\s*(?:증시|주식)": ("인도의 주가지수", "인도니프티"),
@@ -480,7 +480,7 @@ def reply(q, data, today):
     ours = [k for k, pat in INDEX.items() if re.search(pat, q)]
     away = next((k for k in ABROAD if re.search(rf"(?i)(?<![A-Z]){k}(?![A-Z])", q)), None)
     other = next((v for k, v in OTHERS.items() if re.search(k, q)), None)
-    firm = re.search(FIRMS, q) if re.search(SHARE, q) else re.search(r"테슬라|엔비디아|팔란티어|마이크로소프트|알파벳|넷플릭스|TSMC|브로드컴|버크셔|아이온큐|마이크론", q) if re.search(rf"얼마|어때|{UP}|{DOWN}", q) and not re.search(r"충전|요금|구독|배터리|차\b|모델", q) else None
+    firm = re.search(FIRMS, q) if re.search(SHARE, q) else re.search(r"테슬라|엔비디아|팔란티어|마이크로소프트|알파벳|넷플릭스|TSMC|브로드컴|버크셔|아이온큐|마이크론|쿠팡", q) if re.search(rf"얼마|어때|{UP}|{DOWN}", q) and not re.search(r"충전|요금|구독|배터리|차\b|모델", q) else None
     what = re.search(rf"(?:{TWICE}|커버드\s*콜)(?:\s*상품)?(?:이|가|은|는|란|이란)?\s*(?:뭐|무엇|무슨\s*뜻|뜻)", q)
     maybe = re.search(r"(?<![가-힣A-Za-z])(?i:RISE|ACE|SOL|PLUS|KIWOOM|TIME|1Q|KoAct|마이티|라이즈|에이스|쏠|플러스|키움|하나로|아리랑|히어로즈)\s*[0-9A-Za-z가-힣&]", q) and re.search(rf"{SHARE}|얼마|{UP}|{DOWN}|분배금|배당|가격|순자산|어때", q) or re.search(r"(?<![\dA-Za-z])\d{4}[0-9A-Z]\d(?![\dA-Za-z])", q)
     if not (what or fund or sure or wall_ or ours or away or other or firm or maybe) or re.search(r"금리|환율|(?<!원)전력|SMP|채용|취업|본사|여행|항공|유학|이민|축제|맛집|날씨", re.sub(r"CD\s*금리|금리\s*(?=(?i:ETF)|액티브)|전력\s*(?:기기|인프라|설비|핵심|망|(?=(?i:ETF)))", "", q)):

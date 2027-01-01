@@ -112,6 +112,16 @@ class Answer(unittest.TestCase):
         old = sheet() | {"날": {"2026-12-30": {"평균": 100., "시각": [100.] * 24}}}
         self.assertIsNone(self.say("모레 도매가격 얼마야?", old))
 
+    def test_tomorrow_before_the_hourly_forecast(self):
+        """시각마다의 내일 예측이 나오기 전에는 엿새치 예측으로 답한다. 첫 화면 카드에는 값이 있는데 답은 없다고 하던 것."""
+        def said(q, last):
+            model = pd.DataFrame({"예측": [1.]}, index=pd.DatetimeIndex([f"{last}"]))
+            r = price_week.reply(q, SimpleNamespace(live=SimpleNamespace(get=lambda path: sheet()), price_model=model), TODAY)
+            return r and r["답"]
+        self.assertIn("1월 2일(토)의 도매가격(SMP)은 평균 101원/kWh쯤", said("내일 도매가격 얼마야?", TODAY))
+        self.assertIn("1월 2일(토)의 도매가격(SMP)은 23시에", said("내일 도매가격 몇 시에 제일 비싸?", TODAY))
+        self.assertIsNone(said("내일 도매가격 얼마야?", TODAY + timedelta(days=1)))
+
 
 if __name__ == "__main__":
     unittest.main()

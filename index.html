@@ -857,8 +857,9 @@ const stamped = t => { const d = t.slice(0, 10), now = kst(new Date()); return `
 function crowdCards({ 서울: s }) {
   if (s) {
     const top = s["붐비는 곳"], n = Object.fromEntries(s.단계), most = (s["사람 많은 곳"] || top).reduce((a, r) => r[2] > a[2] ? r : a), [far, flow] = (s.앞날 || []).map(t => t && { 근거: "서울시", 글: t }), HOW = far || flow ? "앞날은 서울시가 지금 값과 함께 내는 열두 시간의 예상입니다. 얼마나 맞는지는 직접 재지 않았습니다." : "";  // 단계는 평소와 비교한 것이라 사람이 더 많은 곳이 따로 있을 수 있다
-    card({ next: far, title: "서울에서 지금 가장 붐비는 곳", big: top[0][0], line: `평소와 비교해 「${top[0][1]}」이고, 약 ${num(top[0][2])}명이 있습니다. ${most[2] > top[0][2] ? `사람 수는 ${most[0]}에 더 많습니다(${num(most[2])}명).` : `그다음은 ${top[1][0]}, ${top[2][0]}입니다.`}`,
-      notes: [HOW, `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], top.map(r => [r[0], r[1], `${num(r[2])}명`])) });
+    const busy = /붐빔/.test(top[0][1]), one = busy ? top[0] : most;  // 이른 아침에는 「보통」인 공원이 맨 위에 온다. 그것을 가장 붐비는 곳이라 하지 않는다
+    card({ next: far && far.글.startsWith(one[0]) ? far : null, title: busy ? "서울에서 지금 가장 붐비는 곳" : "서울에서 지금 사람이 가장 많은 곳", big: one[0], line: busy ? `평소와 비교해 「${one[1]}」이고, 약 ${num(one[2])}명이 있습니다. ${most[2] > one[2] ? `사람 수는 ${most[0]}에 더 많습니다(${num(most[2])}명).` : `그다음은 ${top[1][0]}, ${top[2][0]}입니다.`}` : `약 ${num(one[2])}명이 있습니다. 평소보다 붐비는 곳은 지금 없습니다.`,
+      notes: [HOW, `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], (busy ? top : s["사람 많은 곳"] || top).map(r => [r[0], r[1], `${num(r[2])}명`])) });
     card({ next: flow, title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: n.붐빔 + n["약간 붐빔"] ? `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.` : "지금 붐비는 곳은 없습니다.",
       notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
   }
@@ -1019,17 +1020,17 @@ function soonCards(d) {
 /* 모든 분야의 지금과 앞날을 한자리에. 모델이 낸 것과 지난 움직임으로 본 것을 줄마다 가려 적는다 */
 const KIND = { 모델: "모델 예상", 흐름: "지난 흐름", 범위: "범위만", 계산: "계산" };
 /* 달마다 나오는 지표의 「지금」이 몇 월 값인지. 기름값처럼 카드에는 오늘 값이 있는 것과 섞어 읽지 않게 한다 */
-const asof = ({ 그림: g }) => {
-  if (!g || g.꼴 !== "month" || g.지금 || !g.지난) return "";
+const asof = ({ 그림: g, 지금: now, 지금때: at }) => {
+  if (at || !now || !g || g.꼴 !== "month" || g.지금 || !g.지난) return at || "";
   const n = +g.첫.slice(0, 4) * 12 + +g.첫.slice(5, 7) - 1 + g.지난.findLastIndex(v => v != null);
-  return `<small>${n % 12 + 1}월</small>`;
+  return `${n % 12 + 1}월`;
 };
 function everyCards(all) {
   const seen = new Set(), by = {}, count = {};
   for (const [path, { 줄 }] of Object.entries(all)) for (const x of 줄) if (x.앞 && !seen.has(x.이름)) { seen.add(x.이름); (by[path.split("/")[0]] ||= []).push([path, x]); count[x.근거] = (count[x.근거] || 0) + 1; }
   card({ ai: false, title: "앞날을 함께 보이는 지표", big: `${seen.size}가지`, line: `${count.모델}가지는 직접 만든 모델이 예상합니다. ${(count.흐름 || 0) + (count.계산 || 0)}가지는 지난 흐름이나 태어난 아기 수로 계산합니다.${count.범위 ? ` ${count.범위}가지는 움직일 범위만 봅니다.` : ""}`,
     notes: ["모두 예상치일 뿐입니다. 환율과 일부 주가지수처럼 「지금 값이 그대로」라고 보는 것보다 아직 못 맞히는 지표도 숨기지 않고 그렇게 적습니다. 예상은 결과가 나오기 전에 남기고, 나중에 고치지 않고 채점합니다."] });
-  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<div class="room"><table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}${asof(x)}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}${x.못함 ? "(아직 못 맞힘)" : ""}</small></td></tr>`).join("")}</tbody></table></div>` });
+  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<div class="room"><table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}${asof(x) && `<small>${asof(x)}</small>`}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}${x.못함 ? "(아직 못 맞힘)" : ""}</small></td></tr>`).join("")}</tbody></table></div>` });
   const none = Object.entries(all).filter(([, v]) => v.까닭);
   card({ title: "앞날을 예상하지 않는 것", list: `<dl class="ahead">${none.map(([p, v]) => `<dt>${p.split("/")[1]}</dt><dd>${tie(esc(v.까닭))}</dd>`).join("")}</dl>` });
 }
@@ -1191,7 +1192,7 @@ function cards() {
 /* 앞날은 있는데 붙을 카드가 없는 지표는 제 카드를 갖는다 */
 function alone(path) {
   const has = [...deck.children].map(s => s.card && s.card.next);
-  for (const x of later(path).줄) if (x.지금 && !x.접음 && !has.includes(x)) card({ title: x.이름, big: x.지금, next: x });
+  for (const x of later(path).줄) if (x.지금 && !x.접음 && !has.includes(x)) card({ title: `${x.이름}${asof(x) && `, ${asof(x)}${/유값$/.test(x.이름) ? " 평균" : ""}`}`, big: x.지금, next: x });
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
 function show(again) {

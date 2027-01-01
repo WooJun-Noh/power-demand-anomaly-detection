@@ -371,7 +371,8 @@ function draw(box, again) {  // again: 폭이 바뀌어 다시 그릴 때는 움
       X = i => m.l + (n > 1 ? i / (n - 1) : .5) * (W - m.l - m.r);
       const many = W < 560 ? 4 : 7, days = new Set(g.x.map(x => x.slice(0, 10))).size, span = (new Date(g.x[n - 1].slice(0, 10)) - new Date(g.x[0].slice(0, 10))) / 864e5;
       const label = x => !/^\d{4}-/.test(x) ? x : days === 1 ? `${+x.slice(11, 13)}시` : span > 1500 ? `${x.slice(0, 4)}년` : span > 300 ? `${x.slice(2, 4)}년 ${+x.slice(5, 7)}월` : `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
-      const ticks = [...Array(Math.min(many, n)).keys()].map(k => Math.round(k * (n - 1) / Math.max(1, Math.min(many, n) - 1)));
+      const long = Math.max(...[0, n >> 1, n - 1].map(i => [...label(g.x[i])].reduce((w, c) => w + (/[가-힣]/.test(c) ? 12 : 7), 0))), count = Math.min(many, n, Math.max(2, Math.floor((W - m.l - m.r) / (long * 1.5 + 8)) + 1));  // 「23년 12월」처럼 긴 날짜는 셋만 적어 서로 붙지 않게 한다
+      const ticks = [...Array(count).keys()].map(k => Math.round(k * (n - 1) / Math.max(1, count - 1)));
       let prev = "";
       for (const i of ticks) {
         const t = label(g.x[i]);
