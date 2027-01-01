@@ -473,6 +473,20 @@ def together(xs):
     return xs[0] | {"전국": add([x["전국"] for x in xs]), "시도": {k: add([x["시도"][k] for x in xs]) for k in xs[0].get("시도", {}) if all(k in x["시도"] for x in xs)}}
 
 
+def whole_mean(x, key, side, year, q, today):
+    """「올해 실업률 평균」의 첫 문장. 그해에 나온 달들을 평균 낸다. 해를 말하지 않았거나 값이 없으면 빈 글."""
+    s = x["전국"] if side == "전국" else x["시도"][side]
+    y = year or (str(today.year) if re.search(r"올해|금년", q) else "")
+    tell = ""
+    if y == str(today.year) and not any(t[:4] == y for t in s):
+        y, tell = str(today.year - 1), f"{y}년 값은 아직 나오지 않아 {today.year - 1}년으로 답합니다. "
+    got = {int(t[4:]): v for t, v in s.items() if t[:4] == y and len(t) == 6}
+    if not y or len(got) < 2:
+        return ""
+    a, b = min(got), max(got)
+    return f"{tell}{y}년{'' if len(got) == 12 else f' {a}~{b}월'} {'' if side == '전국' else side + '의 '}{eun(ABOUT[key][1])} 평균 {sum(got.values()) / len(got):.1f}%입니다. 달마다의 값을 평균 낸 것입니다. "
+
+
 def year_mean(x, t):
     """시도와 전국의 최근 열두 달 평균. 열두 달이 다 없는 곳은 뺀다."""
     months = sorted({k for s in x["시도"].values() for k in s if k <= t})[-12:]
@@ -727,4 +741,7 @@ def reply(q, data, today):
         return r
     if names and re.search(r"동네|(?:어느|무슨|어떤|[은는한른던])\s*(?:구|동|군)(?=[은는이가에의\s?.!]|$)", q) and "따로" not in front:
         front += f"시와 군, 구까지 나눈 값은 없어 {side} 전체로 답합니다. "
+    if key in ("실업률", "고용률", "청년 실업률", "청년 고용률") and x["때"] == "월" and not month and not n and "평균" in q and (r := whole_mean(x, key, side, year, q, today)):
+        a = basic(d, key, side, None, None, None, q, "", today)
+        return a | {"답": front + r + a["답"]} if a["됨"] else a
     return basic(d, key, side, year, month, n, q, front, today)

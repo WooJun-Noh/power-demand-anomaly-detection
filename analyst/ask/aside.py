@@ -76,7 +76,7 @@ def alone(q, data, ask):
     rest = m["뒤"]
     if time := re.search(rf"(?<![가-힣])(?:{TIME})(?=에|까지|부터|\s)", m["말"].replace(when[0], " ") if when else m["말"]):  # 「새벽에 배달하는데 내일 추워?」는 내일 새벽을 물은 것이다
         rest = rest if re.search(TIME, rest) or not re.search(SKY, rest) else f"오늘 {time[0]}에 {rest}" if not re.search(WHEN, rest) else re.sub(rf"(?:{WHEN})(?:에)?(?=\s)", lambda w: f"{w[0].removesuffix('에')} {time[0]}에", rest, count=1)
-    said = rf"{TIME}|\d{{1,2}}시" if re.search(TIME, rest) else r"(?!)"  # 옮겨 넣은 때는 뺐다고 하지 않는다
+    said = rf"{TIME}|\d{{1,2}}시|출근|퇴근|출퇴근|등교|하교|교대|야근" if re.search(TIME, rest) else r"(?!)"  # 옮겨 넣은 때는 뺐다고 하지 않는다
     other = [w for w, a in zip(words_, at) if not a and not re.fullmatch(rf"(?:{WHO}|{said}|{PART}|인데|는데|은데|던데|이라서?|라서|니까|하|시)+", w)]
     r = ask(" ".join([*([when[0]] if when else []), *(a for a in near if a not in rest), rest]))
     if not r["됨"]:
