@@ -2929,7 +2929,7 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(feast.reply("설 연휴에 눈 올까?", new, ask)["한줄"], "서울에는 비나 눈이 열흘에 사흘꼴로 왔습니다.")  # 비를 물었으면 비부터
         feast.reply("설 연휴에 추울까?", date(2027, 1, 30), ask)  # 두 주 안이면 예상으로 답한다
         self.assertEqual(seen[-1], "2월 6일부터 2월 8일까지 추울까?")
-        for q in ("작년 설에 추웠어?", "설 선물 뭐가 좋아?", "추석 기차표 언제 예매해?", "설 언제야?", "설날에 병원 여나?", "추석에 전기 얼마나 써?", "설비 전기 얼마나 쓸까?"):
+        for q in ("작년 설에 추웠어?", "설 선물 뭐가 좋아?", "추석 기차표 언제 예매해?", "설 언제야?", "설날에 병원 여나?", "추석에 전기 얼마나 써?", "크리스마스 연휴 날씨", "설비 전기 얼마나 쓸까?"):
             self.assertIsNone(feast.reply(q, new, ask), q)
 
     def test_last_break_is_dated(self):
@@ -2983,6 +2983,7 @@ class HourAndHabitTest(unittest.TestCase):
     def test_factory_bill_beside_a_home(self):
         got = bill.reply("공장 전기요금이 집보다 싸?", date(2027, 1, 1))["답"]
         self.assertTrue(got.startswith("전기를 400kWh 넘게 많이 쓰는 집보다는 공장이 싸고"), got)
+        self.assertIsNone(bill.mill("공장 전기요금 주말에 싸?", date(2027, 1, 1)))
         self.assertIsNone(bill.mill("공장 많은 동네 전기요금 얼마야", date(2027, 1, 1)))
 
     def test_two_figures_of_towns_move_together(self):
@@ -2998,7 +2999,7 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("아파트값이 비싼 시군구는 혼인율도 높은 편입니다.", together.reply("아파트 비싼 곳은 혼인율 높아?", it)["답"])
         self.assertIn("혼인율이 낮은 시군구는 아파트값도 싼 편입니다.", together.reply("혼인율 낮은 동네는 집값이 싸?", it)["답"])
         self.assertIn("이혼율이 높은 시군구라고 아파트값이 더 비싸지는 않았습니다.", together.reply("이혼율이랑 집값 관계 있어?", it)["답"])
-        for q in ("혼인율 제일 높은 동네", "집값 비싼 동네", "혼인율 높고 집값 싼 동네 찾아줘", "노인 많은 동네는 집값 싸?"):
+        for q in ("혼인율 제일 높은 동네", "집값 비싼 동네", "혼인율 높고 집값 싼 동네", "이혼율 높은데 집값 비싼 동네 부산", "노인 많은 동네는 집값 싸?", "노인 많은 동네는 병원도 많아?", "어르신 많고 병원 많은 동네 부산"):
             self.assertIsNone(together.reply(q, it), q)
 
     def test_turns_of_january_second(self):

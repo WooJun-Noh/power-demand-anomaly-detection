@@ -50,6 +50,8 @@ def coming(q, today, ask):
     if not near or m["앞"] and re.search("올해|금년", m["앞"]) and near[0].year != today.year:  # 올해 것은 이미 지났다
         return None
     a, b = near
+    if not m["앞"] and not re.search(COMING, q) and (s := on(name, a.year - 1)) and (today - s[1]).days <= 14:  # 막 지난 「크리스마스 날씨」는 지난 것을 물은 말이다
+        return None
     rest = " ".join(f"{q[:m.start()]} {q[m.end():]}".split())
     if (b - today).days <= AHEAD:
         r = ask(f"{span(max(a, today), b)} {rest}")

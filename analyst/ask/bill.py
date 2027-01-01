@@ -120,7 +120,7 @@ def bands(q, today):
 
 def mill(q, today):
     """「공장 전기요금 얼마야?」 「공장 전기요금이 집보다 싸?」. 산업용(을)의 시간대별 값을 집의 누진 단계와 나란히 말한다. 물은 것이 아니면 None."""
-    if not re.search(r"(?<![가-힣])(?:공장|산업용)", q) or not re.search(BILL, q) or not re.search(r"얼마|비싸|싸|싼|저렴|차이|비교|몇\s*원", q) or re.search(r"도매|SMP|smp|[랐렸]|오를|내릴|작년|지난|월세|매매|집\s*(?:값|앞)|누진세|많은|동네|\d", q):
+    if not re.search(r"(?<![가-힣])(?:공장|산업용)", q) or not re.search(BILL, q) or not re.search(r"얼마|비싸|싸|싼|저렴|차이|비교|몇\s*원", q) or re.search(r"도매|SMP|smp|[랐렸]|오를|내릴|작년|지난|월세|매매|집\s*(?:값|앞)|누진세|많은|동네|주말|[토일]요일|휴일|\d", q):
         return None
     mon, summer, winter = season(q, today)
     name = "겨울" if mon in (11, 12, 1, 2) else "여름" if mon in (6, 7, 8) else "봄·가을"
