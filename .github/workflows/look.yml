@@ -10,5 +10,5 @@ jobs:
     strategy: { fail-fast: false, matrix: { try: [1, 2, 3] } }
     steps:
       - uses: actions/checkout@v4
-      - run: python look/look.py
+      - run: pip install -q pandas holidays && python look/look.py
         env: { KOSIS_KEY: "${{ secrets.KOSIS_KEY }}" }
