@@ -36,6 +36,9 @@ from .hours import reply as hours_reply
 from .whatif import reply as whatif_reply
 from .years import reply as years_reply
 
+# 답 하나에 정규식을 2천 개쯤 쓴다. 파이썬은 512개까지만 기억해 질문마다 모두 다시 만들었고, 답 하나에 걸리는 시간의 열에 아홉이 그 일이었다
+re._MAXCACHE = max(4096, getattr(re, "_MAXCACHE", 0))
+
 
 def _vals(s, nd=0):
     return [None if pd.isna(v) else round(float(v), nd) for v in s]
