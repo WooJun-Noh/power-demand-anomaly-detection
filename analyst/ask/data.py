@@ -33,6 +33,7 @@ class Data:
     spot_years: list = field(default_factory=list)  # 화면이 물을 때 받을 수 있는 지난 해들(ask/spots_<해>.json). 비어 있으면 spots가 가진 것의 전부
     money: dict = field(default_factory=dict)  # 집값 · 주가지수 요약(dashboard/nation.json · market.json)
     town: object = None  # 동네마다 인구 · 가게 · 일자리(ask/places.json)
+    marks: dict = field(default_factory=dict, kw_only=True)  # 기온과 비 예상이 맞은 정도(part4_forecast/spots_score.py)
     price_range: pd.DataFrame = field(default_factory=pd.DataFrame, kw_only=True)  # price_model에 열에 아홉이 들어올 범위(범위 아래 · 범위 위)
     margin: dict = field(default_factory=dict)  # 전력 여유(store.load_margin): 마지막 공급능력 · 수요와 날마다 예비율이 가장 낮았던 때
     live: object = None  # 지금 붐비는 정도 · 충전기 상태(now 브랜치, live.Files). 물을 때 받는다
@@ -94,7 +95,7 @@ def load_collected(root):
     from part4_forecast import outlook, spots_ahead, spots_sky, week_top
     demand, (spots, weather) = store.load_demand(root), past.join(root, store.load_spots(root))
     return Data(demand, weather, store.load_smp(root), store.load_gen(root), load_model(root),
-                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root, far=True), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root), margin=store.load_margin(root), price_range=load_price_range(root))
+                load_model(root, "price_forecast"), today.updated(root, demand), week_top.latest(root, far=True), outlook.latest(root), *spots_ahead.latest(root), spots_sky.latest(root), named(spots), money=load_money(root), town=load_town(root), margin=store.load_margin(root), price_range=load_price_range(root), marks=load_marks(root))
 
 
 def named(spots):
@@ -107,6 +108,11 @@ def load_money(root):
     """part5_money가 낸 집값 · 주가지수 요약. 없으면 빈 dict."""
     files = {k: Path(root) / "dashboard" / f"{k}.json" for k in ("nation", "market")}
     return {k: json.loads(f.read_text(encoding="utf-8")) for k, f in files.items() if f.exists()}
+
+
+def load_marks(root):
+    f = Path(root) / "ask" / "spots_score.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
 
 def load_town(root):
@@ -152,6 +158,8 @@ def pack(data):
         out["지난 지점"] = sorted({int(y) for y in data.spots.index.get_level_values(0).year})
     if data.margin:
         out["여유"] = data.margin
+    if data.marks:
+        out["성적"] = data.marks
     return out
 
 
@@ -165,7 +173,7 @@ def unpack(d):
     for name in ("spots", "sky"):
         if name in d:
             got[name] = unpack_spots(d[name])
-    got["margin"] = d.get("여유", {})
+    got["margin"], got["marks"] = d.get("여유", {}), d.get("성적", {})
     got["spot_years"] = d.get("지난 지점", [])
     got.setdefault("demand", pd.Series(dtype=float))
     got.setdefault("weather", pd.DataFrame(columns=["일조", "기온"], dtype=float))
@@ -187,4 +195,4 @@ def load(collected=None):
     if not new.weather.empty:
         w = new.weather.combine_first(w)  # 지난 해의 일조시간은 연간 파일에만 있다
     return Data(store.with_history(new.demand, hist), w,
-                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.spot_years, new.money, new.town, new.margin, price_range=new.price_range)
+                pd.concat([p[~p.index.isin(new.smp.index)], new.smp]).sort_index(), new.gen, new.model, new.price_model, new.fixed, new.week, new.outlook, new.spots_ahead, new.spots_width, new.sky, new.spots, new.spot_years, new.money, new.town, new.margin, price_range=new.price_range, marks=new.marks)

@@ -229,7 +229,7 @@ def cars(town, e):
 
 def record(root):
     """직접 만든 모델이 얼마나 맞았는지. 하루가 시작되기 전에 낸 예측만 센다.
-    전력: 날마다 [날, 모델, 지난주 같은 시각 그대로, 전력거래소 예측의 평균 오차(MW), 모델 오차율(%)]. 가격: [날, 예측 평균, 실제 평균, 모델 오차, 지난주 같은 시각의 오차(원)]."""
+    전력: 날마다 [날, 모델, 지난주 같은 시각 그대로, 전력거래소 예측의 평균 오차(MW), 모델 오차율(%)]. 가격: [날, 예측 평균, 실제 평균, 모델 오차, 지난주 같은 시각의 오차(원)]. 날씨: 기온과 비(part4_forecast/spots_score.py의 sheet)."""
     def rows(name, cols):
         path = Path(root) / name
         if not path.exists():
@@ -237,8 +237,9 @@ def record(root):
         d = pd.read_csv(path)
         d = d[d["만든 시각"].astype(str) < d["날짜"].astype(str) + " 01"].tail(14)
         return [[r["날짜"], *(None if pd.isna(r[c]) else round(float(r[c]), 2) for c in cols)] for _, r in d.iterrows()]
+    sky = Path(root) / "ask" / "spots_score.json"
     return {"전력": rows("forecast/scores.csv", ["모델", "지난주 같은 시각", "전력거래소 예측", "모델 오차율(%)"]),
-            "가격": rows("price_forecast/scores.csv", ["예측 평균 가격", "실제 평균 가격", "모델", "지난주 같은 시각"])}
+            "가격": rows("price_forecast/scores.csv", ["예측 평균 가격", "실제 평균 가격", "모델", "지난주 같은 시각"])} | ({"날씨": json.loads(sky.read_text(encoding="utf-8"))} if sky.exists() else {})
 
 
 def solar(s, today):

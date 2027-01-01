@@ -271,6 +271,16 @@ jobs:
           pip install -q eccodes
           python part4_forecast/spots_far.py --store store --date "$DAY"
 
+      # 아침에 어제 실제 값이 들어오면 지점 97곳의 기온과 비 예상을 채점한다(「기온 예측 얼마나 맞아?」의 답, 10초쯤)
+      - name: 지역별 기온과 비 예상 채점
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          [ "$MODE" = daily ] || [ ! -f store/ask/spots_score.json ] || exit 0
+          pip install -q eccodes
+          python part4_forecast/spots_score.py --store store
+
       # 위의 먼 날씨로 이레 뒤부터 두 주 뒤까지의 전력수요도 예측한다(「다음 주말 전기 얼마나 써?」의 답, 1분 안). 아침에 어제 수요가 다 들어오면 채점한다
       - name: 두 주 뒤까지의 수요 예측
         if: always() && steps.collect.outcome != 'skipped'

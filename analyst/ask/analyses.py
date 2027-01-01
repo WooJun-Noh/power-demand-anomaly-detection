@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from ..analyses import anomaly
-from . import days as calendar
+from . import days as calendar, record
 
 KINDS = {
     "요약": "기간의 시간별 수요 평균 · 최대(시각) · 최소(시각) · 평일 평균 · 주말 평균",
@@ -355,6 +355,8 @@ def price_forecast(data, a, b, **_):
     if len(j):
         f["채점"] = {"시간": int(len(j)), "평균 절대 오차": round(float((j["실제"] - j["예측"]).abs().mean()), 1)}
         lines.append(f"- 실제 가격이 나온 {len(j)}시간의 평균 절대 오차 {f['채점']['평균 절대 오차']:,}원/kWh")
+    else:
+        f["실제 성적"] = record.after(data, "가격", 8.0)
     lines.append("- 지난 1년으로 시험한 평균 오차는 8.0원/kWh(평균 가격의 7.5%)입니다. 0원 가까이 갑자기 떨어지는 시간과 가장 비싼 시각은 잘 못 맞힙니다.")
     return f, lines
 
@@ -384,6 +386,7 @@ def coming_days(data, a, b, **_):
             if len(week) == 24 and not calendar.name(d) and not (rest and d.weekday() > 4):
                 days[0] |= {"지난주 최대": round100(week.max()), "견준 날": "일주일 전 같은 요일" if back == 7 and not rest else f"{'평일인' if rest else f'공휴일이 아니었던'} {d.month}월 {d.day}일({WD[d.weekday()]})"}
                 break
+    days[0]["실제 성적"] = record.after(data, "수요", days[0]["시험 오차(%)"])
     return {"날마다": days}, lines + ["- 범위는 지난 자료로 시험했을 때 열에 아홉이 들어온 폭입니다."]
 
 
