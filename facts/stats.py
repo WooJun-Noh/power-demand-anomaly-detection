@@ -324,7 +324,7 @@ def moves(key, old, get=fetch):
     """
     items = "T10+T31+T32+T40+T50"
     newest = table(key, MOVES, get, objL1="00", itmId="T10", prdSe="M", newEstPrdCnt=1)[0]
-    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", ""), "이동 1"]
+    seen = [newest["PRD_DE"], newest.get("LST_CHN_DE", ""), "이동 2"]
     if old.get("판") == seen and old.get("값"):
         return old
     last = newest["PRD_DE"]
@@ -393,7 +393,9 @@ def moves(key, old, get=fetch):
     a, b = sum(out[k]["해"][0][-1] for k in sides), sum(out[k]["해"][1][-1] for k in sides)
     if len(sides) < 15 or len(sides) == 17 and a != b or not 220 < len(towns_) < 235 or not 5e5 < a < 5e6 or sum("열두 달" in v for v in out.values()) < 230:
         raise ValueError(f"이동: 시도 {len(sides)}곳, 시군구 {len(towns_)}곳, 들어온 사람 {a:,} · 나간 사람 {b:,}")
-    return {"판": seen, "달": last, "해": years, "값": out}
+    each = {r["PRD_DE"]: num(r["DT"]) for r in table(key, MOVES, get, objL1="00", itmId="T10", prdSe="M", startPrdDe=f"{int(years[-1]) - 4}01", endPrdDe=f"{years[-1]}12")}
+    full = {y: v for y in sorted({t[:4] for t in each}) if all(v := [each.get(f"{y}{m:02d}") for m in range(1, 13)])}  # 이사가 많은 달은 열두 달이 다 찬 다섯 해로 잰다
+    return {"판": seen, "달": last, "해": years, "값": out, "달마다": full}
 
 
 JOBS_TOWN = "DT_1ES3A03_A01S"  # 시군구/연령별 취업자 및 고용률. 한 해에 두 번(4월과 10월에 물은 것이 8월과 2월에 나온다)
