@@ -142,6 +142,17 @@ def add(have, got, find, since):
     return {n: v for n, v in out.items() if v}
 
 
+def every(got, find, since):
+    """새로 받은 회사 기사 [회사, 날, 언론사, 제목, 주소] 모두. 무슨 일인지 나눌 때(happened.py) 쓴다. 겹친 것은 거기서 묶는다."""
+    out = {}
+    for a in got:
+        press, title, day = PRESS.get(a[1]), TAIL.sub("", a[2]).strip(), when(a)
+        if press and day and day >= since and len(title) >= 8 and a[3].startswith("http"):
+            for n in find(title)[:3]:
+                out.setdefault((n, title), [n, day, press, title, a[3].replace(":443", "").replace("http://", "https://")])
+    return list(out.values())
+
+
 def notices(key, begin, end, firms, get=None):
     """회사 → 공시 [날, 이름, 접수번호]. firms는 {DART 회사 번호: 이름}."""
     more = {"get": get} if get else {}
@@ -164,6 +175,7 @@ def main(argv=None):
     for k in ("stocks", "dart", "old", "out"):
         p.add_argument(f"--{k}", type=Path, required=k in ("stocks", "out"))
     p.add_argument("--days", type=float, help="기사를 이만큼 앞부터 새로 훑는다. 안 적으면 지난번에 이어서")
+    p.add_argument("--fresh", type=Path, help="이번에 새로 받은 회사 기사를 모두 적을 파일")
     a = p.parse_args(argv)
     read = lambda f: json.loads(f.read_text(encoding="utf-8")) if f and f.exists() else {}  # noqa: E731
     names, dart, old, now = read(a.stocks)["종목"], read(a.dart).get("회사", {}), read(a.old), pd.Timestamp.now(tz="UTC").tz_localize(None).floor("15min")
@@ -171,13 +183,17 @@ def main(argv=None):
     begin = now - pd.Timedelta(days=a.days or DAYS) if a.days or "훑은 때" not in old else max(pd.Timestamp(old["훑은 때"]) - pd.Timedelta(hours=1), now - pd.Timedelta(days=DAYS))
     find, t = finder([n for n in names if not re.search(r"\d?우[A-C]?$|스팩", n)]), begin
     have = {n: [x for x in v if n in find(x[2])] for n, v in old.get("기사", {}).items()}  # 잇는 규칙을 고치면 쌓아 둔 것에도 들어맞게
+    fresh = []
     while t <= now:  # 하루씩 받아 잇는다
         to = min(t + pd.Timedelta(hours=23, minutes=45), now)
         got = many(t, to)
         have = add(have, got, find, since)
+        fresh += every(got, find, since)
         print(f"{t} ~ {to}: 한국어 기사 {len(got):,}개, 기사가 있는 회사 {len(have)}곳", flush=True)
         t = to + pd.Timedelta(minutes=15)
     out = {"만든 때": now_kst().isoformat(timespec="minutes"), "훑은 때": str(now), "출처": SOURCE, "기사": have, "공시": old.get("공시", {})}
+    if a.fresh:
+        a.fresh.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
     if key := os.environ.get("DART_KEY", "").strip():
         today = now_kst()
         out["공시"] = notices(key, today - pd.Timedelta(days=DAYS), today, {v[0]: n for n, v in dart.items()})

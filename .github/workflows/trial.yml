@@ -1,0 +1,35 @@
+name: trial
+on:
+  push:
+    branches: [claude/project-thread-bp516p]
+    paths: [trial/**]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: "1"
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas numpy holidays anthropic
+      - run: |
+          git fetch -q --depth 1 origin data
+          git show FETCH_HEAD:dashboard/stocks.json > stocks.json
+          git show FETCH_HEAD:ask/dart.json > dart.json
+          FROM=$(cat trial/from)
+          if [ -n "$FROM" ]; then gh run download "$FROM" -n fresh -D got; cp got/*.json .; else
+          python -m part5_money.articles --stocks stocks.json --dart dart.json --out firm_news.json --fresh fresh.json --days 30; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: fresh, path: "f*.json" }
+      - run: |
+          cp firm_news.json n.json
+          python -m part5_money.happened --fresh fresh.json --old none.json --news n.json --out out.json --dollars 1.5
+      - uses: actions/upload-artifact@v4
+        with: { name: out, path: "*.json" }
