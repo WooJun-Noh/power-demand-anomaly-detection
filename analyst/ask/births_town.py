@@ -51,6 +51,8 @@ def spots(town, q, at, y):
             front = f"동마다 나눈 값은 없어 {k} 전체로 답합니다. "
         elif one and " " in gu and k.count(" ") == 1:
             front = f"{eun(gu.split()[-1])} 따로 나눈 값이 없어 {k} 전체로 답합니다. "
+        elif not one and level != "동" and k.count(" ") == 1 and len(parts := sorted(t["시군구"].unique())) < town.t.loc[town.t["시군구"].fillna("").str.startswith(gu.split()[0] + " "), "시군구"].nunique():  # 「마산」 「일산」
+            front = f"{eun('와 '.join(p.split()[-1] for p in parts))} 따로 나눈 값이 없어 {k} 전체로 답합니다. "
     return list(dict.fromkeys(names)), front, list(dict.fromkeys(sides))
 
 

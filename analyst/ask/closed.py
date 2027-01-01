@@ -145,8 +145,19 @@ def edge(q, today):
     return days.out(f"{y}년 {m[1]} 거래일은 {days.said(d, False)}{'입니다' if d >= today else '이었습니다'}. {tail}정규 거래는 평일 오전 9시부터 오후 3시 30분까지이고, 공휴일과 주말, 5월 1일, 12월 31일에 쉽니다. ", f"{y}년 주식시장의 {m[1]} 거래일")
 
 
+MART = r"(?<![가-힣])(?:대형\s*마트|마트|이마트|홈플러스|롯데마트|코스트코|트레이더스)"
+
+
+def mart(q, today):
+    """「마트 휴무일 언제야」 「이마트 쉬는 날」. 대형마트는 시군구마다 한 달에 이틀을 쉬는 날로 정한다. 그날이 언제인지는 자료에 없다."""
+    m = re.search(MART, q)
+    if not m or not re.search(r"휴무\s*일|휴업\s*일|휴일이?\s*언제|쉬는\s*날|(?:언제|며칠에?)\s*(?:쉬|휴무|휴업|문\s*(?:을\s*)?(?:안\s*열|닫))", q) or re.search(r"매출|주가|주식|알바|급여|전기", q):
+        return None
+    return {"됨": False, "답": f"{m[0]}{'이' if (ord(m[0][-1]) - 0xAC00) % 28 else '가'} 언제 쉬는지는 자료에 없습니다. 대형마트는 한 달에 이틀을 의무로 쉬는데, 그날은 시군구가 저마다 정합니다. 둘째와 넷째 일요일에 쉬는 곳이 많지만 평일로 옮긴 곳도 있으니, 가려는 매장에 확인해 보세요.", "예시": ASKS}
+
+
 def reply(q, today):
-    if r := edge(q, today):
+    if r := mart(q, today) or edge(q, today):
         return r
     if r := timetable(q, today):
         return r

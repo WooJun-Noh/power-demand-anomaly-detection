@@ -52,7 +52,7 @@ def missed(q, text):
         # 「대구 달서구 아파트」의 답이 「달서구의…」라고만 말한 것과, 「서울 말고 부산」 「김포에서 서울로 출근」처럼 하나만 답할 물음은 뺀 것이 아니다
         smaller = re.search(rf"(?:{SIDES})시?\s+([가-힣]{{2,4}})", q)
         gone = [w for w in gone if not re.search(rf"{w}(?:도|시)?\s+(?:{CITIES})", q)]  # 「제주도 서귀포」에 「서귀포」라고 답한 것
-        out += [] if re.search(r"말고|빼고|제외|(?:출|통)근하는데|까지", q) or smaller and smaller[1][:2] in text else gone
+        out += [] if re.search(r"말고|빼고|제외|(?:출|통)근하는데|까지|에서\s*\S+\s*(?:놀러\s*|여행\s*|출장\s*)?(?:내려\s*|올라\s*)?가는데", q) or smaller and smaller[1][:2] in text else gone
     return list(dict.fromkeys(out))
 
 
