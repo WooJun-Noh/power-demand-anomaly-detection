@@ -260,6 +260,8 @@ impl Store {
                 Ok((lat, lon, rough)) => say(200, "here.json", format!(r#"{{"latitude":{lat},"longitude":{lon},"accuracy":{rough}}}"#).into()),
                 Err(status) => say(status, "", vec![]),
             },
+            #[cfg(feature = "try")] // 밖에서 화면을 찍고 나면 이 파일을 둔다(app-iphone.yml)
+            _ if path == "_shot" => say(if self.dir.join(format!("shot-{}", request.uri().query().unwrap_or(""))).is_file() { 200 } else { 404 }, "", vec![]),
             #[cfg(feature = "try")]
             _ if path == "_log" => {
                 let q = decode(request.uri().query().unwrap_or(""));

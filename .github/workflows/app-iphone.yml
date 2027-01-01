@@ -48,19 +48,20 @@ jobs:
           xcrun simctl io "$id" recordVideo --codec h264 --force out/iphone-open.mp4 & film=$!
           sleep 3
           xcrun simctl launch "$id" $me
-          sleep 9; kill -INT $film; wait $film || true
           dir=$(xcrun simctl get_app_container "$id" $me data) log=""; seen=0
-          for n in $(seq 800); do
+          for n in $(seq 1000); do
             [ -n "$log" ] || log=$(find "$dir" -name try.log | head -1)
             # 앱이 「그림 이름」이라고 적으면 그때의 화면을 찍는다(app/try.js의 shot)
             if [ -n "$log" ]; then
+              if [ -n "$film" ] && grep -q " 첫 화면 " "$log"; then kill -INT $film; wait $film || true; film=""; fi  # 켜질 때부터 첫 장면이 끝날 때까지
               want=$(grep -o "그림 [^ ]*$" "$log" | sed 's/그림 //' | sed -n "$((seen + 1))p" || true)
-              if [ -n "$want" ]; then sleep 1; shot "$want"; seen=$((seen + 1)); continue; fi
+              if [ -n "$want" ]; then shot "$want"; touch "$(dirname "$log")/shot-$want"; seen=$((seen + 1)); continue; fi
               grep -q "끝$" "$log" && break
             fi
             sleep .5
           done
           shot end
+          [ -z "$film" ] || kill -INT $film
           if [ -n "$log" ]; then cut -c1-600 "$log" | tee out/iphone-try.log; fi
           sleep 9; shot outside                       # 바깥 주소가 사파리로 열렸는지
           xcrun simctl launch "$id" $me; sleep 3; shot back   # 다른 앱에 갔다가 돌아온 때

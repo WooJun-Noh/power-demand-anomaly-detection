@@ -20,8 +20,8 @@
     if (seen.length) log("기다림", ...seen);
     log("물음", q, "→", text("#answers article:first-child .head"), t);
   };
-  /* 밖에서 로그를 보고 있다가 화면을 찍는다(app-iphone.yml). 다른 기기에서는 찍지 않으므로 기다리지 않는다 */
-  const shot = async name => {if (App.own.os === "ios") { log("그림", name); await rest(3500); } };
+  /* 밖에서 로그를 보고 있다가 화면을 찍는다(app-iphone.yml). 다 찍을 때까지 기다린다. 다른 기기에서는 찍지 않는다. name은 파일 이름이라 영문으로 */
+  const shot = async name => { if (App.own.os !== "ios") return; log("그림", name); for (let n = 0; n < 120 && !(await fetch(`/_shot?${name}`)).ok; n++) await rest(500); };
   const tab = async (a, b) => { for (const [box, t] of [["#tabs", a], ["#subs", b]]) { const e = [...document.querySelectorAll(`${box} button`)].find(x => x.textContent.trim() === t); if (!e) return log("오류", "갈래가 없음", a, b); e.click(); await rest(1200); } await rest(1500); };
   // 단계마다 여는 화면. 한 단계가 실패해도 다음 것으로 넘어간다
   const WHERE = ["/", "/site/ask.html?q=부평구 인구 몇 명이야?", "/site/", "/site/dashboard.html", "/site/settings.html", "/", "/site/settings.html", "/site/ask.html", "/", "/site/morning.html", "/site/whatif.html", "/site/updates.html", "/", "/", "/site/ask.html?q=연수구 인구 몇 명이야?"];
