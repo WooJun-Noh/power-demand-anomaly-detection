@@ -1,0 +1,14 @@
+name: trial2
+on:
+  push:
+    branches: ["claude/project-thread-bp516p"]
+    paths: ["trial/k.py"]
+permissions:
+  contents: read
+jobs:
+  k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pandas && python -u trial/k.py

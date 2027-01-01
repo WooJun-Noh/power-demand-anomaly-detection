@@ -2,7 +2,7 @@ name: trial
 on:
   push:
     branches: ["claude/project-thread-bp516p"]
-    paths: ["trial/**"]
+    paths: ["trial/go"]
 permissions:
   contents: read
 jobs:
