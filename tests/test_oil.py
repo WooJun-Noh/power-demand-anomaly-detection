@@ -196,7 +196,7 @@ class AnswerTest(unittest.TestCase):
             for text, want in (("", False), (json.dumps(self.sheet), True)):
                 (Path(d) / oil.SHEET).parent.mkdir(exist_ok=True)
                 (Path(d) / oil.SHEET).write_text(text, encoding="utf-8")
-                self.assertEqual(ready.build(copy.copy(self.data), datetime(TODAY.year, TODAY.month, TODAY.day, 12), d)["답"][q]["됨"], want)
+                self.assertEqual(q in ready.build(copy.copy(self.data), datetime(TODAY.year, TODAY.month, TODAY.day, 12), d)["답"], want)  # 못 한 답은 담지 않는다
 
     def test_other_questions_are_left_alone(self):
         for q in ("부평구에 주유소 몇 곳 있어?", "주유소가 제일 많은 동네", "석유 발전 비중", "경유지 추천", "기름값이랑 전력수요 관계", "유가 어때", "인천에서 제일 싼 동네"):
