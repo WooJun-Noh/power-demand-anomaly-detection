@@ -97,18 +97,22 @@ def found(folder):
 
 def build(data, now, folder=None):
     """folder는 data 브랜치를 받아 둔 곳. 기름값 · 환율 · 월세처럼 물을 때 받는 파일(ask/*.json)을 여기서 읽는다."""
-    out = {}
+    out, off = {}, []
     if folder:
         data.live = live.Files()
     take = reader(data.live, folder) if folder else lambda f: f()
     for q in dict.fromkeys([*ASKED, *(found(folder) if folder else [])]):
         try:
-            out[q] = take(lambda: reply(q, data, now.date()))  # noqa: B023 — 그 자리에서 부른다
+            a = take(lambda: reply(q, data, now.date()))  # noqa: B023 — 그 자리에서 부른다
+            if not a["됨"]:  # 못 한 답을 담아 두면 자료가 들어온 뒤에도 다음 수집까지 「답하지 못합니다」가 나온다. 빠진 질문은 화면이 새 자료로 셈한다
+                off.append(q)
+                continue
+            out[q] = a
             if home.mine(q) and not (data.town and data.town.find(q)[0]):
                 out[q]["지역마다"] = True  # 설정에서 동네를 고른 사람에게는 화면이 이 답 대신 그 동네의 답을 셈한다(home.py)
         except Exception as err:  # noqa: BLE001 — 하나가 깨져도 나머지는 낸다. 빠진 질문은 화면이 직접 셈한다
             print(f"::warning::미리 셈하지 못함: {q} ({type(err).__name__}: {err})")
-    return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "날": f"{now:%Y-%m-%d}", "기간": data.coverage_text().split("\n"), "분야": QUESTIONS, "답": out}
+    return {"만든 시각": f"{now:%Y-%m-%d %H:%M}", "날": f"{now:%Y-%m-%d}", "기간": data.coverage_text().split("\n"), "분야": QUESTIONS, "답": out, "못 함": off}
 
 
 def build_now(folder, now, *more):
