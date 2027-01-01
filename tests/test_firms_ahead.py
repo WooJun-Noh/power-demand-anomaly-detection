@@ -178,6 +178,21 @@ class Price(unittest.TestCase):
         same = self.p.days[r["자리"]].strftime("%Y-%m-%d") == r["때"].str[:10]
         self.assertTrue(late.any() and not same[late].any() and same[~late].all())
 
+    def test_titles_learn_only_from_the_past(self):
+        """제목의 점수는 그 기사보다 앞의 기사와, 그때까지 나온 등락으로만 배운다. 뒤의 주가를 바꿔도 앞의 점수는 그대로다."""
+        p, m = self.p, self.m
+        with mock.patch.multiple(m.Words, FIRST=60, EVERY=40, LEAST=50):
+            a = m.Words(p.news, p.line, p.market)
+            at = p.news.rows["자리"]
+            line = p.line.copy()
+            line.iloc[300:] += np.random.default_rng(1).normal(0, 1, line.iloc[300:].shape)
+            b = m.Words(p.news, line, p.market)
+            cut = int(at.min()) + 60
+            safe = cut + (300 - cut) // 40 * 40
+            self.assertTrue(a.score[at < cut].isna().all() and a.score[at < safe].notna().any())
+            np.testing.assert_allclose(a.score[at < safe], b.score[at < safe])
+            self.assertFalse(np.allclose(a.score[at >= safe + 40], b.score[at >= safe + 40], equal_nan=True))
+
     def test_predict_and_score(self):
         """나눈 까닭을 더하면 예상이 되고, 낸 예상은 다시 돌려도 바뀌지 않으며, 그날이 오면 채점한다."""
         p, m = self.p, self.m
