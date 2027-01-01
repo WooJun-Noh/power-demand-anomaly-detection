@@ -112,6 +112,16 @@ class Predict(unittest.TestCase):
         few = past["2026-05":]
         self.assertTrue(np.array_equal(*(gen_mix._part(("나무", few, y.loc[few.index], t)) for t in (now, storm))))
 
+    def test_width_follows_the_hour(self):
+        """낮이 새벽보다, 쉬는 날이 평일보다 넓다. 모레부터는 하루가 한 값이다."""
+        day = pd.Timestamp("2027-01-04")
+        p = pd.DataFrame(50.0, pd.date_range(day, periods=72, freq="h"), [*gen_mix.KINDS, gen_mix.REST, "비중"])
+        got = [v["폭"] for v in gen_mix.sheet(p, day)["날"].values()]
+        self.assertGreater(got[0][12], 1.5 * got[0][3])
+        self.assertEqual(len(set(got[2])), 1)
+        rest, work = (gen_mix.widths(pd.date_range(d, periods=24, freq="h"), 3.0) for d in ("2027-01-01", "2027-01-04"))
+        self.assertTrue((rest > work).all())
+
     def test_broken_days_are_left_out(self):
         self.assertTrue(self.g["2025-12-20":"2025-12-29"].isna().all(axis=None))
 
@@ -141,6 +151,16 @@ class Answer(unittest.TestCase):
             self.assertTrue(r and r["됨"], q)
             self.assertIn(want, r["답"], q)
             self.assertEqual(len(r["그래프"][0]["값"][0]["y"]), 24)
+
+    def test_range_beside_the_share(self):
+        """폭이 있으면 괄호로 범위를 붙이고, 없던 예전 파일에서는 그대로 답한다."""
+        self.assertNotIn("(", self.ask("오늘 전기 언제 쓰면 깨끗해?")["답"])
+        self.sheet["날"]["2026-12-29"]["폭"] = [2.0] * 9 + [5.0] * 8 + [2.0] * 7
+        self.data.live.put(gen_ahead.SHEET, json.dumps(self.sheet))
+        r = self.ask("오늘 전기 언제 쓰면 깨끗해?")
+        self.assertIn("비중은 51%(46~56%)이고", r["답"])
+        self.assertIn("오후 9시까지는 64%(62~66%)입니다", r["답"])
+        self.assertIn("열에 아홉", r["메모"][-1])
 
     def test_later_days(self):
         self.assertIn("덜 태우고 전기를 만들 날은 2027-01-01로 예상합니다. 하루 평균 비중은 50%", self.ask("이번 주 전기 언제 쓰면 깨끗해?")["답"])
