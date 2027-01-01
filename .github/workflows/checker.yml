@@ -1,0 +1,131 @@
+# 답을 내보내기 전에 AI가 한 번 보게 하는 중간 서버(checker/, Cloudflare Workers · D1 무료)를 연다(우준 결정 2027-01-01).
+# 저장소가 공개라, 열쇠가 드는 이 실행은 main에 합쳐진 것과 손으로 돌린 것만 한다. pull_request로는 돌지 않는다. 기록에는 번호와 셈한 숫자만 찍는다.
+# 화면(site/check.js)은 data 브랜치 ask/check.json에 주소가 있을 때만 AI를 권한다. 처음에는 적지 않고, 손으로 돌릴 때 「켜기」를 골라야 적는다.
+#   급히 끄려면 「끄기」를 고르거나 ask/check.json의 주소를 비운다. 그러면 모두 규칙의 답만 보인다.
+# 쓰는 돈의 상한은 checker/worker.js의 DAY · MONTH에 있다.
+# Secrets
+#   ANTHROPIC_API_KEY · CLOUDFLARE_API_TOKEN · CLOUDFLARE_ACCOUNT_ID (뒤의 둘은 asked.yml 설명 참고)
+
+name: checker
+
+on:
+  push:
+    branches: [main]
+    paths: ["checker/**", ".github/workflows/checker.yml"]
+  workflow_dispatch:
+    inputs:
+      do:
+        description: "그대로 · 켜기 · 끄기"
+        type: choice
+        options: ["그대로", "켜기", "끄기"]
+        default: "그대로"
+      try:
+        description: "서버로 공개 화면에서 물어볼 시험 질문 수(0이면 안 함, 많아야 20)"
+        default: "0"
+
+permissions:
+  contents: write  # data 브랜치 ask/check.json
+
+concurrency:
+  group: checker
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER: npx --yes wrangler@4.177.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+
+      - name: 표 준비
+        working-directory: checker
+        run: |
+          id() { $WRANGLER d1 list --json | jq -r '.[] | select(.name == "check") | .uuid'; }
+          db=$(id)
+          if [ -z "$db" ]; then $WRANGLER d1 create check --location enam > /dev/null; db=$(id); fi
+          [ -n "$db" ] || { echo "::error::쓴 돈을 적을 표를 만들지 못함"; exit 1; }
+          jq --arg db "$db" '.d1_databases[0].database_id = $db' wrangler.json > next.json && mv next.json wrangler.json
+          $WRANGLER d1 execute check --remote --yes --file schema.sql > /dev/null
+
+      - name: 주소 이름 확인
+        id: name
+        run: |
+          now=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          case "$now" in siriusnaut*) echo "url=https://check.$now.workers.dev" >> "$GITHUB_OUTPUT";; *) echo "::error::workers.dev 이름이 siriusnaut로 시작하지 않음"; exit 1;; esac
+
+      - name: 서버 열고 열쇠 넣기
+        working-directory: checker
+        env:
+          URL: ${{ steps.name.outputs.url }}
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::ANTHROPIC_API_KEY가 비어 있음"; exit 1; }
+          $WRANGLER deploy > /dev/null
+          printf %s "$KEY" | $WRANGLER secret put ANTHROPIC_API_KEY > /dev/null
+          names=$($WRANGLER secret list --format json | jq -r 'if type == "array" then ["읽음", .[].name] | join(" ") else error("목록이 아님") end')
+          case " $names " in
+            *" SALT "*) ;;
+            " 읽음"*) openssl rand -hex 32 | tr -d '\n' | $WRANGLER secret put SALT > /dev/null;;
+            *) echo "::error::열쇠 목록을 읽지 못함"; exit 1;;
+          esac
+          for i in $(seq 20); do [ "$(curl -s -m 20 "$URL")" = "열려 있습니다." ] && { echo "열림"; exit 0; }; sleep 15; done
+          echo "::error::주소가 열리지 않음"; exit 1
+
+      # 다른 사이트에서 온 것과 모양이 다른 것을 막는지, 어긋난 답을 바꿔 물으라고 하는지, 쓴 돈이 적히는지
+      - name: 되는지 확인
+        working-directory: checker
+        env:
+          URL: ${{ steps.name.outputs.url }}
+        run: |
+          post() { curl -sS -m 40 -o "$RUNNER_TEMP/said" -D "$RUNNER_TEMP/head" -w "%{http_code}" -H "Origin: $1" -H "Content-Type: text/plain;charset=UTF-8" --data-raw "$2" "$URL"; }
+          [ "$(post https://example.com '{}')" = 403 ] || { echo "::error::다른 사이트에서 온 것을 받음"; exit 1; }
+          [ "$(post https://www.siriusnaut.com '{"질문":"가"}')" = 400 ] || { echo "::error::모양이 다른 것을 받음"; exit 1; }
+          ask='{"질문":"부산 집값 알려줘","차례":[[{"질문":"부산 집값 알려줘","됨":true,"답":"내일 전국은 전기를 평균 63,000MW 쓸 것으로 예상합니다."}]]}'
+          for i in $(seq 8); do got=$(post https://www.siriusnaut.com "$ask"); [ "$got" = 200 ] && break; sleep 15; done  # 넣은 열쇠가 퍼지는 데 조금 걸린다
+          grep -i "^cf-placement" "$RUNNER_TEMP/head" || echo "자리 표시 없음"
+          [ "$got" = 200 ] || { echo "::error::AI가 답하지 않음: $got $(jq -c '{"왜", "번호"}' "$RUNNER_TEMP/said")"; exit 1; }
+          [ "$(jq -r '."정함"' "$RUNNER_TEMP/said")" != "보임" ] || { echo "::error::엉뚱한 답을 그대로 보이라고 함"; exit 1; }
+          $WRANGLER d1 execute check --remote --yes --json --command "SELECT day, micro, n FROM spent ORDER BY day DESC LIMIT 7" | jq -r '.[0].results[] | "\(.day) \(.n)번 \(.micro / 1000000)달러"'
+
+      # 공개된 화면을 열어 시험 질문(tests/ai_try/fresh.json)을 적어 본다. 사람의 질문은 쓰지 않는다. 기록에는 번호와 셈한 숫자만 찍고, 읽어 볼 것은 data 브랜치 ask/check_try.json에 둔다
+      - name: 공개 화면에서 물어보기
+        if: inputs.try != '' && inputs.try != '0'
+        env:
+          URL: ${{ steps.name.outputs.url }}
+          N: ${{ inputs.try }}
+        run: |
+          mkdir "$RUNNER_TEMP/play" && cd "$RUNNER_TEMP/play"
+          npm init -y > /dev/null && npm i --silent playwright@1.56.1 && npx playwright install --with-deps chromium > /dev/null
+          NODE_PATH="$PWD/node_modules" node "$GITHUB_WORKSPACE/checker/try_live.cjs" "$URL" "$N" "$RUNNER_TEMP/check_try.json"
+
+      - name: 화면에 주소 알리기
+        if: inputs.do == '켜기' || inputs.do == '끄기' || inputs.try != '' && inputs.try != '0'
+        env:
+          DO: ${{ inputs.do }}
+          URL: ${{ steps.name.outputs.url }}
+        run: |
+          git fetch -q --depth 1 origin data
+          git worktree add -q "$RUNNER_TEMP/store" FETCH_HEAD
+          cd "$RUNNER_TEMP/store"
+          git checkout -q -B data
+          if [ "$DO" = 켜기 ]; then jq -n --arg u "$URL" '{"주소": $u}' > ask/check.json; fi
+          if [ "$DO" = 끄기 ]; then echo '{"주소": ""}' > ask/check.json; fi
+          [ ! -f "$RUNNER_TEMP/check_try.json" ] || cp "$RUNNER_TEMP/check_try.json" ask/check_try.json
+          git add ask
+          git diff --cached --quiet && { echo "이미 그렇게 적혀 있음"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "checker: AI 확인의 주소나 시험 결과"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1

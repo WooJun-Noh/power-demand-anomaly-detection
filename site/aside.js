@@ -19,10 +19,10 @@ addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e
 /* 컴퓨터 화면의 왼쪽 목록. 지금 보는 묶음에 큰 점을 둔다. 업데이트 기록에는 없다 */
 if ($("toc")) {
   const parts = [...document.querySelectorAll(".part")];
-  $("toc").innerHTML = parts.map(p => `<a href="#${p.id}">${p.querySelector("h2").textContent}</a>`).join("");
+  $("toc").innerHTML = parts.map(p => `<a href="#${p.id}"${p.hidden ? " hidden" : ""}>${p.querySelector("h2").textContent}</a>`).join("");
   const links = [...$("toc").children];
   $("toc").addEventListener("click", e => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); parts[links.indexOf(a)].scrollIntoView({ block: "start", behavior: Motion.scroll() }); });  // 주소를 바꾸면 「뒤로」가 이 화면 안에서 맴돈다
-  const mark = () => { const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4 && scrollY > 0, at = end ? parts.length - 1 : Math.max(0, parts.findLastIndex(p => p.getBoundingClientRect().top < 160)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
+  const mark = () => { const end = scrollY + innerHeight > document.documentElement.scrollHeight - 4 && scrollY > 0, at = end ? parts.length - 1 : Math.max(0, parts.findLastIndex(p => !p.hidden && p.getBoundingClientRect().top < 160)); links.forEach((a, i) => i === at ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")); };
   addEventListener("scroll", mark, { passive: true });
   mark();
 }

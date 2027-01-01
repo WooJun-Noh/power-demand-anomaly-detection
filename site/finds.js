@@ -53,6 +53,7 @@ function plot(el, g, source) {
 
 /* 근거 글 · 그래프 · 이어서 할 일 둘(물어보기, 그 갈래로 가기). 오른쪽 자리는 좁으므로 거기서 물은 것의 답은 넓은 가운데에 편다 */
 function fill(el, f) {
+  Ask.ours(f.물음);
   el.innerHTML = `<p class="why">${keep(f.글)}</p><div class="plot"></div><div class="acts"><button type="button" class="ask-it">${esc(f.물음)}</button><button type="button" class="go-it">「${esc(f.갈래.split("/")[1])}」 보기</button></div><div class="got" hidden></div>`;
   el.querySelector(".ask-it").addEventListener("click", e => {
     rest();

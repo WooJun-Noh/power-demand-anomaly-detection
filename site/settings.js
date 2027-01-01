@@ -10,7 +10,8 @@ const PICKS = {
   size: [[1, "보통"], [1.125, "크게"], [1.25, "더 크게"]],
   motion: [["auto", "기기대로"], ["less", "줄이기"]],
   pace: [[0, "느리게"], [1, "보통"], [2, "빠르게"]],
-  intro: [[true, "켬"], [false, "끔"]]
+  intro: [[true, "켬"], [false, "끔"]],
+  ai: [["off", "끔"], ["on", "켬"]]  // 아직 묻지 않았으면 맨 앞의 「끔」으로 보인다
 };
 // 첫 화면의 갈래. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_settings.py)
 const TREE = {
@@ -123,6 +124,9 @@ const app = () => { $("app").hidden = !App.can && !App.how; $("app").classList.t
 $("install").addEventListener("click", App.prompt);
 App.install(app);
 app();
+
+/* AI 확인. 서버가 열려 있을 때만 보인다 */
+Check.server().then(to => { $("ai").hidden = document.querySelector('.toc a[href="#ai"]').hidden = !to; if (to && location.hash === "#ai") $("ai").scrollIntoView(); });
 
 /* 자료를 마지막으로 새로 받은 때 */
 Aside.today().then(d => { $("fresh").textContent = Aside.time(d); }, e => { $("fresh").textContent = `자료를 불러오지 못했습니다(${e.message}). 잠시 뒤에 새로 고쳐 보세요.`; });
