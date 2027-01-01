@@ -307,6 +307,8 @@ def reply(q, today):
         _, called, usual, long = thing
         said = all_day or hour or minute
         assumed = f"{called}의 소비전력을 {usual:,}W로{'' if said else ' 보고, 하루 ' + (f'{long * 60:.0f}분' if long < 1 else f'{long:g}시간') + ' 켠다고'} 보고 답합니다. ".replace(" 보고, 하루", ", 하루").replace("켠다고", "충전한다고" if phone else "켠다고")
+    if assumed and re.search(r"(?<!전기)(?<!전기\s)보일러|도시\s*가스|가스\s*난로|난방비", q) and re.search(r"중에|둘|비교|보다|차이|뭐가|어느|어떤|아니면", q):  # 「보일러랑 온풍기 중에 뭐가 싸」
+        assumed = f"가스보일러에 드는 돈은 자료에 없어 어느 쪽이 싼지는 답하지 못하고, {called}의 전기요금만 계산합니다. " + assumed
     pay = re.search(r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(만\s*(?:(\d)\s*천)?|천)?\s*원", q)
     kept = re.search(r"(\d+)\s*일(?:\s*(?:동안|간|만|씩))?", q)
     if watt or assumed:

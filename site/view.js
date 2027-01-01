@@ -190,9 +190,16 @@ function mapView(el, m, color, g) {
     <div class="scale">${K.map((k, i) => `<span style="--k:${k}"><i>${i ? say(C[i - 1], { ...m, dd: part }, true) : ""}</i></span>`).join("")}</div>
     ${many ? `<div class="time"><button type="button" class="play"></button><div class="stops">${m.f.map((f, i) => `<button type="button" aria-label="${f[0]}" aria-pressed="false">${stamp(f, i)}</button>`).join("")}<i class="run"></i></div></div><div class="when"><p></p><div class="pace" role="group" aria-label="넘어가는 속도">${["느리게", "보통", "빠르게"].map((t, i) => `<button type="button" aria-pressed="${i === pace}">${t}</button>`).join("")}</div></div>` : ""}<div class="rank"></div></div></div>`;
   const one = q => el.querySelector(q), svg = one("svg"), land = [...svg.querySelectorAll(".land path")], map = one(".map"), pins = one(".pins"), tip = one(".tip"), pick = one(".pick"), rank = one(".rank");
+  /* 시 전체의 값뿐이라 구마다 같은 값을 넣은 시는 이름표와 순위에 시 이름으로 적는다. 그런 시가 아니면 null */
+  const town = i => (/^(\S+ \S+시) \S+구$/.exec(names[i]) || [])[1];
+  const wholes = V => {
+    const alike = {};
+    names.forEach((_, i) => { const c = town(i); if (c) alike[c] = c in alike && alike[c] !== V[i] ? NaN : V[i]; });
+    return i => { const c = town(i); return c && V[i] != null && alike[c] === V[i] ? c : null; };
+  };
   /* 지도 위의 이름표. 가장 높고 낮은 곳과 큰 도시를 겹치지 않을 만큼만 적는다 */
   const pin = () => {
-    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, last = n => n.split(" ").pop(), short = i => i < 0 ? "" : /^\S+ \S+구$/.test(names[i]) && (!near || names.filter(n => last(n) === last(names[i])).length > 1) ? names[i] : last(names[i]);  // 「중구」는 여러 도시에 있어 도시 이름을 붙인다
+    const v = vals(), used = [], W = map.clientWidth / Prefs.scale, H = map.clientHeight / Prefs.scale, last = n => n.split(" ").pop(), whole = wholes(v), short = i => i < 0 ? "" : whole(i) ? last(whole(i)) : /^\S+ \S+구$/.test(names[i]) && (!near || names.filter(n => last(n) === last(names[i])).length > 1) ? names[i] : last(names[i]);  // 「중구」는 여러 도시에 있어 도시 이름을 붙인다
     let t = "";
     const put = (i, nm) => {
       if (i < 0 || v[i] == null) return;
@@ -216,12 +223,11 @@ function mapView(el, m, color, g) {
       rank.innerHTML = `<h3>${md(dayOf(m.f[at][2]))} 하루의 최저와 최고, 비나 눈이 올 확률</h3><div class="week">${D.map(([c, [l, h, r]]) => `<div><span>${c}</span><span class="lo">${nf(l, 1).replace("-", "−")}°</span><i style="--a:${(l - a) / s * 100}%;--b:${(b - h) / s * 100}%;--w:${s / Math.max(.1, h - l) * 100}%;--p:${h - l >= s ? 0 : (l - a) / (s - (h - l)) * 100}%"></i><span>${nf(h, 1).replace("-", "−")}°</span><span class="r">${r < 5 ? "<5%" : r >= 95 ? "95%+" : `${Math.round(r / 5) * 5}%`}</span></div>`).join("")}</div>`;
       return;
     }
-    // 시 전체의 값뿐이라 구마다 같은 값을 넣은 시는 순위에 한 번만, 시 이름으로 적는다
-    const V = vals(), town = i => (/^(\S+ \S+시) \S+구$/.exec(names[i]) || [])[1], alike = {};
-    names.forEach((_, i) => { const c = town(i); if (c) alike[c] = c in alike && alike[c] !== V[i] ? NaN : V[i]; });
-    const whole = i => { const c = town(i); return c && V[i] != null && alike[c] === V[i] ? c : null; };
+    // 시 전체의 값뿐인 시는 순위에 한 번만 적는다
+    const V = vals(), whole = wholes(V);
     const o = ranked(V), once = o.filter(([, i], k) => !whole(i) || o.findIndex(z => whole(z[1]) === whole(i)) === k), me = picked != null && vals()[picked] != null ? o.findIndex(z => z[0] === V[picked]) + 1 : 0;  // 값이 같으면 같은 차례다(위의 큰 값 옆 글과 같게)
-    rank.innerHTML = `${me ? `<p class="mine"><span>${names[picked]}<small>${o.length}곳 가운데 ${me}번째</small></span><b>${say(vals()[picked], m)}</b></p>` : ""}<div class="sw" role="group" aria-label="차례"><button type="button" aria-pressed="${!low}">높은 곳</button><button type="button" aria-pressed="${low}">낮은 곳</button></div><ol>${(low ? once.slice(-8).reverse() : once.slice(0, 8)).map(([v, i], k) => `<li><button type="button" data-i="${i}" aria-pressed="${i === picked}"><span>${once.findIndex(z => z[0] === v) + 1}</span><span>${whole(i) || names[i]}</span><b>${say(v, m)}</b></button></li>`).join("")}</ol>`;
+    const shown = low ? once.slice(-8).reverse() : once.slice(0, 8), edge = shown.length && shown[shown.length - 1][0], tied = once.filter(([v]) => say(v, m) === say(edge, m)).length - shown.filter(([v]) => say(v, m) === say(edge, m)).length;  // 목록이 끝난 뒤에도 같은 값으로 적힐 곳. 셋이 넘으면 밝힌다
+    rank.innerHTML = `${me ? `<p class="mine"><span>${names[picked]}<small>${o.length}곳 가운데 ${me}번째</small></span><b>${say(vals()[picked], m)}</b></p>` : ""}<div class="sw" role="group" aria-label="차례"><button type="button" aria-pressed="${!low}">높은 곳</button><button type="button" aria-pressed="${low}">낮은 곳</button></div><ol>${shown.map(([v, i], k) => `<li><button type="button" data-i="${i}" aria-pressed="${i === picked}"><span>${once.findIndex(z => z[0] === v) + 1}</span><span>${whole(i) || names[i]}</span><b>${say(v, m)}</b></button></li>`).join("")}</ol>${tied > 2 ? `<p class="unit">${say(edge, m)}인 곳이 ${nf(tied, 0)}곳 더 있습니다.</p>` : ""}`;
   };
   const stops = many ? [...el.querySelectorAll(".stops button")] : [];
   const paint = () => {
@@ -281,13 +287,13 @@ function mapView(el, m, color, g) {
   paint();
 }
 
-/* ── 막대. r: [[이름, 값, 견줄 값, 값 대신 적을 글]], full: 끝이 정해진 값이면 그 끝(없으면 가장 큰 값이 끝까지 찬다) ── */
+/* ── 막대. r: [[이름, 값, 견줄 값, 값 대신 적을 글, 이름 아래에 적을 곳]], full: 끝이 정해진 값이면 그 끝(없으면 가장 큰 값이 끝까지 찬다) ── */
 function barView(el, m) {
   const v = m.r.flatMap(r => [r[1], r[2] ?? 0]), lo = Math.min(0, ...v), hi = Math.max(0, m.full || 0, ...v), s = hi - lo || 1, z = -lo / s, text = r => r[3] && !m.sign ? r[3] : say(r[1], m), room = Math.max(...m.r.map(r => wideOf(text(r)))) / 12.5 + 1;
   const at = f => `calc((100% - ${room.toFixed(1)}rem) * ${+f.toFixed(4)})`, soft = n => n.replace(/(?<=[가-힣]{2})(도서관|문화센터|솔루션|로직스|타워)/g, "\u200b$1");  // 긴 이름이 꺾여야 하면 뜻이 나뉘는 데서
-  const row = ([n, a, c, note]) => {
+  const row = ([n, a, c, note, where]) => {
     const past = c != null && c >= a && (c - a) / s < .16;  // 견줄 줄이 값의 글과 겹치면 글을 그 뒤로 민다
-    return `<div${Prefs.home && n === Prefs.home.side ? ' class="me"' : ""}><span>${esc(soft(n))}${note && m.sign ? `<small>${esc(note)}</small>` : ""}</span><i class="${a < 0 ? "neg" : ""}" style="--x:${at(a < 0 ? z + a / s : z)};--w:${at(Math.max(.004, Math.abs(a) / s))};${c != null ? `--m:${at(z + c / s)};` : ""}">${c != null ? "<u></u>" : ""}<b${past ? ` style="left:calc(${at(z + c / s)} + 10px)"` : ""}>${esc(text([n, a, c, note]))}</b></i></div>`;
+    return `<div${Prefs.home && n === Prefs.home.side ? ' class="me"' : ""}><span>${esc(soft(n))}${where || note && m.sign ? `<small>${esc(where || note)}</small>` : ""}</span><i class="${a < 0 ? "neg" : ""}" style="--x:${at(a < 0 ? z + a / s : z)};--w:${at(Math.max(.004, Math.abs(a) / s))};${c != null ? `--m:${at(z + c / s)};` : ""}">${c != null ? "<u></u>" : ""}<b${past ? ` style="left:calc(${at(z + c / s)} + 10px)"` : ""}>${esc(text([n, a, c, note]))}</b></i></div>`;
   };
   el.innerHTML = `${m.cmp ? `<div class="keys"><span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M0 0h20v8H0z" fill="var(--c)"/></svg>${esc(m.unit || m.n)}</span><span><svg viewBox="0 0 20 8" aria-hidden="true"><path d="M10 0v8" stroke="var(--ink)" stroke-width="2"/></svg>${esc(m.cmp)}</span></div>` : `<p class="unit">${esc(m.unit || m.n)}</p>`}<div class="bars">${m.r.map(row).join("")}</div>`;
 }
@@ -444,7 +450,7 @@ const MODES = {
   "지금/붐비는 곳": d => { const s = d.지금 && d.지금.서울; return s ? [bars("사람이 많은 곳", "명", (s["사람 많은 곳"] || s["붐비는 곳"]).map(r => [r[0].replaceAll("·", ", "), r[2]]).sort((a, b) => b[1] - a[1]), { unit: "지금 있는 사람" }), s.흐름.length > 2 && line("앞으로 몇 시간", "곳", [["붐비는 곳", s.흐름.slice(0, 12).map((r, i) => i ? null : r[1])], ["예상", s.흐름.slice(0, 12).map(r => r[1]), "d"]], { plain: 1, zero: 1, dd: 0, lab: s.흐름.slice(0, 12).map(r => r[0] ? `${+r[0].slice(11, 13)}시` : "지금"), keys: [["d", "서울시가 낸 예상"]], mark: s.흐름.slice(0, 12).reduce((a, r, i, v) => i && r[1] > v[a][1] ? i : a, 1), card: /^서울 주요 장소/ })] : []; },
   "지금/차와 자전거": d => { const { 충전기: c, 주차장: p, 자전거: k } = d.지금 || {}; return [c && bars("빈 충전기", "대", sent(c.시도)), p && bars("주차장 빈자리", "자리", sent(p.시도), { card: /주차장/ }), k && bars("남은 자전거", "대", sent(k.도시), { card: /자전거/ })]; },
   "지금/공항": d => { const g = d.지금 && d.지금.출국장; return [g && bars("길면 기다리는 시간", "분", g.곳.map(r => [r[0], +(/(\d+)분/.exec(r[1]) || [0, 0])[1], null, r[1]]))]; },
-  "지금/도서관과 민원실": d => { const { 도서관: b, 민원실: o } = d.지금 || {}, busy = o && o.곳.filter(r => r[1]); return [b && bars("남은 자리", "자리", b["많은 곳"].map(r => [r[0], r[2]])), busy && bars("민원실에서 기다리는 사람", "명", sent(busy), { card: /민원실/ })]; },
+  "지금/도서관과 민원실": d => { const { 도서관: b, 민원실: o } = d.지금 || {}, busy = o && o.곳.filter(r => r[1]); return [b && bars("남은 자리", "자리", b["많은 곳"].map(r => [r[0], r[2], null, null, r[1]])), busy && bars("민원실에서 기다리는 사람", "명", sent(busy), { card: /민원실/ })]; },
   "예상/모든 지표": d => {
     const all = Object.values(d.앞날 || {}).flatMap(v => v.줄).filter((x, i, a) => x.잰 && x.근거 !== "범위" && a.findIndex(y => y.이름 === x.이름) === i), gain = all.map(x => [x.이름, Math.round((1 - parseFloat(x.잰[0]) / parseFloat(x.잰[1])) * 100)]).sort((a, b) => b[1] - a[1]);
     return [bars("얼마나 잘 맞나", "%", gain, { dd: 0, unit: "「지금 값이 그대로」라고 볼 때보다 덜 빗나간 만큼. 0보다 작으면 더 빗나간 것입니다. 지난 10년을 되짚어 잰 값" })];
