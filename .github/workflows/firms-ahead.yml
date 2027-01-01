@@ -73,7 +73,7 @@ jobs:
           git clone -q --depth 1 --branch charts "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" charts
           python -W ignore -m part6_ahead.funds --charts charts/etf.parquet --store store --out store/ask/etf_price.json || echo "::error::ETF 예측을 하지 못함"
           cd store && git add ask/firm_ahead.json learn
-          for f in ask/firm_price.json ask/etf_price.json; do if [ -f "$f" ]; then git add "$f"; fi; done
+          for f in ask/firm_price.json ask/etf_price.json ask/price; do if [ -e "$f" ]; then git add "$f"; fi; done
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git commit -qm "firms-ahead: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
           for i in 1 2 3 4 5; do

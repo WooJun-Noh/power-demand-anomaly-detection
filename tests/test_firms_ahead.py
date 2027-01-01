@@ -228,6 +228,16 @@ class Answer(unittest.TestCase):
         for q in ("삼성전자 석 달 뒤 주가는?", "삼성전자 목표 주가 알려줘", "삼성전자 주가 예상치는?"):
             self.assertIn("184,000원", self.ask(q)["답"], q)
 
+    def test_front_page(self):
+        """첫 화면: 회사마다 예상 주가가 「앞」과 「끝」에 실리고, 첫 회사가 아닌 것은 카드를 따로 만들지 않는다."""
+        from datetime import datetime
+        from analyst import ahead
+        two = PRICE | {"회사": PRICE["회사"] | {"현대차": {"지금": 318000, "앞": [[316000, 290500, 349500]] * 3, "까닭": [0, 0, 0, 0, -.6]}}}
+        got = cards.firms_ahead(SHEET, STOCKS, two)
+        rows = ahead.days({"회사 예상": got}, "없는 폴더", datetime(2027, 1, 1))["경제/회사 주가"]
+        self.assertEqual([(r["이름"], r["지금"], r["앞"], r["끝"], r.get("접음")) for r in rows], [("삼성전자", "181,100원", "184,000원쯤", "1월 29일", None), ("현대차", "318,000원", "316,000원쯤", "1월 29일", True)])
+        self.assertNotIn("주가", cards.firms_ahead(SHEET, STOCKS))
+
     def test_width_when_no_price(self):
         """예상 주가가 없는 회사는 움직일 폭으로 답한다."""
         r = self.ask("현대차 앞으로 오를까?")["답"]

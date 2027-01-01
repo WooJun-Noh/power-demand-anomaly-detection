@@ -977,7 +977,12 @@ function farCards(h, n, f) {
     card({ ai: true, to: "동네/출생", title: `${n.끝}까지 태어날 아기`, big: `약 ${num(all[1])}명`, line: `앞으로 열두 달을 더한 수로, 지난 열두 달과 비교하면 ${sign(all[2])}입니다. 열에 아홉은 ±${num(n.폭, 1)}%p 안이라, 늘지 줄지도 틀릴 수 있습니다.`,
       notes: ["출처: 직접 만든 모델, 국가데이터처 인구동향조사"], body: table(["곳", "태어날 아기", "변화 예상"], n.곳.map(r => [r[0], `${num(r[1])}명`, sign(r[2])])) });
   }
-  if (f && f.곳.length) {
+  if (f && f.주가) {
+    const w = f.주가, v = Object.entries(w.값), won = x => `${num(x)}원`, [a, b] = v, may = new Map(f.곳.map(r => [r[0], r[3]]));
+    card({ ai: true, to: "경제/회사 주가", title: `회사 주가, ${day(w.끝[1])}의 예상`, big: `${a[0]} ${won(a[1][1][1][0])}쯤`, line: `지금은 ${won(a[1][0])}입니다.${b ? ` 같은 날 ${b[0]}의 예상은 ${won(b[1][1][1][0])}쯤(지금 ${won(b[1][0])})입니다.` : ""} 예상치일 뿐이라 틀릴 수 있습니다.`,
+      notes: [`시가총액이 큰 차례입니다. ${day(w.날)} 종가까지 보고 냈습니다. 범위는 열에 여덟쯤이 드는 폭입니다. ${f.분기 ? `이익은 ${f.분기} 영업이익이 한 해 전보다 늘 가능성입니다. ` : ""}다른 회사는 「현대차 앞으로 얼마 될까?」처럼 물어보세요. 사거나 팔라는 뜻이 아닙니다. 출처: 직접 만든 모델, 금융위원회 주식시세정보, 금융감독원 전자공시(DART), GDELT Project, 한국은행`],
+      body: table(["회사", "지금", "예상", "범위", "이익이 늘 가능성"].slice(0, f.분기 ? 5 : 4), v.map(([k, [now, x]]) => [k, won(now), won(x[1][0]), `${num(x[1][1])}~${num(x[1][2])}`, may.get(k) == null ? "–" : `${may.get(k)}%`].slice(0, f.분기 ? 5 : 4))) });
+  } else if (f && f.곳.length) {
     const [a, b] = f.곳, way = v => `${v > 0 ? "+" : ""}${num(v)}%`, span = r => `${way(r[1])} ~ ${way(r[2])}`;
     card({ ai: true, to: "경제/회사 주가", title: "한 달 사이 주가가 움직일 폭", big: `${a[0]} ${span(a)}`, line: `열에 여덟쯤은 이 안에서 움직일 것으로 봅니다. ${b[0]}는 ${span(b)}입니다. 오를지 내릴지는 예측하지 않습니다.`,
       notes: [`시가총액이 큰 차례입니다. ${day(f.날)} 종가까지 보고 냈습니다. ${f.분기 ? `이익은 ${f.분기} 영업이익이 한 해 전보다 늘 가능성입니다. ` : ""}다른 회사는 「현대차 앞으로 어떨까?」처럼 물어보세요. 사거나 팔라는 뜻이 아닙니다. 출처: 직접 만든 모델, 금융위원회 주식시세정보${f.분기 ? ", 금융감독원 전자공시(DART)" : ""}`],
@@ -1006,6 +1011,14 @@ function recordCards(d) {
     const gaps = h.지난.flatMap(r => Object.values(r[1]).map(v => Math.abs(v[0] - v[1]))), sides = Object.keys(h.시도), one = v => v ? `${signed(v[0])} / ${signed(v[1])}` : "–";
     card({ title: `아파트값 예상, 지난 ${h.지난.length}번`, big: `평균 ${num(mean(gaps), 1)}%p 다름`, line: `${sides.join(", ")}을 석 달 앞서 예상한 값과 실제의 차이입니다.`.replace("경기을", "경기를"), to: "집값/앞으로",
       notes: ["표는 석 달 동안의 변화(%)이고, 앞이 예상, 뒤가 실제입니다. 그때까지의 자료만으로 다시 해 본 것입니다. 출처: 직접 만든 모델, 국토교통부 실거래가"], body: table(["석 달", ...sides], h.지난.map(([t, v]) => [t.slice(2), ...sides.map(k => one(v[k]))])) });
+  }
+  const w = d["회사 예상"] && d["회사 예상"].주가;
+  if (w && (w.되짚음 || w["맞힌 기록"].length)) {
+    const b = w.되짚음, live = w["맞힌 기록"], last = ["석 달", "한 달", "한 주"].map(k => live.filter(r => r.기간 === k).pop()).filter(Boolean), better = (x, y) => x < y - .05 ? "그보다 덜 빗나갔습니다." : x > y + .05 ? "아직 그보다 못합니다." : "그것과 같습니다.";
+    const [miss, rule, hit, fell] = b ? [b[2], b[3], b[1], b[4]] : [last[0].빗나감, last[0].그대로, last[0].방향, last[0].내림];
+    card({ title: b ? `회사 주가 예상, 지난 ${b[0]}달로 되짚음` : `회사 주가 예상, ${last[0].기간} 뒤`, big: `평균 ${num(miss, 1)}% 빗나감`, line: `지금 값이 그대로일 것이라고만 했다면 ${num(rule, 1)}% 빗나갔습니다. ${better(miss, rule)} 오르내림은 ${num(hit * 100)}% 맞혔고, 늘 ${fell > .5 ? "내린다" : "오른다"}고만 했다면 ${num(Math.max(fell, 1 - fell) * 100)}% 맞혔습니다.`, to: "경제/회사 주가",
+      notes: [`${b ? "한 달 앞서 본 예상입니다. 되짚은 것은 그때까지의 자료만으로 배워 지난 때로 다시 해 본 시험입니다. " : ""}${last.length ? "표는 미리 내고 고치지 않은 예상을 그날이 와서 채점한 것입니다." : "미리 내고 고치지 않은 예상은 그날이 오면 여기에 채점해 적습니다."} 출처: 직접 만든 모델, 금융위원회 주식시세정보`],
+      ...(live.length ? { body: table(["예상한 때", "낸 날", "빗나감", "그대로라면", "오르내림 맞힘"], [...live].reverse().slice(0, 12).map(r => [`${r.기간} 뒤`, short(r.날), `${num(r.빗나감, 1)}%`, `${num(r.그대로, 1)}%`, `${num(r.방향 * 100)}%`])) } : {}) });
   }
   if (n && n["지난 예측"]) {
     const v = n["지난 예측"];
@@ -1095,7 +1108,7 @@ function cards() {
 /* 앞날은 있는데 붙을 카드가 없는 지표는 제 카드를 갖는다 */
 function alone(path) {
   const has = [...deck.children].map(s => s.card && s.card.next);
-  for (const x of later(path).줄) if (x.지금 && !has.includes(x)) card({ title: x.이름, big: x.지금, next: x });
+  for (const x of later(path).줄) if (x.지금 && !x.접음 && !has.includes(x)) card({ title: x.이름, big: x.지금, next: x });
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
 function show(again) {

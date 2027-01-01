@@ -1,4 +1,4 @@
-"""회사마다 앞으로 한 달 동안 주가가 움직일 폭과, 다음 분기 영업이익이 한 해 전보다 늘 확률을 예측한다. 오를지 내릴지는 예측하지 않는다(시험에서 지난 평균 확률보다 낫지 않았다. README.md).
+"""회사마다 앞으로 한 달 동안 주가가 움직일 폭과, 다음 분기 영업이익이 한 해 전보다 늘 확률을 예측한다. 주가를 값 하나로 예측하는 것은 price.py다.
 
     python -W ignore -m part6_ahead.firms --stocks 폴더 --store data브랜치 --out ask/firm_ahead.json
 

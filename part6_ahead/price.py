@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from analyst.sources.base import now_kst
+from part5_money.charts import PARTS, part
 
 from .firms import LONG, SIDES, Width, back, clues, load, quarters, table, wanted
 
@@ -32,7 +33,7 @@ CLOSE = pd.Timedelta(hours=15, minutes=30)
 CHART = ["r5", "r21", "r63", "r126", "r250", "v21", "v250", "high", "low", "max21", "turn", "busy", "illiq", "size"]
 BOOKS = ["ep", "opp", "bp", "sp", "opm", "roa", "lev", "g0", "g1", "dop", "dop1", "gapm", "dilu", "yearup"]
 PART = .75           # 배운 것을 이만큼만 믿는다. 고르는 기간에 크게 예상할수록 더 빗나갔다
-NEWS = ["n5", "n21", "fresh", "tone5", "tone21", "toneup", "fin5", "fin21"]
+NEWS = ["n5", "n21", "fresh", "tone5", "tone21", "toneup", "fin5", "fin21", "word5", "word21"]
 AROUND = ["beta", "betam", "코스닥b", "코스닥m", "달러b", "달러m", "엔b", "엔m", "금리b", "금리m", "나스닥b", "나스닥m"]  # b: 그 회사가 그것에 얼마나 따라 움직였나, m: 그것이 한 달 사이 움직인 만큼을 곱한 것
 GROUPS = {"주가 흐름": CHART, "재무제표": BOOKS, "기사": NEWS, "시장과 환율": AROUND}
 
@@ -58,6 +59,7 @@ class Panel:
         self.market = w["장"].fillna(0)
         self.books = books(folder)
         self.news = News(folder, self.days, self.codes)
+        self.words = None if self.news.none else Words(self.news, self.line, self.market)
         self.out = outside(folder, self.days).drop(columns="시장")
 
     def look(self, i):
@@ -81,6 +83,7 @@ class Panel:
             x[name + "m"] = fit[n] * (self.market if n == 0 else self.out[name]).iloc[i - 20:i + 1].sum()
         x["size"] = np.log(m)
         x = x.join(worth(self.books, self.days[i], m)).join(self.news(i))
+        x["word5"], x["word21"] = self.words(i) if self.words else (np.nan, np.nan)
         live = self.price.iloc[i].notna() & (self.price.iloc[i - LONG + 1:i + 1].notna().sum() >= LONG - 5) & ((q > 0).sum() >= 18)
         return x[live]
 
@@ -131,7 +134,7 @@ class News:
         if self.none:
             return
         d = pd.concat(got)
-        d = d[d["코드"].isin(codes)].sort_values("때").drop_duplicates(["제목", "코드"])
+        d = d[d["코드"].isin(codes)].sort_values("때").drop_duplicates(["제목", "코드"]).reset_index(drop=True)
         d["자리"] = (days + CLOSE).searchsorted(pd.to_datetime(d["때"]))
         self.rows = d = d[d["자리"] < len(days)]
         a = pd.concat(whole).drop_duplicates("날").set_index("날")
@@ -143,7 +146,7 @@ class News:
         self.first = int(d["자리"].min())
 
     def __call__(self, i):
-        x = pd.DataFrame(index=self.codes, columns=NEWS, dtype=float)
+        x = pd.DataFrame(index=self.codes, columns=[c for c in NEWS if not c.startswith("word")], dtype=float)
         if self.none or i - 21 < self.first:
             return x
         on = lambda s, n: s.iloc[i] - s.iloc[max(i - n, 0)]  # noqa: E731
@@ -158,7 +161,7 @@ class News:
 
 class Words:
     """제목에 어떤 말이 든 기사 뒤에 그 회사가 시장보다 나았는지 배워, 새 기사의 제목에 점수를 매긴다. 사람이 좋은 말과 나쁜 말을 고르지 않는다."""
-    EVERY, FIRST, SIZE = 60, 120, 2 ** 18  # 거래일. 이만큼마다 다시 배운다 · 첫 번째는 이만큼 모인 뒤 · 말을 담을 칸 수
+    EVERY, FIRST, LEAST, SIZE = 60, 120, 2000, 2 ** 18  # 거래일. 이만큼마다 다시 배운다 · 첫 번째는 이만큼 모인 뒤 · 배울 기사 수 · 말을 담을 칸 수
 
     def __init__(self, news, line, market, h=21):
         """line: 날 × 회사의 이어 붙인 로그 등락. 점수는 늘 그 기사보다 앞의 기사로만 배운 것이다."""
@@ -173,10 +176,10 @@ class Words:
         text = [re.sub(r"\d+", "0", t.replace(n, " ")) for t, n in zip(d["제목"], d["회사"])]
         X = HashingVectorizer(analyzer="char_wb", ngram_range=(2, 4), n_features=self.SIZE, binary=True).transform(text)
         score = np.full(len(d), np.nan)
-        for cut in range(self.FIRST, len(line), self.EVERY):
+        for cut in range(int(at.min()) + self.FIRST, len(line), self.EVERY):
             old = (at + h < cut) & np.isfinite(z)
             new = (at >= cut) & (at < cut + self.EVERY)
-            if old.sum() < 2000 or not new.any():
+            if old.sum() < self.LEAST or not new.any():
                 continue
             self.model = Ridge(30, solver="lsqr", max_iter=60).fit(X[old], z[old])
             score[new] = self.model.predict(X[new])
@@ -184,7 +187,14 @@ class Words:
         m = pd.DataFrame({"자리": at, "코드": d["코드"].to_numpy(), "v": score}).dropna()
         flat = lambda f: m.pivot_table(index="자리", columns="코드", values="v", aggfunc=f).reindex(index=range(len(line)), columns=line.columns).fillna(0).cumsum()  # noqa: E731
         self.sum, self.n = flat("sum"), flat("count")
-        self.first = int(m["자리"].min())
+        self.first = int(m["자리"].min()) if len(m) else len(line)
+
+    def __call__(self, i):
+        """지난 한 주와 한 달의 점수 평균. 기사가 적으면 0에 가깝게 줄인다."""
+        if i - 21 < self.first:
+            return np.nan, np.nan
+        on = lambda n: (self.sum.iloc[i] - self.sum.iloc[i - n]) / (self.n.iloc[i] - self.n.iloc[i - n] + News.CALM)  # noqa: E731
+        return on(5), on(21)
 
 
 # ── 배우고 예측하기 ──────────────────────────────────
@@ -298,7 +308,7 @@ def score(p, folder):
                 continue
             g = pd.DataFrame({"p": d[str(h)], "lo": d[f"아래{h}"], "hi": d[f"위{h}"], "y": p.came(i, h)[0].reindex(d.index), "n": p.price.iloc[i + h].reindex(d.index)}).dropna()
             g = g.assign(miss=miss(g["p"], g["y"]), rule=miss(0 * g["y"], g["y"]), hit=(g["p"] > 0) == (g["y"] > 0), **{"in": g["y"].between(g["lo"], g["hi"])})
-            rows.append({"기간": NAMED[h], "날": f.stem, "끝": f"{p.days[i + h]:%Y-%m-%d}", "회사": len(g), "빗나감": round(g["miss"].mean(), 3), "그대로": round(g["rule"].mean(), 3), "방향": round(g["hit"].mean(), 4), "안": round(g["in"].mean(), 4)})
+            rows.append({"기간": NAMED[h], "날": f.stem, "끝": f"{p.days[i + h]:%Y-%m-%d}", "회사": len(g), "빗나감": round(g["miss"].mean(), 3), "그대로": round(g["rule"].mean(), 3), "방향": round(g["hit"].mean(), 4), "안": round(g["in"].mean(), 4), "내림": round((g["y"] <= 0).mean(), 4)})
             firm[h].append(g[["miss", "rule", "hit"]])
             for c, q, y, n in zip(g.index, g["p"], g["y"], g["n"]):
                 new.setdefault(c, {})[NAMED[h]] = [f.stem, rows[-1]["끝"], tick(n * np.exp(q - y)), int(n)]
@@ -309,6 +319,28 @@ def tally(g):
     """회사마다 [예상한 횟수, 방향을 맞힌 횟수, 평균 빗나감(%), 그대로라고 했을 때의 빗나감(%)]."""
     t = g.groupby(level=0).agg(n=("miss", "size"), hit=("hit", "sum"), miss=("miss", "mean"), rule=("rule", "mean"))
     return {c: [int(r.n), int(r.hit), round(r.miss, 1), round(r.rule, 1)] for c, r in t.iterrows()}
+
+
+def records(p, folder, old):
+    """회사마다의 한 달 뒤 예상과 실제 [[낸 날, 끝, 예상, 실제, 오르내림을 맞혔으면 1, 되짚은 것이면 1]]. 지난 때로 되짚은 것(price_check.py) 뒤에, 실제로 낸 것을 한 달에 하나씩 잇는다. 값은 지금 주식 수에 맞춘 원."""
+    made = [(t, [v[n] for v in old["예상"].values()], list(old["예상"]), 1) for n, t in enumerate(old.get("낸 날", []))]
+    last = p.days.get_indexer([pd.Timestamp(old["낸 날"][-1])])[0] if made else 0
+    for f in sorted(folder.glob("????-??-??.csv")):
+        i = p.days.get_indexer([pd.Timestamp(f.stem)])[0]
+        if i > last and (i - last) % 21 == 0:
+            d = pd.read_csv(f, dtype={"코드": str})
+            made.append((f.stem, d["21"].tolist(), d["코드"].tolist(), 0))
+    out, now = {}, p.price.iloc[-1] / np.exp(p.line.iloc[-1])
+    for day, guess, codes, again in made:
+        i = p.days.get_indexer([pd.Timestamp(day)])[0]
+        if i < 0 or i + 21 >= len(p.days):
+            continue
+        base = now.reindex(codes).to_numpy()
+        was, real = base * np.exp(p.line.iloc[i].reindex(codes).to_numpy()), base * np.exp(p.line.iloc[i + 21].reindex(codes).to_numpy())
+        for c, g, a, b in zip(codes, guess, was, real):
+            if g is not None and a == a:
+                out.setdefault(c, []).append([day, f"{p.days[i + 21]:%Y-%m-%d}", tick(a * np.exp(g / 1e4)), tick(b), int((g > 0) == (b > a)), again])
+    return out
 
 
 def predict(p, w, i):
@@ -352,6 +384,13 @@ def main(argv=None):
         out["회사"][p.names["이름"][c]] = one
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    shelf = {}
+    for c, r in records(p, keep, old).items():
+        if c in made.index:
+            shelf.setdefault(part(c), {})[c] = r
+    (a.out.parent / "price").mkdir(exist_ok=True)
+    for n in range(PARTS):
+        (a.out.parent / f"price/s{n}.json").write_text(json.dumps(shelf.get(n, {}), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print("회사", len(out["회사"]), "· 기사", 0 if p.news.none else len(p.news.rows), "· 채점", len(rows))
 
 
