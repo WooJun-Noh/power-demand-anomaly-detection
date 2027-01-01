@@ -52,6 +52,24 @@ const BARS: &str = r#"addEventListener("DOMContentLoaded", () => {
   new MutationObserver(tell).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
 });"#;
 
+/// 첫 장면은 준비가 되어 첫 그림을 놓으면 html.intro를 뗀다(site/intro.js). 그때까지 표지를 덮어 두어 빈 화면이 비치지 않게 한다
+#[cfg(target_os = "ios")]
+const OPEN: &str = r#"addEventListener("DOMContentLoaded", () => {
+  const root = document.documentElement, look = new MutationObserver(() => go());
+  const go = () => { if (root.classList.contains("intro")) return; look.disconnect(); requestAnimationFrame(() => setTimeout(() => fetch("/_open"))); };
+  look.observe(root, { attributes: true, attributeFilter: ["class"] });
+  go();
+});"#;
+
+/// 화면이 현재 위치를 찾을 때 웹뷰의 것 대신 앱의 것(iphone::here)을 쓰게 한다. site/where.js는 어디서나 같은 코드를 쓴다
+#[cfg(target_os = "ios")]
+const HERE: &str = r#"(() => {
+  const find = (ok, no) => fetch("/_here").then(async r => r.ok ? ok({ coords: await r.json(), timestamp: Date.now() }) : no({ code: r.status === 403 ? 1 : 2 }), () => no({ code: 2 }));
+  const p = navigator.permissions, ask = d => d.name === "geolocation" ? fetch("/_here?may").then(async r => ({ state: await r.text() })) : p.query(d);
+  Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: find } });
+  Object.defineProperty(navigator, "permissions", { value: { query: ask } });
+})();"#;
+
 #[cfg(feature = "try")]
 static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // 연결이 끊긴 때를 흉내 낸다
 
@@ -244,6 +262,20 @@ impl Store {
                 iphone::color(&decode(request.uri().query().unwrap_or("")));
                 say(200, "", vec![])
             }
+            #[cfg(target_os = "ios")]
+            _ if path == "_open" => {
+                iphone::open();
+                say(200, "", vec![])
+            }
+            #[cfg(target_os = "ios")]
+            _ if path == "_here" && request.uri().query() == Some("may") => say(200, "", iphone::may().into()),
+            #[cfg(target_os = "ios")]
+            _ if path == "_here" => match iphone::here() {
+                Ok((lat, lon, rough)) => say(200, "here.json", format!(r#"{{"latitude":{lat},"longitude":{lon},"accuracy":{rough}}}"#).into()),
+                Err(status) => say(status, "", vec![]),
+            },
+            #[cfg(feature = "try")] // 밖에서 화면을 찍고 나면 이 파일을 둔다(app-iphone.yml)
+            _ if path == "_shot" => say(if self.dir.join(format!("shot-{}", request.uri().query().unwrap_or(""))).is_file() { 200 } else { 404 }, "", vec![]),
             #[cfg(feature = "try")]
             _ if path == "_log" => {
                 let q = decode(request.uri().query().unwrap_or(""));
@@ -294,14 +326,19 @@ impl Store {
     }
 }
 
-/// 아이폰: 화면이 시계 줄 아래에서 시작하게 하고, 남은 자리를 화면의 색으로 칠한다
+/// 아이폰: 화면이 시계 줄 아래에서 시작하게 하고, 남은 자리를 화면의 색으로 칠한다. 첫 화면이 준비될 때까지 켜지는 화면의 표지를 그대로 둔다
 #[cfg(target_os = "ios")]
 mod iphone {
-    use objc2::{class, msg_send, runtime::AnyObject};
-    use std::sync::{atomic::{AtomicPtr, Ordering}, OnceLock};
+    use objc2::{class, ffi, msg_send, runtime::{AnyObject, ClassBuilder, Imp, Sel}, sel, Encode, Encoding};
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicIsize, AtomicPtr, Ordering::Relaxed};
+    use std::sync::{mpsc::{channel, Sender}, Mutex, Once, OnceLock};
+    use std::time::Duration;
 
     pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-    static BACK: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut()); // 웹뷰를 담은 바탕. 앱이 켜져 있는 동안 없어지지 않는다
+    static BACK: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 웹뷰를 담은 바탕. 앱이 켜져 있는 동안 없어지지 않는다
+    static COVER: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 첫 화면을 기다리는 동안 덮어 두는 표지
+    static CLOCK: AtomicIsize = AtomicIsize::new(3); // 시계 줄의 글자색. 3은 검은색, 1은 흰색(UIStatusBarStyle)
 
     pub fn fit(view: *mut AnyObject) {
         unsafe {
@@ -310,6 +347,7 @@ mod iphone {
                 return;
             }
             let _: () = msg_send![view, setTranslatesAutoresizingMaskIntoConstraints: false];
+            let _: () = msg_send![view, setAllowsBackForwardNavigationGestures: true]; // 아이폰에는 뒤로 가는 단추가 없어 화면 가장자리를 밀어 돌아간다
             let safe: *mut AnyObject = msg_send![back, safeAreaLayoutGuide];
             let pairs: [(*mut AnyObject, *mut AnyObject); 4] = [
                 (msg_send![view, topAnchor], msg_send![safe, topAnchor]),
@@ -323,21 +361,160 @@ mod iphone {
             }
             let white: *mut AnyObject = msg_send![class!(UIColor), whiteColor];
             let _: () = msg_send![back, setBackgroundColor: white];
-            BACK.store(back, Ordering::Release);
+            BACK.store(back, Relaxed);
+            cover(back);
         }
     }
 
+    /// 켜지는 화면(iphone/LaunchScreen.storyboard)을 그대로 한 장 더 덮는다. 그러지 않으면 표지와 첫 장면 사이에 빈 화면이 보인다
+    unsafe fn cover(back: *mut AnyObject) {
+        let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c"LaunchScreen".as_ptr()];
+        let board: *mut AnyObject = msg_send![class!(UIStoryboard), storyboardWithName: name, bundle: null_mut::<AnyObject>()];
+        let first: *mut AnyObject = msg_send![board, instantiateInitialViewController];
+        let top: *mut AnyObject = msg_send![first, view];
+        if top.is_null() {
+            return;
+        }
+        let _: () = msg_send![back, addSubview: top];
+        let _: () = msg_send![top, setTranslatesAutoresizingMaskIntoConstraints: false];
+        let pairs: [(*mut AnyObject, *mut AnyObject); 2] = [(msg_send![top, topAnchor], msg_send![back, topAnchor]), (msg_send![top, bottomAnchor], msg_send![back, bottomAnchor])];
+        let sides: [(*mut AnyObject, *mut AnyObject); 2] = [(msg_send![top, leadingAnchor], msg_send![back, leadingAnchor]), (msg_send![top, trailingAnchor], msg_send![back, trailingAnchor])];
+        for (a, b) in pairs.into_iter().chain(sides) {
+            let c: *mut AnyObject = msg_send![a, constraintEqualToAnchor: b];
+            let _: () = msg_send![c, setActive: true];
+        }
+        COVER.store(top, Relaxed); // 바탕이 붙들고 있다가 떼어 낼 때 없어진다
+    }
+
+    extern "C-unwind" fn clock(_: *mut AnyObject, _: Sel) -> isize {
+        CLOCK.load(Relaxed)
+    }
+
+    /// 덮어 둔 표지를 걷는다. 첫 장면이 그려지기 시작했거나 나오지 않기로 한 때 온다(OPEN)
+    pub fn open() {
+        let _ = APP.get().map(|a| a.run_on_main_thread(|| unsafe {
+            let top = COVER.swap(null_mut(), Relaxed);
+            if !top.is_null() {
+                let _: () = msg_send![top, removeFromSuperview];
+            }
+        }));
+    }
+
+    /// 화면이 그려질 준비가 되었을 때와 색이 바뀔 때마다 온다(BARS)
     pub fn color(hex: &str) {
         let (Some(n), Some(app)) = (hex.trim().strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()), APP.get()) else { return };
         let _ = app.run_on_main_thread(move || unsafe {
-            let back = BACK.load(Ordering::Acquire);
+            let back = BACK.load(Relaxed);
             if back.is_null() {
                 return;
             }
             let part = |at: u32| f64::from(n >> at & 255) / 255.0;
             let c: *mut AnyObject = msg_send![class!(UIColor), colorWithRed: part(16), green: part(8), blue: part(0), alpha: 1.0f64];
             let _: () = msg_send![back, setBackgroundColor: c];
+            // 시계 줄의 글자가 바탕에 묻히지 않게 한다. 기기는 밝은데 화면만 어둡게 고른 때와 첫 장면의 검은 바탕에서 필요하다
+            CLOCK.store(if 0.299 * part(16) + 0.587 * part(8) + 0.114 * part(0) > 0.5 { 3 } else { 1 }, Relaxed);
+            let window: *mut AnyObject = msg_send![back, window];
+            let root: *mut AnyObject = if window.is_null() { window } else { msg_send![window, rootViewController] };
+            if !root.is_null() {
+                static ADD: Once = Once::new();
+                ADD.call_once(|| {
+                    let f: extern "C-unwind" fn(*mut AnyObject, Sel) -> isize = clock;
+                    ffi::class_addMethod((*root).class() as *const _ as *mut _, sel!(preferredStatusBarStyle), std::mem::transmute::<_, Imp>(f), c"q@:".as_ptr());
+                });
+                let _: () = msg_send![root, setNeedsStatusBarAppearanceUpdate];
+            }
         });
+    }
+
+    /* 현재 위치. 웹뷰의 것을 그대로 쓰면 앱의 물음에 이어 「localhost」가 한 번 더 묻고, 그 물음에는 우리 이름이 없다. 그래서 앱이 직접 찾아 준다(HERE) */
+    type Found = Result<(f64, f64, f64), u16>; // 위도, 경도, 오차(m). 못 찾으면 화면에 돌려줄 번호: 403은 허락하지 않음, 504는 찾지 못함
+    static WAITS: Mutex<Vec<Sender<Found>>> = Mutex::new(Vec::new());
+    static MANAGER: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 한 번 만들면 그대로 둔다
+
+    #[repr(C)]
+    struct Spot {
+        lat: f64,
+        lon: f64,
+    }
+    unsafe impl Encode for Spot {
+        const ENCODING: Encoding = Encoding::Struct("CLLocationCoordinate2D", &[f64::ENCODING, f64::ENCODING]);
+    }
+
+    fn tell(r: Found) {
+        for w in WAITS.lock().unwrap().drain(..) {
+            let _ = w.send(r);
+        }
+    }
+
+    /// 허락받았는지: 0은 아직 묻지 않음, 1·2는 안 됨, 3·4는 됨(CLAuthorizationStatus)
+    unsafe fn go(m: *mut AnyObject) {
+        if WAITS.lock().unwrap().is_empty() {
+            return;
+        }
+        let may: i32 = msg_send![m, authorizationStatus];
+        match may {
+            0 => msg_send![m, requestWhenInUseAuthorization],
+            1 | 2 => tell(Err(403)),
+            _ => msg_send![m, requestLocation],
+        }
+    }
+    extern "C-unwind" fn changed(_: *mut AnyObject, _: Sel, m: *mut AnyObject) {
+        let may: i32 = unsafe { msg_send![m, authorizationStatus] };
+        if may != 0 {
+            unsafe { go(m) } // 만든 직후에도 한 번 온다. 아직 묻지 않은 것이면 물음에 답할 때 다시 온다
+        }
+    }
+    extern "C-unwind" fn got(_: *mut AnyObject, _: Sel, _: *mut AnyObject, all: *mut AnyObject) {
+        unsafe {
+            let at: *mut AnyObject = msg_send![all, lastObject];
+            if !at.is_null() {
+                let (p, rough): (Spot, f64) = (msg_send![at, coordinate], msg_send![at, horizontalAccuracy]);
+                tell(Ok((p.lat, p.lon, rough)));
+            }
+        }
+    }
+    extern "C-unwind" fn lost(_: *mut AnyObject, _: Sel, _: *mut AnyObject, e: *mut AnyObject) {
+        let code: isize = unsafe { msg_send![e, code] };
+        tell(Err(if code == 1 { 403 } else { 504 }));
+    }
+
+    unsafe fn manager() -> *mut AnyObject {
+        let m = MANAGER.load(Relaxed);
+        if !m.is_null() {
+            return m;
+        }
+        let mut c = ClassBuilder::new(c"SiriusnautHere", class!(NSObject)).expect("한 번만 만든다");
+        c.add_method(sel!(locationManagerDidChangeAuthorization:), changed as extern "C-unwind" fn(_, _, _));
+        c.add_method(sel!(locationManager:didUpdateLocations:), got as extern "C-unwind" fn(_, _, _, _));
+        c.add_method(sel!(locationManager:didFailWithError:), lost as extern "C-unwind" fn(_, _, _, _));
+        let ear: *mut AnyObject = msg_send![c.register(), new];
+        let m: *mut AnyObject = msg_send![class!(CLLocationManager), new];
+        let _: () = msg_send![m, setDesiredAccuracy: 100.0f64]; // 시군구만 알면 된다
+        let _: () = msg_send![m, setDelegate: ear];
+        MANAGER.store(m, Relaxed);
+        m
+    }
+
+    /// 묻는 창에 답할 때까지 기다리므로 넉넉히 둔다
+    pub fn here() -> Found {
+        let (tx, rx) = channel();
+        WAITS.lock().unwrap().push(tx);
+        APP.get().and_then(|a| a.run_on_main_thread(|| unsafe { go(manager()) }).ok()).ok_or(504u16)?;
+        rx.recv_timeout(Duration::from_secs(120)).unwrap_or(Err(504))
+    }
+
+    /// 이미 허락받았는지. 새로 묻지 않는다
+    pub fn may() -> &'static str {
+        let (tx, rx) = channel();
+        let _ = APP.get().map(|a| a.run_on_main_thread(move || unsafe {
+            let n: i32 = msg_send![manager(), authorizationStatus];
+            let _ = tx.send(n);
+        }));
+        match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(3 | 4) => "granted",
+            Ok(1 | 2) => "denied",
+            _ => "prompt",
+        }
     }
 }
 
@@ -356,7 +533,12 @@ fn big_icon(window: windows_sys::Win32::Foundation::HWND) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")] // 기억 공간이 모자라면 아이폰이 화면만 끄기도 한다. 그대로 두면 빈 화면이 남아 다시 연다
+    let builder = builder.on_web_content_process_terminate(|view| {
+        let _ = view.reload();
+    });
+    builder
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("siriusnaut", |ctx, request, responder| {
             let store = ctx.app_handle().state::<Arc<Store>>().inner().clone();
@@ -378,6 +560,8 @@ pub fn run() {
             let me = format!("Object.defineProperty(navigator, 'siriusnaut', {{ value: Object.freeze({{ os: '{}', version: '{}' }}) }});", std::env::consts::OS, env!("CARGO_PKG_VERSION"));
             #[cfg(mobile)] // 시계 줄과 단추 줄의 색을 화면에 맞춘다(안드로이드는 MainActivity.kt의 Bars, 아이폰은 iphone::color)
             let me = format!("{me}\n{BARS}");
+            #[cfg(target_os = "ios")]
+            let me = format!("{me}\n{OPEN}\n{HERE}");
             #[cfg(feature = "try")] // 화면 안에서 스스로 해 보고 적는다(app/try.js). 나누어 주는 앱에는 들어가지 않는다
             let me = format!("{me}\n{}", include_str!("../try.js"));
             let opener = app.handle().clone();
@@ -395,13 +579,12 @@ pub fn run() {
                 });
             #[cfg(desktop)]
             let window = window.title("Siriusnaut").inner_size(1180.0, 820.0).min_inner_size(340.0, 480.0).prevent_overflow().center();
+            #[cfg(target_os = "ios")] // 화면이 첫 색을 보내기 전에 있어야 덮어 둔 표지가 걷힌다
+            let _ = iphone::APP.set(app.handle().clone());
             #[cfg_attr(not(any(windows, target_os = "ios")), allow(unused_variables))]
             let window = window.build()?;
             #[cfg(target_os = "ios")]
-            {
-                window.with_webview(|w| iphone::fit(w.inner() as _))?;
-                let _ = iphone::APP.set(app.handle().clone());
-            }
+            window.with_webview(|w| iphone::fit(w.inner() as _))?;
             #[cfg(windows)]
             big_icon(window.hwnd()?.0 as _);
             Ok(())
