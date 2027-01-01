@@ -29,7 +29,7 @@ from .narrator import template
 from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
 from .topic import reply as topic_reply
-from .town import GWANGJU, Town, reply as town_reply
+from .town import GWANGJU, Town, named, reply as town_reply
 from .by_day import reply as by_day_reply
 from .versus import reply as versus_reply
 from .hours import reply as hours_reply
@@ -266,6 +266,7 @@ def _topic(question, data, today, now):
     if r := lines_ahead.reply(question, data, today) or together.reply(question, data):
         return finish(r, question)
     r = whatif_reply(question, data, today) or months_reply(question, data, today) or years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or by_day_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
+    r = r if r is None or "한줄" in r else named(r, question)
     if r is None or "한줄" in r:
         r = r or _reply(question, data, today, now)
         if not r["됨"] and (firm := firm_ahead.reply(question, data, last=True)):
@@ -278,7 +279,7 @@ def _reply(question, data, today, now):
     r = live_reply(question, data.live, now)
     if not r:
         attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
-    r = r or margin_reply(question, data, today, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or side_rank(question, data.money) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
+    r = r or margin_reply(question, data, today, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or side_rank(question, data.money) or named(match_reply(question, data.town), question) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)

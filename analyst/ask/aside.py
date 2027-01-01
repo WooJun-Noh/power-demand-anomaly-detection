@@ -393,7 +393,22 @@ def villa(q, ask):
     return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if r["됨"] else None
 
 
+def capital_air(q, ask):
+    """「수도권 미세먼지 지금 어때」. 수도권을 합친 값은 없어 서울과 인천, 경기를 차례로 한 문장씩 답한다."""
+    if "수도권" not in q or not re.search(r"먼지|공기|대기", q) or re.search(r"어디|제일|가장|순위", q):
+        return None
+    got = [ask(re.sub(r"수도권(?:은|는|의|에서|에)?", k, q)) for k in ("서울", "인천", "경기")]
+    if not all(r["됨"] for r in got):
+        return None
+    lead = [re.match(r".+?니다(?:\([^)]*\))?\.(?=\s|$)", r["답"]) for r in got]
+    if not all(lead):
+        return None
+    return got[0] | {"답": " ".join(m[0] for m in lead) + " 시나 구 이름을 넣어 물으면 그곳의 수치까지 답합니다.", "한줄": "", "알림": "", "읽은 뜻": "서울, 인천, 경기의 공기", "줄": [], "그래프": []}
+
+
 def turned(q, ask):
+    if r := capital_air(q, ask):
+        return r
     if r := villa(q, ask):
         return r
     for pat, to, front in TURN:

@@ -581,8 +581,16 @@ def above(vals, cut, kind, name, where, unit, only, level, town, note, share=Fal
     return _out(text, f"{where}에서 {what}", _table([thing, f"{name} 비율" if share else name], [(k, v_(v)) for k, v in hit[:100]]) if hit else [], [_bar(what, u, [(k.split()[-1], round(v, 1) if share else int(v)) for k, v in hit[:10]])] if len(hit) > 1 else [], [kind])
 
 
+def named(r, q):
+    """「빵집 많은 동네」의 답이 빵집만 센 것으로 읽히지 않게, 처음 나오는 이름 옆에서 밝힌다."""
+    for pat, name, _, note in KINDS if r and r["됨"] else ():
+        if "한데 묶여" in note and (m := re.search(pat, q)) and m[0] not in name and name in r["답"] and f"{name}({m[0]}" not in r["답"]:
+            return r | {"답": r["답"].replace(name, f"{name}({m[0]} 포함)", 1)}
+    return r
+
+
 def reply(question, town):
-    r = _reply(question, town)
+    r = named(_reply(question, town), question)
     return r if r is None else {"예시": [q for q in TOWN_ASKS if q != question]} | r if r["됨"] else r
 
 

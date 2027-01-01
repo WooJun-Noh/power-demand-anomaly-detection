@@ -82,6 +82,8 @@ def ends(rows, key):
     up, down = most([g[key] for g in rows])
     verb = {"오른": "올랐", "내린": "내렸"}
     say = lambda w: f"{w.split()[0]} {verb[w.split()[1]]}"  # noqa: E731
+    if len(rows) == 2 and pct(rows[0][key]) == pct(rows[1][key]):  # 「일산동구가 가장 적게 내렸고(-2.2%), 일산서구가 가장 많이 내렸습니다(-2.2%)」
+        return f"{rows[0]['구']}, {rows[1]['구']} 모두 {moved(rows[0][key])}."
     return f"{_ga(rows[0]['구'])} 가장 {say(up)}고({pct(rows[0][key])}), {_ga(rows[-1]['구'])} 가장 {say(down)}습니다({pct(rows[-1][key])})."
 
 
@@ -651,6 +653,12 @@ DOWN, UP = r"떨어|내린|내렸|하락|덜\s*오른|덜\s*올랐", r"오른|�
 
 
 STILL = r"[안못]\s오른"  # 「별로 안 오른 동네」
+
+
+def each(gs, key):
+    """「일산동구 23.9%, 일산서구 26.6% 내렸습니다」. 오른 곳과 내린 곳이 섞였으면 부호로 적는다."""
+    name, same = lambda g: g["구"].split()[-1], len({g[key] > 0 for g in gs}) == 1 and all(abs(g[key]) >= .05 for g in gs)  # noqa: E731
+    return ", ".join(f"{name(g)} {abs(g[key]):.1f}%" for g in gs) + (" 올랐습니다" if gs[0][key] > 0 else " 내렸습니다") if same else ", ".join(f"{name(g)} {pct(g[key])}" for g in gs) + "입니다"
 
 
 def asked_span(q, have):
@@ -1342,7 +1350,10 @@ def _home(q, nation, left):
             a["답"] = dearer(f"{p['구']} {p['동']}" if kind == "동" else p["구"], p[key], r[key], r["지역"], "아파트 전세금은" if lease else "아파트는") + a["답"]
         elif a["됨"] and not p and sidos_in(q) and re.search(DEARER, q) and not re.search(r"보다|어디", q):
             a["답"] = among(nation, r, key, "아파트 전세금은" if lease else "아파트는") + a["답"]
-        if a["됨"] and said[0] and len(many) < 2 and not lease:
+        parts = [g for g in r["구"] if g["구"] in p["안"] and g.get(said[0]) is not None] if p and p.get("안") and said[0] and p.get(said[0]) is None else []
+        if a["됨"] and parts and len(many) < 2 and not lease:  # 「일산 집값 5년 전보다」. 합친 값은 없어도 구마다의 값은 있다
+            a["답"] = f"{p['구']} 아파트값은 {SINCE[said[0]].removesuffix('는').removesuffix(' 보면')} {each(parts, said[0])}. " + a["답"]
+        elif a["됨"] and said[0] and len(many) < 2 and not lease:
             a["답"] = span_first(a["답"], said[0], (p or r)[said[0]])
         if a["됨"] and said[1] and not said[0] and not re.match(r"\d{4}", said[1]) and then_year(q, 0) is None:
             from .left import lead
