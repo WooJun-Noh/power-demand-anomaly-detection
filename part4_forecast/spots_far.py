@@ -32,6 +32,8 @@ import sky_mix  # noqa: E402
 import spots_map as maps  # noqa: E402
 
 FILE, SCORE = HERE / "far_maps.npz", HERE / "far_score.csv"
+WIDTH = HERE / "far_width.csv"  # 하루 평균기온의 폭이 지점과 철마다 몇 배인지
+INSIDE = .8  # 폭은 열에 여덟이 드는 만큼
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/enfo/{d:%Y%m%d}000000-{h}h-enfo-ep"
 READ = range(7, 16)  # 예보를 시작한 날에서 며칠 뒤를 읽나. 앞뒤 이틀의 예보도 함께 배우므로 내는 날보다 넓게 읽는다
 DAYS = range(8, 16)  # 만든 날로 치면 이레 뒤 ~ 두 주 뒤
@@ -176,6 +178,34 @@ def tidy(t, day):
     return t.assign(최저=ends.min(axis=1), 최고=ends.max(axis=1), **{RAIN: rain[RAIN].mask(late), "그맘때 비": rain["그맘때 비"]})
 
 
+# ---------- 빗나갈 폭 ----------
+
+def fit_width(e):
+    """e(날짜 · 며칠 뒤 · 지점 · 차이) → 지점마다 밑 · 철1 · 철2. 폭은 며칠 뒤마다의 한 폭 × exp(밑 + 철1·cos + 철2·sin)."""
+    each = e["차이"] / e["며칠 뒤"].map(e.groupby("며칠 뒤")["차이"].quantile(INSIDE))
+    place = each.groupby(e["지점"]).quantile(INSIDE)
+    some = slice(None, None, max(1, len(e) // 60000))
+    a, *w = sky_mix.quantile(curve(pd.DatetimeIndex(e["날짜"]), 1)[some, 1:], np.log(each / e["지점"].map(place) + 1e-3).to_numpy()[some], INSIDE)
+    return pd.DataFrame({"밑": np.log(place) + a, "철1": w[0], "철2": w[1]}).rename_axis("지점")
+
+
+def widths(days, one, fit):
+    """날마다의 한 폭(one) → 날짜 × 지점."""
+    return pd.DataFrame(np.asarray(one, float)[:, None] * np.exp(fit["밑"].to_numpy() + curve(days, 1)[:, 1:] @ fit[["철1", "철2"]].to_numpy().T), days, fit.index)
+
+
+def keep_width(e):
+    """한 해씩 빼고 구한 폭으로 그해를 재서 찍고, 모두로 구한 것을 WIDTH에 쓴다."""
+    for year in sorted(set(e["해"])):
+        on = e["해"] == year
+        t, one = e[on], e[~on].groupby("며칠 뒤")["차이"].quantile(INSIDE)
+        flat, fit = t["며칠 뒤"].map(one).to_numpy(), fit_width(e[~on]).reindex(t["지점"])
+        new = flat * np.exp(fit["밑"].to_numpy() + (curve(pd.DatetimeIndex(t["날짜"]), 1)[:, 1:] * fit[["철1", "철2"]].to_numpy()).sum(axis=1))
+        v = t["차이"].to_numpy()
+        print(f"평균기온 {year}년: 폭의 점수 " + " → ".join(f"{(w + 5 * np.maximum(v - w, 0)).mean():.2f}(든 비율 {(v <= w).mean():.1%})" for w in (flat, new)))
+    fit_width(e).round(4).to_csv(WIDTH, encoding="utf-8")
+
+
 # ---------- 채점 ----------
 
 def score(store, actual):
@@ -202,6 +232,7 @@ def sheet(t, day):
     table = lambda k, n: [[None if pd.isna(v) else round(float(v), n) if n else round(float(v)) for v in row] for row in t[k].unstack()[maps.SPOTS].to_numpy()]  # noqa: E731
     return {"만든 날": f"{day:%Y-%m-%d}", "지점": maps.SPOTS, "날": [f"{d:%Y-%m-%d}" for d in days],
             "값": {k: table(k, 0 if "비" in k else 1) for k in t}, "폭": {k: s.loc[k, "폭"].round(1).tolist() for k in WARM},
+            "그날 폭": widths(days, s.loc[maps.MEAN, "폭"].reindex((days - day).days), pd.read_csv(WIDTH, index_col="지점").reindex(maps.SPOTS)).round(1).to_numpy().tolist(),
             "준 만큼": {k: s.loc[k, "준 만큼"].tolist() for k in KEYS}}
 
 
@@ -244,12 +275,13 @@ def tune(folder, real_folder):
                 continue
             for k, (gap, same) in guess(x, runs, actual, a, target, lambda d: np.asarray(d.year != year), np.asarray(actual[maps.MEAN].index.year != year)).items():
                 real = actual[k].reindex(days[target])[maps.SPOTS].to_numpy(float) - same
-                rows.append(pd.DataFrame({"값": k, "며칠 뒤": a - 1, "해": year, "차이": abs(np.clip(gap + same, .01, .99) - same - real).ravel() if k == RAIN else abs(gap - real).ravel(), "같다면": abs(real).ravel()}))
+                rows.append(pd.DataFrame({"값": k, "며칠 뒤": a - 1, "해": year, "날짜": np.repeat(days[target], len(maps.SPOTS)), "지점": np.tile(maps.SPOTS, target.sum()), "차이": abs(np.clip(gap + same, .01, .99) - same - real).ravel() if k == RAIN else abs(gap - real).ravel(), "같다면": abs(real).ravel()}))
     e = pd.concat(rows).dropna()
     rain = e["값"] == RAIN
     e.loc[rain, ["차이", "같다면"]] **= 2
-    by = lambda keys: e.groupby(keys, sort=False).agg(**{"평균 차이": ("차이", "mean"), "그맘때 값이라면": ("같다면", "mean"), "폭": ("차이", lambda v: v.quantile(.8)), "수": ("차이", "size")}).assign(**{"준 만큼": lambda t: 1 - t["평균 차이"] / t["그맘때 값이라면"]})  # noqa: E731
+    by = lambda keys: e.groupby(keys, sort=False).agg(**{"평균 차이": ("차이", "mean"), "그맘때 값이라면": ("같다면", "mean"), "폭": ("차이", lambda v: v.quantile(INSIDE)), "수": ("차이", "size")}).assign(**{"준 만큼": lambda t: 1 - t["평균 차이"] / t["그맘때 값이라면"]})  # noqa: E731
     print(by(["값", "해", "며칠 뒤"])["준 만큼"].unstack().round(3).to_string())
+    keep_width(e[e["값"] == maps.MEAN])
     s = by(["값", "며칠 뒤"])
     print(s.round(3).to_string())
     s.round(3).to_csv(SCORE, encoding="utf-8")

@@ -37,20 +37,40 @@ function moved(t, k) {
   const [v, p] = t.하루;
   return v ? `하루 전보다 ${won(v, k)}(${nf(p, 2)}%) ${v > 0 ? "올랐습니다" : "내렸습니다"}.` : "하루 전과 같습니다.";
 }
-/* 고른 회사와 ETF의 앞날. 오를지 내릴지는 말하지 않고 움직일 폭만 적는다. 회사는 part6_ahead/firms.py의 한 달 폭을 쓰고, ETF는 지난 달마다의 종가에서 석 달 동안 열에 여덟이 든 폭을 잰다. 지수는 analyst/ahead.py가 낸다 */
+/* 고른 회사와 ETF의 앞날. 가운데 값이 없으면 움직일 폭만 적는다. 회사는 part6_ahead/firms.py의 한 달 폭을 쓰고, ETF는 지난 달마다의 종가에서 석 달 동안 열에 여덟이 든 폭을 잰다. 지수는 analyst/ahead.py가 낸다 */
+const given = {};  // 갈래마다 analyst/ahead.py가 낸 지수의 앞날
 let wide = null;  // 회사마다의 폭. 그래프와 함께 받아, 줄이 뒤늦게 늘어나 아래가 밀리는 일이 없게 한다
 function outlook(path, id, t) {
-  const k = KIND[path], cut = v => { const s = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 2); return nf(Math.round(v / s) * s); }, say = (when, a, b) => `${when} 뒤에는 ${cut(t.값 * a)}~${cut(t.값 * b)}원 사이일 것으로 봅니다. 오를지 내릴지는 예상하지 않습니다.`;
-  if (k.file === "s") {
+  const k = KIND[path], far = (n, m = 0) => { const d = new Date(t.날짜 + "T00:00:00Z"); if (m) { const was = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + m); if (d.getUTCDate() !== was) d.setUTCDate(0); } d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  let o = null;
+  if (k.of) {  // 지수: 달마다의 예상(part6_ahead/lines.py). 그 달의 지금 값에 견준 비율로 옮겨, 그날의 종가에 잇는다
+    const x = given[path] && given[path].find(x => x.이름 === id && x.그림), g = x && x.그림, was = g && g.지난[g.지난.length - 1];
+    if (was) o = { 근거: x.근거, 곁: x.곁, 끝: g.앞.map((_, i) => far(0, i + 1)), 앞: g.앞.map(r => r.map(v => v == null ? null : v / was * t.값)) };
+  } else if (k.file === "s") {
     const w = wide && wide[t.이름];
-    return w ? { 근거: "모델", 글: say("한 달", 1 + w[0] / 100, 1 + w[1] / 100), 곁: "" } : null;
+    if (w) o = { 근거: "모델", 곁: "직접 만든 모델이 본 한 달 동안 움직일 폭입니다.", 끝: [far(0, 1)], 앞: [[null, t.값 * (1 + w[0] / 100), t.값 * (1 + w[1] / 100)]] };
+  } else {
+    const v = (t.달 || []).filter(x => x > 0), q = [1, 2, 3].map(n => { const m = v.slice(n).map((x, i) => Math.abs(Math.log(x / v[i]))).sort((a, b) => a - b); return m.length < 24 ? null : m[Math.floor(.8 * (m.length - 1))]; });
+    if (q[2]) o = { 근거: "범위", 곁: "모델의 예측이 아니라, 지난 몇 해 동안 열에 여덟이 든 폭입니다.", 끝: q.map((_, i) => far(0, i + 1)), 앞: q.map(w => [null, t.값 * Math.exp(-w), t.값 * Math.exp(w)]) };
   }
-  if (k.file !== "e") return null;
-  const v = (t.달 || []).filter(x => x > 0), m = v.slice(3).map((x, i) => Math.abs(Math.log(x / v[i]))).sort((a, b) => a - b), q = m[Math.floor(.8 * (m.length - 1))];
-  return m.length < 24 ? null : { 근거: "범위", 글: say("석 달", Math.exp(-q), Math.exp(q)), 곁: "" };
+  if (!o) return null;
+  const days = s => (Date.parse(s) - Date.parse(t.날짜)) / 864e5, room = { "1개월": 32, "3개월": 94 }[span] || 1e4, i = Math.max(0, o.끝.findLastIndex(s => days(s) <= room)), [m, lo, hi] = o.앞[i], c = v => { const s = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 3); return nf(Math.round(v / s) * s); }, u = k.u || "";
+  return { ...o, 색: o.근거 === "모델" ? `var(--${(t.기간[span] || [0])[0] < 0 ? "down" : "up"})` : "", 이름: t.이름, 몇째: i, 끝말: day(o.끝[i]), 말: m == null ? `${c(lo)}~${c(hi)}${u}` : `${c(m)}${u}쯤`, 폭: m == null ? "" : `${c(lo)}~${c(hi)}${u}`, 글: `${day(o.끝[i])}에는 ${m == null ? `${c(lo)}~${c(hi)}${u} 사이일` : `${c(m)}${u}쯤일`} 것으로 봅니다.` };
+}
+/* 종가 뒤에 이을 자리: 가로축에 더할 날과, 그날마다의 [가운데, 아래, 위]. 예상한 날 사이는, 가운데는 곧게, 폭은 지난 날수의 제곱근으로 넓어지게 잇는다 */
+function onward(t, q, o) {
+  const from = Date.parse(t.날짜), at = o.끝.slice(0, o.몇째 + 1).map(s => Date.parse(s)), last = at[at.length - 1], lab = [], val = [], monthly = q.x === "month";
+  const point = ms => {
+    const i = Math.max(0, at.findIndex(a => a >= ms)), a = i ? at[i - 1] : from, p = i ? o.앞[i - 1] : [t.값, t.값, t.값], n = o.앞[i], f = (ms - a) / (at[i] - a), mid = (r, j) => r[0] ?? (r[1] + r[2]) / 2, c = mid(p) + (mid(n) - mid(p)) * f, w = i ? f : Math.sqrt(f), side = j => c + (p[j] - mid(p)) + ((n[j] - mid(n)) - (p[j] - mid(p))) * w;
+    return [n[0] == null ? null : c, side(1), side(2)];
+  };
+  if (monthly) o.끝.slice(0, o.몇째 + 1).forEach((s, i) => { lab.push(s.slice(0, 7)); val.push(o.앞[i]); });
+  else for (let ms = from + 864e5 * (q.week ? 7 : 1); ; ms += 864e5 * (q.week ? 7 : 1)) { const e = Math.min(ms, last), w = new Date(e).getUTCDay(); if (q.week || e === last || w % 6) { lab.push(new Date(e).toISOString().slice(0, 10)); val.push(point(e)); } if (ms >= last) break; }
+  return { lab, val };
 }
 /* view.js의 보는 법 하나. 자료를 받지 못했으면 없는 것으로 친다 */
-function mode(path) {
+function mode(path, rows) {
+  if (rows) given[path] = rows;
   const r = first && now(path), k = KIND[path];
   if (!r) return null;
   const t = r[1];
@@ -108,7 +128,7 @@ function piece(t, s) {
   let v = t[k], at = t.축[k].slice(-v.length);
   if (s === "1개월") { const d = new Date(at[at.length - 1] + "T00:00:00Z"), was = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() - 1); if (d.getUTCDate() !== was) d.setUTCDate(0); const from = d.toISOString().slice(0, 10), i = Math.max(0, at.findLastIndex(x => x <= from)); v = v.slice(i); at = at.slice(i); }
   if (n) { v = v.slice(-n); at = at.slice(-n); }
-  return { v, at, x: k === "달" ? "month" : "dates" };
+  return { v, at, x: k === "달" ? "month" : "dates", week: k === "주" };
 }
 function draw(el, m, _, __, line) {
   if (m.rank) return table(el, m.path);
@@ -118,8 +138,11 @@ function draw(el, m, _, __, line) {
   const why = [s === "전체" && k.file && t.첫 < "2020-01-10" && "주가가 공개된 자료는 2020년부터입니다.", (s === "10년" || s === "전체") && id === "S&P 500" && "2020년 7월까지는 달마다의 평균입니다.", k.file === "s" && long && "주식을 쪼개거나 새로 찍은 때의 앞 값은 지금 기준으로 고쳤습니다.", t.분배락 && "이날은 분배금을 나눠 주는 날이어서, 하루의 변화는 그만큼을 뺀 값과 비교했습니다.", k.file === "e" && long && "나눠 준 분배금은 넣지 않았습니다.", k.us && long && "환율은 넣지 않았습니다."].filter(Boolean).join(" ");
   el.innerHTML = `<div class="trend"><div class="flow"><div class="spans n${have.length}" role="group" aria-label="기간">${have.map(h => `<button type="button" aria-pressed="${h === s}"><span>${h}</span><b class="${way(t.기간[h][0])}">${pct(t.기간[h][0])}</b></button>`).join("")}</div><div class="plot"></div><p class="over">${say}</p>${why ? `<p class="unit">${why}</p>` : ""}</div></div>`;
   const q = piece(t, s), color = getComputedStyle(document.documentElement).getPropertyValue(p < 0 ? "--down" : "--up").trim();
-  line(el.querySelector(".plot"), { n: `${t.이름} ${s}`, u: k.u || "", s: [[t.이름, q.v]], x: q.x, lab: q.at, dd: k.u ? 0 : 2, base: q.v[0] }, color);
-  el.querySelector(".spans").onclick = e => { const b = e.target.closest("button"); if (!b) return; span = b.firstChild.textContent; again(el, m, line, `.spans [aria-pressed="true"]`); };
+  const o = outlook(path, id, t), go = o && onward(t, q, o), n = q.v.length, pad = go ? go.lab.map(() => null) : [], ahead = go ? [...Array(n - 1).fill(null), q.v[n - 1]] : [], mid = go && go.val.some(r => r[0] != null), plain = o && o.근거 !== "모델";
+  line(el.querySelector(".plot"), { n: `${t.이름} ${s}`, u: k.u || "", s: [[t.이름, [...q.v, ...pad]], ...(mid ? [["예상", [...ahead, ...go.val.map(r => r[0])], "d"]] : [])], x: q.x, lab: [...q.at, ...(go ? go.lab : [])], dd: k.u ? 0 : Math.abs(t.값) >= 1000 ? 0 : 1, base: q.v[0],
+    ...(go ? { hue: 1, plain, band: [1, 2].map(j => [...ahead, ...go.val.map(r => r[j])]), mark: n + pad.length - 1, near: 4, now: n - 1, nowt: "지금", keys: [["real", "종가"], ...(mid ? [["d", plain ? "예상" : "직접 만든 모델의 예상"]] : []), ["band", mid ? "범위" : plain ? "지난 움직임으로 본 범위(모델 아님)" : "직접 만든 모델이 본 범위"]] } : {}) }, color);
+  if (go) el.querySelector(".plot").insertAdjacentHTML("beforeend", `<p class="unit">${mid && !plain ? "직접 만든 모델의 " : ""}예상치일 뿐이고, 사거나 팔라는 뜻이 아닙니다.${o.곁 ? ` ${esc(o.곁.replace(/^직접 만든 모델의 예상치일 뿐입니다\. /, ""))}` : ""}</p>`);
+  el.querySelector(".spans").onclick = e => { const b = e.target.closest("button"); if (!b) return; span = b.firstChild.textContent; again(el, m, line, `.spans [aria-pressed="true"]`); told(outlook(path, id, t)); };
 }
 /* 기간만 바꾸면 머리의 값은 그대로이므로 그림만 다시 그린다 */
 function again(el, m, line, focus) { draw(el, m, 0, 0, line); el.querySelector(focus).focus({ preventScroll: true }); }
@@ -167,6 +190,7 @@ function open(path, by) {
   (input && matchMedia("(hover: hover)").matches ? input : box.querySelector("h2")).focus();  // 휴대폰에서 자판이 목록을 가리지 않게 한다
 }
 document.addEventListener("click", e => { const b = e.target.closest(".swap"); if (b && first) open(b.dataset.path, b); });
+let told = () => {};  // 기간을 바꾸면 그 기간에 맞는 앞날의 짧은 값도 바꾼다
 let changed = () => {};  // 다시 그리게 한다. 수를 주면 그 번째 보는 법으로 옮긴다
 function choose(path, c, far, to) {
   const set = () => {
@@ -184,5 +208,5 @@ function choose(path, c, far, to) {
     () => { const o = document.querySelector("dialog[open] ol, .board .rows"); if (o) o.innerHTML = '<li class="note">값을 받지 못했습니다. 잠시 뒤에 다시 해 보세요.</li>'; });
 }
 const load = () => Promise.all([get("first"), fetch(BASE.replace("dashboard/chart/", "ask/firm_ahead.json")).then(r => r.json()).then(r => { wide = r.회사; }).catch(() => {})]).then(([r]) => { first = r; }, () => { first ||= null; });
-return { has: p => p in KIND, waits: p => p in KIND && first === undefined, load, mode, rank, draw, on: f => { changed = f; } };
+return { has: p => p in KIND, waits: p => p in KIND && first === undefined, load, mode, rank, draw, on: (f, g) => { changed = f; told = g; } };
 })();

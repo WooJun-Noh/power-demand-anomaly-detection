@@ -110,14 +110,14 @@ def _note(key, v, past):
     return ""
 
 
-def _memo(d, key, i, past):
+def _memo(d, key, i, past, said=False):
     how = {"최대 바람": "바람은 매시 정각에 잰 10분 평균 가운데 가장 센 것입니다. 순간적으로는 이보다 훨씬 세게 불 수 있습니다. 강풍 특보는 순간풍속도 함께 보므로 기상청 발표를 확인하세요.",
            "습도": "습도는 하루 스물네 시간의 평균입니다. 보통 새벽에 높고 낮에 낮습니다. 50% 아래를 건조한 편, 75% 이상을 습한 편이라고 불렀습니다(이 프로그램이 정한 선).",
            "최저 습도": "하루 가운데 습도가 가장 낮은 때의 값입니다. 건조 특보는 며칠의 습도를 함께 보는 실효습도로 정하므로 이 값과 다릅니다.",
            "최저 체감": "체감온도는 기온과 바람으로 기상청 식에 따라 셈했습니다. 10월부터 4월까지는 하루 가운데 가장 낮은 때의 값입니다.",
            "최고 체감": "체감온도는 기온과 습도로 기상청 식에 따라 셈했습니다. 5월부터 9월까지는 하루 가운데 가장 높은 때의 값입니다."}[key]
     unit = "%포인트" if UNIT[key] == "%" else UNIT[key]
-    miss = "" if past else f"{d['만든 날']} 자정이 지나 만든 예상입니다. 2024년부터 2026년까지로 시험하면 {'이렇게 먼 날은' if i > 3 else '이만큼 앞의 날은'} 평균 {d['빗나감'][key][i]}{unit} 빗나갔고, 열에 아홉은 {d['폭'][key][i]}{unit} 안에 들었습니다."
+    miss = "" if past else f"{d['만든 날']} 자정이 지나 만든 예상입니다. 2024년부터 2026년까지로 시험하면 {'이렇게 먼 날은' if i > 3 else '이만큼 앞의 날은'} 평균 {d['빗나감'][key][i]}{unit} 빗나갔" + ("습니다." if said else f"고, 열에 아홉은 {d['폭'][key][i]}{unit} 안에 들었습니다.")
     return [x for x in ("출처: 기상청 종관기상관측(ASOS)" if past else CREDIT, how, miss) if x]
 
 
@@ -170,7 +170,7 @@ def reply(question, data, today):
     top = {s: [x[s] for x in v.values() if s in x] for s in at}
     whole = {s: (min(x) if key in ("최저 체감", "최저 습도") else sum(x) / len(x) if key == "습도" else max(x)) for s, x in top.items() if x}
     title = f"{NAME[key]} {'실제' if past else '예상'}"
-    out = lambda text, chart: {"됨": True, "답": text, "읽은 뜻": f"{when} {title}", "메모": _memo(d, key, i, past), "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
+    out = lambda text, chart: {"됨": True, "답": text, "읽은 뜻": f"{when} {title}", "메모": _memo(d, key, i, past, "열에 아홉 번꼴" in text), "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
     bar = lambda pairs: {"꼴": "막대", "제목": f"{when} {title}", "단위": UNIT[key], "x": [k for k, _ in pairs], "값": [{"이름": "실제" if past else "예상", "y": [round(x, 0 if UNIT[key] == "%" else 1) for _, x in pairs]}]}  # noqa: E731
     front = "낮과 밤을 나눈 값은 없어 하루 전체로 답합니다. " if re.search(r"아침|오전|오후|저녁|(?<![가-힣])밤|새벽|출근|퇴근|등교|하교|(?<![가-힣])(?:한|대)?낮(?=에|\s|\?|$)", q) else ""
     front += "불쾌지수 대신 체감온도로 답합니다. " if "불쾌" in q else ""
@@ -203,6 +203,8 @@ def reply(question, data, today):
     if len(line) == 1:
         x, m = line[0]
         text = f"{x} {name}의 {eun(NAME[key])} {fmt(key, m)}{end}. {_note(key, m, past)}"
+        if not past and len(stations) == 1 and (wide := _mean(_values({**d, "예상": d.get("그날 폭")}, "예상", key, [x], at).get(x, {}), stations)):
+            text += f" 실제 값은 열에 아홉 번꼴로 {fmt(key, max(m - wide, 0))}에서 {fmt(key, min(m + wide, 100))} 사이에 듭니다."
         if key == "습도" and (dry := _mean(_values(d, "실제" if past else "예상", "최저 습도", [x], at).get(x, {}), stations)) is not None:
             text += f" 하루 가운데 가장 낮을 때는 {dry:.0f}%{'였습니다' if past else '쯤입니다'}."
         if key == "최저 체감" and not past and len(data.sky) and (day := _temp(data, x, stations)) is not None:

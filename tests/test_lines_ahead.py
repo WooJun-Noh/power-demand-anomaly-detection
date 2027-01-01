@@ -43,6 +43,25 @@ class Lines(unittest.TestCase):
         pd.testing.assert_frame_equal(same(a), same(b))
         self.assertFalse(np.allclose(a["낸 값"].tail(3), b["낸 값"].tail(3)))
 
+    def test_together_no_peeking(self):
+        """묶어 배운 것도 뒤의 값을 바꾼다고 앞의 예측이 달라지지 않는다. 시장의 힌트도 같다."""
+        items = [(L.WIDE | {"꼴": "비", "이름": n}, walk(seed=i)) for i, n in enumerate("가나")]
+        market = L.drivers(walk(seed=5), walk(seed=6), walk(seed=7), walk(seed=8) / 50, walk(seed=9))
+        t = items[0][1].index[-30]
+        later = lambda s: s.where(s.index <= t, s * 3)  # noqa: E731
+        a = L.together(items, "환율", market)
+        b = L.together([(it, later(s)) for it, s in items], "환율", market.apply(later))
+        for n in "가나":
+            pd.testing.assert_frame_equal(*(d[n][d[n].t <= t].drop(columns="답").reset_index(drop=True) for d in (a, b)))
+            self.assertFalse(np.allclose(a[n]["낸 값"].tail(3), b[n]["낸 값"].tail(3)))
+
+    def test_looking_back(self):
+        """되짚은 예상은 그때 냈을 값이 석 달 뒤 자리에 놓인다."""
+        s, it = walk(), L.WORK | {"꼴": "비", "이름": "x"}
+        d, a = L.walk(s, it), L.ahead(s, it)
+        r = d[(d.h == 3)].iloc[-10]
+        self.assertAlmostEqual(a["되짚음"][r.t + 3], s[r.t] * np.exp(r["낸 값"]))
+
     def test_season(self):
         """철이 뚜렷하면 이맘때의 움직임이 「그대로」보다 덜 빗나간다."""
         z = L.ahead(walk(season=.3), L.FLOW | {"이름": "x"})["잰"]
@@ -77,6 +96,16 @@ class Lines(unittest.TestCase):
             L.score(made, s2)
             self.assertNotIn("채점", s2["지표"][1])
 
+    def test_value_after_width(self):
+        """범위만 냈던 때에 값을 새로 내면 덧붙여 남기고, 먼저 낸 줄은 그대로 둔다."""
+        with tempfile.TemporaryDirectory() as d:
+            L.note(Path(d), {"만든 때": "2027-01-20T09:00", "지표": [row()]})
+            new = [row(갈래="모델", 앞=[["2027-01", 1340., 1300., 1380.]])]
+            made = L.note(Path(d), {"만든 때": "2027-01-21T09:00", "지표": new})
+            self.assertEqual(made[made["달"] == "2027-01"]["아래"].tolist(), [1297., 1300.])
+            again = L.note(Path(d), {"만든 때": "2027-01-22T09:00", "지표": [row(갈래="모델", 앞=[["2027-01", 1999., 1., 2.]])]})
+            self.assertEqual(len(again), len(made))
+
     def test_pupils(self):
         """해마다 똑같이 태어나면 학생 수도 그대로다."""
         born = {f"{y}{m:02d}": 1000 for y in range(1995, 2026) for m in range(1, 13)}
@@ -92,6 +121,22 @@ class Lines(unittest.TestCase):
         y = ahead.line(row(이름="실업률", 갈래="모델", 단위="%", 때="2026-11", 값=2., 앞=[["2026-12", 3., 2.5, 3.5], ["2027-01", 3.2, 2.7, 3.8]]), NOW)
         self.assertEqual(y["글"], "1월에는 3.2%쯤으로 봅니다. 열에 여덟은 2.7~3.8% 사이입니다.")
         self.assertEqual(ahead.said(29139000, "명", 0), "2,914만 명")
+
+    def test_honest(self):
+        """그대로라고 보는 것보다 못한 것, 늘 오른다고만 한 것, 범위가 좁았던 것을 숨기지 않는다."""
+        x = row(갈래="모델", 앞=[["2027-03", 1350., 1269., 1404.]], 되짚음=[None, 1320.])
+        x["잰"] |= {"빗나감": 3.4, "방향": [67, 75], "든 비율": 40}
+        y = ahead.line(x, NOW)
+        for say in ("예상치일 뿐입니다", "아직 잘 맞지 않으니", "67% 맞혔습니다. 늘 오른다고 했다면 75%", "실제로 든 것은 40%"):
+            self.assertIn(say, y["곁"])
+        self.assertTrue(y["못함"])
+        g = y["그림"]
+        self.assertEqual((len(g["되짚음"]), len(g["앞"]), g["짚음"]), (len(g["지난"]), 1, 0))
+
+    def test_homes_line(self):
+        """석 달마다의 변화를 거꾸로 이어 지금이 100이 된다."""
+        g = ahead.homes({"기준": "2026-11", "시도": {"서울": [2., 1.]}, "폭": {"시도": 5.}, "석 달마다": {"서울": [25., 100.]}}, "서울")
+        self.assertEqual((g["첫"], g["지난"], g["앞"]), ("2026-05", [40., 50., 100.], [[102., 97., 107.]]))
 
     def test_shares(self):
         """발전원의 GW를 몫으로 옮긴다."""

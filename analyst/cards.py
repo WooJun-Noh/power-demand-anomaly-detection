@@ -51,7 +51,19 @@ def homes(s):
     """석 달 뒤 아파트값의 예상. 구마다의 순위는 매기지 않으므로 자료에 있는 차례대로 둔다."""
     past = [[homes_ahead._span(r["기준"]), {k: v for k, v in r.items() if k != "기준"}] for r in s["지난 예측"][::-1]]
     return {"앞": homes_ahead.months(s["기준"]), "뒤": homes_ahead.months(s["끝"]), "폭": s["폭"], "해": round(s["잰 달"] / 12), "시도": s["시도"],
-            "구": {k: [[g, *v] for g, v in x.items()] for k, x in s["구"].items()}, "지난": past}
+            "구": {k: [[g, *v] for g, v in x.items()] for k, x in s["구"].items()}, "지난": past, "기준": s["기준"], "석 달마다": s.get("석 달마다") or quarters(s)}
+
+
+def quarters(s):
+    """시도마다 석 달씩의 실제 변화(%). 오래된 것부터, 마지막은 기준 달까지의 석 달. 지난 예측의 채점에서 기준 달과 석 달 간격으로 이어지는 것만 잇는다."""
+    at, end = {r["기준"]: r for r in s["지난 예측"]}, pd.Period(s["기준"], "M")
+    out = {k: [v[1]] for k, v in s["시도"].items()}
+    for k, v in out.items():
+        n = 2
+        while (r := at.get(str(end - 3 * n))) and k in r:
+            v.insert(0, r[k][1])
+            n += 1
+    return out
 
 
 def stocks(d):

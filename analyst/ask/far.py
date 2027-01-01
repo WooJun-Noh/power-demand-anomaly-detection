@@ -37,6 +37,15 @@ def table(d, data):
     return pd.concat([near, far[~far.index.get_level_values(0).isin(near.index.get_level_values(0))]])
 
 
+def width(d, ahead, stations):
+    """열에 여덟이 드는 폭. 지점과 철마다 다르다. 지점을 대지 않으면 전국 지점의 평균."""
+    at = min(max(ahead - 7, 0), len(d["날"]) - 1)
+    if "그날 폭" not in d:  # 2027-01-01까지 만든 것
+        return d["폭"]["평균"][at]
+    got = [w for s, w in zip(d["지점"], d["그날 폭"][at]) if stations is None or s in stations]
+    return sum(got) / len(got)
+
+
 def reply(question, data, today):
     q = words.spell(question)
     wet, warm = bool(re.search(rf"{sky.SKY}|{sky.UMBRELLA}|{sky.WASH}|{sky.LAUNDRY}", q)), bool(re.search(WARM, q))
@@ -67,7 +76,7 @@ def reply(question, data, today):
     days = [x.date() for x in t.index.get_level_values(0).unique()]
     when = f"{days[0]}" if len(days) == 1 else f"{days[0]}~{days[-1]}"
     ahead = (days[-1] - made).days
-    wide = d["폭"]["평균"][min(max(ahead - 7, 0), len(d["폭"]["평균"]) - 1)]
+    wide = width(d, ahead, said[0][1] if len(said) == 1 else None)
     warn = f"{'마지막 날은 ' if len(days) > 1 else ''}아직 {COUNT.get(ahead, f'{ahead}일')} 남아 많이 바뀔 수 있습니다. 지난 예보로 시험했을 때 평균기온은 열에 여덟이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     late = "" if b <= last else f" {last} 뒤는 아직 예상이 없습니다."
     out = lambda text, chart: {"됨": True, "답": " ".join(f"{text} {warn}{late}".split()), "읽은 뜻": f"{when} 날씨 예상", "메모": [CREDIT, HOW], "줄": [], "그래프": [chart] if chart else [], "예시": [x for x in ASKS if x != question]}  # noqa: E731
@@ -126,7 +135,7 @@ def change(question, data, today):
         text += "" if weekend else f" 다음 주에 가장 추울 날은 {on(soon.idxmin())}({soon.min():.1f}°C), 가장 따뜻할 날은 {on(soon.idxmax())}({soon.max():.1f}°C)입니다."
         x, read = v[(v.index >= first) & (v.index <= soon.index[-1])], f"다음 {word}와 이번 {word}의 기온 비교".replace("말와", "말과")
     ahead = (x.index[-1] - made).days
-    wide = d["폭"]["평균"][min(max(ahead - 7, 0), len(d["폭"]["평균"]) - 1)]
+    wide = width(d, ahead, stations)
     text += f" 먼 날일수록 많이 바뀔 수 있습니다. 지난 예보로 시험했을 때 이만큼 먼 날({on(x.index[-1])})의 평균기온은 열에 여덟이 {wide:.1f}°C 넘게 빗나가지 않았습니다."
     return {"됨": True, "답": text, "읽은 뜻": read, "메모": [CREDIT, HOW], "줄": [], "예시": [k for k in ASKS if k != question],
             "그래프": [chart | {"x": [f"{k:%m-%d}" for k in x.index], "값": [{"이름": "평균기온", "점선": True, "y": [round(float(k), 1) for k in x]}]}]}

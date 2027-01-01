@@ -52,6 +52,18 @@ class Predict(unittest.TestCase):
         self.assertTrue(calm["최고 체감"].isna().all())  # 겨울에는 내지 않는다
         self.assertTrue((calm["최저 습도"] <= calm["습도"]).all())
 
+    def test_width_follows_the_place_and_the_day(self):
+        """바람이 평소보다 센 날과 두 예보가 갈린 날에 넓고, 지점마다 다르다."""
+        run, fit = pd.Timestamp("2026-01-10"), model.load_fit()
+        got = {}
+        for v in (2.0, 9.0):
+            t = self.forecast(run, v)
+            got[v] = model.widths(model.apply(t, fit), t)
+        self.assertFalse(got[2.0].isna().any(axis=None))
+        self.assertTrue((got[9.0]["최대 바람 폭"] > got[2.0]["최대 바람 폭"]).mean() > .9)
+        self.assertGreater(got[2.0].xs(7, level=0)["습도 폭"].median(), got[2.0].xs(1, level=0)["습도 폭"].median())
+        self.assertGreater(got[2.0].xs(1, level=0)["최대 바람 폭"].nunique(), 50)
+
 
 class Answer(unittest.TestCase):
     def setUp(self):
@@ -74,6 +86,16 @@ class Answer(unittest.TestCase):
                         ("주말에 서울 바람 세?", "바람이 가장 셀 날은 2027-01-03(7.0m/s)"), ("내일 바람 안 부는 곳", "가장 약할 곳은 서울(4.0m/s)로 예상")):
             with self.subTest(q):
                 self.assertIn(want, self.ask(q)["답"])
+
+    def test_says_the_range_of_one_place(self):
+        self.assertNotIn("열에 아홉 번꼴", self.ask("내일 서울 바람 세?")["답"])  # 폭이 없던 예전 파일
+        self.sheet["그날 폭"] = {"최대 바람": [[1.0, 1.5, 2.5, 3.0]] * 7, "습도": [[9, 9, 9, 40]] * 7}
+        self.data.live.put(wind.SHEET, json.dumps(self.sheet))
+        r = self.ask("내일 서울 바람 세?")
+        self.assertIn("열에 아홉 번꼴로 3.0m/s에서 5.0m/s 사이에 듭니다.", r["답"])
+        self.assertNotIn("열에 아홉은", r["메모"][-1])  # 전국을 통틀은 폭을 함께 말하지 않는다
+        self.assertIn("31%에서 100% 사이에 듭니다. 하루 가운데", self.ask("내일 제주 습도")["답"])
+        self.assertIn("열에 아홉은 2.0°C", self.ask("내일 서울 체감온도")["메모"][-1])
 
     def test_which_day(self):
         """「이번 주 체감온도 제일 낮은 날」에 날을 말하지 않고, 「낮은」을 한낮으로 읽던 것."""

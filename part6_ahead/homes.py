@@ -39,6 +39,7 @@ ENOUGH = 30                  # 견준 집이 이보다 적은 구는 맞았는�
 RIPE = 15                    # 달이 끝나고 이만큼 지나야 기준 달로 쓴다. 신고가 한 달까지 늦는다
 SPANS = {"sale": (1, 3, 6, 12, 24, 36), "rent": (3, 6, 12, 24)}
 MIX, TREES, LINE, AGAIN, SAME = "두 모델과 지난 석 달 섞기", "나무 모델만", "선형 모델만", "지난 석 달만큼 또", "그대로"
+QUARTERS = 12  # 화면의 그래프에 이을 지난 석 달들의 수
 FEW = [f"{side}sale{k}" for side in ("", "시도 ") for k in (3, 6, 12)] + ["sale1"] + [f"수도권 sale{k}" for k in (3, 6, 12)]  # 선형 모델은 지난 집값 변화만 배운다
 
 
@@ -187,6 +188,8 @@ def sheet(p, folder, way, day, guess, real, now):
            "잰 달": len(scores), "첫 달": f"{scores.index[0]:%Y-%m}", "오차": {k: round(float(v), 2) for k, v in scores.mean().items()},
            "폭": {"구": wide(gu), "시도": wide(whole)}, "지난 예측": rows[-6:], "시도": {}, "구": {s: {} for s in SIDOS}}
     past = percent(p[f"sale{AHEAD}"].xs(day, level="달"))
+    steps = [side(percent(p[f"sale{AHEAD}"].xs(day - AHEAD * i, level="달")).reindex(guess.index).dropna(), day - AHEAD * i) for i in range(QUARTERS)][::-1]  # 그래프에 이을 지난 값
+    out["석 달마다"] = {names[c][0]: [round(float(v[c // 1000]), 2) for v in steps] for c in {k // 1000: k for k in guess.index}.values()}
     ahead, back = side(guess[way], day), side(past.reindex(guess.index), day)
     for code, v in guess[way].items():
         s, g = names[code]
