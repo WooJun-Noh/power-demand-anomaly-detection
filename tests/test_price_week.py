@@ -102,7 +102,7 @@ class Answer(unittest.TestCase):
                 self.assertIn(w, said, q)
 
     def test_leaves_other_questions(self):
-        for q in ("내일 도매가격 얼마야?", "지난주 도매가격 얼마였어?", "이번 주 도매가격 언제 제일 싸?", "모레 전기 얼마나 쓸까?", "모레 태양광 때문에 도매가격 떨어질까?", "도매가격 다음 달 오를까?", "모레 전기요금 얼마야?", "오늘 SMP 얼마?", "모레 사과 도매가격 얼마야?"):
+        for q in ("내일 도매가격 얼마야?", "지난주 도매가격 얼마였어?", "이번 주 도매가격 언제 제일 싸?", "모레 전기 얼마나 쓸까?", "모레 태양광 때문에 도매가격 떨어질까?", "도매가격 다음 달 오를까?", "모레 전기요금 얼마야?", "오늘 SMP 얼마?", "모레 사과 도매가격 얼마야?", "금요일이 토요일보다 도매가격 비싸?"):
             self.assertIsNone(self.say(q), q)
 
     def test_old_sheet_is_not_used(self):

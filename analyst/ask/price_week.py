@@ -38,6 +38,8 @@ def _when(q, today):
                 return None
         return sorted(out)
     if found := re.findall(WEEKDAY, q):
+        if len(found) > 1 and not next_week and not re.search(r"까(?=$|[\s?.!요])|예상|예측|전망|이번\s*주", q):  # 「금요일이 토요일보다 비싸?」는 지난 값으로 견준다
+            return None
         return sorted(monday + timedelta(days=WEEK.index(w) + 7) if next_week else after((WEEK.index(w) - today.weekday()) % 7) for w in found)
     if m := re.search(DAY, q):
         if re.match(r"\s*까지", q[m.end():]):  # 「엿새 뒤까지」
