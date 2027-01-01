@@ -204,9 +204,15 @@ TREE = dict(objective="regression_l1", n_estimators=300, learning_rate=.05, num_
 USED = [c for g in GROUPS.values() for c in g]
 
 
+NONE = {c: -.5 if c in ("n5", "n21") else 0. for c in NEWS}  # 기사가 없는 회사의 자리
+
+
 def rank(x):
-    """그날 회사들 사이의 자리(-0.5~0.5). 해마다 시장이 달라도 같은 자로 잰다."""
-    return (x[USED].rank(pct=True) - .5).astype("float32")
+    """그날 회사들 사이의 자리(-0.5~0.5). 해마다 시장이 달라도 같은 자로 잰다.
+
+    기사가 없어 0인 회사가 절반을 넘으므로, 기사의 힌트는 0이 아닌 회사끼리만 줄을 세우고 0은 늘 같은 자리에 둔다. 함께 줄을 세우면 0의 자리가 그날 기사가 난 회사 수에 따라 달라져, 회사가 아니라 날짜를 외우게 된다."""
+    few = x[list(NONE)]
+    return (x[USED].assign(**few.where(few != 0)).rank(pct=True) - .5).fillna(NONE).astype("float32")
 
 
 def steady(x, h):

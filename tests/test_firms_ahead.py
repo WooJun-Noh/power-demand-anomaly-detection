@@ -178,6 +178,16 @@ class Price(unittest.TestCase):
         same = self.p.days[r["자리"]].strftime("%Y-%m-%d") == r["때"].str[:10]
         self.assertTrue(late.any() and not same[late].any() and same[~late].all())
 
+    def test_no_news_keeps_its_place(self):
+        """기사가 없는 회사의 자리는 그날 기사가 난 회사가 몇 곳이든 같다. 달라지면 회사가 아니라 날짜를 외운다."""
+        x = pd.DataFrame(np.random.default_rng(2).normal(size=(50, len(self.m.USED))), columns=self.m.USED)
+        few = x.assign(n5=[1.] * 5 + [0.] * 45, tone5=[2.] * 5 + [0.] * 45)
+        many = x.assign(n5=[1.] * 30 + [0.] * 20, tone5=[2.] * 30 + [0.] * 20)
+        a, b = self.m.rank(few), self.m.rank(many)
+        self.assertEqual((a["n5"].iloc[-1], a["tone5"].iloc[-1]), (-.5, 0))
+        self.assertEqual((b["n5"].iloc[-1], b["tone5"].iloc[-1]), (-.5, 0))
+        self.assertGreater(a["n5"].iloc[0], -.5)
+
     def test_titles_learn_only_from_the_past(self):
         """제목의 점수는 그 기사보다 앞의 기사와, 그때까지 나온 등락으로만 배운다. 뒤의 주가를 바꿔도 앞의 점수는 그대로다."""
         p, m = self.p, self.m
