@@ -36,7 +36,7 @@ def back(p, begin, end, drop=(), spans=P.AHEAD, all_=None, wide=False):
                 x = p.look(i)
                 size = x["size"].rank(ascending=False)
                 for g in drop:
-                    x = x.assign(**{c: np.nan for c in P.GROUPS[g] if c != "size"})
+                    x = x.assign(**{c: np.nan for c in P.GROUPS[g] if c not in ("size", "v250")})  # v250은 보통 크기를 재는 데에도 쓰므로 남긴다. 배울 때 비워 두어 예상을 움직이지 않는다
                 y, market = p.came(i, h)
                 c = m(x)
                 c = c.assign(p=c.sum(axis=1), y=y.reindex(x.index), m=market, h=h, i=i, 크기=size)
