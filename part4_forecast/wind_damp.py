@@ -256,10 +256,16 @@ def run(store, day, only_score=False):
         p = p.join(widths(p, t))
         folder.mkdir(parents=True, exist_ok=True)
         p.round(1).to_csv(path, encoding="utf-8")
+        hours(store, day, x)
         print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄")
     files = sorted(folder.glob("20*.csv")) if folder.exists() else []
     if not files:
         return
+    if only_score:
+        import wind_hours
+        if files[-1].stem == f"{day:%Y-%m-%d}":
+            hours(store, day)  # 밤에 못 냈으면 아침에 낸다
+        wind_hours.score(store)
     real = raw_days(store)
     s = score(store, real)
     if len(s):
@@ -270,6 +276,13 @@ def run(store, day, only_score=False):
     p = pd.read_csv(files[-1], index_col=INDEX, parse_dates=["날짜"])
     (store / "ask").mkdir(exist_ok=True)
     (store / "ask" / "wind.json").write_text(json.dumps(sheet(p, pd.Timestamp(files[-1].stem), real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def hours(store, day, x=None):
+    """하루 안의 세 시간마다(wind_hours.py). 이것이 없어도 하루의 값은 그대로 쓴다."""
+    import wind_hours
+    if not wind_hours.path_of(store, day).exists():
+        wind_hours.run(store, day, download([day - pd.Timedelta(days=1)]) if x is None else x)
 
 
 def with_maps(p, store, day, x):

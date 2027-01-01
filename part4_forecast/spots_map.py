@@ -37,12 +37,14 @@ MEAN, COLD, HOT = "평균", "최저 체감", "최고 체감"
 TEMPS = [MEAN, "최저", "최고", *sky.CLOCK, sky.MORNING]
 RAIN = ["비", *sky.PARTS]
 WINDS = ["최대 바람", "습도", "최저 습도"]
+HOURLY = [f"{k} {h}시" for k in ("바람", "습도") for h in range(0, 24, 3)]  # wind_hours.py가 쓰는 것
 WINTER, SUMMER = (10, 11, 12, 1, 2, 3, 4), (5, 6, 7, 8, 9)
 # 묶음마다: 지도에서 무엇이 닮아야 하는지의 무게, 곧게 늘고 주는 관계의 몫, 우연으로 볼 몫. 2024 · 2025년으로 골랐다
 WARM = {"평균": 3., "폭": 1., "움직임": .4, "비": .6, "때": 0., "계절": .2}
 SETS = {"기온": (TEMPS, WARM, 1., 3.), "비": (RAIN, {"평균": 1., "폭": 1., "움직임": .5, "비": 2., "때": 2., "계절": .3}, .1, 3.),
         COLD: ([COLD], WARM | {"때": .6}, 1., 3.), HOT: ([HOT], WARM | {"때": .6}, 1., 3.),
         "바람": (WINDS, {"평균": .6, "폭": .6, "움직임": 0., "비": .6, "때": 0., "계절": .3, "습도": 1., "바람": 1., "방향": 1.}, .1, 2.)}
+SETS["바람시각"] = (HOURLY, *SETS["바람"][1:])
 SEASON = {COLD: WINTER, HOT: SUMMER}
 WIDE = .1  # 얼마나 닮아야 닮은 것으로 치나
 
@@ -146,6 +148,9 @@ def real(store, end=None):
     out = {MEAN: days.mean(), "최저": days.min(), "최고": days.max(), sky.MORNING: t[t.index.hour.isin(range(3, 10))].resample("D").min(), "비": wet.fillna(0).resample("D").sum() >= sky.WET}
     out |= {k: t[t.index.hour == int(k[:-1])].pipe(lambda v: v.set_axis(v.index.normalize())) for k in sky.CLOCK}
     out |= {k: wet.fillna(0)[wet.index.hour // 6 == i].resample("D").sum() >= sky.WET for i, k in enumerate(sky.PARTS)}
+    for name, v in (("바람", wind), ("습도", damp), ("세 시간", t)):  # 그 시각과 앞뒤 한 시간씩의 평균
+        v = v.rolling(3, center=True, min_periods=2).mean()
+        out |= {f"{name} {h}시": v[v.index.hour == h].pipe(lambda g: g.set_axis(g.index.normalize())) for h in range(0, 24, 3)}
     feel = wind_damp.daily(t, wind, damp)
     return {k: v.astype(float).where(whole) for k, v in out.items()} | {k: feel[k] for k in (COLD, HOT, *WINDS)}
 
@@ -181,14 +186,15 @@ def guess(maps, actual, sets, target, use, damp=None):
         keys, weights, straight, noise = SETS[name]
         season = np.isin(days.month, SEASON[name]) if name in SEASON else np.ones(len(days), bool)
         now, known = target & season, near & season & days.isin(actual[keys[0]].dropna(how="all").index)
-        if name == "바람":
+        windy = name.startswith("바람")
+        if windy:
             have = ~np.isnan(damp).any(axis=(1, 2, 3))
             season, now, known = have, target & have, known & have
         got = np.full((target.sum(), len(keys), len(SPOTS)), np.nan)
         if now.any():
             on = now | known
             k = known[on]
-            z = _view(x[on], days[on], k, weights, damp[on] if name == "바람" else None)
+            z = _view(x[on], days[on], k, weights, damp[on] if windy else None)
             base = base_of(x[on])[:, None] if name == "기온" else np.zeros((on.sum(), 1, 1))
             y = np.stack([actual[c].reindex(days[on])[SPOTS].to_numpy(float) for c in keys], axis=1) - base
             p = solve(z[k], y[k].reshape(k.sum(), -1), z[now[on]], straight, noise).reshape(-1, len(keys), len(SPOTS)) + base[now[on]]
@@ -204,7 +210,7 @@ def forecast(store, day, sets):
     maps, actual = load(store, day), real(store, day)
     x, ahead, days = maps
     made = days - pd.to_timedelta(ahead - 1, unit="D")
-    damp = damp_of(ahead, days, store) if "바람" in sets else None
+    damp = damp_of(ahead, days, store) if any(s.startswith("바람") for s in sets) else None
     out = []
     for a in sky.DAYS:
         target = np.asarray((made == day) & (ahead == a))
@@ -225,7 +231,7 @@ def past(store, sets):
     """한 해씩 빼고 배워 그해를 맞힌 값 → {칸: (며칠 뒤, 날짜) × 지점}. 지난 점수를 다시 잴 때만 쓴다."""
     maps, actual = load(), real(store)
     _, ahead, days = maps
-    damp, out = damp_of(ahead, days) if "바람" in sets else None, {}
+    damp, out = damp_of(ahead, days) if any(s.startswith("바람") for s in sets) else None, {}
     for a in sky.DAYS:
         for year in sorted(set(days.year)):
             target = np.asarray((ahead == a) & (days.year == year))
