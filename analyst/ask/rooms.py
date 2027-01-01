@@ -264,6 +264,8 @@ def drift(q, sheet, places, kinds, one, size, what, lease):
     parts = merged(sheet["시도"][side], gu)
     if parts and not dong:
         rows = sorted(((g.split()[-1], x) for g in parts if (x := at((side, g, "")))), key=lambda r: -r[1][0])
+        if not rows and one != "모두" and (a := drift(q, sheet, places, kinds, "모두", size, "오피스텔과 빌라", lease)):  # 「청주 빌라 월세」
+            return a | {"답": f"{gu}에는 두 해에 모두 계약된 {what}{'이' if what == '오피스텔' else '가'} 모자라 오피스텔과 빌라를 합친 값으로 답합니다. {a['답']}"}
         if not rows:
             return None
         return out(f"{side} {gu}의 {what} {eun(pay)} 1년 사이 " + ", ".join(f"{eun(n)} {went(x, '고' if k < len(rows) - 1 else '습니다')}" for k, (n, x) in enumerate(rows)) + ". ", f"{gu} {what} {pay} 1년 변화", rows, "구", [(n, x[0]) for n, x in rows])
