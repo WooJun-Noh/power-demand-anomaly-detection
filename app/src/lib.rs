@@ -294,14 +294,18 @@ impl Store {
     }
 }
 
-/// 아이폰: 화면이 시계 줄 아래에서 시작하게 하고, 남은 자리를 화면의 색으로 칠한다
+/// 아이폰: 화면이 시계 줄 아래에서 시작하게 하고, 남은 자리를 화면의 색으로 칠한다. 첫 화면이 준비될 때까지 켜지는 화면의 표지를 그대로 둔다
 #[cfg(target_os = "ios")]
 mod iphone {
-    use objc2::{class, msg_send, runtime::AnyObject};
-    use std::sync::{atomic::{AtomicPtr, Ordering}, OnceLock};
+    use objc2::{class, ffi, msg_send, runtime::{AnyObject, Imp, Sel}, sel};
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicIsize, AtomicPtr, Ordering::Relaxed};
+    use std::sync::{Once, OnceLock};
 
     pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-    static BACK: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut()); // 웹뷰를 담은 바탕. 앱이 켜져 있는 동안 없어지지 않는다
+    static BACK: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 웹뷰를 담은 바탕. 앱이 켜져 있는 동안 없어지지 않는다
+    static COVER: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 첫 화면을 기다리는 동안 덮어 두는 표지
+    static CLOCK: AtomicIsize = AtomicIsize::new(3); // 시계 줄의 글자색. 3은 검은색, 1은 흰색(UIStatusBarStyle)
 
     pub fn fit(view: *mut AnyObject) {
         unsafe {
@@ -310,6 +314,7 @@ mod iphone {
                 return;
             }
             let _: () = msg_send![view, setTranslatesAutoresizingMaskIntoConstraints: false];
+            let _: () = msg_send![view, setAllowsBackForwardNavigationGestures: true]; // 아이폰에는 뒤로 가는 단추가 없어 화면 가장자리를 밀어 돌아간다
             let safe: *mut AnyObject = msg_send![back, safeAreaLayoutGuide];
             let pairs: [(*mut AnyObject, *mut AnyObject); 4] = [
                 (msg_send![view, topAnchor], msg_send![safe, topAnchor]),
@@ -323,20 +328,62 @@ mod iphone {
             }
             let white: *mut AnyObject = msg_send![class!(UIColor), whiteColor];
             let _: () = msg_send![back, setBackgroundColor: white];
-            BACK.store(back, Ordering::Release);
+            BACK.store(back, Relaxed);
+            cover(back);
         }
     }
 
+    /// 켜지는 화면(iphone/LaunchScreen.storyboard)을 그대로 한 장 더 덮는다. 그러지 않으면 표지와 첫 장면 사이에 빈 화면이 보인다
+    unsafe fn cover(back: *mut AnyObject) {
+        let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c"LaunchScreen".as_ptr()];
+        let board: *mut AnyObject = msg_send![class!(UIStoryboard), storyboardWithName: name, bundle: null_mut::<AnyObject>()];
+        let first: *mut AnyObject = msg_send![board, instantiateInitialViewController];
+        let top: *mut AnyObject = msg_send![first, view];
+        if top.is_null() {
+            return;
+        }
+        let _: () = msg_send![back, addSubview: top];
+        let _: () = msg_send![top, setTranslatesAutoresizingMaskIntoConstraints: false];
+        let pairs: [(*mut AnyObject, *mut AnyObject); 2] = [(msg_send![top, topAnchor], msg_send![back, topAnchor]), (msg_send![top, bottomAnchor], msg_send![back, bottomAnchor])];
+        let sides: [(*mut AnyObject, *mut AnyObject); 2] = [(msg_send![top, leadingAnchor], msg_send![back, leadingAnchor]), (msg_send![top, trailingAnchor], msg_send![back, trailingAnchor])];
+        for (a, b) in pairs.into_iter().chain(sides) {
+            let c: *mut AnyObject = msg_send![a, constraintEqualToAnchor: b];
+            let _: () = msg_send![c, setActive: true];
+        }
+        COVER.store(top, Relaxed); // 바탕이 붙들고 있다가 떼어 낼 때 없어진다
+    }
+
+    extern "C-unwind" fn clock(_: *mut AnyObject, _: Sel) -> isize {
+        CLOCK.load(Relaxed)
+    }
+
+    /// 화면이 그려질 준비가 되었을 때와 색이 바뀔 때마다 온다(BARS)
     pub fn color(hex: &str) {
         let (Some(n), Some(app)) = (hex.trim().strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()), APP.get()) else { return };
         let _ = app.run_on_main_thread(move || unsafe {
-            let back = BACK.load(Ordering::Acquire);
+            let back = BACK.load(Relaxed);
             if back.is_null() {
                 return;
             }
             let part = |at: u32| f64::from(n >> at & 255) / 255.0;
             let c: *mut AnyObject = msg_send![class!(UIColor), colorWithRed: part(16), green: part(8), blue: part(0), alpha: 1.0f64];
             let _: () = msg_send![back, setBackgroundColor: c];
+            let top = COVER.swap(null_mut(), Relaxed);
+            if !top.is_null() {
+                let _: () = msg_send![top, removeFromSuperview];
+            }
+            // 시계 줄의 글자가 바탕에 묻히지 않게 한다. 기기는 밝은데 화면만 어둡게 고른 때와 첫 장면의 검은 바탕에서 필요하다
+            CLOCK.store(if 0.299 * part(16) + 0.587 * part(8) + 0.114 * part(0) > 0.5 { 3 } else { 1 }, Relaxed);
+            let window: *mut AnyObject = msg_send![back, window];
+            let root: *mut AnyObject = if window.is_null() { window } else { msg_send![window, rootViewController] };
+            if !root.is_null() {
+                static ADD: Once = Once::new();
+                ADD.call_once(|| {
+                    let f: extern "C-unwind" fn(*mut AnyObject, Sel) -> isize = clock;
+                    ffi::class_addMethod((*root).class() as *const _ as *mut _, sel!(preferredStatusBarStyle), std::mem::transmute::<_, Imp>(f), c"q@:".as_ptr());
+                });
+                let _: () = msg_send![root, setNeedsStatusBarAppearanceUpdate];
+            }
         });
     }
 }
@@ -356,7 +403,12 @@ fn big_icon(window: windows_sys::Win32::Foundation::HWND) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")] // 기억 공간이 모자라면 아이폰이 화면만 끄기도 한다. 그대로 두면 빈 화면이 남아 다시 연다
+    let builder = builder.on_web_content_process_terminate(|view| {
+        let _ = view.reload();
+    });
+    builder
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("siriusnaut", |ctx, request, responder| {
             let store = ctx.app_handle().state::<Arc<Store>>().inner().clone();

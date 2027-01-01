@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 아이폰 앱의 Info.plist에 더하는 것. 도구가 이 파일을 찾아 합친다 -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ko</string>
+	<key>CFBundleLocalizations</key>
+	<array><string>ko</string></array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>「내 동네」를 현재 위치로 고를 때만 씁니다. 위치는 기기 안에서 시군구 이름으로 바꾸고, 저장하거나 보내지 않습니다.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>
