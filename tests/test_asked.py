@@ -3280,6 +3280,24 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(town.named(r, "간이 음식점 많은 동네"), r)
         self.assertIsNone(town.named(None, "빵집"))
 
+    def test_when_homes_were_dearest(self):
+        """「대구 집값 제일 비쌌던 때」에 1년 · 3년 · 5년 변화만 늘어놓던 것."""
+        for q in ("대구 집값 제일 비쌌던 때", "대구 아파트 몇 년 전이 제일 비쌌어", "인천 집값 고점 언제야", "전고점 회복한 지역", "서울 아파트 언제가 제일 비쌌어"):
+            self.assertTrue(money.asks_peak(q), q)
+        for q in ("대구에서 제일 비싼 아파트", "전세 제일 비쌌던 때", "작년에 제일 비쌌던 동네", "서울 아파트 최고가 얼마야", "대구 집값"):
+            self.assertFalse(money.asks_peak(q), q)
+        top = lambda v: {"때": ["2026-10", "2026-12"] if not v else ["2021-11", "2022-01"], "그때보다(%)": v}  # noqa: E731
+        r = {"지역": "대구", "최고": top(-27.2), "구": [{"구": k, "최고": top(v)} for k, v in (("중구", 0.0), ("동구", -30.1), ("서구", -.4))]}
+        a = money.peak_time("대구 집값 제일 비쌌던 때", r, "대구", r)["답"]
+        self.assertTrue(a.startswith("대구 아파트값이 가장 비쌌던 때는 2021년 11월~2022년 1월입니다. 지금은 그때보다 27.2% 낮습니다. 구별로 보면 중구는 지금이 가장 비쌉니다. 최고점에서 가장 멀리 떨어진 곳은 동구("), a)
+        self.assertTrue(money.peak_time("중구 전고점 회복했어?", r["구"][0], "중구", r)["답"].startswith("중구 아파트값은 앞선 최고점을 넘었습니다."))
+        self.assertIsNone(money.peak_time("대구 집값 제일 비쌌던 때", {"구": []}, "대구", r))
+        a = money.peak_near("중구 대신동 집값 고점 언제", "동", {"구": "중구", "동": "대신동"}, "대구", r)["답"]
+        self.assertTrue(a.startswith("집값이 가장 비쌌던 때는 동마다 계산해 두지 않아 중구 전체로 답합니다. 중구 아파트값은 지금이"), a)
+        a = money.peak_near("군위군 집값 고점 언제", "구", {"구": "군위군", "최고": None}, "군위군", r)["답"]
+        self.assertTrue(a.startswith("군위군은 거래가 적어 가장 비쌌던 때를 가려내지 못했습니다. 대구 전체로 답합니다. 대구 아파트값이"), a)
+        self.assertIsNone(money.peak_near("군위군 집값 고점 언제", "구", {"구": "군위군"}, "군위군", {"지역": "대구", "구": []}))
+
     def test_rent_compared_with_last_year(self):
         """「은평구 빌라 전세 작년과 비교」에 지금 값만 말하던 것."""
         for q in ("은평구 빌라 전세 작년과 비교", "서울 원룸 월세 작년이랑 비교해줘", "빌라 전세 1년 전이랑 비교", "월세 작년하고 얼마나 비교돼"):

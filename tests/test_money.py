@@ -148,6 +148,21 @@ class RealtyTest(unittest.TestCase):
         self.assertEqual((got["모두"]["작은"][:2], got["모두"]["모두"][1], none), ([0.0, 30], 60, {"모두": {}}))
         self.assertAlmostEqual(got["11110"]["모두"][0], 5, delta=1)  # 큰 집은 10% 오르고 작은 집은 그대로
 
+    def test_dearest_quarter(self):
+        """가장 비쌌던 석 달과 지금의 차이. 지금이 가장 비싸면 0이다."""
+        end, rows = pd.Period("2026-12", "M"), []
+        for n in range(84):
+            m = end - n
+            won = 100 * (1 + .25 * (1 - abs(n - 60) / 24) if abs(n - 60) < 24 else 1)  # 예순 달 앞에 가장 비쌌던 집 서른 곳
+            rows += [{"unit": f"u{k}", "month": m, "won": won * (k + 1)} for k in range(30)]
+        d = pd.DataFrame(rows)
+        got = realty.peak(d, end)
+        self.assertEqual(got["때"], ["2021-10", "2021-12"])
+        self.assertEqual(got["그때보다(%)"], realty.change(d, 60, end))
+        up = d.assign(won=d["won"].where(d["month"] <= end - 3, d["won"] * 2))
+        self.assertEqual(realty.peak(up, end), {"때": ["2026-10", "2026-12"], "그때보다(%)": 0.0})
+        self.assertIsNone(realty.peak(d[d["month"] > end - 24], end))
+
     def test_change_since_before_covid(self):
         d = fake(0.01, months=140)  # 2015-01 ~ 2026-08
         got = realty.older(d, d["month"].max())
