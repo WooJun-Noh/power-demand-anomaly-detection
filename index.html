@@ -958,12 +958,18 @@ function soonCards(d) {
 }
 /* 모든 분야의 지금과 앞날을 한자리에. 모델이 낸 것과 지난 움직임으로 본 것을 줄마다 가려 적는다 */
 const KIND = { 모델: "모델 예상", 흐름: "지난 흐름", 범위: "범위만", 계산: "계산" };
+/* 달마다 나오는 지표의 「지금」이 몇 월 값인지. 기름값처럼 카드에는 오늘 값이 있는 것과 섞어 읽지 않게 한다 */
+const asof = ({ 그림: g }) => {
+  if (!g || g.꼴 !== "month" || g.지금 || !g.지난) return "";
+  const n = +g.첫.slice(0, 4) * 12 + +g.첫.slice(5, 7) - 1 + g.지난.findLastIndex(v => v != null);
+  return `<small>${n % 12 + 1}월</small>`;
+};
 function everyCards(all) {
   const seen = new Set(), by = {}, count = {};
   for (const [path, { 줄 }] of Object.entries(all)) for (const x of 줄) if (x.앞 && !seen.has(x.이름)) { seen.add(x.이름); (by[path.split("/")[0]] ||= []).push([path, x]); count[x.근거] = (count[x.근거] || 0) + 1; }
   card({ ai: false, title: "앞날을 함께 보이는 지표", big: `${seen.size}가지`, line: `${count.모델}가지는 직접 만든 모델이 예상합니다. ${(count.흐름 || 0) + (count.계산 || 0)}가지는 지난 흐름이나 태어난 아기 수로 계산합니다.${count.범위 ? ` ${count.범위}가지는 움직일 범위만 봅니다.` : ""}`,
     notes: ["모두 예상치일 뿐입니다. 환율과 일부 주가지수처럼 「지금 값이 그대로」라고 보는 것보다 아직 못 맞히는 지표도 숨기지 않고 그렇게 적습니다. 예상은 결과가 나오기 전에 남기고, 나중에 고치지 않고 채점합니다."] });
-  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<div class="room"><table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}${x.못함 ? "(아직 못 맞힘)" : ""}</small></td></tr>`).join("")}</tbody></table></div>` });
+  for (const a of BIGS) if (by[a]) card({ title: `${a}의 앞날`, list: `<div class="room"><table class="ahead"><thead><tr><th>지표</th><th>지금</th><th>앞날</th></tr></thead><tbody>${by[a].map(([path, x]) => `<tr><td><button type="button" class="to" data-to="${path}">${tie(esc(x.이름))}</button></td><td>${x.지금 ? tie(esc(x.지금)) : ""}${asof(x)}</td><td>${tie(esc(x.앞)).replace("~", "~\u200b")}<small>${esc(x.끝)}, ${KIND[x.근거]}${x.못함 ? "(아직 못 맞힘)" : ""}</small></td></tr>`).join("")}</tbody></table></div>` });
   const none = Object.entries(all).filter(([, v]) => v.까닭);
   card({ title: "앞날을 예상하지 않는 것", list: `<dl class="ahead">${none.map(([p, v]) => `<dt>${p.split("/")[1]}</dt><dd>${tie(esc(v.까닭))}</dd>`).join("")}</dl>` });
 }

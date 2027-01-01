@@ -3024,6 +3024,17 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertIn(want, [" ".join(h.split()) for h in hit], q)
         self.assertEqual(aside.kin("할머니 모시고 갈 병원 많은 동네 대전", SimpleNamespace(town=None)), "병원 많은 동네 대전")
 
+    def test_who_asks_before_the_question(self):
+        """「퇴직하고 공인중개사 준비하는데 거래 많은 동네」에 어르신이 살기 좋은 동네로, 「보일러랑 온풍기 중에」에 말없이 온풍기만 답하던 것."""
+        it = SimpleNamespace(town=None)
+        self.assertEqual(aside.kin("퇴직하고 공인중개사 준비하는데 요즘 거래 많이 되는 동네 경기도에서 어디야", it), "요즘 거래 많이 되는 동네 경기도에서 어디야")
+        self.assertEqual(aside.kin("공무원 시험 준비하는데 신림동 원룸 월세 얼마야", it), "신림동 원룸 월세 얼마야")
+        for q in ("결혼 준비하는데 전세 싼 동네 인천", "퇴직하고 살기 좋은 동네 강원도", "카페 창업 준비하는데 카페 적은 동네"):
+            self.assertEqual(aside.kin(q, it), q)
+        day = date(2027, 1, 1)
+        self.assertTrue(bill.reply("보일러랑 온풍기 중에 뭐가 싸 전기세", day)["답"].startswith("가스보일러에 드는 돈은 자료에 없어"))
+        self.assertTrue(bill.reply("온풍기 하루 3시간 틀면 전기요금 얼마야", day)["답"].startswith("온풍기의 소비전력을"))
+
 
 if __name__ == "__main__":
     unittest.main()
