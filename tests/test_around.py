@@ -39,6 +39,13 @@ class AroundTest(unittest.TestCase):
                         ("어른동에서 제일 가까운 지하철역 어디야?", "가장 가까운 역은 젊은역(1호선, 인천 1호선)이고, 곧은 거리로 2.5km"), ("강릉 지하철역 있어?", "지하철역이 없습니다."), ("강릉 공원 몇 개?", "답하지 못합니다")):
             self.assertIn(want, self.ask(q)["답"], q)
 
+    def test_only_the_names(self):
+        """「연수구 초등학교」처럼 이름만 적은 것과, 곳을 적지 않은 것."""
+        self.assertIn("인천 연수구에는 초등학교가 16곳 있습니다.", self.ask("연수구 초등학교")["답"])
+        self.assertIn("어느 동네를 물으셨는지 알 수 없습니다. 「부평구 지하철역 알려줘」처럼", self.ask("지하철역 알려줘")["답"])
+        for q in ("전기 지하철역", "초등학교"):
+            self.assertIsNone(self.ask(q), q)
+
     def test_share_of_people_nearby(self):
         for q, want in (("역세권에 사는 사람 몇 퍼센트", "지하철역에서 1km 안에 있는 동네에 사는 주민은 전국의 "), ("인천 지하철역 가까이 사는 사람 비율", "동네에 사는 주민은 인천의 "), ("강릉 역세권에 사는 사람 비율", "강원 강릉시에는 지하철역에서 1km 안에 있는 동네가 없습니다.")):
             r = self.ask(q)

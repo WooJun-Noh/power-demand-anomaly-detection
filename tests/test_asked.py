@@ -3236,6 +3236,27 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual("오늘 밤 수원 몇 도까지 떨어져", words.wordy("당직 서는데 오늘 밤 수원 몇 도까지 떨어져"))
         self.assertEqual("지금 전기 얼마나 쓰고 있어", words.wordy("새벽 세 시인데 지금 전기 얼마나 쓰고 있어"))
 
+    def test_a_city_against_last_year_in_january(self):
+        """1월에 「서울 작년보다 추워?」라고 물으면 최근 두 주의 한 해 전(재작년 12월)이 없어 자료가 없다고 하던 것."""
+        days = pd.date_range("2025-12-01", "2026-12-31")
+        d = pd.DataFrame({"기온": [(-3.0 if t.year == 2026 else 2.0) for t in days], "강수": 0.0}, index=pd.MultiIndex.from_product([days, ["서울"]]))
+        cut = lambda _, a, b: d[(d.index.get_level_values(0) >= pd.Timestamp(a)) & (d.index.get_level_values(0) <= pd.Timestamp(b))]  # noqa: E731
+        with mock.patch.object(spots, "during", cut):
+            r = spots.against("작년보다 추워?", "서울 작년보다 추워?", [(date(2026, 1, 1), date(2026, 12, 31))], ("서울", ["서울"]), None, date(2027, 1, 2), date(2026, 12, 31), False)
+        self.assertIn("2026-12-18~2026-12-31 서울은 2025-12-18~2025-12-31보다 평균 5.0°C 추웠습니다", r["답"])
+
+    def test_what_was_left_on_january_second(self):
+        """「고령군 인구」를 나이 많은 사람으로, 「금 지금 쌀 때야」를 모르는 말로 읽던 것. 고속도로와 전남광주는 바꿔 묻고 밝힌다."""
+        self.assertFalse(re.search(town.WHO[0][0], "고령군 인구"))
+        self.assertTrue(re.search(town.WHO[0][0], "고령 인구"))
+        from analyst.ask import gold
+        for q in ("금 지금 쌀 때야?", "금 싼 편이야?", "금 비싼 편이야"):
+            self.assertRegex(q, gold.GOLD)
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        for q, want in (("서해안 고속도로 눈길이야?", "충남 길 미끄러워?"), ("내일 영동고속도로 눈 와?", "내일 강원 눈 와?"), ("전남광주 화재", "광주 화재")):
+            self.assertTrue(aside.turned(q, ask)["답"].endswith(f"답합니다. {want}") or aside.turned(q, ask)["답"].endswith(f"물어보세요. {want}"), aside.turned(q, ask))
+        self.assertIsNone(aside.turned("영동고속도로 막혀?", ask))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -79,7 +79,7 @@ def people(key, get=http_get, long=None):
 
 def short(name):
     """앞에 붙은 법인 이름을 뗀 병원 이름. 「(의료법인 한성의료재단)동의병원」은 동의병원이다."""
-    return re.sub(r"\s+", " ", re.sub(r"^\(.*\)\s*(?=\S)|^(?:의료법인|재단법인|학교법인|사회복지법인)\s*|\S*의료재단\)?\s*", "", name)).strip() or name
+    return re.sub(r"\s+", " ", re.sub(r"^\(.*\)\s*(?=\S)|^(?:의료법인|재단법인|학교법인|사회복지법인)\s*|\S*의료재단\)?\s*", "", name)).strip().lstrip(") ") or name
 
 
 def hospitals(key, get=http_get):

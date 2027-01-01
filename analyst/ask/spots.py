@@ -4,7 +4,7 @@
 """
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -198,6 +198,8 @@ def against(q, q_asked, ps, place, data, today, last, wet):
     from .talk import ONLY_SNOW, colder, snow_only, wetter
     years = [d.year for p in ps for d in p] or [last.year]
     a = min(years) - (len(ps) < 2 and min(years) >= today.year)  # 지난 해를 말했으면 올해와, 올해를 말했으면 지난해와 견준다
+    if len(ps) < 2:
+        a = min(a, (last - timedelta(days=13)).year - 1)  # 때를 말하지 않으면 최근 두 주를 한 해 전과 견준다. 1월에는 그 한 해 전이 재작년 12월이다
     t = during(data, date(a, 1, 1), last if len(ps) < 2 else max(d for p in ps for d in p))
     w = t[t.index.isin(place[1], level=1)].groupby(level=0).mean()
     if wet:
