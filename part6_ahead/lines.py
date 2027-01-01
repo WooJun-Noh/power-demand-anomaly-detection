@@ -5,10 +5,14 @@
 지표마다 방법이 다르다. 간단한 규칙(지난달과 같다, 지난 한 해만큼 또, 해마다 이맘때만큼)보다 덜 빗나간 것만 모델을 쓴다.
 - 모델: 배운 값과 간단한 규칙을 섞는다
 - 흐름: 모델이 규칙을 이기지 못해 규칙을 그대로 쓴다(철마다의 움직임, 지난 한 해의 빠르기)
-- 범위: 어느 규칙도 「지금 값 그대로」를 이기지 못한다. 가운데를 예측하지 않고 지난 움직임으로 본 폭만 낸다. 주가와 환율, 금이 여기에 든다
+- 겨룸: 주가지수, 환율, 금, 시장 금리처럼 「지금 값 그대로」를 좀처럼 이기지 못하는 것. 그래도 모델이 본 값을 그대로 내고, 그대로라고 본 것보다 나은지 못한지를 함께 적는다
+  (우준 1/1 「분석을 잘해서 예상을 하되, 예상치일 뿐이라고 적으면 되는거 아니야? … 너가 맞히냐 못 맞히냐도 되게 중요해」). 화면과 파일에는 「모델」로 적힌다
+- 범위: 모델이 아직 배울 만큼 자료가 없는 것. 지난 움직임으로 본 폭만 낸다
 - 가능성: 기준금리가 석 달 안에 오르거나 내릴 가능성
 - 셈: 이미 태어난 아기 수로 센 앞날의 학생 수
 방법은 2022년까지의 자료로 골랐고 2023년부터의 자료로 한 번 확인했다(README.md). 돌 때마다 저절로 바꾸지 않는다.
+
+저마다 「되짚음」을 함께 낸다: 지난 달마다, 석 달(인구는 한 해) 앞서 그때까지의 자료만으로 냈을 예상이다. 그래프에서 실제 값과 겹쳐 그려 얼마나 맞는지 눈으로 보게 한다.
 
 data 브랜치에 내는 것
 - learn/앞날/made.csv: 낸 예측. 한 번 적은 줄은 고치지 않는다
@@ -28,9 +32,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 KEEP = 120   # 폭과 빗나감을 재는 최근 달 수
 LEAST = 48   # 배우려면 있어야 하는 달 수
-SHOW = 36    # 그림에 실을 지난 달 수
+SHOW = 48    # 그림에 실을 지난 달 수
 SAME, YEAR, SEASON = "그대로", "지난 한 해만큼 또", "해마다 이맘때만큼"
 RULES = (SAME, YEAR, SEASON)
+POOL = {  # 겨룸의 무리마다 [제 값이 움직인 달, 시장의 힌트, 이맘때, 당기는 세기, 몫]. 서로 닮은 것끼리 묶어 함께 배운다
+    "환율": [(1, 3, 12), True, False, 5., 1.], "주가": [(1,), True, False, .1, .75], "금": [(1, 3, 12), True, False, 5., 1.], "시장 금리": [(1,), True, False, 5., 1.], "대출 금리": [(1, 3, 12), True, False, 5., 1.],
+    "미분양": [(1,), True, False, .1, .75], "전세가율": [(1, 3, 12), False, True, 5., .75], "먹거리": [(1, 3, 12), False, True, .1, .5]}
 
 
 def months(d):
@@ -86,6 +93,40 @@ def walk(s, it, more=None, since=None):
     return pd.DataFrame(rows, columns=["t", "h", "답", "낸 값", *RULES])
 
 
+def drivers(sp, won, oil, b3, out):
+    """모든 무리가 함께 보는 시장의 힌트: 미국 주가, 환율, 국제 유가, 국고채 금리의 움직임과 한 해 전보다 는 수출. 달이 끝나기 전에 나오지 않는 수출은 한 달 늦춘다."""
+    d = {f"{n} {j}": x - x.shift(j) for n, x in (("미국 주가", np.log(sp)), ("환율", np.log(won)), ("유가", np.log(oil))) for j in (1, 3)}
+    d |= {f"국고채 {j}": b3 - b3.shift(j) for j in (1, 3, 12)}
+    x = np.log(out)
+    return pd.DataFrame(d | {"수출": (x - x.shift(12)).shift(1)}).sort_index().ffill(limit=2)
+
+
+def together(items, kind, market):
+    """한 무리의 지표를 묶어 배운다. {이름: walk와 같은 표}. 지표마다 흔들리는 크기가 달라 한 달 흔들림으로 나눠 맞춘다. 앞에서 t까지의 것만 쓴다."""
+    own, outside, season, a, part = POOL[kind]
+    H, got = max(it["달"] for it, _ in items), {it["이름"]: [] for it, _ in items}
+    for h in range(1, H + 1):
+        tables = []
+        for it, s in items:
+            x = np.log(s) if it["꼴"] == "비" else s
+            sd = (x - x.shift(1)).expanding(24).std()
+            F = pd.DataFrame({f"제 값 {j}": (x - x.shift(j)) / sd for j in own} | ({"이맘때": rule(x, h)[SEASON] / sd} if season else {}))
+            if outside:
+                F = F.join(market.reindex(x.index))
+            tables.append(F.assign(답=x.shift(-h) - x, sd=sd, 이름=it["이름"], t=x.index, **{k: rule(x, h)[k] for k in RULES}))
+        D = pd.concat(tables, ignore_index=True)
+        cols = list(F.columns)
+        D = D[D[cols].notna().all(axis=1) & (D["sd"] > 0)]
+        for t, now in D.groupby("t"):
+            old = D[(D["t"] <= t - h) & D["답"].notna()]
+            if len(old) < max(LEAST, 60):
+                continue
+            m = ridge(old[cols].to_numpy(float), (old["답"] / old["sd"]).to_numpy(), now[cols].to_numpy(float), a) * now["sd"].to_numpy() * part
+            for (_, q), v in zip(now.iterrows(), m):
+                got[q["이름"]].append([t, h, q["답"], v, *(q[k] for k in RULES)])
+    return {n: pd.DataFrame(r, columns=["t", "h", "답", "낸 값", *RULES]) for n, r in got.items()}
+
+
 def width(e):
     """열에 여덟이 든 폭. 위아래를 같게 둔다. 오를 때가 많았던 것이 앞날의 방향으로 읽히지 않게 하려는 것이다."""
     return float(np.quantile(np.abs(e), .8)) if len(e) >= 24 else None
@@ -100,9 +141,9 @@ def inside(d, h):
     return round(100 * float(np.mean(got))) if len(got) >= 12 else None
 
 
-def ahead(s, it, more=None):
-    """앞날의 값과 범위, 되짚어 잰 빗나감. 낼 수 없으면 None."""
-    d = walk(s, it, more)
+def ahead(s, it, more=None, d=None):
+    """앞날의 값과 범위, 되짚어 잰 빗나감. 낼 수 없으면 None. d는 묶어 배운 것의 표(together)다."""
+    d = walk(s, it, more) if d is None else d[d.h <= it["달"]]
     if d.empty:
         return None
     t, real, out, err = s.dropna().index[-1], s.dropna().iloc[-1], [], {}
@@ -119,7 +160,12 @@ def ahead(s, it, more=None):
         err[h] = [float((q["답"] - q["낸 값"]).abs().mean()) * unit, float((q["답"] - q[SAME]).abs().mean()) * unit, len(q)]
     k = it["달"] if it["달"] > 6 else min(3, it["달"])
     q = d[(d.h == k) & d["답"].notna()].tail(KEEP)
-    return {"때": str(t), "값": float(real), "앞": out, "잰": {"달": k, "빗나감": err[k][0], "그대로": err[k][1], "번": err[k][2], "첫": str(q.t.min()), "든 비율": inside(d, k)}}
+    way = lambda v: np.sign(v.round(6))  # noqa: E731
+    was = d[d.h == k].set_index("t")["낸 값"]
+    was.index = was.index + k
+    return {"되짚음": was.map(np.exp) * s.reindex(was.index - k).to_numpy() if it["꼴"] == "비" else was + s.reindex(was.index - k).to_numpy(),
+            "방향": [round(100 * float((way(q["낸 값"]) == way(q["답"])).mean())), round(100 * float((q["답"] > 0).mean()))],
+            "때": str(t), "값": float(real), "앞": out, "잰": {"달": k, "빗나감": err[k][0], "그대로": err[k][1], "번": err[k][2], "첫": str(q.t.min()), "든 비율": inside(d, k)}}
 
 
 def yearly(s, a):
@@ -128,7 +174,7 @@ def yearly(s, a):
         return None
     was = lambda t: s[pd.Period(t, "M") - 12]  # noqa: E731
     pct = lambda v, t: (v / was(t) - 1) * 100  # noqa: E731
-    return a | {"값": pct(a["값"], a["때"]), "앞": [[t, *(pct(v, t) for v in r)] for t, *r in a["앞"]]}
+    return a | {"되짚음": (a["되짚음"] / s.shift(12).reindex(a["되짚음"].index.union(s.index)).reindex(a["되짚음"].index) - 1) * 100, "값": pct(a["값"], a["때"]), "앞": [[t, *(pct(v, t) for v in r)] for t, *r in a["앞"]]}
 
 
 def soft(X, y, x1, l=1.):
@@ -217,12 +263,12 @@ def load(store, brent=None):
         bond = {k: months(v["달"]) for k, v in rates["시장"].items()}
         b3 = bond["국고채 3년"]
         for k, name in (("가계대출", "은행 대출 금리"), ("주택담보대출", "주택담보대출 금리")):  # 배운 모델은 2023년부터의 확인에서 간단한 규칙보다 더 빗나가 쓰지 않는다
-            add(name, "경제/금리", months(rates["달"][k]), WIDE, 꼴="차", 달=6, 단위="%")
+            add(name, "경제/금리", months(rates["달"][k]), WIDE, 꼴="차", 달=6, 단위="%", 무리="대출 금리")
         for k, name in (("신용대출", "신용대출 금리"), ("정기예금", "은행 정기예금 금리"), ("저축은행 정기예금", "저축은행 정기예금 금리")):
             s = months(rates["달"][k])
             # 은행 금리는 한 달 늦게 나온다. 그래서 다음 달의 국고채 금리는 이미 안다
             out.append(({"이름": name, "길": "경제/금리"} | RATE, s, {"국고채 다음 달": b3.shift(-1) - b3, "국고채와의 틈": b3.shift(-1) - s}))
-        add("국고채 3년 금리", "경제/금리", b3, WIDE, 꼴="차", 단위="%", 날마다=True)
+        add("국고채 3년 금리", "경제/금리", b3, WIDE, 꼴="차", 단위="%", 날마다=True, 무리="시장 금리")
     for k, u, d in (("실업률", "%", "차"), ("청년 실업률", "%", "차"), ("고용률", "%", "차"), ("취업자", "명", "비")):
         if k in figs:
             add(k, "경제/일과 물가" if "실업" in k else "동네/가게와 일자리", months(figs[k]["전국"]), WORK, 꼴=d, 단위=u)
@@ -232,18 +278,18 @@ def load(store, brent=None):
         add("경유값", "경제/기름값", price.get("경유"), FUEL)
     if figs:
         add("전국 땅값", "집값/매매", months(figs["땅값"]["전국"]), FLOW, 규칙=YEAR, 달=6, 단위="%", **{"한 해": True})
-        add("전국 미분양 주택", "집값/매매", months(figs["미분양"]["전국"]), WIDE, 단위="호")
-        add("아파트 전세가율", "집값/전월세", months(figs["전세가율"]["전국"]), WIDE, 꼴="차", 단위="%")
+        add("전국 미분양 주택", "집값/매매", months(figs["미분양"]["전국"]), WIDE, 단위="호", 무리="미분양")
+        add("아파트 전세가율", "집값/전월세", months(figs["전세가율"]["전국"]), WIDE, 꼴="차", 단위="%", 무리="전세가율")
     for k, name in (("달러", "1달러"), ("엔", "100엔"), ("유로", "1유로"), ("위안", "1위안")):
         if k in fx:
-            add(name, "경제/환율", fx[k], WIDE, 단위="원", 날마다=True)
+            add(name, "경제/환율", fx[k], WIDE, 단위="원", 날마다=True, 무리="환율")
     if gold:
-        add("금 한 돈", "경제/금", months(gold["달"]) * 3.75, WIDE, 단위="원", 날마다=True)
+        add("금 한 돈", "경제/금", months(gold["달"]) * 3.75, WIDE, 단위="원", 날마다=True, 무리="금")
     for k, v in market.get("지수", {}).items():
         if k in ("코스피", "코스닥"):
-            add(k, "경제/주가지수", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True)
+            add(k, "경제/주가지수", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True, 무리="주가")
     for k, v in us.get("지수", {}).items():
-        add(k, "경제/미국 증시", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True)
+        add(k, "경제/미국 증시", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True, 무리="주가")
     for k in ("수출", "수입"):
         if k in long.get("무역", {}):
             add(k, "경제/일과 물가", packed(long["무역"][k]), FLOW, 단위="억 달러")
@@ -254,7 +300,7 @@ def load(store, brent=None):
         add("혼인", "동네/출생", months(wed["혼인"]["전국"]), WORK, 꼴="비", 단위="건", 몫=1., 힌트=["이맘때", "한 해", "한 달", "작년 이맘때", "석 달"])
     for k, (src, r) in GOODS.items():
         if src in price:
-            add(k, "경제/장바구니", price[src], FLOW if r != SAME else WIDE, 규칙=r, 단위="%", 품목=True)
+            add(k, "경제/장바구니", price[src], FLOW if r != SAME else WIDE, 규칙=r, 단위="%", 품목=True, **({"무리": "먹거리"} if r == SAME else {}))
     if all(price.get(v) is not None for v in BASKET.values()) and (now := read("ask/basket.json")):
         won = {n: v for n, v in basket(now).items() if n in BASKET}
         t = min(price[v].dropna().index[-1] for v in BASKET.values())
@@ -292,14 +338,42 @@ def fold(v, unit):
     return round(float(v), 2 if unit == "%" else 1) if unit == "%" or abs(v) < 1000 and unit not in ("명", "건", "호") else round(float(v))
 
 
-def sheet(store, brent, now):
+def month_end(path):
+    """날마다의 csv → 달마다 마지막 값. 파일이 없으면 None."""
+    if not path or not Path(path).exists():
+        return None
+    o = pd.read_csv(path, index_col=0, parse_dates=True).iloc[:, 0].dropna()
+    return o.groupby(o.index.to_period("M")).last().asfreq("M").ffill(limit=1)
+
+
+def rivals(got, brent, gold):
+    """무리마다 묶어 배운 것 {이름: walk와 같은 표}. 시장의 힌트가 모자라면 그 무리는 빠진다. 금은 국내 값이 2020년부터뿐이라, 국제 금값을 원으로 바꾼 것을 함께 배운다."""
+    have, oil, world = {it["이름"]: s for it, s, _ in got}, month_end(brent), month_end(gold)
+    need, out = [have.get(k) for k in ("S&P 500", "1달러", "국고채 3년 금리", "수출")], {}
+    market = drivers(need[0], need[1], oil, need[2], need[3]) if oil is not None and all(v is not None for v in need) else None
+    for kind in POOL:
+        items = [(it, s) for it, s, _ in got if it.get("무리") == kind]
+        if kind == "금" and items and world is not None and need[1] is not None:
+            items.append((items[0][0] | {"이름": "국제 금값"}, (world * need[1]).dropna().asfreq("M")))
+        if items and (market is not None or not POOL[kind][1]):
+            out |= together(items, kind, market)
+    return out
+
+
+def sheet(store, brent, now, gold=None):
     """ask/lines_ahead.json의 내용."""
     got, rates, figs, wed, read = load(store, brent)
+    got = [(it, nearest(s, now) if it.get("날마다") else s, more) for it, s, more in got]
+    pool = rivals(got, brent, gold)
     out, people = [], {}
     oil = read("ask/oil.json").get("나라", {})
     for it, s, more in got:
-        s = nearest(s, now) if it.get("날마다") else s
-        a = ahead(s, it, more)
+        d = pool.get(it["이름"])
+        a = ahead(s, it, more, d) if d is not None and len(d) else None
+        if a:
+            it["갈래"] = "모델"
+        else:
+            a = ahead(s, it, more)
         if a is None:
             print(f"::warning::앞날을 내지 못함: {it['이름']}")
             continue
@@ -318,14 +392,15 @@ def sheet(store, brent, now):
             a, line = yearly(s, a), ((s / s.shift(12) - 1) * 100).dropna()
         else:
             line = s.dropna() * k
-            a |= {"값": a["값"] * k, "앞": [[t, *(v * k for v in r)] for t, *r in a["앞"]]}
+            a |= {"값": a["값"] * k, "앞": [[t, *(v * k for v in r)] for t, *r in a["앞"]], "되짚음": a["되짚음"] * k}
         f = lambda v: fold(v, it["단위"])  # noqa: B023, E731
         line = line.asfreq("M").iloc[-SHOW:]
+        was = a["되짚음"].reindex(line.index)
         flat = it["갈래"] == "범위"
         out.append({k_: it[k_] for k_ in ("이름", "길", "갈래", "단위")} | {k_: True for k_ in ("품목", "날마다") if it.get(k_)} | ({"규칙": it["규칙"]} if it["갈래"] == "흐름" else {}) | {
             "때": a["때"], "값": f(a["값"]), "앞": [[t, None if flat else f(m), f(lo), f(hi)] for t, m, lo, hi in a["앞"]],
-            **({} if it.get("품목") else {"지난": [str(line.index[0]), [None if pd.isna(v) else f(v) for v in line]]}),
-            "잰": a["잰"] | {"빗나감": round(float(a["잰"]["빗나감"]), 3), "그대로": round(float(a["잰"]["그대로"]), 3), "단위": "%p" if it["꼴"] == "차" or it.get("한 해") else "%"}})
+            **({"지난": [str(line.index[0]), [None if pd.isna(v) else f(v) for v in line]]} | ({} if flat or was.isna().all() else {"되짚음": [None if pd.isna(v) else f(v) for v in was]})),
+            "잰": a["잰"] | {"빗나감": round(float(a["잰"]["빗나감"]), 3), "그대로": round(float(a["잰"]["그대로"]), 3), "단위": "%p" if it["꼴"] == "차" or it.get("한 해") else "%"} | ({"방향": a["방향"]} if it.get("무리") and not flat else {})})
     for x in out:
         if x["이름"] == "전국 주민등록 인구" and people:
             x["곳"] = people
@@ -334,8 +409,10 @@ def sheet(store, brent, now):
         d = turn(base, months(rates["시장"]["국고채 3년"]["달"]))
         p, old = d.iloc[-1], d[d["답"].notna()]
         best = old[["내림", "그대로", "오름"]].to_numpy().argmax(1) - 1
-        out.append({"이름": "한국은행 기준금리", "길": "경제/금리", "갈래": "가능성", "단위": "%", "때": str(p.t), "값": float(base.iloc[-1]), "가능성": {k: round(100 * float(p[k])) for k in ("내림", "그대로", "오름")}, "끝": str(p.t + 3),
-                    "지난": [str(base.index[-SHOW]), [float(v) for v in base.iloc[-SHOW:]]], "잰": {"번": len(old), "첫": str(old.t.min()), "맞힘": round(100 * float((best == old["답"]).mean())), "늘 그대로": round(100 * float((old["답"] == 0).mean()))}})
+        most, now_ = max(("내림", "그대로", "오름"), key=lambda k: p[k]), float(base.iloc[-1])
+        step = {"내림": -.25, "그대로": 0., "오름": .25}  # 한 번에 0.25%p씩 바꾼 때가 대부분이다
+        out.append({"앞": [[str(p.t + 3), now_ + step[most], round(now_ - .25 * int(p["내림"] >= .1), 2), round(now_ + .25 * int(p["오름"] >= .1), 2)]], "이름": "한국은행 기준금리", "길": "경제/금리", "갈래": "가능성", "단위": "%", "때": str(p.t), "값": float(base.iloc[-1]), "가능성": {k: round(100 * float(p[k])) for k in ("내림", "그대로", "오름")}, "끝": str(p.t + 3),
+                    "지난": [str(base[:p.t].index[-SHOW:][0]), [float(v) for v in base[:p.t].iloc[-SHOW:]]], "잰": {"번": len(old), "첫": str(old.t.min()), "맞힘": round(100 * float((best == old["답"]).mean())), "늘 그대로": round(100 * float((old["답"] == 0).mean()))}})
     if figs and wed:
         for k, lo, hi in SCHOOL:
             a = pupils(figs[k]["전국"], wed["출생아"]["전국"], lo, hi)
@@ -351,8 +428,8 @@ def note(folder, s):
     """낸 예측을 남긴다. 같은 지표의 같은 때에 낸 것이 이미 있으면 그대로 둔다."""
     path = folder / "made.csv"
     old = pd.read_csv(path, dtype={"때": str, "달": str}) if path.exists() else pd.DataFrame(columns=COLS)
-    seen = set(zip(old["이름"], old["때"]))
-    new = [[s["만든 때"][:10], x["이름"], x["때"], *r] for x in s["지표"] if "앞" in x and not x.get("품목") and (x["이름"], x["때"]) not in seen for r in x["앞"]]
+    seen = {(n, t, bool(m)) for n, t, m in zip(old["이름"], old["때"], old["가운데"].notna())}  # 범위만 냈던 때에 값을 새로 내면 그것도 남긴다
+    new = [[s["만든 때"][:10], x["이름"], x["때"], *r] for x in s["지표"] if "앞" in x and not x.get("품목") and not {(x["이름"], x["때"], True), (x["이름"], x["때"], x["앞"][0][1] is not None)} & seen for r in x["앞"]]
     if new:
         folder.mkdir(parents=True, exist_ok=True)
         old = pd.concat([old, pd.DataFrame(new, columns=COLS)], ignore_index=True) if len(old) else pd.DataFrame(new, columns=COLS)
@@ -370,6 +447,7 @@ def score(made, s):
         t = [str(int(first) + i) for i in range(len(v))] if len(first) == 4 else [str(pd.Period(first, "M") + i) for i in range(len(v))]
         real = {a: b for a, b in zip(t, v) if b is not None and a != now}
         m = made[(made["이름"] == x["이름"]) & made["달"].isin(real)]
+        m = m.sort_values("가운데", na_position="first").drop_duplicates(["때", "달"], keep="last")  # 같은 때의 범위만 낸 줄과 값을 낸 줄은 값 쪽을 센다
         if len(m):
             y = m["달"].map(real)
             x["채점"] = {"번": len(m), "든": int(((m["아래"] <= y) & (y <= m["위"])).sum())} | ({} if m["가운데"].isna().any() else {"빗나감": round(float((m["가운데"] - y).abs().mean()), 3)})
@@ -379,8 +457,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="여러 지표의 앞날")
     p.add_argument("--store", type=Path, required=True)
     p.add_argument("--brent", type=Path, help="국제 유가(브렌트)의 날마다의 값. 없으면 기름값의 앞날을 내지 않는다")
+    p.add_argument("--gold", type=Path, help="국제 금값(달러)의 달마다의 값. 없으면 금은 범위만 낸다")
     a = p.parse_args(argv)
-    s = sheet(a.store, a.brent, datetime.now(timezone(timedelta(hours=9))))
+    s = sheet(a.store, a.brent, datetime.now(timezone(timedelta(hours=9))), a.gold)
     score(note(a.store / "learn" / "앞날", s), s)
     (a.store / "ask" / "lines_ahead.json").write_text(json.dumps(s, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     for x in s["지표"]:

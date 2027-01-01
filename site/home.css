@@ -53,6 +53,7 @@
 
 /* 주식의 오르내림(trend.js): 기간마다의 변화를 나란히 두고, 누른 기간을 그린다 */
 :where(p).next { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; margin: 10px 0 0; font-size: var(--note); line-height: 1.5; max-width: 40em; } :where(p).next svg { width: 26px; height: 8px; margin-top: .52em; } :where(p).next small { display: block; font-size: var(--small); color: var(--sub); }
+:where(p).next { color: var(--ink); } p.next > svg { color: var(--c); } p.next.plain > svg { color: var(--sub); } p.next b { font-weight: 600; } p.next.drawn { grid-template-columns: 120px minmax(0, 1fr); gap: 0 14px; align-items: center; } :where(p).next.drawn svg { width: 120px; height: 44px; margin: 0; }
 .head .d:has(+ :where(p).next) { min-height: 0; } :where(p).next.none { display: block; color: var(--sub); } .fact :where(p).next { margin: 6px 0 2px; } .head :where(p).next { font-size: var(--d); } .head :where(p).next.none { font-size: var(--note); }
 table.ahead { width: 100%; table-layout: fixed; } .ahead :is(td, th) { white-space: normal; overflow-wrap: normal; } .ahead td { vertical-align: top; } .ahead th:first-child { width: 36%; } .ahead th:nth-child(2) { width: 25%; } .ahead td small { display: block; font-size: var(--small); color: var(--sub); } .ahead .to { min-height: 44px; margin: -10px 0; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 5px; }
 /* 자리가 좁으면 이름을 윗줄에, 지금과 앞날을 아랫줄 두 칸에 둔다. 긴 숫자가 옆 칸과 겹치지 않는다 */
