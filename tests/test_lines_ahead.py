@@ -55,6 +55,23 @@ class Lines(unittest.TestCase):
             pd.testing.assert_frame_equal(*(d[n][d[n].t <= t].drop(columns="답").reset_index(drop=True) for d in (a, b)))
             self.assertFalse(np.allclose(a[n]["낸 값"].tail(3), b[n]["낸 값"].tail(3)))
 
+    def test_heard_no_peeking(self):
+        """사람들이 내다보는 금리를 더해 배울 때도 뒤의 값은 보지 않고, 그 값이 앞날을 미리 알려 주면 덜 빗나간다."""
+        r = np.random.default_rng(3)
+        t = pd.period_range("2008-07", periods=200, freq="M")
+        step = pd.Series(r.normal(0, .1, 200), t)
+        s, view = 4 + step.cumsum(), 100 + 100 * step.shift(-2)  # 조사가 두 달 뒤의 움직임을 안다. 모델은 한 달 늦은 금리와 함께 봐 한 달 뒤의 것을 안다
+        it = L.WIDE | {"꼴": "차", "이름": "x"}
+        d = L.walk(s, it, since=t[0])
+        a = L.heard(d, view.dropna())
+        miss = lambda z: (z["답"] - z["낸 값"]).abs()[z.t >= t[100]].mean()  # noqa: E731
+        self.assertLess(miss(a), miss(d))
+        cut = t[150]
+        late = lambda x, n=0: x.where(x.index <= cut + n, x + 1)  # noqa: E731
+        b = L.heard(L.walk(late(s), it, since=t[0]), late(view.dropna(), 1))
+        key = lambda z: z[z.t <= cut].set_index(["t", "h"])["낸 값"]  # noqa: E731
+        pd.testing.assert_series_equal(key(a), key(b))
+
     def test_looking_back(self):
         """되짚은 예상은 그때 냈을 값이 석 달 뒤 자리에 놓인다."""
         s, it = walk(), L.WORK | {"꼴": "비", "이름": "x"}

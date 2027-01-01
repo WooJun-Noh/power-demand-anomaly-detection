@@ -137,13 +137,21 @@ def filings(key, begin, end, workers=8):
 TITLE = re.compile(r"(?:20)?(\d\d)\s?년\s*(\d+)월\s*1일?\s*[~∼～-]\s*(?:\d+월\s*)?(\d+)일")
 
 
+def plain(body):
+    """보도자료 화면에 적힌 글. 숫자가 든 「수출 … 억 달러」가 없으면(붙임만 있는 것) 빈 글."""
+    t = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style).*?</\1>", " ", body))).split())
+    m = re.search(r"수출[^가-힣]{0,12}[은]?\s*[\d,.]+\s*억\s*달러", t)
+    return t[max(0, m.start() - 300):m.start() + 6000] if m else ""
+
+
 def customs(since, old=None):
     """관세청이 달 안에 내는 수출입 현황의 글(붙임 PDF의 글). 있던 것은 다시 받지 않는다."""
     import io
 
     from pypdf import PdfReader
+    old = None if old is None else old[old["글"] != ""]
     ids, had = {}, set() if old is None else set(old["번호"])
-    for y in range(since if old is None else now_kst().year - 1, now_kst().year + 1):
+    for y in range(since if old is None or len(old) < 100 else now_kst().year - 1, now_kst().year + 1):
         for page in range(1, 40):
             ask = dict(srchWord="수출입 현황", pageIndex=page, startDate=f"{y}-01-01", endDate=f"{y}-12-31", repCodeType="외청", repCode="B00003")
             body, new = fetch(PRESS + "List.do?" + urllib.parse.urlencode(ask)), {}
@@ -160,8 +168,8 @@ def customs(since, old=None):
     out = []
     for n, t, m in want:
         body = fetch(f"{PRESS}View.do?newsId={n}")
-        day, text = re.search(r"20\d\d\.\d\d\.\d\d", body), ""
-        for f in dict.fromkeys(re.findall(r"/common/download\.do\?fileId=\d+&(?:amp;)?tblKey=\w+", body)):
+        day, text = re.search(r"20\d\d\.\d\d\.\d\d", body), plain(body)
+        for f in [] if text else dict.fromkeys(re.findall(r"/common/download\.do\?fileId=\d+&(?:amp;)?tblKey=\w+", body)):
             try:
                 with urllib.request.urlopen(urllib.request.Request("https://www.korea.kr" + html.unescape(f), headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
                     got = r.read()

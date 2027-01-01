@@ -20,7 +20,7 @@ jobs:
           U="https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python -m part6_ahead.clues_raw customs --out got --since 2014
+          git clone -q --depth 1 --branch clues "$U" had; mkdir -p got; cp had/customs.parquet got/; python -m part6_ahead.clues_raw customs --out got --since 2014
           for i in 1 2 3 4 5 6; do
             rm -rf clues; git clone -q --depth 1 --branch clues "$U" clues
             cp got/* clues/; cd clues; git add -A; git commit -qm "clues: customs"

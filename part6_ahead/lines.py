@@ -127,6 +127,23 @@ def together(items, kind, market):
     return {n: pd.DataFrame(r, columns=["t", "h", "답", "낸 값", *RULES]) for n, r in got.items()}
 
 
+def heard(d, view, part=.5):
+    """지금 방법의 예상 d(walk의 표)에, 사람들이 내다보는 금리(소비자동향조사)로 배운 것을 더한다. 지난 예상이 빗나간 만큼을 배우며, t까지의 것만 쓴다. 은행 금리는 한 달 늦게 나와 다음 달의 조사를 이미 안다."""
+    v = view.shift(-1)
+    F = pd.DataFrame({"수준": v, **{f"{j}달": v - v.shift(j) for j in (1, 3, 12)}}).dropna()
+    out = []
+    for _, q in d.groupby("h"):
+        q = q.set_index("t", drop=False)
+        h, e, X = int(q["h"].iloc[0]), q["답"] - q["낸 값"], F.reindex(q.index)
+        ok, more = X.notna().all(axis=1), pd.Series(0., q.index)
+        for t in q.index[ok]:
+            old = q.index[ok & e.notna() & (q.index <= t - h)]
+            if len(old) >= LEAST:
+                more[t] = part * ridge(X.loc[old].to_numpy(), e[old].to_numpy(), X.loc[t].to_numpy())
+        out.append(q.assign(**{"낸 값": q["낸 값"] + more}).reset_index(drop=True))
+    return pd.concat(out, ignore_index=True)
+
+
 def width(e):
     """열에 여덟이 든 폭. 위아래를 같게 둔다. 오를 때가 많았던 것이 앞날의 방향으로 읽히지 않게 하려는 것이다."""
     return float(np.quantile(np.abs(e), .8)) if len(e) >= 24 else None
@@ -222,6 +239,7 @@ def pupils(count, born, lo, hi, H=5):
 
 
 RATE = {"갈래": "모델", "꼴": "차", "달": 6, "힌트": ["국고채 다음 달", "국고채와의 틈"], "규칙": YEAR, "몫": .5, "단위": "%"}
+VIEWED = ("은행 대출 금리", "주택담보대출 금리", "신용대출 금리", "은행 정기예금 금리")  # 사람들이 내다보는 금리를 더해 배우는 것. 저축은행은 나아지지 않아 뺐다
 WORK = {"갈래": "모델", "꼴": "차", "달": 6, "힌트": ["이맘때", "작년 이맘때", "한 해"], "규칙": SEASON, "몫": .5, "단위": "%"}
 WIDE = {"갈래": "범위", "꼴": "비", "달": 3, "규칙": SAME}
 FLOW = {"갈래": "흐름", "꼴": "비", "달": 3, "규칙": SEASON}
@@ -367,8 +385,11 @@ def sheet(store, brent, now, gold=None):
     pool = rivals(got, brent, gold)
     out, people = [], {}
     oil = read("ask/oil.json").get("나라", {})
+    view = months(rates.get("전망", {})) if rates else []
     for it, s, more in got:
         d = pool.get(it["이름"])
+        if it["이름"] in VIEWED and len(view):
+            d = heard(d if d is not None and len(d) else walk(s, it, more, since=view.index[0]), view)
         a = ahead(s, it, more, d) if d is not None and len(d) else None
         if a:
             it["갈래"] = "모델"
