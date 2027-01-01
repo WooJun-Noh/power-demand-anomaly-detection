@@ -126,9 +126,10 @@ class News:
 
     def __init__(self, folder, days, codes):
         self.codes, got, whole = codes, [], []
+        years = sorted(int(f.stem[-4:]) for f in folder.glob("price_*.parquet"))
         for f in sorted(folder.glob("news_*.parquet")):
             d = pd.read_parquet(f)
-            who = pd.read_parquet(folder / f"price_{max(2020, int(f.stem[5:9]))}.parquet", columns=["날", "코드", "이름"]).drop_duplicates(["이름", "코드"]).drop_duplicates("이름").set_index("이름")["코드"]
+            who = pd.read_parquet(folder / f"price_{min(max(int(f.stem[5:9]), years[0]), years[-1])}.parquet", columns=["날", "코드", "이름"]).drop_duplicates(["이름", "코드"]).drop_duplicates("이름").set_index("이름")["코드"]
             got.append(d.assign(코드=d["회사"].map(who)))
             whole.append(pd.read_parquet(folder / f.name.replace("news", "all")))
         self.none = not got

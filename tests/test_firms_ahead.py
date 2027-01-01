@@ -178,6 +178,18 @@ class Price(unittest.TestCase):
         same = self.p.days[r["자리"]].strftime("%Y-%m-%d") == r["때"].str[:10]
         self.assertTrue(late.any() and not same[late].any() and same[~late].all())
 
+    def test_new_year_before_the_market_opens(self):
+        """새해 첫 거래일 전에는 그해의 기사만 있고 주가가 없다. 지난해의 회사 이름으로 읽는다."""
+        d = Path(self.dir.name)
+        new = [d / f"{k}_202601.parquet" for k in ("news", "all")]
+        try:
+            for f in new:
+                pd.read_parquet(d / f.name.replace("202601", "202508")).replace(regex={"2025-08": "2026-01"}).to_parquet(f)
+            self.assertEqual(len(self.m.News(d, self.p.days, self.p.codes).rows), len(self.p.news.rows))
+        finally:
+            for f in new:
+                f.unlink(missing_ok=True)
+
     def test_no_news_keeps_its_place(self):
         """기사가 없는 회사의 자리는 그날 기사가 난 회사가 몇 곳이든 같다. 달라지면 회사가 아니라 날짜를 외운다."""
         x = pd.DataFrame(np.random.default_rng(2).normal(size=(50, len(self.m.USED))), columns=self.m.USED)
