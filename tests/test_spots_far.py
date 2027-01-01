@@ -76,6 +76,15 @@ class Predict(unittest.TestCase):
         self.assertTrue(np.isfinite(x).all() and runs.is_unique and len(runs) > 1000)
         self.assertTrue(-60 < x[:, :, 3].min() and x[:, :, 3].max() < 40)  # 윗공기는 섭씨
 
+    def test_width_follows_place_and_season(self):
+        """겨울에 두 배, 부산에서 절반으로 빗나가게 만들면 폭도 그렇게 나온다."""
+        days, r = pd.date_range("2024-01-01", "2025-12-31"), np.random.default_rng(0)
+        cold = np.exp(.35 * np.cos(2 * np.pi * days.dayofyear / 365.25))
+        e = pd.concat([pd.DataFrame({"날짜": days, "며칠 뒤": a, "지점": s, "차이": abs(r.normal(size=len(days))) * k * cold}) for a in (7, 8) for s, k in (("서울", 2.), ("부산", 1.))], ignore_index=True)
+        w = model.widths(pd.DatetimeIndex(["2027-01-01", "2027-07-02"]), [3., 3.], model.fit_width(e))
+        self.assertTrue(1.7 < w.at[w.index[0], "서울"] / w.at[w.index[0], "부산"] < 2.3)
+        self.assertTrue(1.7 < w.at[w.index[0], "서울"] / w.at[w.index[1], "서울"] < 2.4)
+
     def test_scores_against_the_season(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "forecast" / "far" / "2026-12-20.csv"
@@ -110,6 +119,13 @@ class Answer(unittest.TestCase):
         text = self.ask("1월 9일 서울 비 와?")["답"]
         for part in ("서울에 눈이 올 것으로 예상", "70%", "-4.0°C", "3.0°C 낮습니다", "아흐레", "2.7°C"):
             self.assertIn(part, text)
+
+    def test_width_of_the_place_and_day(self):
+        self.sheet["그날 폭"] = [[3. + i / 10, 2.] for i in range(8)]
+        self.data.live.put(far.SHEET, json.dumps(self.sheet))
+        self.assertIn("열에 여덟이 3.2°C", self.ask("1월 9일 서울 추워?")["답"])
+        self.assertIn("열에 여덟이 2.0°C", self.ask("1월 9일 부산 추워?")["답"])
+        self.assertIn("열에 여덟이 2.6°C", self.ask("1월 9일 추워?")["답"])  # 전국은 지점들의 평균
 
     def test_rain_after_ten_days_is_unknown(self):
         text = self.ask("12일 뒤 서울 비 와?")["답"]
