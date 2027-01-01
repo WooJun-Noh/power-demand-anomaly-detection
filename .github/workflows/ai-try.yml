@@ -1,0 +1,37 @@
+# AI가 질문을 번역하는 시험. 서비스에는 붙지 않는다.
+# 저장소가 공개라 pull_request로는 돌지 않게 두고, 이 시험의 브랜치에 올릴 때와 손으로 돌릴 때만 돈다. 기록에는 셈한 숫자만 찍는다.
+
+name: ai-try
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-fbmgwj]
+    paths: [tests/ai_try/go.json]
+
+permissions:
+  contents: write   # 번역한 것을 이 브랜치에 남긴다
+
+jobs:
+  try:
+    if: github.ref != 'refs/heads/main'  # 결과를 커밋하므로 main에서는 돌리지 않는다
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q anthropic==2.25.0 pandas==2.2.3 numpy holidays
+      - name: 번역하기
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "열쇠가 비어 있음"; exit 1; fi
+          python tests/ai_try/bench.py tests/ai_try/go.json
+      - name: 번역한 것 올리기
+        run: |
+          git add -f tests/ai_try/*.json tests/ai_try/out
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "AI 번역 시험의 결과"
+          git push origin HEAD

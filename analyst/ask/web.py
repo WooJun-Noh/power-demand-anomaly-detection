@@ -21,7 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
-from . import firm_ahead, firm_news, lines_ahead, together
+from . import firm_ahead, firm_news, follow, heed, lines_ahead, record, together
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
@@ -187,7 +187,13 @@ def _once(text):
 ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}
 
 
-def reply(question, data, today, now=None, home=""):
+def reply(question, data, today, now=None, home="", before=""):
+    """답 하나. 내보내기 전에 질문과 대조해, 물었는데 쓰지 않은 것을 앞에 밝힌다(heed.py). before는 바로 앞에 물은 것(follow.py)."""
+    one = lambda q: heed.add(" ".join(q.split())[:200], _whole(q, data, today, now, home))  # noqa: E731
+    return follow.reply(before, question, one, data.town) or one(question)
+
+
+def _whole(question, data, today, now=None, home=""):
     """답 하나. home은 설정에서 고른 시군구이고, 지역을 말하지 않은 질문에만 쓴다(home.py). 답 전체는 「답」에, 화면이 차례로 보일 조각은 「알림 · 한줄 · 본문 · 풀이 · 출처 · 예시」에 담는다(easy.py)."""
     question, now = " ".join(question.split())[:200], now or now_kst()
     question, late = words.this_year(question, today), now.date() == today and words.coming_hour(question, now) != question
@@ -196,7 +202,7 @@ def reply(question, data, today, now=None, home=""):
         question = question.replace("오늘", "내일", 1) if "오늘" in question else words.coming_hour(question, now)
     question = words.this_new_year(words.new_week(words.this_break(words.year_round(words.new_day(words.year_close(question, today), today)), today), today))
     question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
-    ask_ = lambda q: reply(q, data, today, now)  # noqa: E731
+    ask_ = lambda q: _whole(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):
         return r
     if re.search(YEAR_YET, question) and re.search(r"(?:전기|전력)(?!\s*(?:요금|세|값|가격|차|생산|부족|회사))|수요", question) and re.search(r"쓸|(?:늘|줄|늘어날|줄어들|될|어떨)까|늘어날|줄어들|예상|전망|예측", question) and not re.search(NO_YEAR, question):
@@ -238,6 +244,8 @@ def _old_names(x):
 
 
 def _topic(question, data, today, now):
+    if r := record.reply(question, data):
+        return finish(r, question)
     if r := firm_ahead.reply(question, data) or firm_news.reply(question, data):
         return finish(r, question)
     if r := lines_ahead.reply(question, data, today) or together.reply(question, data):
@@ -358,18 +366,18 @@ def start(text, nation="", market="", places=""):
     return DATA.coverage_text()
 
 
-def ask(question, home=""):
+def ask(question, home="", before=""):
     """답. 지금 값(live.py)이 더 필요하면 답 대신 {"받을 것": 경로}를 내고, 화면이 give로 넣은 뒤 again으로 다시 묻는다."""
     DATA.live.renew()
-    return again(question, home)
+    return again(question, home, before)
 
 
 def give(path, text):
     DATA.live.put(path, text)
 
 
-def again(question, home=""):
+def again(question, home="", before=""):
     try:
-        return json.dumps(reply(question, DATA, now_kst().date(), home=home), ensure_ascii=False)
+        return json.dumps(reply(question, DATA, now_kst().date(), home=home, before=before), ensure_ascii=False)
     except Missing as need:
         return json.dumps({"받을 것": need.args[0], "함께": list(need.args[1:])}, ensure_ascii=False)

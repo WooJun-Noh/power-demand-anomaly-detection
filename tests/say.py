@@ -29,14 +29,14 @@ def get(path):
     return GOT[path]
 
 
-def say(q):
-    r = json.loads(web.ask(q))
+def say(q, before=""):  # before: 바로 앞에 물은 것
+    r = json.loads(web.ask(q, "", before))
     for _ in range(12):
         if "받을 것" not in r:
             break
         for p in [r["받을 것"], *(r.get("함께") or [])]:
             web.give(p, get(p))
-        r = json.loads(web.again(q))
+        r = json.loads(web.again(q, "", before))
     return r
 
 
