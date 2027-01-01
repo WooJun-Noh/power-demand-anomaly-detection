@@ -3260,6 +3260,31 @@ class HourAndHabitTest(unittest.TestCase):
         old = {"서울": n["서울"] | {"월세 변화": {}}}
         self.assertTrue(said("서울 아파트 월세 올랐어?", old).startswith("월세가 올랐는지 내렸는지는 아직 계산해 두지 않아"))
 
+    def test_short_of_doctors_and_split_cities(self):
+        """「의사 부족한 지역」에 사람이 적은 군을, 「일산 집값 5년 전보다」에 구마다의 값이 있는데도 거래가 모자라다고 답하던 것."""
+        for q, want in (("의사 부족한 지역", "의사 비율 가장 낮은 시군구"), ("의사가 부족한 곳 어디야", "의사 비율 가장 낮은 시군구 어디야"), ("의사 부족한 군", "의사 비율 가장 낮은 군"), ("경기도에서 의사 부족한 시", "경기도에서 의사 비율 가장 낮은 시"),
+                        ("병원 부족한 군", "주민 수에 비해 병원 가장 적은 군"), ("약국 부족한 동네", "약국 적은 동네"), ("의사가 부족하대", "의사가 부족하대")):
+            self.assertEqual(words.typo(q), want)
+        gs = [{"구": "고양 일산동구", "5년(%)": -23.9, "1년(%)": -2.2}, {"구": "고양 일산서구", "5년(%)": -26.6, "1년(%)": -2.2}]
+        self.assertEqual(money.each(gs, "5년(%)"), "일산동구 23.9%, 일산서구 26.6% 내렸습니다")
+        self.assertEqual(money.each([gs[0], gs[1] | {"5년(%)": 1.0}], "5년(%)"), "일산동구 -23.9%, 일산서구 +1.0%입니다")
+        self.assertEqual(money.ends(gs, "1년(%)"), "고양 일산동구, 고양 일산서구 모두 2.2% 내렸습니다.")
+
+    def test_bakeries_counted_with_other_shops(self):
+        """「빵집 많은 동네」의 첫 문장이 간이 음식점 수만 말해 빵집과 무슨 사이인지 끝까지 읽어야 알던 것."""
+        r = {"됨": True, "답": "대구에서 간이 음식점이 가장 많은 동네는 다사읍입니다. 간이 음식점은 9월 자료입니다."}
+        self.assertTrue(town.named(r, "빵집 많은 동네 대구")["답"].startswith("대구에서 간이 음식점(빵집 포함)이 가장 많은 동네는"))
+        self.assertEqual(town.named(town.named(r, "빵집 많은 동네"), "빵집 많은 동네")["답"].count("포함"), 1)
+        self.assertEqual(town.named(r, "간이 음식점 많은 동네"), r)
+        self.assertIsNone(town.named(None, "빵집"))
+
+    def test_air_of_the_capital_area(self):
+        """「수도권 미세먼지」를 찾지 못했다고 하던 것. 서울과 인천, 경기를 한 문장씩 답한다."""
+        ask = lambda q: {"됨": True, "답": f"{q}은 「좋음」입니다(오전 4시 기준). 뒤의 말입니다.", "알림": ""}  # noqa: E731
+        self.assertTrue(aside.turned("수도권 미세먼지 지금 어때", ask)["답"].startswith("서울 미세먼지 지금 어때은 「좋음」입니다(오전 4시 기준). 인천 미세먼지 지금 어때은 「좋음」입니다(오전 4시 기준). 경기 미세먼지"))
+        self.assertIsNone(aside.capital_air("수도권 내일 추워?", ask))
+        self.assertIsNone(aside.capital_air("수도권 미세먼지", lambda q: ask(q) | {"됨": "인천" not in q}))
+
     def test_what_was_left_on_january_second(self):
         """「고령군 인구」를 나이 많은 사람으로, 「금 지금 쌀 때야」를 모르는 말로 읽던 것. 고속도로와 전남광주는 바꿔 묻고 밝힌다."""
         self.assertFalse(re.search(town.WHO[0][0], "고령군 인구"))
