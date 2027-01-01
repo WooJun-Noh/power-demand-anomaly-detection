@@ -109,15 +109,15 @@ class Model:
 MADE = {}
 
 
-def engine(q):
+def engine(q, before=""):
     with LOCK:  # 사이트의 계산은 한 번에 하나씩만 돈다
-        if q not in MADE:
+        if (q, before) not in MADE:
             try:
-                r = say.say(q)
-                MADE[q] = (bool(r.get("됨")), " ".join(str(r.get("답", "")).split()))
+                r = say.say(q, before)
+                MADE[q, before] = (bool(r.get("됨")), " ".join(str(r.get("답", "")).split()))
             except Exception as err:  # noqa: BLE001
-                MADE[q] = (False, f"[오류] {type(err).__name__}")
-        return MADE[q]
+                MADE[q, before] = (False, f"[오류] {type(err).__name__}")
+        return MADE[q, before]
 
 
 def told(before, q):
@@ -125,7 +125,7 @@ def told(before, q):
 
 
 def by_rules(go, m, before, q):
-    return {"보인 것": engine(q)[1], "길": ["규칙"], "초": 0, "달러": 0}
+    return {"보인 것": engine(q, before[-1] if before else "")[1], "길": ["규칙"], "초": 0, "달러": 0}
 
 
 def by_translate(go, m, before, q):
@@ -213,4 +213,6 @@ def main(go):
 
 
 if __name__ == "__main__":
-    main(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
+    got = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    for one in got if isinstance(got, list) else [got]:
+        main(one)
