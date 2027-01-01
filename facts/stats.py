@@ -1,6 +1,6 @@
-"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 · 1인 가구 등), 이사한 사람 수와 고용률을 받아 작은 표 일곱으로 낸다. 앞날 예측이 배우는 긴 값(long.json, facts/long.py)도 여기서 받는다. .github/workflows/stats.yml이 부른다.
+"""한국은행 경제통계(ECOS)와 KOSIS 통계표에서 금리, 품목마다의 물가, 시군구마다의 출생아 수와 생활 지표(어린이집 · 의사 · 자동차 · 빈집 · 1인 가구 등), 이사한 사람 수와 고용률, 미분양을 받아 작은 표 여덟으로 낸다. 앞날 예측이 배우는 긴 값(long.json, facts/long.py)도 여기서 받는다. .github/workflows/stats.yml이 부른다.
 
-    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json · moves.json · jobs_town.json · long.json
+    python -m facts.stats --old old --out out      폴더 둘. rates.json · prices.json · prices_towns.json · births_town.json · town_stats.json · moves.json · jobs_town.json · unsold.json · long.json
 
 열쇠는 ECOS_KEY와 KOSIS_KEY. 하나가 없거나 못 받으면 그 표만 지난번 것을 그대로 둔다.
 KOSIS 지표 서비스(facts/figures.py)와는 다른 곳이고 열쇠도 따로다. 품목과 시군구는 그쪽에 없다.
@@ -260,6 +260,7 @@ LIFE = {  # 이름: (표, 센 것, 비율). 「e-지방지표」의 시군구 �
     "자동차": ("DT_1YL20731", "T001", "T002"), "외국인": ("DT_1YL21271", "T001", "T10"), "빈집": ("DT_1YL202005", "T20", "T10"), "오래된 집": ("DT_1YL202004", "T20", "T10"),
     "초등 학급": ("DT_1YL15001", "T003", "T003"), "중등 학급": ("DT_1YL15001", "T004", "T004"),
     "혼자 사는 집": ("DT_1YL21161", "T001", "T10"), "고령인구": ("DT_1YL20631", "T001", "T10"), "문화시설": ("DT_1YL20931", "T001", "T10"),
+    "경로당": ("DT_1YL20961", "T001", "T10"), "사회복지시설": ("DT_1YL20941", "T001", "T10"), "혼인": ("DT_1B8000I", "T40", "T41"), "이혼": ("DT_1B8000I", "T50", "T51"), "사망": ("DT_1B8000I", "T20", "T22"),  # 뒤의 셋은 인구동향조사라 시에 딸린 구도 있다
 }
 KEEP, WAY = 11, "시군구 지표 1"  # 남길 햇수, 담는 모양의 이름(바꾸면 다시 받는다)
 
@@ -278,12 +279,15 @@ def towns(key, old, get=fetch):
         if was.get("판") == seen[tbl]:
             out[name] = was
             continue
-        at = {}
-        for r in table(key, tbl, get, objL1="ALL", itmId="ALL", prdSe="Y", newEstPrdCnt=KEEP):
+        at, rows = {}, table(key, tbl, get, objL1="ALL", itmId="ALL", prdSe="Y", newEstPrdCnt=KEEP)
+        label = {r["C1"]: r["C1_NM"].strip() for r in rows}
+        for r in rows:
             c, n = r["C1"], r["C1_NM"].strip()
             c = c[2:] if c[:2] == "12" and len(c) > 2 else c
             side = SIDES.get(c[:2])
             k = "전국" if c == "00" else side if len(c) == 2 or side == "세종" else f"{side} {n}" if side else None
+            if k and tbl == "DT_1B8000I" and len(c) == 5 and c[2] in "01" and c[4] != "0":  # 수원시 장안구처럼 시에 딸린 구
+                k = f"{side} {label.get(c[:4] + '0', '')} {n}"
             if k and r["ITM_ID"] in (count, rate):
                 at.setdefault(k, {})[r["ITM_ID"], r["PRD_DE"]] = num(r["DT"])
         years = sorted({y for s in at.values() for _, y in s})
@@ -291,7 +295,7 @@ def towns(key, old, get=fetch):
         full = {k: [[s.get((count, y)) for y in years], [share(s, y) for y in years]] for k, s in at.items() if s.get((count, years[-1])) is not None}
         parts = [k for k in full if k.count(" ") == 1]
         whole, added = full["전국"][0][-1], sum(full[k][0][-1] for k in parts) + full.get("세종", [[0]])[0][-1]
-        if not 220 < len(parts) < 235 or "학급" not in name and abs(added - whole) > whole * .02:
+        if not 220 < len(parts) < 235 or "학급" not in name and abs(added - whole) > whole * .03:  # 혼인과 이혼은 사는 곳이 나라 밖인 것이 1.7%쯤
             raise ValueError(f"{name}: 시군구가 {len(parts)}곳, 더한 값 {added:,} · 전국 {whole:,}")
         out[name] = {"판": seen[tbl], "해": years, "값": full}
     return {"판": sorted({v["판"][0] for v in out.values()}), "값": out}
@@ -401,6 +405,45 @@ def jobs_town(key, old, get=fetch):
     return {"판": seen, "반": {"01": "상반기", "02": "하반기"}[half], "해": years, "값": out}
 
 
+SPAN, BUILT = 61, ("동구", "서구", "남구", "북구", "광산구")  # 남길 달 수, 전남광주 가운데 광주의 구
+UNSOLD = {  # 국토교통부의 미분양 표 둘(달마다 끝에 지난달 것이 나온다)
+    "값": ("DT_MLTM_2082", {"objL1": "ALL", "objL2": "ALL"}),
+    "다 지은 것": ("DT_MLTM_5328", {"objL1": "ALL", "objL2": "ALL", "objL3": "13102871088C.0001", "objL4": "13102871088D.0001"}),  # 공공과 민간, 크기를 모두 더한 것
+}
+
+
+def unsold(key, old, get=fetch):
+    """{"달": […], "값": {"전국": [달마다 몇 호], "인천": […], "인천 연수구": […]}, "다 지은 것": {…}}. 그때 없던 구는 None. 2026년 7월에 합쳐진 전남광주는 옛 이름(광주 · 전남)으로 나눈다."""
+    ask = lambda name, **q: table(key, UNSOLD[name][0], get, org="116", itmId="ALL", prdSe="M", **UNSOLD[name][1], **q)  # noqa: E731
+    newest = [ask(k, newEstPrdCnt=1)[0] for k in UNSOLD]
+    seen = [newest[0]["PRD_DE"], *(x.get("LST_CHN_DE", "") for x in newest), "미분양 1"]
+    if old.get("판") == seen and old.get("값"):
+        return old
+    last = min(x["PRD_DE"] for x in newest)
+    months, done = [shift(last, n) for n in range(1 - SPAN, 1)], {}
+    for name in UNSOLD:
+        at = {}
+        for r in ask(name, startPrdDe=months[0], endPrdDe=last):
+            side, n, t, v = r["C1_NM"].strip(), r["C2_NM"].strip(), r["PRD_DE"], num(r["DT"])
+            whole = n in ("계", "합계")
+            if v is None or side == "전국" or side == "세종" and not whole:
+                continue
+            if whole:
+                at.setdefault("전국", {})[t] = at.get("전국", {}).get(t, 0) + v
+            if side == "전남광주":
+                side = "광주" if n in BUILT else "전남"
+                at.setdefault(side, {})[t] = at.get(side, {}).get(t, 0) + (0 if whole else v)
+            if not (whole and r["C1_NM"].strip() == "전남광주"):
+                at.setdefault(side if whole else f"{side} {n}", {})[t] = v
+        out = {k: [s.get(t) for t in months] for k, s in at.items() if s.get(last) is not None}
+        small = [k for k in out if " " in k]
+        added = sum(out[k][-1] for k in small) + out["세종"][-1]
+        if not 220 < len(small) < 240 or len(out) - len(small) != 18 or added != out["전국"][-1]:
+            raise ValueError(f"미분양({name}): 시군구 {len(small)}곳, 더한 값 {added:,} · 전국 {out['전국'][-1]:,}")
+        done[name] = out
+    return {"판": seen, "달": months} | done
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--old", type=Path, required=True)
@@ -410,7 +453,7 @@ def main(argv=None):
     a.out.mkdir(parents=True, exist_ok=True)
     today, bad = now_kst().date(), []
     load = lambda n: json.loads(f.read_text(encoding="utf-8")) if (f := a.old / f"{n}.json").exists() else {}  # noqa: E731
-    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old)), "moves": (kosis, lambda old: moves(kosis, old)), "jobs_town": (kosis, lambda old: jobs_town(kosis, old)),
+    jobs = {"rates": (bank, lambda old: rates(bank, today)), "prices": (kosis, lambda old: prices(kosis, old)), "prices_towns": (kosis, lambda old: price_towns(kosis, old)), "births_town": (kosis, lambda old: births(kosis, old)), "town_stats": (kosis, lambda old: towns(kosis, old)), "moves": (kosis, lambda old: moves(kosis, old)), "jobs_town": (kosis, lambda old: jobs_town(kosis, old)), "unsold": (kosis, lambda old: unsold(kosis, old)),
             "long": (bank and kosis, lambda old: long.make(bank, kosis, old, today, ecos, table, num, fetch, PRICES))}
     away = False  # KOSIS에 닿지 않는 기계(표마다 끝까지 기다리면 제한 시간을 넘긴다)
     for name, (key, make) in jobs.items():
