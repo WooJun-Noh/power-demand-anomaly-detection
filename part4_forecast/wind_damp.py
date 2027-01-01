@@ -209,7 +209,7 @@ def raw_days(store):
 
 
 def score(store, real):
-    """지난 예상을 실제와 견준다. 며칠 뒤 · 값마다 하루 한 줄(지점들의 평균 차이)."""
+    """지난 예상을 실제와 견준다. 며칠 뒤 · 값마다 하루 한 줄(지점들의 평균 차이). 만든 날의 전날 값이 그대로일 것이라고만 했을 때의 차이를 나란히 적는다."""
     rows = []
     for f in sorted((Path(store) / "forecast" / "wind").glob("20*.csv")):
         p, made = pd.read_csv(f, index_col=INDEX, parse_dates=["날짜"]), pd.Timestamp(f.stem)
@@ -217,8 +217,9 @@ def score(store, real):
             for k in KEYS:
                 if k in real and d in real[k].index:
                     e = (t[k].droplevel(0) - real[k].loc[d]).abs().dropna()
+                    before = real[k][real[k].index < made].tail(1).squeeze(axis=0) if (real[k].index < made).any() else None
                     if len(e) > 50:
-                        rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "값": k, "평균 차이": round(e.mean(), 2), "지점 수": len(e)})
+                        rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "값": k, "평균 차이": round(e.mean(), 2), "지점 수": len(e), "전날 그대로라면": None if before is None else round((before - real[k].loc[d]).abs().reindex(e.index).mean(), 2)})
     return pd.DataFrame(rows)
 
 
