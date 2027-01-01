@@ -93,6 +93,20 @@ def homes(root, names, today):
             "모으는 곳": [k for k in REGIONS if k not in nation], "다 모을 날": coming(today)}
 
 
+def flats(root, names):
+    """시군구마다 아파트 월세가 한 해 사이 오르내린 폭(%)."""
+    nation = json.loads((Path(root) / "dashboard" / "nation.json").read_text(encoding="utf-8"))
+    at = {re.sub(r"시 (?=\S+구$)", " ", n): i for i, n in enumerate(names)}
+    find = lambda k, gu: next((at[n] for n in (f"{k} {gu}", f"전남광주 {gu}" if k in ("광주", "전남") else k) if n in at), None)  # noqa: E731
+    v = [None] * len(names)
+    for k, r in nation.items():
+        for g in r["구"]:
+            if (x := (g.get("월세 변화") or {}).get("모두")) and (i := find(k, g["구"])) is not None:
+                v[i] = x[0]
+    last = max((r["월세 변화"]["까지"] for r in nation.values() if r.get("월세 변화")), default="")
+    return {"때": f"{last[:4]}년 {int(last[4:])}월", "값": v} if last else None
+
+
 def old(n):
     """2026년 7월에 광주와 전남이 합쳐지기 전의 이름. 한 해에 한두 번 나오는 통계는 아직 이 이름을 쓴다."""
     return re.sub(r"^전남광주 (?=\S+구$)", "광주 ", n) if n.endswith("구") else re.sub(r"^전남광주 ", "전남 ", n)
@@ -457,6 +471,7 @@ def build(root, now):
                   "아기": safe("아기", lambda: babies(names, read(births_town.SHEET))),
                   "이사": safe("이사", lambda: movers(names, read(moves.SHEET))), "인구 10년": safe("인구 10년", lambda: decade(names, read(town_stats.SHEET)["값"].get("인구"))), "고용률": safe("고용률", lambda: workers(names, read(jobs_town.SHEET))), "미분양": safe("미분양", lambda: unsold_homes(town, names, read(unsold.SHEET))),
                   "땅값": safe("땅값", lambda: land_prices(names, read(land.SHEET))), "교통사고": safe("교통사고", lambda: per_head(names, read(town_stats.SHEET), "교통사고")), "화재": safe("화재", lambda: per_head(names, read(town_stats.SHEET), "화재")),
+                  "아파트 월세": safe("아파트 월세", lambda: flats(root, names)),
                   "사는 모습": safe("사는 모습", lambda: {k: per_head(names, read(town_stats.SHEET), k) for k in ("고령인구", "혼자 사는 집", "의사", "빈집")}),
                   "생활": safe("생활", lambda: fuel(names, read(oil.SHEET))),
                   "예산": safe("예산", lambda: purse(names, budget.load())), "먼지": safe("먼지", lambda: dust(names, sheet["미세먼지"])), "월세": safe("월세", lambda: rent(names, read("ask/rent.json"))), "전기차": safe("전기차", lambda: cars(town, names, sheet["전기차"])),

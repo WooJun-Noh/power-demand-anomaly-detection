@@ -938,6 +938,83 @@ TOGETHER = "여러 조건을 함께 물으시면 월세는 작은 아파트의 �
 NO_ROOM = "그곳의 원룸, 오피스텔, 빌라 월세는 아직 받지 못해 작은 아파트의 월세로 답합니다. "
 
 
+RENT_MOVE = "월세 변화"
+NO_WHY = "까닭은 이 자료로 알 수 없어 얼마나 오르내렸는지만 답합니다. "
+RENT_HOW = ("새로 맺은 계약을 같은 단지, 같은 크기의 집끼리 비교했습니다. 보증금이 다르면 월세로 바꿔(한 해 6%) 더했고, 보증금이 2억 원을 넘는 계약은 전세에 가까워 뺐습니다. "
+            "갱신한 계약과, 월세가 아주 싼 공공임대로 보이는 단지도 뺐습니다.")
+
+
+def rent_rows(rows, key="모두"):
+    """[(이름, [변화(%), 짝, 흔들림])]. 많이 오른 곳부터."""
+    return sorted(((g.get("구") or g["지역"], g[RENT_MOVE][key]) for g in rows if (g.get(RENT_MOVE) or {}).get(key)), key=lambda r: -r[1][0])
+
+
+def rent_span(last):
+    first = f"{int(last[:4]) - (last[4:] != '12')}{int(last[4:]) % 12 + 1:02d}"
+    return f"{last[:4]}년과 {int(last[:4]) - 1}년에 " if last[4:] == "12" else f"{first[:4]}년 {int(first[4:])}월부터 열두 달과 그 앞 열두 달에 "
+
+
+def rent_moved(r, q, kind, p, where):
+    """아파트 월세가 한 해 사이 오르내렸는지. 값이 아직 없으면 None."""
+    from .rooms import FELL, went
+    if not r.get(RENT_MOVE, {}).get("모두"):
+        return None
+    how, fell = rent_span(r[RENT_MOVE]["까지"]) + RENT_HOW, bool(re.search(FELL, q))
+    rows, unit = rent_rows(r["구"]), gu_word(r)
+    lines = _table([unit, "1년 변화", "비교한 집"], [(n, f"{x[0]:+.1f}%", f"{x[1]:,}곳") for n, x in rows])
+    chart = [_bar("아파트 월세 1년 변화", "%", [(n.split()[-1], x[0]) for n, x in (rows[::-1] if fell else rows)[:12]])] if len(rows) > 1 else []
+    if kind != "동" and not (kind == "구" and not p.get("안")) and re.search(rf"{PLACE_RANK}|어디", q) and not p and len(rows) > 2:
+        a, b = (rows[-1], rows[0]) if fell else (rows[0], rows[-1])
+        none = fell and a[1][0] >= 0
+        show = lambda x: f"{x[0]}({x[1][0]:+.1f}%)"  # noqa: E731
+        text = (f"{where}에서 1년 사이 아파트 월세가 내린 {unit}는 없습니다. 가장 적게 오른 곳은 {show(a)}이고, 가장 많이 오른 곳은 {show(b)}입니다. " if none else
+                f"{where}에서 1년 사이 아파트 월세가 가장 많이 {'내린' if fell else '오른'} {unit}는 {show(a)}입니다. 그다음은 {', '.join(map(show, (rows[::-1] if fell else rows)[1:4]))}입니다. 가장 {'많이 오른' if fell else '많이 내린' if b[1][0] < 0 else '적게 오른'} 곳은 {show(b)}입니다. ")
+        return _out(text + how, f"{where} {unit}마다의 아파트 월세 1년 변화", lines, chart, "집")
+    front, here = "", p or r
+    if kind == "동":
+        front, here = f"동마다 나눈 변화는 없어 {p['구']} 전체로 답합니다. ", next(g for g in r["구"] if g["구"] == p["구"])
+    at = where if kind != "동" else p["구"]
+    if kind == "구" and p.get("안") and not p.get(RENT_MOVE):  # 구가 여럿인 도시
+        parts = rent_rows([g for g in r["구"] if g["구"] in p["안"]])
+        if not parts:
+            return None
+        return _out(f"{at}의 아파트 월세는 1년 사이 " + ", ".join(f"{_un(n.split()[-1])} {went(x, '고' if k < len(parts) - 1 else '습니다')}" for k, (n, x) in enumerate(parts)) + f". {how}", f"{at} 아파트 월세 1년 변화", lines, chart, "집")
+    if not (here.get(RENT_MOVE) or {}).get("모두"):
+        front, here, at = f"{_un(at)} 두 해에 모두 계약된 아파트가 모자라 {r['지역']} 전체로 답합니다. ", r, r["지역"]
+    x, small = here[RENT_MOVE]["모두"], here[RENT_MOVE].get("작은")
+    text = f"{at} 아파트 월세는 1년 사이 {went(x)}. " + (f"전용 40㎡ 이하로 작은 아파트는 {went(small)}. " if small else "")
+    if here is not r:
+        text += f"{r['지역']} 전체로는 {went(r[RENT_MOVE]['모두'])}. "
+    elif len(rows) > 2:
+        text += f"{unit}별로 보면 {rows[0][0]}({rows[0][1][0]:+.1f}%)에서 가장 많이 올랐고, {rows[-1][0]}({rows[-1][1][0]:+.1f}%)에서 가장 {'많이 내렸' if rows[-1][1][0] < 0 else '적게 올랐'}습니다. " if rows[0][1][0] > 0 else ""
+    return _out(front + text + how, f"{at} 아파트 월세 1년 변화", lines, chart, "집")
+
+
+def rent_nation(q, nation):
+    """「아파트 월세 작년보다 올랐어?」처럼 지역이 없는 것. 시도끼리, 구를 물었으면 시군구끼리 줄 세운다."""
+    from .rooms import FELL, sure, went
+    have = [r for r in nation.values() if r.get(RENT_MOVE, {}).get("모두")]
+    if len(have) <= WIDE:
+        return None
+    gone, fell = [k for k in SIDO if k not in {r["지역"] for r in have}], bool(re.search(FELL, q))
+    how = rent_span(max(r[RENT_MOVE]["까지"] for r in have)) + RENT_HOW
+    show = lambda x: f"{x[0]}({x[1][0]:+.1f}%)"  # noqa: E731
+    by_gu = re.search(rf"{PLACE_RANK}|{CITIES}|(?:어느|무슨|어떤|[은는한른린뛴])\s*(?:구|시군구)(?=[은는이가을를\s?.!]|$)", q) and not re.search("시도", q)
+    rows = rent_rows([g | {"구": f"{r['지역']} {g['구']}"} for r in have for g in r["구"]] if by_gu else [{"지역": r["지역"], RENT_MOVE: r[RENT_MOVE]} for r in have])
+    order = rows[::-1] if fell else rows
+    lines = _table(["곳", "1년 변화", "비교한 집"], [(n, f"{x[0]:+.1f}%", f"{x[1]:,}곳") for n, x in order[:40]])
+    chart = [_bar("아파트 월세 1년 변화", "%", [(n.split(" ", 1)[-1], x[0]) for n, x in order[:12]])]
+    if by_gu:
+        text = f"전국에서 1년 사이 아파트 월세가 가장 많이 {'내린' if fell else '오른'} 곳은 {show(order[0])}입니다. 그다음은 {', '.join(map(show, order[1:4]))}입니다. 비교할 집이 20곳이 넘는 시군구 {len(rows)}곳을 줄 세웠습니다. "
+    else:
+        up = [x for x in rows if sure(x[1]) and x[1][0] > 0]
+        big = [x for x in rows if x[0] in ("서울", "경기", "인천", "부산")]
+        text = (f"1년 사이 아파트 월세는 {'비교한 시도 ' + str(len(rows)) + '곳 모두' if len(up) == len(rows) else f'시도 {len(rows)}곳 가운데 {len(up)}곳'}에서 올랐습니다. "
+                + (", ".join(f"{_un(n)} {went(x, '고' if k < len(big) - 1 else '습니다')}" for k, (n, x) in enumerate(big)) + ". " if big else "") + f"가장 많이 오른 곳은 {show(rows[0])}, 가장 {'많이 내린' if rows[-1][1][0] < 0 else '적게 오른'} 곳은 {show(rows[-1])}입니다. ")
+    text = (NO_WHY if re.search(r"(?<![가-힣])왜|이유|까닭|원인", q) else "") + text
+    return _out(so_far([r["지역"] for r in have], gone).replace("집값은", "아파트 거래는") + text + how, "전국 아파트 월세 1년 변화", lines, chart, "집") | {"전국으로": True}
+
+
 def rented(r, q, kind, p, where, inside):
     """작은 아파트의 월세. 한 곳이면 그 값, 아니면 싼(비싼) 동부터."""
     top = re.search(r"(\d{2,3})\s*만", q)
@@ -1188,6 +1265,8 @@ def _home(q, nation, left):
         return _pair(far, q, None)
     if a := twins(q, nation):
         return a
+    if re.search("월세", q) and re.search(rf"{UP}|{DOWN}", q) and not re.search(r"전세|자취|원룸|오피스텔|빌라", q) and not said and not any(place(q, r)[0] for r in nation.values()) and (a := rent_nation(q, nation)):
+        return a
     if not said and len(nation) > WIDE and not re.search("수도권|전국", q) and not any(place(q, r)[0] for r in nation.values()) and (a := across(f"전국 {q}", nation, [])) and a["됨"]:
         return a | {"전국으로": True}
     r, why = pick(q, nation)
@@ -1220,8 +1299,12 @@ def _home(q, nation, left):
         gu = kind != "구" and re.search(r"지역|구별|(?:어느|무슨|어떤|[은는한린른진준든난뛴](?<!광진)(?<!부산진)(?<!\s진)(?<!^진))\s*구(?=[은는이가을를\s?.!]|$)", q)
         a = fewer(r, q, r["구"] if gu else inside, where, "구" if gu else "동", p)
     elif re.search(r"월세|자취|원룸", q) and not re.search(r"전세", q) and any(d.get(RENT) for d in r["동"]):
-        a = rented(r, q, kind, p, where, inside)
-        if a["됨"] and re.search(rf"{UP}|{DOWN}", q):
+        moving = re.search(rf"{UP}|{DOWN}", q) and not re.search(r"자취|원룸|오피스텔|빌라", q)
+        went = rent_moved(r, q, kind, p, where) if moving else None
+        a = went or rented(r, q, kind, p, where, inside)
+        if went and re.search(r"(?<![가-힣])왜|이유|까닭|원인", q):
+            a["답"] = NO_WHY + a["답"]
+        if not went and a["됨"] and re.search(rf"{UP}|{DOWN}", q):
             a["답"] = "월세가 올랐는지 내렸는지는 아직 계산해 두지 않아 지금 값으로 답합니다. " + a["답"]
         if a["됨"] and re.search(r"자취|원룸|오피스텔|빌라", q):
             a["답"] = NO_ROOM + a["답"]

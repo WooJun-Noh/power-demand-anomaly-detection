@@ -129,7 +129,7 @@ def stats(d):
     return [len(m), mid(m["won"]), mid(m["deposit"]), len(j), mid(j["deposit"])]
 
 
-def pairs(d, last):
+def pairs(d, last, cap=5000):
     """최근 열두 달과 그 앞 열두 달에 모두 계약된 같은 건물 · 같은 크기(㎡를 반올림)의 로그 변화. 새로 지은 건물이 늘어 중간값이 오르는 것을 오른 것으로 보지 않는다.
 
     월세는 보증금을 RATE로 바꿔 더한 값끼리 견준다(보증금을 올리고 월세를 내린 계약이 내린 것으로 보이지 않게).
@@ -138,7 +138,7 @@ def pairs(d, last):
     d = d[(d["ym"] >= start) & (d["ym"] <= last.strftime("%Y%m"))]
     d = d.assign(new=d["ym"] >= mid, size=d["m2"].round(), worth=d["won"] + d["deposit"] * RATE / 12 * (d["won"] > 0) + d["deposit"] * (d["won"] == 0))
     out = {}
-    for name, x in (("월세", d[(d["won"] > 0) & (d["deposit"] <= 5000)]), ("전세", d[(d["won"] == 0) & (d["deposit"] > 0)])):
+    for name, x in (("월세", d[(d["won"] > 0) & (d["deposit"] <= cap)]), ("전세", d[(d["won"] == 0) & (d["deposit"] > 0)])):
         g = x.groupby(["code", "dong", "unit", "size", "new"])["worth"].median().unstack("new").dropna()
         g = g if {True, False} <= set(g.columns) else pd.DataFrame({True: [], False: []}, index=g.index[:0])
         out[name] = np.log(g[True] / g[False])

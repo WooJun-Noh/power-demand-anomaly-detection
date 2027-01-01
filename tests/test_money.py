@@ -136,6 +136,18 @@ class RealtyTest(unittest.TestCase):
         since = pd.Period("2021-01", "M")
         self.assertEqual({"59㎡(만원)": 20000, "전세 59㎡(만원)": None}, realty.small_flat(both, d, since))
 
+    def test_rents_of_the_same_flats(self):
+        """새로 지은 비싼 아파트가 늘어도 오른 것으로 보지 않고, 보증금을 올리고 월세를 내린 계약은 그대로로 본다."""
+        row = lambda apt, ymd, area, won, deposit=1000, how="신규": {"dong": "가동", "jibun": "1", "apt": apt, "area": str(area), "ymd": ymd, "monthly": str(won), "deposit": str(deposit), "contract": how}  # noqa: E731
+        rows = [r for n in range(30) for r in (row(f"큰{n}", "20250310", 84.9, 95), row(f"큰{n}", "20260310", 84.9, 105), row(f"작은{n}", "20250310", 30, 50), row(f"작은{n}", "20260310", 30, 45, 2000),
+                                               row(f"새집{n}", "20260310", 84.9, 300), row(f"큰{n}", "20260410", 84.9, 60, how="갱신"), row(f"반전세{n}", "20250310", 84.9, 30, 50000), row(f"반전세{n}", "20260310", 84.9, 90, 50000))]
+        with tempfile.TemporaryDirectory() as tmp:
+            rf.write(tmp, "rent", "11110", pd.DataFrame(rows).reindex(columns=rf.COLS["rent"]))
+            got = realty.rent_moves(tmp, ["11110", "11140"], pd.Period("2026-12", "M"))
+            none = realty.rent_moves(tmp, ["11140"], pd.Period("2026-12", "M"))
+        self.assertEqual((got["모두"]["작은"][:2], got["모두"]["모두"][1], none), ([0.0, 30], 60, {"모두": {}}))
+        self.assertAlmostEqual(got["11110"]["모두"][0], 5, delta=1)  # 큰 집은 10% 오르고 작은 집은 그대로
+
     def test_change_since_before_covid(self):
         d = fake(0.01, months=140)  # 2015-01 ~ 2026-08
         got = realty.older(d, d["month"].max())
