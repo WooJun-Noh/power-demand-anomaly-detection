@@ -15,19 +15,19 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q anthropic==2.25.0
+      - run: pip install -q anthropic==2.25.0 pandas==2.2.3 numpy holidays
       - name: 번역하기
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then echo "열쇠가 비어 있음"; exit 1; fi
-          python tests/ai_try/translate.py tests/ai_try/go.json
+          python tests/ai_try/bench.py tests/ai_try/go.json
       - name: 번역한 것 올리기
         run: |
           git add tests/ai_try/out
