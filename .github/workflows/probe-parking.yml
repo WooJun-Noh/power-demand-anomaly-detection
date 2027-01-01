@@ -1,0 +1,31 @@
+name: probe-parking
+on: push
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: probe
+        env:
+          K: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, time, urllib.request, urllib.parse, re
+          k = os.environ["K"]
+          def go(path, page, size, extra=None):
+              q = urllib.parse.urlencode({"serviceKey": k, "pageNo": page, "numOfRows": size, **(extra or {})})
+              t = time.time()
+              try:
+                  with urllib.request.urlopen(f"https://apis.data.go.kr/{path}?{q}", timeout=60) as r:
+                      b = r.read().decode("utf-8", "replace"); s = r.status
+              except Exception as e:
+                  b, s = type(e).__name__ + " " + str(e)[:120], "ERR"
+              b = b.replace(k, "KEY")
+              tc = re.search(r'"totalCount"\s*:\s*"?(\d+)', b)
+              print(f"{path.split('/')[1]} p{page} n{size} {s} {time.time()-t:.1f}s len={len(b)} total={tc and tc[1]} head={b[:160]!r}", flush=True)
+          P = "B553881/Parking_v1/PrkRealtimeInfo_v1"
+          for page, size in [(1,10),(10,250),(12,250),(1,250),(19,250),(40,100),(100,50),(10,100)]:
+              go(P, page, size, {"format": 2})
+          go("B553881/Parking_v1/PrkSttusInfo_v1" if False else P, 1, 1, {"format": 2})
+          go("B551178/parking-realtime-status/info", 1, 5, {"type": "JSON"})
+          PY
