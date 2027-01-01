@@ -157,8 +157,8 @@ def near(word, town):
     return side if side in AT else NEAR.get(side, "")
 
 
-def reply(question, today, town=None):
-    """해가 뜨고 지는 시각이나 낮의 길이를 묻지 않았으면 None."""
+def reply(question, today, town=None, now=None):
+    """해가 뜨고 지는 시각이나 낮의 길이를 묻지 않았으면 None. now(지금 시각)를 주면 오늘 이미 뜨거나 진 해를 지난 일로 말한다."""
     q = words.spell(question)
     if r := shifted(q, today):
         return r
@@ -191,7 +191,7 @@ def reply(question, today, town=None):
             return None  # 「해가 지나면」처럼 다른 뜻의 「해」일 수 있다
         place = re.sub(r"(?<=..)(?:에서|에|은|는|의)$", "", left[0])
         if len(left) == 1 and not said and (city := near(place, town)):
-            r = reply(question.replace(left[0], f" {city} ", 1), today)
+            r = reply(question.replace(left[0], f" {city} ", 1), today, now=now)
             return r and (r | {"답": f"{place}의 시각은 따로 계산해 두지 않아 가까운 {city} 시각으로 답합니다. " + r["답"] + " 몇 분 다를 수 있습니다."} if r["됨"] else r)
         return {"됨": False, "답": f"「{left[0]}」 때문에 답하지 못했습니다. 해가 뜨고 지는 시각은 날짜와 시, 군 이름으로 물어보세요. 예: 「내일 부산 일출 시각」", "예시": ["새해 첫날 해돋이 시각", "내일 부산 일출 시각"]}
     front = "한 달 사이에도 조금씩 달라져 가운데인 15일로 답합니다. " if day and whole else ""
@@ -217,12 +217,13 @@ def reply(question, today, town=None):
         return _out(front + text, f"{at} 해 {word}는 때 비교", asks, table if len(said) > 1 else [])
     name = said[0] if said else "서울"
     a, b = times(day, *AT[name])
+    past = [day < today or day == today and now is not None and now.hour * 60 + now.minute >= t for t in (a, b)]  # 떴는지, 졌는지
     if length and not (up or down):
         text = f"{at} {name}의 낮은 {span(b - a)}입니다. {clock(a)}에 해가 떠서 {clock(b)}에 집니다."
     elif up and down or not i:
-        text = f"{at} {name}에서는 {clock(a)}에 해가 {'떴' if day < today else '뜹'}{'습니다' if day < today else '니다'}. 지는 때는 {clock(b)}입니다. 낮의 길이는 {span(b - a)}입니다."
+        text = f"{at} {name}에서는 {clock(a)}에 해가 {'떴습니다' if past[0] else '뜹니다'}. 지는 때는 {clock(b)}입니다. 낮의 길이는 {span(b - a)}입니다."
     else:
-        text = f"{at} {name}에서는 {clock(b)}에 해가 {'졌습니다' if day < today else '집니다'}. 뜨는 때는 {clock(a)}입니다. 낮의 길이는 {span(b - a)}입니다."
+        text = f"{at} {name}에서는 {clock(b)}에 해가 {'졌습니다' if past[1] else '집니다'}. 뜨는 때는 {clock(a)}입니다. 낮의 길이는 {span(b - a)}입니다."
     if not said:
         text += " 다른 곳은 " + ", ".join(f"{k} {clock(got[k][i])}" for k in ("강릉", "부산", "제주") if k in got or got.setdefault(k, times(day, *AT[k]))) + "입니다."
     return _out(front + text, f"{at} {name}의 해 뜨고 지는 때", asks, table if not said else [])

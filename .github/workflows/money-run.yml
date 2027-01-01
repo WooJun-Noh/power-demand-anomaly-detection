@@ -34,9 +34,12 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         run: |
           git fetch -q --depth 1 origin data
-          if [ "$(TZ=Asia/Seoul date +%-H)" -lt 15 ] ||
-             git show FETCH_HEAD:dashboard/money_day.json 2>/dev/null | grep -q "$(TZ=Asia/Seoul date +%F)"; then
+          day=$(TZ=Asia/Seoul date +%F)
+          did() { git show "FETCH_HEAD:dashboard/$1" 2>/dev/null | grep -q "$day"; }
+          if [ "$(TZ=Asia/Seoul date +%-H)" -lt 15 ] || { did money_day.json && did market_day.json; }; then
             echo "done=true" >> "$GITHUB_OUTPUT"
+          elif did money_day.json; then  # 새벽에 손으로 집값만 받은 날. 이것을 안 가르면 그날 주가를 통째로 건너뛴다(1월 1일에 찾음)
+            echo "MODE=market" >> "$GITHUB_ENV"
           fi
 
       - name: 포털에 닿는지 확인
@@ -60,6 +63,12 @@ jobs:
       - name: 지역 코드 확인
         if: steps.reach.outputs.blocked == 'false' && env.MODE == 'probe'
         run: python part5_money/realty_fetch.py --probe
+
+      # 오후 3시 앞에 손으로 받은 것은 그날 값이 오르기 전이라 세지 않는다
+      - name: 오늘 주가를 받았다고 남기기
+        if: steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')
+        run: |
+          if [ "$(TZ=Asia/Seoul date +%-H)" -ge 15 ]; then mkdir -p out && echo "{\"날\": \"$(TZ=Asia/Seoul date +%F)\"}" > out/market_day.json; fi
 
       - name: 주가지수
         if: steps.reach.outputs.blocked == 'false' && (env.MODE == 'all' || env.MODE == 'market')

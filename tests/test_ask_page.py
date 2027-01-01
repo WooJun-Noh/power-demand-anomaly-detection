@@ -15,7 +15,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from analyst.ask import air, apply, around, basket, bill, births_town, data as data_mod, doors, facts, figures, gold, live, prices, rates, ready, sky, spare, town_stats, visit, warn, web  # noqa: E402
+from analyst.ask import air, apply, around, basket, bill, births_town, child_aid, data as data_mod, doors, facts, figures, gold, live, prices, rates, ready, sky, spare, town_stats, visit, warn, web  # noqa: E402
 from analyst.ask.money import ro  # noqa: E402
 from analyst.ask.town import Town  # noqa: E402
 from part4_forecast import spots_sky  # noqa: E402
@@ -105,7 +105,7 @@ class PageTest(unittest.TestCase):
                 ("직접 만든 모델, " + homes, "", "집값/앞으로"), (homes, "서울은 1년 사이 올랐습니다.", "집값/매매"), (homes, "인천 전세는 3억 원입니다.", "집값/전월세"), ("행정안전부 주민등록 인구, " + homes, "", "동네/인구"),
                 ("직접 만든 모델, 국가데이터처 인구동향조사(KOSIS)", "", "동네/출생"), ("국가데이터처 국내인구이동통계(KOSIS)", "", "동네/인구"), ("국가데이터처 지역별고용조사(KOSIS)", "", "동네/가게와 일자리"), ("국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가(상권)정보", "", "동네/병원과 안전"), ("소상공인시장진흥공단 상가(상권)정보", "", "동네/가게와 일자리"),
                 (basket.CREDIT["농"], "", "경제/장바구니"), (basket.CREDIT["축"], "", "경제/장바구니"), (gold.CREDIT, "", "경제/금"), (ETF_CREDIT, "나스닥 100은 12월 28일에 27,924.64로 끝났습니다.", "경제/미국 증시"), (ETF_CREDIT, "TIGER 미국나스닥100은 1년 사이 20.5% 올랐습니다.", "경제/ETF"), *((c, "", "동네/축제와 장날") for c in visit.CREDIT.values()), (apply.CREDIT, "", "집값/청약"), (warn.CREDIT + " 기상특보", "", "날씨/특보와 자외선"), (warn.CREDIT + " 생활기상지수", "", "날씨/특보와 자외선"), (doors.CREDIT, "", "동네/밤과 휴일"), (rates.CREDIT, "", "경제/금리"), (rates.CREDIT, "3억 원을 빌려 30년 동안 갚으면 한 달에 160만 원쯤입니다.", "집값/대출"), (bill.CREDIT, "", "전기/요금"),
-                *[(v, "", "동네/역과 학교") for v in around.CREDIT.values()], ("행정안전부 주민등록 인구, 소상공인시장진흥공단 상가(상권)정보, " + around.CREDIT["공원"], "", "동네/인구"), (prices.CREDIT, "", "경제/일과 물가"), (births_town.CREDIT, "", "동네/출생"), (town_stats.CREDIT, "", "동네/인구"),
+                *[(v, "", "동네/역과 학교") for v in around.CREDIT.values()], ("행정안전부 주민등록 인구, 소상공인시장진흥공단 상가(상권)정보, " + around.CREDIT["공원"], "", "동네/인구"), (prices.CREDIT, "", "경제/일과 물가"), (births_town.CREDIT, "", "동네/출생"), (child_aid.CREDIT, "", "동네/출생"), (child_aid.LEAVE_CREDIT, "", "동네/출생"), (town_stats.CREDIT, "", "동네/인구"),
                 (facts.CAR_CREDIT + ", 한국환경공단 전기자동차 충전소 정보", "", "전기/전기차"), (facts.AIR_CREDIT, "", "날씨/미세먼지"), (air.CREDIT, "", "날씨/미세먼지"), (air.AHEAD_CREDIT, "", "날씨/미세먼지"),
                 (spare.GATE_BY, "", "지금/공항"), (spare.PARK_BY, "수원에는 빈자리가 있습니다.", "지금/차와 자전거"), (spare.PARK_BY, "인천공항 주차장에는 빈자리가 있습니다.", "지금/공항"), (spare.HALL_BY, "", "지금/도서관과 민원실"), (live.SEOUL, "", "지금/붐비는 곳"),
                 *[(figures.CREDIT + k, "", v) for k, v in (("일과 물가", "경제/일과 물가"), ("집", "집값/매매"), ("사람", "동네/인구"), ("건강과 안전", "동네/병원과 안전"), ("전기", "전기/사용량"))],
