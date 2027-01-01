@@ -1,24 +1,26 @@
-import os, json, urllib.parse
+import os, json
 from facts import stats
 K = os.environ["KOSIS_KEY"]
-for w in ("경로당", "노인여가복지시설", "시군구 혼인건수", "시군구 이혼", "조이혼율 시군구", "미분양 시군구", "사회복지시설 시군구", "조혼인율 시군구"):
+def go(org, t, show=12, **q):
     try:
-        d = stats.fetch("https://kosis.kr/openapi/statisticsSearch.do?" + urllib.parse.urlencode({"method": "getList", "apiKey": K, "searchNm": w, "format": "json", "jsonVD": "Y", "resultCount": 20}), tries=2)
-        print("==", w)
-        for r in d if isinstance(d, list) else [d]:
-            print({k: r.get(k) for k in ("ORG_ID", "TBL_ID", "TBL_NM", "STRT_PRD_DE", "END_PRD_DE")} if "TBL_ID" in r else str(r)[:200])
+        d = stats.table(K, t, org=org, itmId="ALL", **q)
     except Exception as e:
-        print(w, type(e).__name__)
-for org, t, q in (("101", "DT_1YL20941", {"prdSe": "Y"}), ("101", "DT_1B83A35", {"prdSe": "Y"}), ("116", "DT_MLTM_2082", {"prdSe": "M"}), ("101", "DT_1YL20961", {"prdSe": "Y"}), ("101", "DT_1B85033", {"prdSe": "Y"}), ("101", "DT_1YL20951", {"prdSe": "Y"})):
-    for lv in ({"objL1": "ALL"}, {"objL1": "ALL", "objL2": "ALL"}, {"objL1": "ALL", "objL2": "ALL", "objL3": "ALL"}):
-        try:
-            d = stats.table(K, t, org=org, itmId="ALL", newEstPrdCnt=1, **q, **lv)
-        except Exception as e:
-            print(t, lv, type(e).__name__, str(e)[:120].replace(K, "*"))
-            continue
-        print("##", t, d[0].get("TBL_NM"), len(d), d[0]["PRD_DE"], {r["ITM_ID"]: (r["ITM_NM"], r.get("UNIT_NM")) for r in d})
-        for n in (2, 3):
-            print({r[f"C{n}"]: r[f"C{n}_NM"] for r in d if f"C{n}" in r})
-        for r in d[:12] + d[-3:]:
-            print(r["C1"], r["C1_NM"], r.get("C2_NM"), r["ITM_NM"], r["DT"])
-        break
+        return print(t, type(e).__name__, str(e)[:120].replace(K, "*"))
+    print("##", t, len(d), sorted({r["PRD_DE"] for r in d}), {r["ITM_ID"]: (r["ITM_NM"], r.get("UNIT_NM")) for r in d}, d[0].get("LST_CHN_DE"))
+    for n in (2, 3):
+        x = {r[f"C{n}"]: r[f"C{n}_NM"] for r in d if f"C{n}" in r}
+        print(len(x), str(x)[:600])
+    for r in d[:show]:
+        print(r["C1"], r["C1_NM"], r.get("C2_NM"), r.get("C3_NM"), r["ITM_NM"], r["DT"])
+    return d
+d = go("101", "DT_1B8000I", 40, objL1="ALL", objL2="ALL", prdSe="Y", newEstPrdCnt=1) or go("101", "DT_1B8000I", 40, objL1="ALL", prdSe="Y", newEstPrdCnt=1)
+if d:
+    for c in ("12", "1224010", "24", "24010", "36", "23", "23010", "29", "31", "31010", "31011"):
+        print(c, [(r["C1_NM"], r.get("C2_NM"), r["ITM_NM"], r["DT"]) for r in d if r["C1"] == c])
+    print(len({r["C1"] for r in d}), " ".join(f'{r["C1"]}{r["C1_NM"]}' for r in {r["C1"]: r for r in d}.values()))
+d = go("116", "DT_MLTM_2082", 0, objL1="ALL", objL2="ALL", prdSe="M", newEstPrdCnt=1)
+if d:
+    print("ALL2082", "|".join(f'{r["C1_NM"]} {r["C2_NM"]} {r["DT"]}' for r in d))
+go("116", "DT_MLTM_2082", 0, objL1="ALL", objL2="ALL", prdSe="M", startPrdDe="202506", endPrdDe="202512")
+go("116", "DT_MLTM_5328", 30, objL1="ALL", objL2="ALL", prdSe="M", newEstPrdCnt=1) or go("116", "DT_MLTM_5328", 30, objL1="ALL", objL2="ALL", objL3="ALL", prdSe="M", newEstPrdCnt=1)
+go("101", "DT_1YL202004E", 12, objL1="ALL", prdSe="M", newEstPrdCnt=1)
