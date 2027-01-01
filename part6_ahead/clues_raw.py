@@ -5,6 +5,7 @@
     python -m part6_ahead.clues_raw filings --out 폴더     # filed_해.parquet: 모든 회사의 공시 목록(주요사항, 지분, 거래소 공시)
     python -m part6_ahead.clues_raw customs --out 폴더     # customs.parquet: 달이 끝나기 전에 나오는 10일 · 20일까지의 수출입
     python -m part6_ahead.clues_raw owners --out 폴더      # owners.parquet: 임원과 대주주가 사고판 주식 수
+    python -m part6_ahead.clues_raw trades --out 폴더      # trades.parquet: 회사마다의 업종(한국표준산업분류 번호)
 
 자료와 이용 조건
 - 한국은행 경제통계시스템(ECOS): 출처를 밝히고 쓴다. 뉴스심리지수는 한국은행이 경제 기사의 문장을 골라 좋고 나쁨을 매긴 것이다. 지난 값도 새 방법으로 다시 낸 것이라 그때 그대로의 값은 아니다.
@@ -29,7 +30,7 @@ from pathlib import Path
 import pandas as pd
 
 from analyst.sources.base import now_kst
-from facts.dart import Stop, rows
+from facts.dart import Stop, http_get, rows
 
 ECOS = "https://ecos.bok.or.kr/api"
 MOOD = {  # 이름: [표, 주기, 항목들]
@@ -59,12 +60,16 @@ def fetch(url, tries=5, wait=10, head=None):
 
 def mood(key):
     """날 × 이름. 달마다의 것은 그달의 마지막 날에 적는다(조사한 달 안에 나온다. 기업경기의 전망은 앞달 말에 나오므로 앞달에 적는다)."""
-    got = {}
+    got, today = {}, now_kst()
     for name, (table, cycle, item) in MOOD.items():
         out, start = {}, 1
+        first, last = ("20050101", f"{today:%Y%m%d}") if cycle == "D" else ("200301", f"{today.year + 1}12")
         while True:
-            first, last = ("20050101", "20991231") if cycle == "D" else ("200301", "209912")
-            d = json.loads(fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/{first}/{last}/{item}")).get("StatisticSearch", {})
+            try:
+                d = json.loads(fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/{first}/{last}/{item}", wait=4)).get("StatisticSearch", {})
+            except RuntimeError as e:
+                print("::warning::못 받음:", name, e, flush=True)
+                break
             r = d.get("row", [])
             out |= {x["TIME"]: float(x["DATA_VALUE"]) for x in r if x["DATA_VALUE"]}
             start += len(r)
@@ -181,9 +186,22 @@ def owners(key, codes, workers=8):
     return d
 
 
+def trades(key, codes, workers=8):
+    """회사마다의 업종. 없어진 회사도 묻는다."""
+    def one(c):
+        for n in range(5):
+            try:
+                d = json.loads(http_get("company.json", key, corp_code=c))
+                return [c, (d.get("stock_code") or "").strip(), d.get("induty_code", ""), d.get("corp_cls", ""), d.get("est_dt", "")] if d.get("status") == "000" else None
+            except RuntimeError:
+                time.sleep(5 * (n + 1))
+    with ThreadPoolExecutor(workers) as ex:
+        return pd.DataFrame([x for x in ex.map(one, codes) if x], columns=["회사", "코드", "업종", "시장", "세운 날"])
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["mood", "topics", "filings", "customs", "owners"])
+    p.add_argument("what", choices=["mood", "topics", "filings", "customs", "owners", "trades"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--since", type=int, default=2020, help="처음 받을 때 시작하는 해")
     p.add_argument("--stocks", type=Path, help="owners: filings.parquet이 든 폴더")
@@ -214,6 +232,10 @@ def main(argv=None):
         d = customs(a.since)
         d.to_parquet(a.out / "customs.parquet", index=False)
         print("수출입 속보", len(d))
+    elif a.what == "trades":
+        d = trades(os.environ["DART_KEY"], sorted(pd.read_parquet(a.stocks / "filings.parquet").query("stock_code != ''")["corp_code"].unique()))
+        d.to_parquet(a.out / "trades.parquet", index=False)
+        print("업종", len(d))
     else:
         codes = pd.read_parquet(a.stocks / "filings.parquet")
         codes = sorted(codes.loc[codes["rcept_dt"] >= f"{today - pd.Timedelta(days=400):%Y%m%d}", "corp_code"].unique())

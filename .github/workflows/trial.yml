@@ -6,31 +6,33 @@ on:
 permissions:
   contents: read
 jobs:
-  read:
+  get:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [mood, trades]
     env:
       STORE: ${{ github.repository_owner }}/business-data
       STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ECOS_KEY: ${{ secrets.ECOS_KEY }}
+      DART_KEY: ${{ secrets.DART_KEY }}
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q pandas numpy pyarrow anthropic
+      - run: pip install -q pandas numpy pyarrow
       - run: |
-          . trial/read.env
           U="https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git clone -q --depth 1 --branch stocks "$U" stocks
-          git clone -q --depth 1 --branch clues "$U" had 2>/dev/null || mkdir had
-          mkdir got; cp had/kinds_* got/ 2>/dev/null || true
-          python -m part6_ahead.news_read --stocks stocks --out got --begin $BEGIN --end $END --dollars $DOLLARS
+          if [ "${{ matrix.what }}" = trades ]; then git clone -q --depth 1 --branch stocks "$U" stocks; fi
+          python -m part6_ahead.clues_raw ${{ matrix.what }} --out got --stocks stocks --since ${{ matrix.what == 'customs' && 2012 || 2020 }}
           for i in 1 2 3 4 5 6; do
             rm -rf clues; git clone -q --depth 1 --branch clues "$U" clues 2>/dev/null || { mkdir clues; git -C clues init -q -b clues; git -C clues remote add origin "$U"; }
-            cp got/* clues/; cd clues; git add -A; git commit -qm "clues: kinds"
+            cp got/* clues/; cd clues; git add -A; git commit -qm "clues: ${{ matrix.what }}"
             if git push -q origin clues; then exit 0; fi
             cd ..; sleep $((i * 7))
           done
