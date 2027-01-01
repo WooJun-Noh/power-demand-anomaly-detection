@@ -1,0 +1,54 @@
+# 회사의 임원과 대주주가 사고판 주식 수(금융감독원 DART의 소유 보고)를 일요일마다 이어 받아 비공개 저장소(STORE)의 clues 브랜치에 쌓는다(part6_ahead/clues_raw.py).
+# DART가 지난 두 해쯤만 주므로 지금 받아 두지 않으면 사라진다. 이름이 든 자료라 공개 저장소에 올리지 않고, 이 실행의 기록에도 개수만 찍는다. Secret STORE_TOKEN은 snapshots.yml 설명 참고.
+
+name: clues
+
+on:
+  schedule:
+    - cron: "40 17 * * 6"  # 일요일 새벽 2시 40분(한국)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clues
+  cancel-in-progress: false
+
+jobs:
+  owners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      STORE: ${{ github.repository_owner }}/business-data
+      STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+      DART_KEY: ${{ secrets.DART_KEY }}
+    steps:
+      - name: 비공개 여부 확인
+        run: |
+          if [ "$(GH_TOKEN="$STORE_TOKEN" gh api "repos/$STORE" --jq .private)" != true ]; then
+            echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - run: pip install -q pandas numpy pyarrow
+
+      - name: 이어 받아 올리기
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          U="https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
+          git clone -q --depth 1 --branch stocks "$U" stocks
+          git clone -q --depth 1 --branch clues "$U" clues
+          was=$(stat -c %s clues/owners.parquet)
+          python -m part6_ahead.clues_raw owners --stocks stocks --out clues
+          if [ "$(stat -c %s clues/owners.parquet)" -lt $((was * 9 / 10)) ]; then echo "::error::파일이 줄어 올리지 않음"; exit 1; fi
+          cd clues && git add -A
+          if git diff --cached --quiet; then echo "새 자료 없음"; exit 0; fi
+          git commit -qm "clues: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          git push -q origin clues

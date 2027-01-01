@@ -107,6 +107,15 @@ def basis(x):
     return f"{head} 지난 {past}을 {'한 해' if z['달'] > 6 else '석 달'} 앞서 되짚어 보니 평균 {gap(z['빗나감'], u)} 빗나갔습니다. 지금 값이 그대로라고 봤다면 {gap(z['그대로'], u)}입니다.{lost}{way}{thin}" + _marked(x)
 
 
+def quick(x, now):
+    """20일까지의 값으로 그 달 전체를 어림한 것(수출과 수입)."""
+    z = x.get("속보")
+    if not z:
+        return ""
+    m = when(z["달"], now)
+    return f" {m}은 관세청이 낸 1일부터 20일까지의 {x['이름']} {said(z['20일'], x['단위'], 0)}로 한 달 전체를 {said(x['앞'][0][1], x['단위'], 0)}쯤으로 어림했습니다. 이 방법은 지난 {round(z['번'] / 12)}년 동안 평균 {gap(z['빗나감'], '%')} 빗나갔습니다."
+
+
 def worse(x):
     """되짚어 보면 「지금 값 그대로」보다 더 빗나간 것. 숨기지 않고 그렇다고 적는다."""
     return x["갈래"] == "모델" and x["잰"]["빗나감"] >= x["잰"]["그대로"]
@@ -147,7 +156,7 @@ def line(x, now):
     elif a is None:
         out["글"] = f"{when(t, now)}에는 {b} 사이일 것으로 봅니다." + (" 오를지 내릴지는 예상하지 않습니다." if u in WON or not u else "")
     else:
-        out["글"] = f"{when(t, now)}에는 {a}쯤으로 봅니다. " + ("" if x["갈래"] == "셈" else f"열에 여덟은 {b} 사이입니다.")
+        out["글"] = f"{when(t, now)}에는 {a}쯤으로 봅니다. " + ("" if x["갈래"] == "셈" else f"열에 여덟은 {b} 사이입니다.") + quick(x, now)
     if "지난" in x:
         out["그림"] = drawn(x, view, dd) | {"짚음": [r[0] for r in x["앞"]].index(t)}
     return out

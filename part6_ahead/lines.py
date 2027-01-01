@@ -127,6 +127,36 @@ def together(items, kind, market):
     return {n: pd.DataFrame(r, columns=["t", "h", "답", "낸 값", *RULES]) for n, r in got.items()}
 
 
+def heard(d, view, part=.5):
+    """지금 방법의 예상 d(walk의 표)에, 사람들이 내다보는 금리(소비자동향조사)로 배운 것을 더한다. 지난 예상이 빗나간 만큼을 배우며, t까지의 것만 쓴다. 은행 금리는 한 달 늦게 나와 다음 달의 조사를 이미 안다."""
+    v = view.shift(-1)
+    F = pd.DataFrame({"수준": v, **{f"{j}달": v - v.shift(j) for j in (1, 3, 12)}}).dropna()
+    out = []
+    for _, q in d.groupby("h"):
+        q = q.set_index("t", drop=False)
+        h, e, X = int(q["h"].iloc[0]), q["답"] - q["낸 값"], F.reindex(q.index)
+        ok, more = X.notna().all(axis=1), pd.Series(0., q.index)
+        for t in q.index[ok]:
+            old = q.index[ok & e.notna() & (q.index <= t - h)]
+            if len(old) >= LEAST:
+                more[t] = part * ridge(X.loc[old].to_numpy(), e[old].to_numpy(), X.loc[t].to_numpy())
+        out.append(q.assign(**{"낸 값": q["낸 값"] + more}).reset_index(drop=True))
+    return pd.concat(out, ignore_index=True)
+
+
+def flash(s, part):
+    """수출과 수입의 다음 달. 관세청이 20일까지의 값을 낸 뒤면 그것으로 어림한다. 두세 달 뒤는 이것으로 나아지지 않아 그대로 둔다. 아직 안 나왔으면 None."""
+    from part6_ahead import customs
+    x = np.log(s.dropna())
+    t, got = x.index[-1], customs.whole(x, np.log(part))
+    e = (x - got).dropna()
+    w, v = width(e), got.get(t + 1, np.nan)
+    if w is None or np.isnan(v):
+        return None
+    same = (x - x.shift(1)).reindex(e.index)
+    return {"달": str(t + 1), "앞": [float(np.exp(v + k)) for k in (0, -w, w)], "빗나감": round(100 * float(e.abs().mean()), 3), "그대로": round(100 * float(same.abs().mean()), 3), "번": len(e), "20일": float(part[t + 1])}
+
+
 def width(e):
     """열에 여덟이 든 폭. 위아래를 같게 둔다. 오를 때가 많았던 것이 앞날의 방향으로 읽히지 않게 하려는 것이다."""
     return float(np.quantile(np.abs(e), .8)) if len(e) >= 24 else None
@@ -222,6 +252,7 @@ def pupils(count, born, lo, hi, H=5):
 
 
 RATE = {"갈래": "모델", "꼴": "차", "달": 6, "힌트": ["국고채 다음 달", "국고채와의 틈"], "규칙": YEAR, "몫": .5, "단위": "%"}
+VIEWED = ("은행 대출 금리", "주택담보대출 금리", "신용대출 금리", "은행 정기예금 금리")  # 사람들이 내다보는 금리를 더해 배우는 것. 저축은행은 나아지지 않아 뺐다
 WORK = {"갈래": "모델", "꼴": "차", "달": 6, "힌트": ["이맘때", "작년 이맘때", "한 해"], "규칙": SEASON, "몫": .5, "단위": "%"}
 WIDE = {"갈래": "범위", "꼴": "비", "달": 3, "규칙": SAME}
 FLOW = {"갈래": "흐름", "꼴": "비", "달": 3, "규칙": SEASON}
@@ -292,7 +323,7 @@ def load(store, brent=None):
         add(k, "경제/미국 증시", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True, 무리="주가")
     for k in ("수출", "수입"):
         if k in long.get("무역", {}):
-            add(k, "경제/일과 물가", packed(long["무역"][k]), FLOW, 단위="억 달러")
+            add(k, "경제/일과 물가", announced(store, k, packed(long["무역"][k])), FLOW, 단위="억 달러")
     for k, v in long.get("인구", {}).items():
         s = packed(v)
         add("전국 주민등록 인구" if k == "전국" else k, "동네/인구", s, FLOW, 규칙=YEAR, 달=12, 단위="명", **({} if k == "전국" else {"숨김": True}))
@@ -360,6 +391,26 @@ def rivals(got, brent, gold):
     return out
 
 
+def announced(store, name, s):
+    """수출과 수입의 마지막 달을 산업통상부가 발표한 값으로 잇는다. 읽지 못하면 그대로 둔다."""
+    try:
+        from part6_ahead import customs
+        return customs.announced(store, name, s)
+    except (ImportError, OSError, ValueError, KeyError) as e:
+        print(f"::warning::수출입 발표를 읽지 못함: {type(e).__name__}")
+        return s
+
+
+def customs_(store):
+    """달마다 20일까지의 수출과 수입. 읽지 못하면 없이 한다."""
+    try:
+        from part6_ahead import customs
+        return customs.load(store)
+    except (ImportError, OSError, ValueError, KeyError) as e:
+        print(f"::warning::수출입 속보를 읽지 못함: {type(e).__name__}")
+        return None
+
+
 def sheet(store, brent, now, gold=None):
     """ask/lines_ahead.json의 내용."""
     got, rates, figs, wed, read = load(store, brent)
@@ -367,8 +418,12 @@ def sheet(store, brent, now, gold=None):
     pool = rivals(got, brent, gold)
     out, people = [], {}
     oil = read("ask/oil.json").get("나라", {})
+    view = months(rates.get("전망", {})) if rates else []
+    early = customs_(store)
     for it, s, more in got:
         d = pool.get(it["이름"])
+        if it["이름"] in VIEWED and len(view):
+            d = heard(d if d is not None and len(d) else walk(s, it, more, since=view.index[0]), view)
         a = ahead(s, it, more, d) if d is not None and len(d) else None
         if a:
             it["갈래"] = "모델"
@@ -394,13 +449,16 @@ def sheet(store, brent, now, gold=None):
             line = s.dropna() * k
             a |= {"값": a["값"] * k, "앞": [[t, *(v * k for v in r)] for t, *r in a["앞"]], "되짚음": a["되짚음"] * k}
         f = lambda v: fold(v, it["단위"])  # noqa: B023, E731
+        quick = flash(s, early[it["이름"]]) if early is not None and it["이름"] in early else None
+        if quick:
+            a["앞"][0] = [quick["달"], *quick.pop("앞")]
         line = line.asfreq("M").iloc[-SHOW:]
         was = a["되짚음"].reindex(line.index)
         flat = it["갈래"] == "범위"
         out.append({k_: it[k_] for k_ in ("이름", "길", "갈래", "단위")} | {k_: True for k_ in ("품목", "날마다") if it.get(k_)} | ({"규칙": it["규칙"]} if it["갈래"] == "흐름" else {}) | {
             "때": a["때"], "값": f(a["값"]), "앞": [[t, None if flat else f(m), f(lo), f(hi)] for t, m, lo, hi in a["앞"]],
             **({"지난": [str(line.index[0]), [None if pd.isna(v) else f(v) for v in line]]} | ({} if flat or was.isna().all() else {"되짚음": [None if pd.isna(v) else f(v) for v in was]})),
-            "잰": a["잰"] | {"빗나감": round(float(a["잰"]["빗나감"]), 3), "그대로": round(float(a["잰"]["그대로"]), 3), "단위": "%p" if it["꼴"] == "차" or it.get("한 해") else "%"} | ({"방향": a["방향"]} if it.get("무리") and not flat else {})})
+            "잰": a["잰"] | {"빗나감": round(float(a["잰"]["빗나감"]), 3), "그대로": round(float(a["잰"]["그대로"]), 3), "단위": "%p" if it["꼴"] == "차" or it.get("한 해") else "%"} | ({"방향": a["방향"]} if it.get("무리") and not flat else {}), **({"속보": quick} if quick else {})})
     for x in out:
         if x["이름"] == "전국 주민등록 인구" and people:
             x["곳"] = people
@@ -430,6 +488,7 @@ def note(folder, s):
     old = pd.read_csv(path, dtype={"때": str, "달": str}) if path.exists() else pd.DataFrame(columns=COLS)
     seen = {(n, t, bool(m)) for n, t, m in zip(old["이름"], old["때"], old["가운데"].notna())}  # 범위만 냈던 때에 값을 새로 내면 그것도 남긴다
     new = [[s["만든 때"][:10], x["이름"], x["때"], *r] for x in s["지표"] if "앞" in x and not x.get("품목") and not {(x["이름"], x["때"], True), (x["이름"], x["때"], x["앞"][0][1] is not None)} & seen for r in x["앞"]]
+    new += [[s["만든 때"][:10], f"{x['이름']} 속보", x["때"], *x["앞"][0]] for x in s["지표"] if x.get("속보") and (f"{x['이름']} 속보", x["때"], True) not in seen]  # 20일이 지나 첫 달을 다시 어림한 것은 따로 남긴다
     if new:
         folder.mkdir(parents=True, exist_ok=True)
         old = pd.concat([old, pd.DataFrame(new, columns=COLS)], ignore_index=True) if len(old) else pd.DataFrame(new, columns=COLS)

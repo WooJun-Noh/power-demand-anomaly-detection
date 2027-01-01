@@ -120,6 +120,7 @@ def rates(key, today, get=fetch):
         others = ex.map(lambda k: (k, ecos(key, OTHERS[k][0], "M", "199601", month, OTHERS[k][1], get)), OTHERS)
         nations = ex.map(lambda k: (NATIONS[k], ecos(key, POLICY, "M", "200001", month, k, get)), NATIONS)
         base = ecos(key, "722Y001", "D", "19990501", now, "0101000", get)
+        view = ecos(key, "511Y002", "M", "200807", month, "FMBG/99988", get)  # 소비자동향조사의 금리수준전망. 여섯 달 뒤 금리가 오른다고 보는 집이 많으면 100보다 크다
         loans, daily = dict(loans), dict(daily)
         others, nations = ({k: s for k, s in x if s} for x in (others, nations))  # 없어진 것이 있어도 나머지는 낸다
     if missing := [k for k, s in (loans | daily).items() if not s]:
@@ -132,7 +133,7 @@ def rates(key, today, get=fetch):
     if not 0 < base[max(base)] < 10 or not 1 < loans["주택담보대출"][last] < 15 or last != max(loans["정기예금"]):
         raise ValueError("금리가 이상함")
     now = lately(get)
-    return {"달": {k: dict(sorted(s.items())) for k, s in (loans | others).items()}, "나라": {k: {"끝": max(s), "바뀐 때": changes(s)} | ({"요즘": now[k]} if k in now else {}) for k, s in nations.items()}, "기준금리": changes(base), "기준금리 본 날": max(base), "시장": market}
+    return {"달": {k: dict(sorted(s.items())) for k, s in (loans | others).items()}, "나라": {k: {"끝": max(s), "바뀐 때": changes(s)} | ({"요즘": now[k]} if k in now else {}) for k, s in nations.items()}, "기준금리": changes(base), "기준금리 본 날": max(base), "시장": market} | ({"전망": dict(sorted(view.items()))} if view else {})
 
 
 # ── KOSIS 통계표 ──
