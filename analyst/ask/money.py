@@ -865,8 +865,8 @@ def side_rank(q, money):
     front = "동마다 나눈 전세 변화는 없어 구와 시, 군으로 답합니다. " if unit[1] in ("동", "동네") else ""
     gap = lambda r: f"{r[0]}(전세 {pct(r[1])}, 집값 {pct(r[2])})"  # noqa: E731
     if won:
-        text = (f"{where}에서 1년 사이 {more}{'가' if more == '전세' else '이'} {less}보다 더 오른 {kind}는".replace("군는", "군은") + f" {len(rows)}곳 가운데 {len(won)}곳입니다. 차이가 가장 큰 곳은 {gap(won[0])}입니다. "
-                + (f"그다음은 {', '.join(map(gap, won[1:4]))}입니다. " if len(won) > 1 else ""))
+        text = (f"{where}에서 1년 사이 {more}{'가' if more == '전세' else '이'} {less}보다 가장 크게 앞서 오른 곳은 {gap(won[0])}입니다. " + (f"그다음은 {', '.join(map(gap, won[1:4]))}입니다. " if len(won) > 1 else "")
+                + f"{kind} {len(rows)}곳 가운데 {len(won)}곳에서 {more}{'가' if more == '전세' else '이'} {less}보다 더 올랐습니다. ")
     else:
         text = f"{where}에서 1년 사이 {more}{'가' if more == '전세' else '이'} {less}보다 더 오른 {kind}는 없습니다. ".replace("군는", "군은")
     text += "같은 단지, 같은 면적끼리 비교했습니다. 값을 계산할 만큼 거래가 없는 곳은 뺐습니다."

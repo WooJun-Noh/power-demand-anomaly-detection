@@ -120,10 +120,10 @@ class Answer(unittest.TestCase):
         gen = lambda last, mw: pd.DataFrame({"태양광": [float(mw)] * 48}, index=pd.date_range(end=f"{last} 23:00", periods=48, freq="h"))  # noqa: E731
         q = "오늘 태양광 어제보다 많이 나올까"
         for last, mw, want in (("2026-12-28", 1000, "오늘 태양광은 어제보다 적게 나올 것으로 예상합니다. 오늘 예상은 하루 18,500MWh쯤이고, 어제 24,000MWh가 나왔습니다. 오늘이 23% 적습니다."), ("2026-12-28", 760, "오늘 태양광은 어제와 비슷하게"),
-                               ("2026-12-27", 300, "어제 발전량은 아직 들어오지 않아 12월 27일과 비교합니다. 오늘 태양광은 12월 27일보다 많이")):
+                               ("2026-12-27", 300, "오늘 태양광은 12월 27일보다 많이")):
             self.data.gen = gen(last, mw)
             self.assertTrue(self.ask(q)["답"].startswith(want), self.ask(q)["답"])
-        self.assertIn("2.6배", self.ask(q)["답"])
+        self.assertIn("2.6배입니다. 어제 발전량은 아직 들어오지 않아 12월 27일과 비교했습니다.", self.ask(q)["답"])
 
     def test_hours(self):
         d = self.sheet["날"]["2026-12-30"]

@@ -112,14 +112,14 @@ def _against(s, q, data, today):
             return None
         old, late = float(gen[gen.index.normalize() == gen.index[-1].normalize()].mean()) * 24, (today - last).days > 1
         base = f"{last.month}월 {last.day}일" if late else "어제"
-        front = f"어제 발전량은 아직 들어오지 않아 {base}과 비교합니다. " if late else ""
+        front = f"어제 발전량은 아직 들어오지 않아 {base}과 비교했습니다. " if late else ""
         was = f"{base}{"" if base == "어제" else "에는"} {_r(old):,.0f}MWh가 나왔습니다"
     pct = (new / old - 1) * 100 if old else 0
     how = "비슷하게" if abs(pct) < 5 else "많이" if pct > 0 else "적게"
     near = f"{base}{'과' if (ord(base[-1]) - 0xAC00) % 28 else '와'}" if how == "비슷하게" else f"{base}보다"
     r = _day(s, day, name)
     times = f"{base}의 {new / old:.1f}배" if old and new > old * 2 else f"{abs(pct):.0f}% {'많습니다' if pct > 0 else '적습니다'}"
-    text = f"{front}{name} 태양광은 {near} {how} 나올 것으로 예상합니다. {name} 예상은 하루 {_r(new):,}MWh쯤이고, {was}. " + ("" if how == "비슷하게" else f"{name}이 {times}{'입니다' if '배' in times else ''}. ")
+    text = f"{name} 태양광은 {near} {how} 나올 것으로 예상합니다. {name} 예상은 하루 {_r(new):,}MWh쯤이고, {was}. " + ("" if how == "비슷하게" else f"{name}이 {times}{'입니다' if '배' in times else ''}. ") + front
     return r | {"답": text + r["답"][r["답"].index("최근"):], "읽은 뜻": f"{name}과 {base}의 태양광 발전량"}
 
 
