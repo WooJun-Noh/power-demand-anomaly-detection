@@ -1922,7 +1922,11 @@ def _stock(q, m, today=None):
     elif not said and x.get("주 시작") and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q) and not ("코스피" in q and "코스닥" in q):
         text = week(name, x, q, today or now_kst().date())
     elif not said and re.search(r"오늘|어제|하루", q) and not ("코스피" in q and "코스닥" in q):
-        text = (f"가장 최근 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
+        from .closed import no_trade  # closed가 이 파일을 쓰는 days를 쓴다
+        word = re.search(r"오늘|어제|$", q)[0]
+        day = (today or now_kst().date()) - timedelta(days=word == "어제")
+        shut = no_trade(day) if word else ""
+        text = (f"{word}{'은' if word == '오늘' else '는'} {shut}{'이라' if (ord(shut[-1]) - 0xAC00) % 28 else '라'} 주식시장이 열리지 않{'는 날입' if word == '오늘' else '았습'}니다. " if shut else "") + (f"가장 최근 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     elif said and not key:
         text = since(name, x, said) or text
