@@ -592,8 +592,8 @@ class AskedTest(unittest.TestCase):
         n["서울"] = NATION["인천"] | {"지역": "서울", "구": [gu("강남구", 3705, -1.0, 105000), gu("송파구", 2543, 11.4, 80000)],
                                  "동": [DONG | {"구": "송파구", "동": "송파동", "㎡당(만원)": 2000, "1년(%)": 1.0, "전세가율(%)": 50}]}
         say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
-        self.assertTrue(say("부평 집값").startswith("부평구 아파트값은"))
-        self.assertTrue(say("부평동 집값").startswith("부평구 부평동 아파트값은"))
+        self.assertTrue(say("부평 집값").startswith("부평구"))
+        self.assertTrue(say("부평동 집값").startswith("부평구 부평동"))
         self.assertTrue(say("부평역 근처 아파트 얼마").startswith("부평역 둘레만 따로 계산한 값은 없어 부평동으로 답합니다. 부평구 부평동"))
         self.assertTrue(say("송파랑 강남 중에 어디가 더 비싸").startswith("아파트값은 1㎡로 치면 강남구가 3,705만 원으로 더 비쌉니다. 송파구는"))
         self.assertTrue(say("송파랑 강남 어디가 더 올랐어").startswith("지난 1년 아파트값 변화는 송파구가 +11.4%"))
@@ -802,7 +802,7 @@ class AskedTest(unittest.TestCase):
                                  "동": [dong("강남구", "논현동", 129), dong("은평구", "신사동", 273), dong("강남구", "신사동", 29), dong("강남구", "역삼동", 272)]}
         say = lambda q: money.reply(q, {"nation": n})["답"]  # noqa: E731
         for q in ("강남구 논현동 집값", "강남 논현동 집값", "서울 논현동 집값"):
-            self.assertTrue(say(q).startswith("강남구 논현동 아파트값은"), q)
+            self.assertTrue(say(q).startswith("강남구 논현동"), q)
         self.assertTrue(say("강남구 신사동 집값").startswith("강남구 신사동"))
         self.assertTrue(say("남동구 논현동 집값").startswith("남동구 논현동"))
         self.assertTrue(say("논현동 집값").startswith("같은 이름이 서울 강남구에도 있지만, 인천 남동구로 답합니다. 남동구 논현동"))
@@ -900,7 +900,7 @@ class NationAskedTest(unittest.TestCase):
 
     def test_city_with_several_gu(self):
         a = self.say("수원 집값")["답"]
-        self.assertTrue(a.startswith("수원시 아파트값은 1년 사이 영통구가 가장 많이 올랐고(+22.6%), 장안구가 가장 적게 올랐습니다(+14.2%)."), a)
+        self.assertTrue(a.startswith("수원시에서 84㎡ 안팎 아파트의 중간값은 영통구 7억 480만 원, 장안구 5억 9,840만 원입니다. 아파트값은 1년 사이 영통구가 가장 많이 올랐고(+22.6%), 장안구가 가장 적게 올랐습니다(+14.2%)."), a)
         self.assertIn("전체를 합친 값은 아직", a)
         a = self.say("수원 전세 얼마")["답"]
         self.assertTrue(a.startswith("수원시에서 84㎡ 안팎 아파트 전세금의 중간값은 영통구 4억 4,050만 원, 장안구 3억 7,400만 원입니다."), a)
@@ -908,14 +908,15 @@ class NationAskedTest(unittest.TestCase):
         self.assertEqual(self.say("서울 84제곱 얼마야"), self.say("서울 84㎡ 아파트 얼마야"))
         self.assertTrue(self.say("서울 84제곱 얼마야")["됨"])
         self.assertTrue(self.say("수원에서 제일 비싼 동네")["답"].startswith("수원시에서 아파트 1㎡ 값이 가장 비싼 동은 수원 영통구 이의동"))
-        self.assertTrue(self.say("수원 장안구 집값")["답"].startswith("수원 장안구 아파트값은"))
+        self.assertTrue(self.say("수원 장안구 집값")["답"].startswith("수원 장안구의 84㎡"))
         self.assertTrue(self.say("수원이랑 시흥 집값 비교")["답"].startswith("수원시는 한데 합친 값이 없어 영통구, 장안구로 나누어 답합니다. "), self.say("수원이랑 시흥 집값 비교")["답"])
 
     def test_city_with_its_own_value(self):
         n = two_sidos()
         n["경기"]["시"] = [n["경기"]["구"][0] | {"구": "수원시", "1년(%)": 18.0, "㎡당(만원)": 820}]
         a = self.say("수원 집값", n)["답"]
-        self.assertTrue(a.startswith("수원시 아파트값은 1년 사이 18.0% 올랐습니다."), a)
+        self.assertTrue(a.startswith("수원시의 84㎡ 안팎 아파트는 중간값이 7억 480만 원입니다."), a)
+        self.assertIn("수원시 아파트값은 1년 사이 18.0% 올랐습니다.", a)
         self.assertIn("영통구가 가장 많이 올랐고(+22.6%)", a)
         self.assertNotIn("아직", a)
         self.assertTrue(self.say("수원이랑 시흥 집값 비교", n)["답"].startswith("지난 1년 아파트값 변화는 수원시가 +18.0%로 더 높습니다."))
@@ -954,7 +955,7 @@ class NationAskedTest(unittest.TestCase):
         self.assertIn("전세가율이 가장 높은 시·군·구는 경북 안동시(80%)", self.say("전세가율 높은 곳", n)["답"])
         self.assertIn("매매가 가장 많은 시·군·구는", self.say("아파트 거래 제일 많은 곳", n)["답"])
         self.assertIn("가장 많이 내린 시·군·구는 경남 김해시", self.say("안 오른 구", n)["답"])
-        self.assertTrue(self.say("인천 집값", n)["답"].startswith("인천 "))
+        self.assertTrue(self.say("인천 집값", n)["답"].startswith("인천의 84㎡"))
         self.assertTrue(self.say("요즘 집값 어때?")["답"].startswith("지역 이름이 없어 인천으로 답합니다."))  # 몇 곳만 찼을 때는 그대로
         full_ = {k: n.get(k) or n["대구"] | {"지역": k} for k in money.SIDO}
         self.assertTrue(self.say("요즘 집값 어때?", full_)["답"].startswith("지역 이름이 없어 전국으로 답합니다. 1년 사이 시도 17곳"))
@@ -966,8 +967,8 @@ class NationAskedTest(unittest.TestCase):
     def test_town_names_that_are_words(self):
         """새 시도의 동 이름이 흔한 말이거나 더 이름난 시군과 같아 엉뚱한 곳으로 답하던 것."""
         n = many_sidos()
-        self.assertTrue(self.say("안동 집값", n)["답"].startswith("안동시 "))
-        self.assertTrue(self.say("김해 안동 집값", n)["답"].startswith("김해시 안동 "))
+        self.assertTrue(self.say("안동 집값", n)["답"].startswith("안동시의 84㎡"))
+        self.assertTrue(self.say("김해 안동 집값", n)["답"].startswith("김해시 안동의 84㎡"))
         self.assertNotIn("거의동", self.say("집값 거의 안 오른 동네는?", n)["답"].replace("경북 구미시 거의동", ""))
         self.assertIn("고령군", self.say("고령 집값", n)["답"])
         for q in ("고령 인구 많은 동네 집값", "고령자 많은 동네 집값"):
@@ -3404,6 +3405,31 @@ class HourAndHabitTest(unittest.TestCase):
     def test_cheapest_oil_in_any_order(self):
         for q in ("기름 어디가 제일 싸 경기도", "기름 제일 싼 데", "기름 어디서 넣는 게 싸"):
             self.assertRegex(q, oil.OIL)
+
+    def test_name_only_asks_the_price(self):
+        """「부평구 전세」에 얼마인지는 말하지 않고 1년 변화만 말하던 것. 올랐는지를 물으면 그대로 변화부터 말한다."""
+        for q in ("부평구 전세", "서울 집값", "송도 아파트", "수원 아파트 시세?", "해운대 아파트 매매가는?"):
+            self.assertRegex(q, money.JUST_NAME)
+        for q in ("부평구 전세 올랐어?", "서울 집값 요즘 어때", "인천 아파트 단지"):
+            self.assertNotRegex(q, money.JUST_NAME)
+        g = GU | {"구": "부평구", "전세 84㎡(만원)": 31000}
+        self.assertTrue(money._gu(g, {"지역": "인천", "구": [g], "지수": {"2026-12": 100.0}}, True, True)["답"].startswith("부평구 아파트 전세금은 84㎡ 안팎의 중간값이 3억 1,000만 원입니다."))
+
+    def test_is_this_town_safe(self):
+        """「노원구 안전해?」를 모르는 말이라고 하던 것. 아는 지역 이름일 때만 범죄 통계로 답한다."""
+        data = SimpleNamespace(town=SimpleNamespace(at={"노원구": 1, "해운대": 1, "부산": 1}))
+        ask = lambda q: {"됨": True, "답": q, "알림": ""}  # noqa: E731
+        for q, want in (("노원구 안전해?", "노원구 범죄 얼마나 일어나?"), ("부산 해운대 살기 안전한가", "부산 해운대 범죄 얼마나 일어나?")):
+            self.assertTrue(aside.near_safe(q, data, ask)["답"].endswith(want))
+        for q in ("석촌호수 안전해?", "전기차 안전해?", "노원구 안전한 동네 어디야 추천", "노원구 눈길 안전해?"):
+            self.assertIsNone(aside.near_safe(q, data, ask), q)
+
+    def test_least_and_fees(self):
+        """「제일 조금 썼어」는 가장 적게. 관리비에는 집값을 말하지 않고 자료가 없다고 한다."""
+        self.assertIn("제일 적게 썼어", words.typo("전기 어제 몇 시에 제일 조금 썼어"))
+        data = SimpleNamespace(town=None)
+        for q in ("아파트 관리비 평균 얼마야", "관리비 얼마야", "송도 아파트 관리비"):
+            self.assertEqual(aside.answer(q, data, None, None, date(2027, 1, 2))["답"], aside.NO_FEES)
 
 
 if __name__ == "__main__":

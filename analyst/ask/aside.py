@@ -409,6 +409,19 @@ def capital_air(q, ask):
     return got[0] | {"답": " ".join([front, one, *rest, tail]), "알림": front, "한줄": one, "본문": [*rest, tail], "읽은 뜻": "서울, 인천, 경기의 공기", "줄": [], "그래프": []}
 
 
+FEES = r"(?:아파트|오피스텔|빌라|원룸|집)?\s*관리비"
+
+
+def near_safe(q, data, ask):
+    """「노원구 안전해?」. 그곳의 범죄 통계로 답한다. 아는 지역 이름 하나만 적었을 때만."""
+    m = re.fullmatch(r"(?P<곳>[가-힣]{2,6}(?:\s[가-힣]{2,6})?)(?:은|는|이|가)?\s*(?:살기(?:에)?\s*|동네(?:가|는)?\s*)?(?:안전(?:해|한가|하나|할까|한\s*편|한\s*(?:동네|곳))|위험(?:해|한가|하나|한\s*(?:동네|곳)))\S*\s*[?.!]*", q)
+    if not m or data.town is None or m["곳"].split()[-1] not in data.town.at:
+        return None
+    r = ask(f"{m['곳']} 범죄 얼마나 일어나?")
+    front = "안전하거나 위험한 곳을 가려 드리지는 못하고, 범죄 통계로만 답합니다. "
+    return r | {"답": front + r["답"], "알림": (front + r.get("알림", "")).strip()} if r["됨"] else None
+
+
 def safe(q, ask):
     """「혼자 사는 여자 안전한 동네 서울」. 누가 살지를 떼고 범죄 통계로 묻는다. 두면 혼자 사는 집의 비율로 답한다."""
     if not re.search(r"안전한|치안", q) or re.search(r"비율|몇\s*(?:명|집)|많은|늘|줄", q):
@@ -766,13 +779,18 @@ def share(q, data, sure=False):
     return as_share(q, d["종목"], sure) if d else q
 
 
+NO_FEES = "아파트 관리비는 단지마다 달라 자료에 없습니다. 단지마다의 관리비는 공동주택관리정보시스템(k-apt.go.kr)에서 볼 수 있습니다. 여기서는 집값과 전세금, 월세, 집에서 쓴 전기의 요금을 물어보실 수 있습니다."
+
+
 def answer(q, data, ask, plain, today):
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := share(q, data)) != q or (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)
+    if re.fullmatch(rf"(?:[^?]*\s)?{FEES}(?:는|가|은|이)?\s*(?:(?:보통|평균|한\s*달에?|대충)\s*)*(?:얼마\S*|알려\S*|비싼\s*(?:곳|데|동네)\S*)?(?:\s*나[와오]\S*)?\s*[?.!]*", q) and not re.search(r"월세|전세|집값|올랐|오른|물가", q):
+        return {"됨": False, "답": NO_FEES, "예시": ["송도 아파트 얼마야?", "400kWh 쓰면 전기요금 얼마야?", "서울 원룸 월세 얼마야?"]}
     if months.reply(q, data, today):  # 두 주보다 먼 달이나 철의 날씨는 지난 열 해로 답한다
         return plain(q)
-    if r := since(q, today, ask) or safe(q, ask) or feast.reply(q, today, ask) or washed(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
+    if r := since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r

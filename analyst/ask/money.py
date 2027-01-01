@@ -13,6 +13,7 @@ from ..sources.base import now_kst
 
 HOME = r"평당|자취방?|집값|땅값|오피스텔|빌라|원룸|전세|월세|부동산|아파트|실거래|매매|(?:집|주택)(?:을|은|이|이나)?\s*(?:사|샀|살|값|팔|얼마|가격|시세)"
 DEALS = r"(?<!실)거래\s*(?:량|수(?![가-힣])|건수|(?:가|는|이)?\s*(?:제일|가장|많|적|활발|얼마나|몇))|(?:많이|적게|덜|잘|안|몇\s*(?:채|건)(?:나|이나)?)\s*(?:팔[린리렸]|거래된)"  # 얼마나 많이 팔렸나
+JUST_NAME = r"(?:집\s*값|아파트|아파트\s*(?:값|가격|시세|매매가?)|전세(?:금|값|가)?|매매가?|시세)(?:은|는|이|가)?\s*[?.!]*$"  # 「부평구 전세」처럼 이름만 적은 말은 얼마인지를 물은 것이다
 PRICED = r"얼마(?!나)|얼마나\s*(?:해|하(?=[나니는])|할까)|평당|가격|시세|평균|몇\s*억"
 STOCK = r"비트코인|이더리움|코인(?!\s*(?:노래|세탁|빨래))|코스피|코스닥|증시|주가|주식|투자|재테크|돈\s*(?:을\s*)?벌"
 POWER = r"전기|전력|수요|사용량|SMP|smp|발전|요금|도매\s*가격"  # 「아파트 전기 사용량」은 전력 질문으로 둔다
@@ -1416,13 +1417,13 @@ def _home(q, nation, left):
         if len(many) > 1:
             a = _pair(many, q, r)
         elif kind == "동":
-            a = _dong(p, r, lease, bool(re.search(PRICED, q)))
+            a = _dong(p, r, lease, bool(re.search(rf"{PRICED}|{JUST_NAME}", q)))
         elif kind == "구":
-            a = _gu(p, r, lease, bool(re.search(PRICED, q)))
+            a = _gu(p, r, lease, bool(re.search(rf"{PRICED}|{JUST_NAME}", q)))
         elif any(re.fullmatch(r"[가-힣]{2,}(?:동|구|군|읍|면)", w) and w != "학군" for w in left):
             return _no(f"{r['지역']}에서 그런 이름의 구나 동을 찾지 못했습니다. 최근 한 해 거래가 20건이 안 되는 동도 나오지 않습니다.")
         else:
-            a = _all(r, lease, bool(re.search(PRICED, q)))
+            a = _all(r, lease, bool(re.search(rf"{PRICED}|{JUST_NAME}", q)))
         said = asked_span(q, p or r) if len(many) < 2 else (None, "")
         key = LEASE if lease else "84㎡(만원)"
         if a["됨"] and p and len(many) < 2 and p.get(key) and (one := fair(q, f"{p['구']} {p['동']}" if kind == "동" else p["구"], p[key], "아파트 전세금" if lease else "아파트")):

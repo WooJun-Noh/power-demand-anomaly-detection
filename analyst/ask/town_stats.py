@@ -208,7 +208,7 @@ def reply(q, data, today):
     inside = bool(got) and len(got) == 1 and got[0][1] == "시도"
     rank = rank or sido
     merged = inside and kind in ("화재", "사망", "이혼") and re.search(r"광주|전남|전라남", rest) and not re.search(r"작년|지난해|보다", q)  # 달마다의 표에는 광주와 전남이 한데 묶여 있어 births.py와 figures.py가 나눠 답하지 못한다
-    if kind in OWN and not alone and not small and not twin and not merged and not (kind == "고령인구" and inside) and not (kind == "의사" and inside and not rank and (rate or re.search(r"부족|모자라|충분|비해|대비", q))) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
+    if kind in OWN and not alone and not small and not twin and not merged and not (kind == "고령인구" and inside) and not (kind == "의사" and inside and not rank and (rate or re.search(r"부족|모자라|충분|비해|대비", q))) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재", "외국인", "혼자 사는 집", "의사")) or inside)):
         return None
     if kind == "자동차" and not small and not twin and not rank and not inside:
         return None
