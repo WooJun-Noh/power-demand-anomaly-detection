@@ -439,6 +439,8 @@ def coming_day(q, today):
     if re.search(SKY, q) and re.search(r"(?<![가-힣])주말", q) and not re.search(r"[썼왔았었였겼쳤렸웠했]|전기|전력|수요|사용|가격|발전|지난|지지난|저번|이번|오는|다음|작년|올해|매주|마다|평일|평균|보통|별로|보다|비교|\d|주말\s*(?:전|마다|동안\s*평균)", q):
         q = re.sub(r"(?<![가-힣])주말", "이번 주말", q, count=1)  # 「주말 날씨」는 다가오는 주말이다
     m = re.search(rf"(?:(다음)\s*주\s*|(이번\s*주|오는)\s*)?(?<![가-힣])([{WD}])요일(?=에|은|날|\s|[?.!]|$)", q)
+    if m and not m[1] and WD.index(m[3]) == today.weekday() and len(re.findall(rf"[{WD}]요일", q)) == 1 and (re.search(SKY + r"|바람|습도|체감|안개|미세\s*먼지", q) or m[2] and re.search(r"까(?:요)?\s*[?.!]*$", q)) and not re.search(r"[썼왔았었였겼쳤렸웠했]|지난|저번|매주|마다|평일|주말|보다|비교|보통|평균|\d\s*일", q):  # 금요일에 물은 「금요일 추워?」. 날짜로 두면 오늘 잰 값이 아직 없어 한 해 전의 그날로 답했다
+        return f"{q[:m.start()]}오늘{re.sub(r'^(?:에는|에|은|날)', '', q[m.end():])}"
     if not m or not re.search(SKY, q) or len(re.findall(rf"[{WD}]요일", q)) > 1 or re.search(r"[썼왔았었였겼쳤렸웠했]|전기|전력|수요(?!일)|사용|가격|발전|지난|저번|매주|마다|평일|주말|보다|비교|\d\s*일", q):
         return q
     at = today - timedelta(days=today.weekday()) + timedelta(days=WD.index(m[3]) + (7 if m[1] else 0))

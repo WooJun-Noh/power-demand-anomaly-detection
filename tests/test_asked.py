@@ -13,7 +13,7 @@ from unittest import mock
 
 import pandas as pd
 
-from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, usual, versus, web, words, years
+from analyst.ask import ahead, air, analyses, aside, basket, bill, births, closed, data, days, easy, etf, ever, facts, feast, figures, fuel, habit, landmark, left, live, money, narrator, oil, old_air, past, planner, prices, recap, sky, spots, sun, talk, topic, town, together, usual, versus, web, words, years
 from part5_money import market
 from tests.test_ask_page import TODAY, full
 
@@ -129,7 +129,7 @@ class AskedTest(unittest.TestCase):
         self.assertIn("가장 싼 동은 서해구 청라동", say("집값 제일 낮은 동네"))
         self.assertIn("가장 비싼 구는 부평구(535만 원)", say("인천에서 어느 구가 제일 비싸?"))
         self.assertIn("전세가율이 가장 높은 동은 연수구 송도동(60%)", say("전세가율 높은 동네"))
-        self.assertIn("가장 많이 내린 구는 남동구(-0.2%)", say("집값 하락한 구"))
+        self.assertIn("내린 구는 남동구(-0.2%) 하나뿐입니다. 나머지 구 1곳은 모두 올랐습니다.", say("집값 하락한 구"))
         self.assertIn("5억 원 이하인 동은 2곳 가운데 2곳", say("5억으로 살 수 있는 동네"))
         self.assertIn("없습니다", say("3억대 아파트 어디 있어?"))
         self.assertEqual([money.budget(q) for q in ("2억 5천으로", "3억대", "1.5억", "3억 2천대", "집값")],
@@ -997,7 +997,7 @@ class ComingDayTest(unittest.TestCase):
     def test_weekday_of_weather(self):
         """「수요일에 대구 추워?」의 수요일은 다가오는 수요일이다. 「목요일에 대구 추워?」에 지난주 날씨를 답했다."""
         day = date(2026, 12, 28)
-        for q, a in (("수요일에 대구 추워?", "12월 30일에 대구 추워?"), ("목요일 대구 기온", "12월 31일 대구 기온"), ("월요일 비 와?", "12월 28일 비 와?"), ("이번 주 수요일에 비 와?", "12월 30일에 비 와?"),
+        for q, a in (("수요일에 대구 추워?", "12월 30일에 대구 추워?"), ("목요일 대구 기온", "12월 31일 대구 기온"), ("월요일 비 와?", "오늘 비 와?"), ("이번 주 수요일에 비 와?", "12월 30일에 비 와?"),
                      ("다음 주 화요일에 부산 추워?", "1월 5일에 부산 추워?")):
             self.assertEqual(words.coming_day(q, day), a)
         for q in ("토요일에 대구 추웠어?", "수요일 전기 얼마나 써", "지난 수요일 날씨", "토요일이 일요일보다 추워?", "수요일에 집값"):
@@ -2912,6 +2912,100 @@ class HourAndHabitTest(unittest.TestCase):
                         ("원전이 태양광보다 몇 배 많아", "원전이 태양광보다 몇 배 많아"), ("전기 평소랑 다르게 쓴 날", "전기 평소랑 다르게 쓴 날"),
                         ("코스닥 작년 마지막 날 얼마였어", "코스닥 작년 마지막 거래일 종가"), ("전기 언제 제일 싸", "전기 하루 중에 언제 제일 싸"), ("전기 몇 시에 가장 비싸", "전기 하루 중에 언제 제일 비싸"), ("내일 전기 언제 제일 싸", "내일 전기 언제 제일 싸"), ("전기 언제 제일 쌌어", "전기 언제 제일 쌌어")):
             self.assertEqual(words.typo(q), want)
+
+    def test_holidays_ahead_are_told_by_their_time_of_year(self):
+        """「설 연휴에 추울까?」에 오늘의 예보로, 「설날 전기 얼마나 쓸까?」에 올해 전체로 답하던 것."""
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다. 비나 눈은 열흘에 사흘꼴로 왔습니다.", "한줄": "서울의 하루 평균기온은 보통 영하 1도입니다.", "본문": ["비나 눈은 열흘에 사흘꼴로 왔습니다."], "알림": ""}
+        new = date(2027, 1, 1)
+        for q, want, front in (("설 연휴에 추울까?", "2월 7일쯤 보통 몇 도야?", "설 연휴(2월 6일~2월 8일)의 날씨는 아직 알 수 없습니다."), ("이번 추석에 부산 더울까?", "9월 15일쯤 부산 보통 몇 도야?", "추석 연휴(9월 14일~9월 16일)"),
+                               ("어버이날 날씨 어때?", "5월 8일쯤 보통 몇 도야?", "어버이날(5월 8일)"), ("설날 전기 얼마나 쓸까?", "2026년 2월 16일부터 2월 18일까지 전기 얼마나 썼어?", "지난 설 연휴로 답합니다.")):
+            got = feast.reply(q, new, ask)
+            self.assertEqual(seen[-1], want, q)
+            self.assertIn(front, got["답"], q)
+        self.assertEqual(feast.reply("설 연휴에 눈 올까?", new, ask)["한줄"], "서울에는 비나 눈이 열흘에 사흘꼴로 왔습니다.")  # 비를 물었으면 비부터
+        feast.reply("설 연휴에 추울까?", date(2027, 1, 30), ask)  # 두 주 안이면 예상으로 답한다
+        self.assertEqual(seen[-1], "2월 6일부터 2월 8일까지 추울까?")
+        for q in ("작년 설에 추웠어?", "설 선물 뭐가 좋아?", "추석 기차표 언제 예매해?", "설 언제야?", "설날에 병원 여나?", "추석에 전기 얼마나 써?", "설비 전기 얼마나 쓸까?"):
+            self.assertIsNone(feast.reply(q, new, ask), q)
+
+    def test_last_break_is_dated(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "알림": ""}
+        self.assertEqual(feast.last_break(date(2027, 1, 1)), (date(2026, 12, 25), date(2026, 12, 27)))  # 금요일인 오늘부터의 연휴는 아직 지나지 않았다
+        self.assertIn("지난 연휴는 12월 25일~12월 27일로 보았습니다.", feast.reply("지난 연휴 추웠어?", date(2027, 1, 1), ask)["답"])
+        self.assertEqual(seen[-1], "2026년 12월 25일부터 12월 27일까지 추웠어?")
+        self.assertIn("추석 연휴로 답합니다", feast.reply("연휴에 전기 덜 써?", date(2027, 1, 1), ask)["답"])
+        self.assertEqual(seen[-1], "추석 연휴에 전기 덜 써?")
+        self.assertIsNone(feast.reply("지난 추석 연휴 추웠어?", date(2027, 1, 1), ask))
+
+    def test_rain_then_dust_and_last_winter(self):
+        seen = []
+
+        def ask(q):
+            seen.append(q)
+            return {"됨": True, "답": "답입니다.", "한줄": "내일은 비가 오지 않습니다.", "본문": [], "알림": ""}
+        self.assertEqual(aside.washed("내일 비 오면 미세먼지 줄어?", ask)["답"], "답입니다. 내일은 비가 오지 않습니다.")
+        self.assertEqual(seen, ["비 오면 미세먼지 줄어?", "내일 전국 비 와?"])
+        self.assertIsNone(aside.washed("비 오면 미세먼지 줄어?", ask))
+        self.assertTrue(aside.this_winter("작년 겨울보다 전기 더 써?", date(2027, 1, 1), ask)["됨"])
+        self.assertEqual(seen[-1], "올겨울 전기 작년 겨울보다 더 써?")
+        for q, day in (("작년 겨울보다 전기 더 써?", date(2027, 5, 1)), ("작년 여름보다 전기 더 써?", date(2027, 1, 1)), ("작년 겨울보다 전기요금 올랐어?", date(2027, 1, 1))):
+            self.assertIsNone(aside.this_winter(q, day, ask), q)
+
+    def test_same_weekday_is_today(self):
+        """금요일에 「금요일 추워?」를 물었는데 한 해 전의 그날로 답하던 것."""
+        fri = date(2027, 1, 1)
+        for q, want in (("금요일 추워?", "오늘 추워?"), ("금요일에 서울 비 와?", "오늘 서울 비 와?"), ("이번 주 금요일에 바람 세?", "오늘 바람 세?")):
+            self.assertEqual(words.coming_day(q, fri), want)
+        for q in ("다음 주 금요일 추워?", "지난 금요일 추웠어?", "금요일마다 비 와?"):
+            self.assertNotIn("오늘", str(words.coming_day(q, fri)), q)
+
+    def test_cheaper_than_another_city_and_few_that_fell(self):
+        dong = DONG | {"㎡당(만원)": 500, "1년(%)": 1.0, "전세가율(%)": 60}
+        a = {**NATION["인천"], "84㎡(만원)": 49500, "동": [dong | {"구": "연수구", "동": "송도동", "84㎡(만원)": 70000}, dong | {"구": "부평구", "동": "부평동", "84㎡(만원)": 30000}, dong | {"구": "남동구", "동": "간석동", "84㎡(만원)": 25000}]}
+        nation = {"인천": a, "부산": {**a, "지역": "부산", "84㎡(만원)": 40000}}
+        got = money.cheaper_than("인천에서 부산보다 집 싼 동네", nation)["답"]
+        self.assertIn("인천의 동 3곳 가운데 2곳이 부산 전체(4억 원)보다 쌉니다. 가장 싼 곳부터 남동구 간석동(2억 5,000만 원)", got)
+        self.assertIn("송도동(7억 원)입니다", money.cheaper_than("인천에서 부산보다 집 비싼 동네", nation)["답"])
+        for q in ("작년 겨울보다 전기 더 써?", "인천에서 집 싼 동네", "인천에서 부산보다 병원 많은 동네"):
+            self.assertIsNone(money.cheaper_than(q, nation), q)
+        fell = money.reply("인천에서 집값 떨어진 구", {"nation": NATION})["답"]
+        self.assertIn("남동구(-0.2%) 하나뿐입니다", fell)
+        self.assertNotIn("그다음", fell)
+
+    def test_factory_bill_beside_a_home(self):
+        got = bill.reply("공장 전기요금이 집보다 싸?", date(2027, 1, 1))["답"]
+        self.assertTrue(got.startswith("전기를 400kWh 넘게 많이 쓰는 집보다는 공장이 싸고"), got)
+        self.assertIsNone(bill.mill("공장 많은 동네 전기요금 얼마야", date(2027, 1, 1)))
+
+    def test_two_figures_of_towns_move_together(self):
+        """「혼인율 높은 동네는 집값도 비싸?」에 혼인율 순위만 말하던 것. 시군구끼리의 두 값을 견준다."""
+        names = [f"경기 {chr(0xAC00 + i * 28)}시" for i in range(60)]
+        sheet = {"해": [2025], "값": {"혼인": {"해": [2025], "값": {n: [[100], [3 + i / 20]] for i, n in enumerate(names)} | {"경기 가시 나구": [[1], [9.0]]}},
+                                     "이혼": {"해": [2025], "값": {n: [[100], [(i * 37 % 60) / 20]] for i, n in enumerate(names)}}}}
+        nation = {"경기": {"구": [{"구": n.split()[1], "84㎡(만원)": 30000 + 500 * i} for i, n in enumerate(names)]}}
+        it = SimpleNamespace(live=SimpleNamespace(get=lambda f: sheet), money={"nation": nation}, town=None)
+        got = together.reply("혼인율 높은 동네는 집값도 비싸?", it)
+        self.assertIn("혼인율이 높은 시군구는 아파트값도 비싼 편입니다. 시군구 60곳을", got["답"])  # 시 안의 구는 두 번 세지 않는다
+        self.assertIn("원인이라는 뜻은 아닙니다", got["답"])
+        self.assertIn("혼인율이 낮은 시군구는 아파트값도 싼 편입니다.", together.reply("혼인율 낮은 동네는 집값이 싸?", it)["답"])
+        self.assertIn("이혼율이 높은 시군구라고 아파트값이 더 비싸지는 않았습니다.", together.reply("이혼율이랑 집값 관계 있어?", it)["답"])
+        for q in ("혼인율 제일 높은 동네", "집값 비싼 동네", "혼인율 높고 집값 싼 동네 찾아줘", "노인 많은 동네는 집값 싸?"):
+            self.assertIsNone(together.reply(q, it), q)
+
+    def test_turns_of_january_second(self):
+        for q, want in (("오늘 낮이 몇 시간이야?", "오늘 낮의 길이는?"), ("강아지 미용실 많은 동네 인천", "동물병원 많은 동네 인천"), ("삼십 년 된 아파트 많은 동네", "30년 된 아파트 많은 동네"), ("전기 많이 쓰는 시간 피하려면 언제야?", "내일 전기 제일 많이 쓰는 시간은?"),
+                        ("화이트 크리스마스 될까?", "크리스마스에 눈 올까?"), ("다음 주 설이야?", "설 언제야?"), ("국제유가 올랐어?", "기름값 올랐어?")):
+            hit = [re.sub(t[0], t[1], q) for t in aside.TURN if re.search(t[0], q)]
+            self.assertIn(want, [" ".join(h.split()) for h in hit], q)
+        self.assertEqual(aside.kin("할머니 모시고 갈 병원 많은 동네 대전", SimpleNamespace(town=None)), "병원 많은 동네 대전")
 
 
 if __name__ == "__main__":

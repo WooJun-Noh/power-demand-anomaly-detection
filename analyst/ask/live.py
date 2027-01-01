@@ -427,7 +427,7 @@ def charge(q, files, now):
         return _no("지금 값을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     side, at, spots, rest, lost = find(q, names)
     fast = 1 if re.search(r"(?<!초)급속|고속\s*충전|빨리|빠른", q) else 100 if "초급속" in q else -1 if "완속" in q else 0
-    known = rf"{CHARGE}|전기차|전기|자동차|차|충전|초?급속|완속|고속|빨리|빠른|자리|남은|남아|비[었어은]\w*|빈|주차장?|대|개|곳|데|사용|이용|가능\w*|할|동네|근처|주변|가까운|여기|내|우리|나|제|집|위치|시내|어디|추천\w*|찾아\w*|실시간|구|시|동|지역|구별|시별"
+    known = rf"{CHARGE}|전기차|전기|자동차|차|충전|초?급속|완속|고속|빨리|빠른|자리|남은|남아|비[었어은]\w*|빈|주차장?|대|개|곳|데|사용|이용|가능\w*|할|동네|근처|주변|가까운|여기|내|우리|나|제|집|위치|시내|군데\w*|몇|어디|추천\w*|찾아\w*|실시간|구|시|동|지역|구별|시별"
     left = [w for w in unread(rest, known)]
     if side == "36" and not at and not spots:
         at, side = [(z, "") for z in names if z[:2] == "36"], None
@@ -487,6 +487,8 @@ def charge(q, files, now):
     n = lambda c, k=("급속", "완속"), rs=live: sum(r[x].count(c) for r in rs for x in k)  # noqa: E731
     total, free = sum(len(r["급속"]) + len(r["완속"]) for r in live), n("2")
     stamp = f"({clock(t, now)} 기준)"
+    if re.search(r"몇\s*(?:개|대|곳|군데)|개수|대수", q) and not re.search(r"비[었어은]|(?<![가-힣])빈|지금|남[은아]|자리", q):  # 「충전소 몇 개야」는 지금 빈 것이 아니라 모두 몇 곳인지를 물은 것이다
+        front += f"{place}에서 누구나 쓸 수 있는 충전소는 {len(rows):,}곳이고, {eun(kind)} 모두 {sum(len(r['급속']) + len(r['완속']) for r in rows):,}대입니다. "
     if free:
         text = f"{place}에는 지금 비어 있는 {_ga(kind)} {free:,}대 있습니다{stamp}."
         text += f" 급속이 {n('2', ('급속',)):,}대, 완속이 {n('2', ('완속',)):,}대입니다." if not fast else ""
