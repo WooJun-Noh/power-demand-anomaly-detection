@@ -1,0 +1,30 @@
+# AI가 질문을 번역하는 시험. 서비스에는 붙지 않는다.
+# 저장소가 공개라 pull_request로는 돌지 않게 두고, 이 시험의 브랜치에 올릴 때와 손으로 돌릴 때만 돈다. 기록에는 셈한 숫자만 찍는다.
+
+name: ai-try
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-fbmgwj]
+    paths: [tests/ai_try/check.py]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q anthropic==2.25.0
+      - name: 아주 작은 호출
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "열쇠가 비어 있음"; exit 1; fi
+          python tests/ai_try/check.py
