@@ -471,6 +471,8 @@ def reply(q, data, now):
         lines.append(got)
     last = max(max(x.days(date(2023, 1, 1), today), default=date(2023, 1, 1)) for x in lines or [side_line(d, "서울")])
     begun = [p for p in ps if p[0] <= last]
+    if not begun and air.dated(q, today) != q:  # 「1월 5일 미세먼지」처럼 날짜로 말한 앞날은 air가 예보와 예측으로 답한다
+        return None
     if len(begun) < len(ps):
         return _no(f"그날의 하루 평균은 아직 나오지 않았습니다. {day_(last, today)}까지 있습니다. 지금 값은 「지금 미세먼지 어때?」로 물어보세요.") | {"예시": ASKS}
     ps = [(a, min(b, last)) for a, b in ps]

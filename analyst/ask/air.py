@@ -140,7 +140,7 @@ def zones(z, side, have, names):
 def days(q, today):
     """질문이 말한 날들과, 예보가 닿지 않을 수 있는 말인지."""
     out, far = [], False
-    if re.search(r"오늘", q) or re.search(LATER, q) and not re.search(r"내일|모레", q):
+    if re.search(r"오늘", q) or re.search(LATER, q) and not re.search(r"내일|모레|글피|[흘새레]\s*뒤|요일|주말|다음\s*주", q):
         out.append(today)
     if "내일" in q:
         out.append(today + timedelta(days=1))

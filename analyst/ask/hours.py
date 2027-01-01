@@ -76,6 +76,12 @@ def clock(m):
     return 0 if h == 24 or part in ("밤", "새벽") and h == 12 else h
 
 
+def of_day(m):
+    """하루의 표에서 볼 줄. 「밤 12시」는 그날이 끝나는 마지막 한 시간(23시)으로 본다."""
+    h = clock(m)
+    return 23 if h == 0 and m["때"] == "밤" else h
+
+
 def each(t, said, part, a, b, data=None):
     """이틀에서 이레까지 날마다의 그때 기온."""
     from .talk import _ok

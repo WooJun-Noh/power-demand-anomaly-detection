@@ -152,6 +152,15 @@ class Answer(unittest.TestCase):
             self.assertIn(want, r["답"], q)
             self.assertEqual(len(r["그래프"][0]["값"][0]["y"]), 24)
 
+    def test_hours(self):
+        """시각을 말하면 그 시각의 값으로 답한다. 시각의 숫자를 날짜로 읽지 않는다."""
+        for q, want in (("내일 오후 7시 가스 발전량 몇 MW야?", "내일 오후 7시쯤의 가스 발전은 25,000MW쯤"), ("모레 낮 12시 가스 발전량", "2026-12-31 낮 12시쯤의 가스 발전은 15,000MW쯤"), ("오늘 낮 12시 화력 비중", "전기의 50%쯤"),
+                        ("내일 오후 2시 원전 발전량", "내일 원자력 발전은 평균 20,100MW"), ("내일 몇 시에 석탄 발전 제일 많아?", "석탄 발전은 평균 18,000MW")):
+            self.assertIn(want, self.ask(q)["답"], q)
+        self.sheet["날"]["2026-12-29"]["폭"] = [4.0] * 24
+        self.data.live.put(gen_ahead.SHEET, json.dumps(self.sheet))
+        self.assertIn("열에 아홉은 46~54%", self.ask("오늘 낮 12시 화력 비중")["답"])
+
     def test_range_beside_the_share(self):
         """폭이 있으면 괄호로 범위를 붙이고, 없던 예전 파일에서는 그대로 답한다."""
         self.assertNotIn("(", self.ask("오늘 전기 언제 쓰면 깨끗해?")["답"])

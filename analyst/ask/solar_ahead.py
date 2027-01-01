@@ -60,7 +60,7 @@ PARTS = {"아침": (6, 9), "오전": (5, 12), "점심": (11, 14), "오후": (12,
 def _hour(s, day, name, q, front):
     """「내일 낮 12시 태양광 몇 MW야?」 「내일 오후에 얼마나 나와?」. 하루의 때를 묻지 않았으면 None."""
     d, m = s["날"][f"{day}"], re.search(hours.OCLOCK, q)
-    h = hours.clock(m) if m else None
+    h = hours.of_day(m) if m else None
     part = None if m else re.search(r"아침|오전|점심|오후|저녁|새벽|(?<![가-힣])밤(?=에|\s)", q)
     if h is None and not part:
         return None

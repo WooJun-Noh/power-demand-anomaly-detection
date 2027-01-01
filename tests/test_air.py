@@ -141,6 +141,8 @@ class Ours(unittest.TestCase):
         self.assertEqual(air.days("다음 주 월요일 미세먼지", at.date())[0], [date(2027, 1, 4)])
         self.assertEqual(air.days("주말 미세먼지", date(2027, 1, 3))[0], [date(2027, 1, 3)])  # 일요일에 묻는 주말은 오늘이다
         self.assertEqual(air.days(air.dated("1월 3일 미세먼지", at.date()), at.date())[0], [date(2027, 1, 3)])
+        self.assertEqual(air.days("나흘 뒤 아침 미세먼지", at.date())[0], [date(2027, 1, 2)])  # 「아침」을 오늘로 읽지 않는다
+        self.assertEqual(air.days("저녁 미세먼지 예보", at.date())[0], [at.date()])
         self.assertIn("AI의 예측도 1월 4일까지만", say("다음 주말 부산 미세먼지 어때?", files=far, at=at))
 
     def test_ready_answer_has_the_number(self):
