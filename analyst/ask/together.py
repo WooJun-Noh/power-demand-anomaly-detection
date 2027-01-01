@@ -1,4 +1,4 @@
-"""「혼인율 높은 동네는 집값도 비싸?」 「노인 많은 지역은 빈집도 많아?」 「이혼율이랑 집값 관계 있어?」 — 시군구마다의 값 둘이 함께 움직이는지.
+"""「의사 많고 집값 싼 동네」처럼 시군구를 찾는 말(pick)과, 「혼인율 높은 동네는 집값도 비싸?」 「노인 많은 지역은 빈집도 많아?」 「이혼율이랑 집값 관계 있어?」 — 시군구마다의 값 둘이 함께 움직이는지.
 
 동마다의 인구, 가게, 집값은 match.py가 동끼리 비교한다. 여기서는 시군구까지만 있는 통계(town_stats.py의 비율, 출산율, 고용률)가 하나라도 든 질문만 받는다.
 한쪽 값으로 시군구를 반으로 갈라 다른 값의 중간값을 견주고, 순위가 함께 움직인 정도가 우연으로 보기 어려울 때만 함께 움직였다고 말한다.
@@ -77,7 +77,67 @@ def series(k, data):
     return {p: v[n][-1] for p, v in x["값"].items() if len(v) > n and v[n] and v[n][-1] is not None and " " in p}, fmt, f"{x['해'][-1]}년", town_stats.VITAL if k in town_stats.LIVES else town_stats.CREDIT
 
 
+AND = rf"(?:{MUCH}|{LESS})\S*(?:고|으면서|면서|지만|은데|데)\s"  # 「빈집 적고 집값 싼 동네」
+WANT = rf"(?:{MUCH}|{LESS})\S*\s*(?:{AREA}|시군구)(?:이|가|은|는|을|를)?(?:\s+(?:어디\S*|찾아\S*|추천\S*|알려\S*|있\S*|골라\S*|좀|줘\S*|뭐야|[가-힣]{{2,3}}(?:에서|에)?))*\s*[?.!]*$"
+MORE = r"카페|가게|식당|음식점|편의점|학원|약국|치킨|미용실|마트|일자리|월급|월세|전세|보증금|지하철|역세권|(?<![가-힣])역|공원|인구|사람|아이|아기(?!\s*(?:를|을)?\s*(?:많이\s*)?낳)|청년|초등|미세|공기|범죄|충전|\d(?!\s*인\s*가구)|제일|가장|작년|보다|오른|내린|올랐|내렸|살기|순위"
+AND_WORD = {"높은": "높고", "낮은": "낮고", "많은": "많고", "적은": "적고", "비싼": "비싸고", "싼": "싸고"}
+FINDS = ["의사 많고 집값 싼 동네", "빈집 적고 출산율 높은 곳 경기", "고용률 높고 집값 싼 도시"]
+
+
+def pick(q, data):
+    """「의사 많고 집값 싼 동네」 「빈집 적고 출산율 높은 곳 경기」. 조건 둘이나 셋을 모두 넘는 시군구를, 조건마다의 순위를 평균해 줄 세운다. 물은 것이 아니면 None."""
+    if data.live is None or data.money is None or not re.search(AND, q) or not re.search(WANT, q) or re.search(MORE, q):
+        return None
+    got = found(q)
+    if len(got) < 2 or len(got) > 3 or {k for _, k in got} <= {"집값", "고령인구", *(() if re.search(r"병상", q) else ("병상",))}:
+        return None
+    ends = [at for at, _ in got[1:]] + [len(q)]
+    col, ask = {}, []
+    for (at, k), end in zip(got, ends):
+        w = q[at:end]
+        less = bool(re.search(LESS, w)) and not re.search(MUCH, w)
+        if not less and not re.search(MUCH, w):  # 「의사랑 병상 많은 곳」은 짝을 짓기 어려워 두지 않는다
+            return None
+        x, fmt, when, credit = series(k, data)
+        col[k] = pd.Series({p: v for p, v in x.items() if len(p.split()) == 2}, dtype=float)
+        ask.append((k, less, fmt, when, credit))
+    d = pd.DataFrame(col).dropna()
+    missing = [s for s in SIDO if s not in ((data.money or {}).get("nation") or {})] if "집값" in col else []
+    side = next((s for s in SIDO if re.search(rf"(?<![가-힣]){s}(?=\s|시|도|에|[?.!]|$)", q)), None)
+    if side in missing:
+        return _no(f"{_eun(side)} 집값을 아직 다 모으지 못해 찾지 못합니다.") | {"예시": FINDS}
+    last = re.findall(r"(?:도시|시군구|동네|지역|곳|데|구|시|군)(?=[이가은는을를]?(?:\s|[?.!]|$))", q[ends[-2]:])
+    kind = {"구": "구", "군": "군", "시": "시", "도시": "도시"}.get(last[0] if last else "", "시군구")  # 「군」을 물었으면 군만
+    ok = [i[-1] == kind if len(kind) == 1 else kind != "도시" or i[-1] != "군" for i in d.index]
+    here = pd.Series(ok, index=d.index) & (d.index.str.startswith(f"{side} ") if side else True)
+    if len(d) < ENOUGH or not here.any():
+        return _no(f"{f'{side}에는 ' if side else ''}조건의 값을 모두 아는 {_ga(kind)} 없어 찾지 못합니다.") | {"예시": FINDS}
+    mid = {k: v.median() for k, v in col.items()}
+    place = pd.concat([d[k].rank(pct=True, ascending=not less) for k, less, *_ in ask], axis=1).mean(axis=1)  # 1에 가까울수록 잘 맞는다
+    fit = pd.concat([(d[k] < mid[k]) if less else (d[k] > mid[k]) for k, less, *_ in ask], axis=1).all(axis=1)
+    hit = place[fit & here].sort_values(ascending=False, kind="stable")
+    word = [SAY[k][2][less] for k, less, *_ in ask]
+    cond = " ".join(f"{_ga(SAY[k][1])} {AND_WORD[w]}" for (k, *_), w in zip(ask[:-1], word)) + f" {_ga(SAY[ask[-1][0]][1])} {word[-1]}"
+    show = lambda i: ", ".join(f"{SAY[k][0]} {fmt(d.at[i, k])}" for k, _, fmt, *_ in ask)  # noqa: E731
+    where = f"{side}에서 " if side else ""
+    if len(hit):
+        text = f"{where}{cond} {kind} 가운데 가장 잘 맞는 곳은 {hit.index[0].split()[-1] if side else hit.index[0]}입니다. {hit.index[0]}의 값은 {show(hit.index[0])}입니다. "
+        if len(hit) > 1:
+            text += f"그다음은 {', '.join(f'{i}({show(i)})' for i in hit.index[1:4])}입니다. "
+        text += f"모두 {len(hit)}곳이 조건에 맞고, 조건마다 순위를 매겨 평균한 차례로 세웠습니다. " if len(hit) > 1 else "조건에 맞는 곳은 이 한 곳뿐입니다. "
+    else:
+        text = f"{where}{cond} {_eun(kind)} 없습니다. "
+    text += f"전국 시군구의 중간값({', '.join(f'{SAY[k][0]} {fmt(mid[k])}' for k, _, fmt, *_ in ask)})과 비교했습니다. 동까지 나눈 값은 없어 시와 군, 구로 찾았습니다. "
+    if missing and not side:
+        text += f"{_eun('·'.join(missing))} 집값을 아직 다 모으지 못해 뺐습니다. "
+    lines = _table(["시군구", *(SAY[k][0] for k, *_ in ask)], [(i, *(fmt(d.at[i, k]) for k, _, fmt, *_ in ask)) for i in hit.index[:30]]) if len(hit) else []
+    lines += ["", "- " + ", ".join(f"{_eun(SAY[k][0])} {when}" for k, _, _, when, _ in ask) + " 값입니다."]
+    return {"됨": True, "답": " ".join(text.split()), "읽은 뜻": ", ".join(f"{_ga(SAY[k][1])} {SAY[k][2][less]}" for k, less, *_ in ask) + " 시군구", "메모": [f"출처: {', '.join(dict.fromkeys(c for *_, c in ask))}"], "줄": lines, "그래프": [], "예시": [x for x in FINDS if x != q][:2]}
+
+
 def reply(q, data):
+    if r := pick(q, data):
+        return r
     if data.live is None or data.money is None or re.search(NOT, q) or not re.search(LINK, q):
         return None
     got = found(q)
@@ -113,7 +173,7 @@ def reply(q, data):
         text += f"{_eun('·'.join(gone))} 집값을 아직 다 모으지 못해 뺐습니다. "
     told = f"한 지역만으로는 견줄 시군구가 적어, {m[0]}만 따로 보지 않고 전국으로 답합니다. " if (m := re.search(rf"(?<![가-힣])(?:{'|'.join(SIDO)})(?=\s|시|에서|도)", q)) else ""
     d = d.sort_values("a", ascending=low)
-    chart = {"꼴": "점", "제목": f"시군구마다 {na}(가로)와 {nb}(세로)", "단위": ub, "x단위": ua, "x": [round(v, 2) for v in d["a"]], "값": [{"이름": "시군구", "y": [round(v, 2) for v in d["b"]]}], "이름표": list(d.index)}
+    chart = {"꼴": "점", "제목": f"가로는 {na}, 세로는 {nb}. 점 하나가 시군구 하나", "단위": ub, "x단위": ua, "x": [round(v, 2) for v in d["a"]], "값": [{"이름": "시군구", "y": [round(v, 2) for v in d["b"]]}], "이름표": list(d.index)}
     lines = _table(["시군구", na, nb], [(i, fa(v), fb(w)) for i, v, w in d.head(30).itertuples()])
     lines += ["", f"- 표는 {_ga(sa)} {wa_[low]} 쪽부터 30곳입니다. 두 순위가 얼마나 함께 움직였는지 나타내는 수는 {r:.2f}입니다. 1이나 -1에 가까울수록 뚜렷하고, 0이면 관계가 없다는 뜻입니다."]
     return {"됨": True, "답": told + " ".join(text.split()), "알림": told.strip(), "읽은 뜻": f"시군구마다 {na}, {nb}", "메모": [f"출처: {', '.join(dict.fromkeys((ca, cb)))}"], "줄": lines, "그래프": [chart], "예시": [x for x in ASKS if x != q][:2]}
