@@ -207,8 +207,10 @@ class Answer(unittest.TestCase):
 
     def test_dates_to_come(self):
         """날짜로 말한 앞날은 예보와 예측으로 답하는 air.py에 넘긴다."""
-        soon = NOW + timedelta(days=20)  # 시험 자료에는 며칠 앞의 값도 들어 있다
-        self.assertIsNone(self.reply(f"{soon.month}월 {soon.day}일 서울 미세먼지"))
+        for q in ("1월 2일 서울 미세먼지", "31일 미세먼지 어때?", "1월 5일 아침 부평구 미세먼지"):
+            self.assertIsNone(self.reply(q), q)
+        self.assertIn("12월 24일", self.say("12월 24일 서울 미세먼지"))
+        self.assertIn("1월 2일", self.say("1월 2일 서울 미세먼지 어땠어?"))
 
     def test_without_the_files(self):
         self.d.live = live.Files()
