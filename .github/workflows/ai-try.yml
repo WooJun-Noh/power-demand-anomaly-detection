@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   try:
+    if: github.ref != 'refs/heads/main'  # 결과를 커밋하므로 main에서는 돌리지 않는다
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -30,7 +31,7 @@ jobs:
           python tests/ai_try/bench.py tests/ai_try/go.json
       - name: 번역한 것 올리기
         run: |
-          git add tests/ai_try
+          git add -f tests/ai_try/*.json tests/ai_try/out
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "AI 번역 시험의 결과"
           git push origin HEAD
