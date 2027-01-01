@@ -11,7 +11,7 @@ import pandas as pd
 from .facts import dongs, josa
 from .left import lead
 from .money import HERE, _bar, _ga, _no, _table
-from .town import FEW, MANY, SIDO, eun, unread, when
+from .town import FEW, MANY, SIDO, eun, groups, unread, when
 
 SHEET = "ask/around.json"
 RAIL, KID, GRADE = "지하철역 거리", "소아과 거리", "초등학교 거리"
@@ -259,6 +259,12 @@ def rank(town, level, rows, item, q, front):
     dist = far and not re.search(r"많|적은|적어|적게|없는|수(?=[가\s])", q)
     away = dist and bool(re.search(r"먼|멀", q))
     all_ = units(town, rows, gu)
+    kind = re.search(r"(도시)|(?:어느|무슨|어떤|[은는한른])\s*(시|구|군)(?=[은는이가을를에의\s?.!]|$)", q) if gu else None
+    if kind and (kind[1] or kind[2] == "시"):  # 「경기도에서 학교 많은 시」. 수원이나 용인은 구를 합친 도시로 센다
+        cities = {k: v for k, (_, v) in groups(town, rows, "도시").items()}
+        all_ = cities if len(cities) > 1 else all_
+    elif kind and len(named := {k: v for k, v in all_.items() if k.endswith(kind[2])}) > 2:
+        all_ = named
     least = SMALL_GU if gu else SMALL
     people = {k: town.total(r, ["인구"]) or 0 for k, r in all_.items()}
     kept = {k: r for k, r in all_.items() if people[k] >= least}
@@ -266,7 +272,7 @@ def rank(town, level, rows, item, q, front):
         kept, least = all_, 0
     if len(kept) < 2:
         return None
-    unit = "시군구" if gu else "동"
+    unit = ("시군구" if not kind else "시" if kind[1] or kind[2] == "시" else kind[2]) if gu else "동"
     if dist and gu:
         v = {k: close(town, r, far, near) for k, r in kept.items()}
         say, head, size = (lambda x: f"{x:.0f}%"), f"{name} {km(near)} 안에 사는 주민", "%"  # noqa: E731
@@ -308,6 +314,7 @@ def rank(town, level, rows, item, q, front):
     gone = len(kept) - len(v)
     text += (f"주민이 {least:,}명보다 적은 곳은 빼고 비교했습니다. " if least and len(kept) < len(all_) else "") + (f"자료가 없는 {unit} {gone:,}곳도 뺐습니다. " if gone else "")
     text += NOTE.get(name, "")
+    text = text.replace("초중고", "학교(초등학교와 중학교, 고등학교)", 1) if re.search(r"(?<![가-힣])학교", q) else text
     lines = _table([unit, head] + (["가장 가까운 역"] if dist and not gu and name == "지하철역" else []), [(k, say(v[k]), *([station(town, kept[k], False)] if dist and not gu and name == "지하철역" else [])) for k in order[:30]])
     chart = _bar(f"{where} {head}, {'먼' if away else '가까운' if dist and not gu else '적은' if few else '많은'} 곳부터", size, [(k.split()[-1], round(float(v[k]), 2 if size == "km" else None)) for k in order[:12]])
     return {"됨": True, "답": text.strip(), "읽은 뜻": f"{where}에서 {_ga(name)} {('먼' if away else '가까운') if dist else '적은' if few else '많은'} {unit}", "메모": memo(town, [CREDIT[far] if dist else CREDIT[cols[0]]]), "줄": lines, "그래프": [chart]}
