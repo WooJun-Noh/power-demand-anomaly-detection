@@ -235,19 +235,33 @@ def lessons(p, last):
 
 
 class Price:
-    """h거래일 뒤 주가가 시장보다 얼마나 더 오르내릴지. 시장 전체는 지금과 같다고 둔다(한국 지수 서른 해로 시험했을 때 어떤 힌트로도 「그대로」보다 덜 빗나가지 않았다)."""
+    """h거래일 뒤 주가가 시장보다 얼마나 더 오르내릴지. 시장 전체는 지금과 같다고 둔다(한국 지수 서른 해로 시험했을 때 어떤 힌트로도 「그대로」보다 덜 빗나가지 않았다).
+
+    주가 흐름 · 재무제표 · 시장을 먼저 나무로 배우고, 그것으로 설명하고 남은 것을 기사로 배워 더한다. 한꺼번에 배우면 기사의 잡음이 나머지까지 흐려 더 빗나갔다."""
+    REST, CALM = [c for c in USED if c not in NEWS], .2 / 12  # 기사의 무게를 줄이는 몫
 
     def __init__(self, t, h):
         import lightgbm as lgb
         t = t[t[f"z{h}"].notna()]
-        self.h, self.tree = h, lgb.LGBMRegressor(**TREE).fit(t[USED], t[f"z{h}"])
+        self.h, self.tree = h, lgb.LGBMRegressor(**TREE).fit(t[self.REST], t[f"z{h}"])
+        t = t[t["n21"] > NONE["n21"]]  # 한 달 사이 기사가 있던 회사
+        self.mean, self.w = np.zeros(len(NEWS)), np.zeros(len(NEWS))
+        if len(t) > 100:
+            left = (t[f"z{h}"] - self.tree.predict(t[self.REST])).clip(-2, 2)
+            left -= left.groupby(t["i"]).transform("median")
+            X = t[NEWS].to_numpy("f8")
+            self.mean = X.mean(axis=0)
+            X = X - self.mean
+            self.w = np.linalg.solve(X.T @ X + self.CALM * len(X) * np.eye(len(NEWS)), X.T @ left.to_numpy())
 
     def __call__(self, x):
         """→ 재료마다 올리고 내린 만큼(로그 등락). 가로로 더하면 예상이다."""
-        c = self.tree.predict(rank(x), pred_contrib=True) * steady(x, self.h).to_numpy()[:, None] * PART
-        c[:, -1] += c[:, USED.index("size")]  # 크기는 좋고 나쁨이 아니라 「비슷한 크기의 회사가 보통 어땠나」라서 평소에 넣는다
-        at = {k: [USED.index(n) for n in v if n != "size"] for k, v in GROUPS.items()}
-        return pd.DataFrame({**{k: c[:, v].sum(axis=1) for k, v in at.items()}, "평소": c[:, -1]}, index=x.index)
+        r, big = rank(x), steady(x, self.h).to_numpy() * PART
+        c = self.tree.predict(r[self.REST], pred_contrib=True) * big[:, None]
+        c[:, -1] += c[:, self.REST.index("size")]  # 크기는 좋고 나쁨이 아니라 「비슷한 크기의 회사가 보통 어땠나」라서 평소에 넣는다
+        part = {k: c[:, [self.REST.index(n) for n in v if n != "size"]].sum(axis=1) for k, v in GROUPS.items() if v is not NEWS}
+        part["기사"] = np.where(r["n21"] > NONE["n21"], (r[NEWS].to_numpy("f8") - self.mean) @ self.w, 0) * big
+        return pd.DataFrame({**{k: part[k] for k in GROUPS}, "평소": c[:, -1]}, index=x.index)
 
 
 class Span:

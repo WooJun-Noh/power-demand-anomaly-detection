@@ -212,7 +212,8 @@ class Price(unittest.TestCase):
             for h in m.AHEAD:
                 whole = m.Price(m.lessons(p, i), h)
                 x = p.look(i)
-                np.testing.assert_allclose(parts[h].sum(axis=1), whole.tree.predict(m.rank(x)) * m.steady(x, h) * m.PART, atol=1e-9)
+                np.testing.assert_allclose(parts[h].drop(columns="기사").sum(axis=1), whole.tree.predict(m.rank(x)[whole.REST]) * m.steady(x, h) * m.PART, atol=1e-9)
+                self.assertTrue((parts[h]["기사"][x["n21"] == 0] == 0).all() and (parts[h]["기사"][x["n21"] > 0] != 0).any())  # 기사가 없는 회사의 예상은 기사로 움직이지 않는다
                 self.assertTrue((span[h][0] < 0).all() and (span[h][1] > 0).all())
             d = Path(out)
             g = {k: v for h in m.AHEAD for s in [parts[h].sum(axis=1)] for k, v in ((f"{h}", s), (f"아래{h}", s + span[h][0]), (f"위{h}", s + span[h][1]))}

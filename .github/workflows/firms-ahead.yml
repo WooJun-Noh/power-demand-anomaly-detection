@@ -69,6 +69,9 @@ jobs:
         run: |
           git clone -q --depth 1 --branch data "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store
           python -W ignore -m part6_ahead.firms --stocks stocks --store store --out store/ask/firm_ahead.json
+          # 지난 때로 되짚은 시험은 처음 한 번만 하고 고치지 않는다. 방법을 바꿨을 때 다시 하려면 이 파일을 지운다
+          again="store/learn/회사/주가/되짚음.json"
+          if [ ! -f "$again" ]; then mkdir -p "$(dirname "$again")" && python -W ignore -m part6_ahead.price_check --stocks stocks --begin 2025-01 --end 2026-12 --out "$again" || echo "::warning::지난 때로 되짚지 못함"; fi
           python -W ignore -m part6_ahead.price --stocks stocks --store store --out store/ask/firm_price.json || echo "::error::주가 예측을 하지 못함"
           git clone -q --depth 1 --branch charts "https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git" charts
           python -W ignore -m part6_ahead.funds --charts charts/etf.parquet --store store --out store/ask/etf_price.json || echo "::error::ETF 예측을 하지 못함"
