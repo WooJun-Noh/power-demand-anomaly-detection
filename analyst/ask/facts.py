@@ -253,7 +253,7 @@ def air(q, town, sheet, today):
     if (re.search(TOP, q) and re.search(WHERE + r"|시도|도시", q)) and (not where or where[0][1] in ("시도", "나라")):
         side = where[0][0] if where and where[0][1] == "시도" else ""
         city = not side and not re.search(r"시군구|(?:어느|어떤|무슨)\s*(?:구|시|군|동네)|동네", q)
-        rows = [(k, v["해"][y]) for k, v in at.items() if (" " not in k) == city and (not side or k.startswith(side + " "))]
+        rows = [(k, v["해"][y]) for k, v in at.items() if (" " not in k) == city and (not side or k.startswith(("서울 ", "인천 ", "경기 ") if side == "수도권" else side + " "))]
         if len(rows) < 3:
             return _no(f"{side}에는 비교할 만큼 측정소가 없습니다.") | {"예시": AIR_ASKS}
         good = bool(re.search(LESS, q)) and not re.search(r"심한|나쁜|많은", q)
