@@ -90,9 +90,13 @@ def against(q):
     return out(text, "제품끼리 비교한 전기 사용량", _table(["제품", "소비전력", "한 시간에 쓰는 전기"], [(t[1], f"{t[2]:,}W", f"{t[2] / 1000:g}kWh") for t in got]), [_bar("한 시간 켰을 때 쓰는 전기", "kWh", [(t[1], t[2] / 1000) for t in got])], [ASKS[3], ASKS[0]]) if text else None
 
 
+OFF = r"주말|[토일]요일|휴일|쉬는\s*날|명절|연휴"
+
+
 def bands(q, today):
     """「공장 전기 몇 시가 제일 비싸?」. 시간대마다 값이 다른 요금제에서 비싼 시간과 싼 시간. 물은 것이 아니면 None."""
-    if not re.search(WORK, q) or not re.search(r"전기|전력|요금|부하", q) or not re.search(r"몇\s*시|언제|시간", q) or not re.search(r"비싸|비싼|비쌀|싸|싼|쌀|저렴|최대\s*부하|경부하|아끼|아낄|절약", q):
+    off = re.search(OFF, q) if re.search(r"(?<![가-힣])(?:공장|산업용|가게|매장|식당|상가)", q) else None  # 「공장 전기요금 주말에 싸?」
+    if not re.search(WORK, q) or not re.search(r"전기|전력|요금|부하", q) or not (off or re.search(r"몇\s*시|언제|시간", q) or re.search(r"(?<![가-힣])(?:공장|산업용)", q) and re.search(r"(?<![가-힣])(?:밤|심야|새벽|야간|낮)", q)) or not (off or re.search(r"비싸|비싼|비쌀|싸|싼|쌀|저렴|최대\s*부하|경부하|아끼|아낄|절약", q)):
         return None
     if re.search(r"도매|SMP|smp|집|주가|월세|임대|매매|상가\s*(?:값|가격)|예측|내일|어제|작년|주유|기름|충전|누진", q):
         return None
@@ -104,7 +108,11 @@ def bands(q, today):
     cheap = re.search(r"싸(?!지\s*않)|싼|쌀|저렴|경부하|아끼|아낄|절약", re.sub(r"비[싸싼쌀]\S*", "", q))
     text = (f"{mon}월에는 밤 10시~아침 8시에 전기요금이 가장 쌉니다. 1kWh에 {low:.1f}원이고, 평일에 가장 비싼 {hot}에는 {high:.1f}원입니다. " if cheap else
             f"{mon}월 평일에는 {hot}에 전기요금이 가장 비쌉니다. 1kWh에 {high:.1f}원이고, 가장 싼 밤 10시~아침 8시에는 {low:.1f}원입니다. ")
-    text += (f"나머지 시간은 {mid:.1f}원입니다. {other} 토요일에는 비싼 시간에도 중간 값을 받고, 일요일과 공휴일에는 하루 내내 가장 싼 값을 받습니다. "
+    days = "토요일에는 비싼 시간에도 중간 값을 받고, 일요일과 공휴일에는 하루 내내 가장 싼 값을 받습니다. "
+    if off:
+        text = (f"공장의 전기요금은 일요일과 공휴일에 하루 내내 가장 싼 값(1kWh에 {low:.1f}원)입니다. 토요일에는 평일의 비싼 시간에도 중간 값({mid:.1f}원)을 받습니다. "
+                f"{mon}월 평일에는 가장 비싼 {hot}가 {high:.1f}원이고, 밤 10시~아침 8시는 {low:.1f}원입니다. ")
+    text += (f"나머지 시간은 {mid:.1f}원입니다. {other} {'' if off else days}"
              + ("3~5월과 9~10월의 주말과 공휴일에는 오전 11시~오후 2시에 쓴 전기를 반값으로 계산합니다. " if name == "봄·가을" else "")
              + "계약전력 300kW 이상인 공장이 쓰는 산업용(을)의 값입니다. 작은 가게와 공장이 많이 쓰는 일반용(갑)Ⅰ과 산업용(갑)Ⅰ은 시간에 따라 값이 달라지지 않습니다. "
              + "사용량 파일이 있으면 「내 전기요금 진단」 화면에서 얼마나 아낄 수 있는지 볼 수 있습니다. ")

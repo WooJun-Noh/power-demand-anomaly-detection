@@ -1219,6 +1219,13 @@ class NightAskedTest(unittest.TestCase):
             self.assertIn(side, set(town.SIDO) | {"광주", "전남"}, k)
             self.assertTrue(not dong or dong.endswith(("동", "가")), k)
 
+    def test_sell_dollars_and_waves(self):
+        """「달러 팔까」와 「파도 높아?」를 모르는 말이라고 거절하던 것."""
+        for q in ("달러 팔까", "달러 지금 팔아야 하나", "엔화 지금 살까", "유로 팔 때 됐어"):
+            self.assertTrue(re.search(facts.WON, q) and re.search(facts.CHEAP, q), q)
+        for q in ("주말에 강릉 가는데 파도 높아?", "대천 물때 알려줘", "속초 바다 수온"):
+            self.assertIn("파도의 높이와 물때", topic.none(q)["답"], q)
+
     def test_won_level(self):
         """「쌀 때야?」에 여덟 해의 변화가 아니라 지금 값이 어디쯤인지로 답한다."""
         s = pd.Series([1000.0 + i for i in range(48)], index=pd.period_range("2023-01", periods=48, freq="M"))

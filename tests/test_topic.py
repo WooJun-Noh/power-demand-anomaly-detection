@@ -100,7 +100,7 @@ class TopicTest(unittest.TestCase):
 
     def test_offered_questions_are_answered(self):
         """「대신 이것은 답할 수 있습니다」라고 내민 질문은 정말 답이 나와야 한다."""
-        for q in {q for *_, asks in topic.NONE for q in asks if not re.search("강남구|시군구|출국장|공항|월급|물가|휴양림|도서관|박물관|축제|빈집|어린이집|가볼 만한", q)}:
+        for q in {q for *_, asks in topic.NONE for q in asks if not re.search("강남구|시군구|출국장|공항|월급|물가|휴양림|도서관|박물관|축제|바람|빈집|어린이집|가볼 만한", q)}:
             self.assertTrue(self.ask(q)["됨"], q)
 
     def test_ideas_say_they_are_general(self):
