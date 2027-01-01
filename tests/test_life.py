@@ -63,6 +63,16 @@ class LifeTest(unittest.TestCase):
         for q in ("배추 얼마나 심어?", "10년 전보다 쌀값 얼마나 올랐어?", "요즘 제일 많이 오른 먹거리는?", "삼겹살집 창업", "라면값 올랐어?", "무슨 과일 좋아해?", "사과해", "서울 배 타고 싶어", "부평 아파트 얼마야?", "딸기 얼마야?"):
             self.assertIsNone(basket.reply(q, self.data(), TODAY), q)
 
+    def test_buy_or_sell_gold(self):
+        """「금 지금 사도 돼?」를 모르는 말이라고 거절하던 것."""
+        for q in ("금 지금 사도 돼?", "금 팔까 말까", "금 지금 팔까 더 기다릴까", "금 팔 때 됐어?"):
+            r = gold.reply(q, self.data(), TODAY)
+            self.assertTrue(r["답"].startswith("앞으로 오를지 내릴지는 이 자료로 알 수 없습니다."), q)
+            self.assertIn("한 돈(3.75g)에 600,000원", r["답"], q)
+        self.assertTrue(gold.reply("금 다섯돈 팔면 얼마", self.data(), TODAY)["답"].startswith("12월"))
+        self.assertTrue(gold.reply("금 살 때 부가세 붙어?", self.data(), TODAY)["답"].startswith("금은방에서 금을 살 때는 금값에 부가세 10%"))
+        self.assertIsNone(gold.reply("금요일에 팔까", self.data(), TODAY))
+
     def test_gold(self):
         self.says(gold.reply, TODAY, (("금값 얼마야?", ["한 돈(3.75g)에 600,000원", "일주일 전과 거의 같고", "한 달 전보다 6.7% 올랐고", "1년 전보다 20.0% 내렸습니다", "1월 29일(1,012,500원)"]), ("금 10g 얼마야?", ["10그램에 1,600,000원"]), ("금값 5년 전보다 올랐어?", ["2021년 12월 말", "128.6% 올랐습니다"]), ("금값 오를까?", ["알 수 없습니다"])))
         for q in ("금리 얼마야?", "금천구 집값", "세금 얼마야?", "지금 얼마야?", "금요일 날씨"):
