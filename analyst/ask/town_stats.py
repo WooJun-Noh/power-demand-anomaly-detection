@@ -23,7 +23,7 @@ KINDS = [  # (이름, 질문의 말, 부르는 말, 단위, 비율의 앞뒤, �
     ("어린이집", r"어린이집|보육\s*시설", "어린이집", "곳", ("5세까지의 어린이 1천 명에 ", "곳꼴"), "유치원은 들어 있지 않습니다."),
     ("병상", r"병상(?!련)|병원\s*(?:침대|침상)", "병원 병상", "개", ("주민 1천 명에 ", "개꼴"), ""),
     ("의사", r"(?<![가-힣])의사(?!\s*(?:결정|소통|표현|표시|당|록|봉))", "병원에서 일하는 의사", "명", ("주민 1천 명에 ", "명꼴"), "치과의사와 한의사도 함께 센 수입니다."),
-    ("자동차", rf"(?<!전기)(?<!전기\s)(?<!수소)자동차(?!\s*{CAR})|자가용|차량\s*등록|등록\s*차량", "등록된 자동차", "대", ("주민 한 사람에 ", "대꼴"), "회사나 렌터카 회사의 차도 등록한 곳의 것으로 셉니다."),
+    ("자동차", rf"(?<!전기)(?<!전기\s)(?<!수소)자동차(?!\s*{CAR})|자가용|차량\s*등록|등록\s*차량|(?<![가-힣])차(?:는|가|를)?\s*(?:(?:총|모두|다|전부)\s*)?몇\s*대(?!\S*\s*(?:까지|주차|세[우울워]|댈|대[나는요]))", "등록된 자동차", "대", ("주민 한 사람에 ", "대꼴"), "회사나 렌터카 회사의 차도 등록한 곳의 것으로 셉니다."),
     ("외국인", r"외국인(?!\s*(?:투자|매수|매도|지분|순매|보유|선수|관광|등록증|이\s*(?:산|판|사들|팔)))|이주민", "등록을 마친 외국인", "명", ("주민 1천 명에 ", "명꼴"), "잠깐 머무는 사람과 동포로 따로 신고한 사람은 들어 있지 않습니다."),
     ("빈집", r"빈\s*집|미거주\s*주택|비어\s*있는\s*집", "빈집", "채", ("전체 집의 ", "%"), "11월 1일에 사람이 살지 않던 집이라, 이사하느라 비었거나 새로 지어 아직 들어오지 않은 집도 들어 있습니다."),
     ("오래된 집", r"노후\s*(?:된\s*)?(?:주택|아파트|건물|주거)|(?:오래된|낡은|오래\s*된|(?:지은\s*지\s*)?30년\s*(?:이상|넘은|넘는|된)(?:\s*된)?)\s*(?:집|주택|아파트|건물)", "지은 지 30년이 넘은 집", "채", ("전체 집의 ", "%"), "아파트와 단독주택, 빌라를 모두 센 것입니다."),
@@ -193,7 +193,7 @@ def reply(q, data, today):
     ask, who = re.search(UNIT, q), re.search(WHO, q)
     rate = bool(re.search(RATE, re.sub("경로당|분당", " ", q))) or kind in LIVES and bool(re.search(r"[인혼망][율률]", q))
     sido = bool(re.search(r"시도(?=[는은가이에의별\s?.!]|$)", q)) and not ask
-    if sido and not (kind in LIVES and rate) or kind in LIVES and re.search(r"교통|사고|산재|산업\s*재해|자살|화재|암(?![가-힣])|음주|영아|외국인|다문화|(?<!\d)\d{1,2}\s*월|이번\s*달|지난\s*달|상반기|분기|올해", q):
+    if sido and not (kind in LIVES and rate) or kind in LIVES and re.search(r"교통|사고|산재|산업\s*재해|자살|화재|(?<![가-힣])암(?![가-힣])|음주|영아|외국인|다문화|(?<!\d)\d{1,2}\s*월|이번\s*달|지난\s*달|상반기|분기|올해", q):
         return None
     rank = bool(re.search(rf"{TOP}|많|적|높|낮|덜|부족|모자라|과밀|콩나물", q) and re.search(rf"{UNIT}|{WHO}|어디|곳|지역|(?<=\s)데(?=[는가\s?.!]|$)|순위|과밀|콩나물", q) and not re.search(r"언제|(?:어느|무슨|[은던한])\s*해(?=[는가\s?]|$)|년도|연도", q))
     rest = re.sub(pat, " ", q) if kind != "의사" else re.sub(r"의사", " ", q)
@@ -207,7 +207,8 @@ def reply(q, data, today):
     small = bool(got) and any(level not in ("시도", "나라") for _, level, _ in got) or bool(OLD.search(q))
     inside = bool(got) and len(got) == 1 and got[0][1] == "시도"
     rank = rank or sido
-    if kind in OWN and not alone and not small and not twin and not (kind == "고령인구" and inside) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
+    merged = inside and kind in ("화재", "사망", "이혼") and re.search(r"광주|전남|전라남", rest) and not re.search(r"작년|지난해|보다", q)  # 달마다의 표에는 광주와 전남이 한데 묶여 있어 births.py와 figures.py가 나눠 답하지 못한다
+    if kind in OWN and not alone and not small and not twin and not merged and not (kind == "고령인구" and inside) and not (rank and (ask or who and (who[1] != "도시" or kind in ("교통사고", "화재")) or inside)):
         return None
     if kind == "자동차" and not small and not twin and not rank and not inside:
         return None

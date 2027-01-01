@@ -3174,6 +3174,45 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("2026-12-30에 80,000원쯤으로", ask("작년 마지막 거래일 삼성전자", new, date(2027, 1, 7)))
         self.assertEqual("", ask("작년보다 삼성전자 올랐어?", old, date(2027, 1, 2)))
 
+    def test_lease_against_price_and_town_names(self):
+        """「광진구 집값」을 「비싸진 구」로 읽어 동네 순위로, 「전국 전세 얼마나 올랐어」에 전세금이 비싼 곳으로, 「전세가 매매보다 더 올랐어」에 매매만 답하던 것."""
+        gu = lambda name, **k: GU | {"구": name, "㎡당(만원)": 500, "84㎡(만원)": 42000, "전세 84㎡(만원)": 30000, "1년(%)": 2.0, "전세 1년(%)": 4.0, "전세가율(%)": 70} | k  # noqa: E731
+        side = lambda name, a, b, gus=(), dongs=(): {"지역": name, "마지막 거래": "2026-12-30", "84㎡(만원)": 40000, "전세 84㎡(만원)": 30000, "1년(%)": a, "전세 1년(%)": b, "3달(%)": 0.1, "3년(%)": 1.0, "5년(%)": 1.0, "10년(%)": 1.0,  # noqa: E731
+                                                     "지수": {}, "구": list(gus) or [gu(f"{name}가구"), gu(f"{name}나구")], "동": list(dongs)}
+        seoul = side("서울", 15.1, 11.0, [gu("광진구", **{"1년(%)": 9.6, "전세 1년(%)": 9.1}), gu("강남구", **{"1년(%)": -1.2, "전세 1년(%)": 7.2})], [DONG | {"구": "광진구", "동": d, "㎡당(만원)": 900, "1년(%)": v, "전세가율(%)": 50} for d, v in (("자양동", 19.8), ("광장동", 8.9))])
+        few = {"84㎡(만원)": 22000, "1년(%)": None, "3달(%)": None, "5년(%)": None, "전세 1년(%)": None, "전세 84㎡(만원)": None, "전세가율(%)": None}
+        nation = {"서울": seoul, "인천": side("인천", 0.7, 6.3, [gu("부평구"), gu("옹진군", **few | {"84㎡(만원)": None, "㎡당(만원)": None})]), "경기": side("경기", 9.2, 9.7), "부산": side("부산", 0.3, 4.9, [gu("부산진구"), gu("남구")]),
+                  "광주": side("광주", -3.1, -3.2), "충남": side("충남", -1.5, 2.4, [gu("당진시"), gu("태안군", **few)])}
+        say = lambda q: money.reply(q, {"nation": nation})["답"]  # noqa: E731
+        for name in ("광진구", "부산진구", "당진시"):
+            self.assertIn(f"{name}의 84㎡ 안팎 아파트는 중간값이 4억 2,000만 원", say(f"{name} 아파트 얼마야"))
+        self.assertIn("광진구 아파트값은 1년 사이 9.6% 올랐습니다", say("광진구 집값 올랐어?"))
+        self.assertTrue(say("서울에서 제일 비싸진 구").startswith("서울에서 아파트 1㎡ 값이 가장 비싼 구는"))
+        self.assertTrue(say("서울 전세가 매매보다 더 올랐어?").startswith("서울에서는 집값이 전세보다 더 올랐습니다. 전세는 1년 사이 11.0% 올랐고, 아파트값은 15.1% 올랐습니다."))
+        self.assertTrue(say("강남구 전세가 매매보다 더 올랐어?").startswith("강남구에서는 전세는 오르고 집값은 내렸습니다."))
+        self.assertTrue(say("광주 전세랑 집값 중에 뭐가 더 내렸어").startswith("광주에서는 전세가 집값보다 더 내렸습니다."))
+        both = say("집값이랑 전세 중에 뭐가 더 올랐어")
+        self.assertIn("시도 6곳 가운데 4곳에서 전세가 집값보다", both)
+        self.assertIn("집값 쪽이 앞선 곳은 서울(전세 +11.0%, 집값 +15.1%), 광주(전세 -3.2%, 집값 -3.1%)", both)
+        for q in ("전국 전세 얼마나 올랐어", "전세 많이 올랐어?"):
+            self.assertIn("5곳에서 전세가 올랐습니다. 가장 많이 오른 곳은 서울(+11.0%)", say(q))
+        self.assertIn("전세금이 가장 비싼 곳은", say("전국 전세 얼마야"))
+        self.assertTrue(say("태안 전세 얼마야").startswith("태안군은 최근 1년 동안 새로 맺은 아파트 전세 계약이 적어"))
+        self.assertTrue(say("옹진 아파트 얼마야").startswith("옹진군은 최근 1년 동안 팔린 아파트가 적어"))
+
+    def test_buying_stocks_on_a_day_off_sunrise_trip_and_cheap_hour(self):
+        """「오늘 토요일인데 주식 사져?」에 코스피 값을, 「일출 보러 간절곶 가는데」 「도매가격 제일 쌀 때」에 모르는 말이라고 답하던 것."""
+        sat = date(2027, 1, 2)
+        for q in ("오늘 토요일인데 주식 사져?", "오늘 주식 살 수 있어?", "지금 주식 되나", "주말에도 주식 사고팔 수 있어?"):
+            self.assertTrue(closed.reply(q, sat)["답"].startswith("주식시장은 오늘 쉽니다."), q)
+        self.assertTrue(closed.reply("월요일에 주식 거래돼?", sat)["답"].startswith("주식시장은 모레 엽니다."))
+        for q in ("삼성전자 주식 사도 돼?", "백만원으로 오늘 주식 살 수 있어?", "주식 얼마야"):
+            self.assertIsNone(closed.reply(q, sat), q)
+        self.assertTrue(sun.reply("일출 보러 간절곶 가는데 오늘 몇 시에 떠", sat)["답"].startswith("2027-01-02 간절곶에서는"))
+        self.assertIn("가장 먼저 뜨는 곳은", sun.reply("해 제일 먼저 뜨는 데 어디야", sat)["답"])
+        self.assertEqual("도매가격 제일 싼 때 몇 시야", words.wordy("도매가격 제일 쌀 때 몇 시야"))
+        self.assertEqual("쌀 때문에 걱정", words.wordy("쌀 때문에 걱정"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,13 +1,14 @@
 """구와 시, 군마다의 빈집 · 어린이집 · 의사 · 외국인 · 한 반 학생 수: 답하는 것과 받아 낸 표."""
 
 import json
+import re
 import unittest
 from datetime import date
 from types import SimpleNamespace
 from unittest import mock
 
 from analyst import cards
-from analyst.ask import topic, town, town_stats
+from analyst.ask import jobs_town, topic, town, town_stats
 from facts import stats
 from tests.test_births_town import GU
 
@@ -79,6 +80,14 @@ class TownStatsTest(unittest.TestCase):
         for q in ("부산 1인 가구 비율", "고령인구 많은 동네", "우리나라 의사 몇 명이야", "인천 외국인 몇 명", "전국에 자동차 몇 대야", "외국인 순매수", "자동차 보험료 올랐어", "의사 연봉 얼마야", "빈집 살 수 있는 곳", "내년에 빈집 늘까", "어린이집 몇 시에 열어", "의사 많고 카페 많은 동네", "부평구 초등학교 몇 개야", "인천에서 아이 키우기 좋은 동네", "외국인 많은 시도는?", "모르는역 어린이집 몇 개", "부평구 전기자동차 몇 대", "부평구 오래된 아파트 시세"):
             self.assertIsNone(self.ask(q), q)
         self.assertIn("빈자리, 평가는 자료에 없습니다", topic.none("우리 동네 어린이집 추천")["답"])
+
+    def test_how_many_cars(self):
+        """「차 몇 대야」를 모르는 말로 답하던 것. 「고령 고용률」을 노인으로 읽던 것도."""
+        self.assertTrue(self.ask("부평구 차 몇 대야")["답"].startswith("2025년 인천 부평구의 등록된 자동차는 700대입니다."))
+        for q in ("전국에 차 몇 대야", "부평구 기차 몇 대", "부평구 주차장에 차 몇 대까지 세워"):
+            self.assertIsNone(self.ask(q), q)
+        self.assertFalse(re.search(jobs_town.NOT, "고령 고용률"))
+        self.assertTrue(re.search(jobs_town.NOT, "고령자 고용률"))
 
     def test_sheet(self):
         """광주와 전남은 표에서 「12」 아래에 옛 번호로 온다. 합이 전국과 다르면 내지 않는다."""
