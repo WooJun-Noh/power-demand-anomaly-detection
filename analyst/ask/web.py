@@ -21,7 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
-from . import firm_ahead, firm_news, heed, lines_ahead, record, together
+from . import firm_ahead, firm_news, follow, heed, lines_ahead, record, together
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply
@@ -187,9 +187,10 @@ def _once(text):
 ALIAS = {"전기": "오늘 전기 얼마나 쓰고 있어?", "전력": "오늘 전기 얼마나 쓰고 있어?", "도매가격": "내일 도매가격 예측은?", "전력가격": "내일 도매가격 예측은?"}
 
 
-def reply(question, data, today, now=None, home=""):
-    """답 하나. 내보내기 전에 질문과 대조해, 물었는데 쓰지 않은 것을 앞에 밝힌다(heed.py)."""
-    return heed.add(" ".join(question.split())[:200], _whole(question, data, today, now, home))
+def reply(question, data, today, now=None, home="", before=""):
+    """답 하나. 내보내기 전에 질문과 대조해, 물었는데 쓰지 않은 것을 앞에 밝힌다(heed.py). before는 바로 앞에 물은 것(follow.py)."""
+    one = lambda q: heed.add(" ".join(q.split())[:200], _whole(q, data, today, now, home))  # noqa: E731
+    return follow.reply(before, question, one, data.town) or one(question)
 
 
 def _whole(question, data, today, now=None, home=""):
@@ -365,18 +366,18 @@ def start(text, nation="", market="", places=""):
     return DATA.coverage_text()
 
 
-def ask(question, home=""):
+def ask(question, home="", before=""):
     """답. 지금 값(live.py)이 더 필요하면 답 대신 {"받을 것": 경로}를 내고, 화면이 give로 넣은 뒤 again으로 다시 묻는다."""
     DATA.live.renew()
-    return again(question, home)
+    return again(question, home, before)
 
 
 def give(path, text):
     DATA.live.put(path, text)
 
 
-def again(question, home=""):
+def again(question, home="", before=""):
     try:
-        return json.dumps(reply(question, DATA, now_kst().date(), home=home), ensure_ascii=False)
+        return json.dumps(reply(question, DATA, now_kst().date(), home=home, before=before), ensure_ascii=False)
     except Missing as need:
         return json.dumps({"받을 것": need.args[0], "함께": list(need.args[1:])}, ensure_ascii=False)

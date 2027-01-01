@@ -83,6 +83,7 @@ let off = new Set();  // 지금 값이 끊겨 답하지 못하는 질문
 
 const FIRST = "계산을 준비하고 있습니다. 처음 한 번은 수십 초 걸릴 수 있습니다.";
 let worker = null, tries = 0, seq = 0, made = "", stage = 0, step = FIRST;
+let last = "";  // 바로 앞에 답한 질문. 「그럼 모레는?」을 이어 읽는 데 쓴다(analyst/ask/follow.py). 이 화면을 닫으면 사라진다
 const jobs = new Map(), watchers = [];  // jobs: 번호 → { q: 질문, done: 답을 받을 함수 }
 const OFF = { "됨": false, "답": "인터넷에 연결되어 있지 않아 답하지 못합니다. 연결한 뒤에 다시 물어봐 주세요.", "예시": [] };
 const DEAD = { "됨": false, "답": "계산을 준비하지 못했습니다. 인터넷 연결을 확인하고 다시 물어봐 주세요.", "예시": [] };
@@ -99,7 +100,7 @@ function warm() {
     if (m.dead) fail();
     if (m.id) { jobs.get(m.id).done(m.r); jobs.delete(m.id); }
   };
-  jobs.forEach((j, id) => w.postMessage({ id, q: j.q, home: j.home }));
+  jobs.forEach((j, id) => w.postMessage({ id, q: j.q, home: j.home, before: j.before }));
 }
 /* 기다리는 화면. 처음 한 번은 계산 도구와 자료를 받느라 오래 걸리므로 어디까지 왔는지 보인다 */
 const STEPS = ["도구 받기", "자료 읽기", "계산하기"];
@@ -143,10 +144,10 @@ async function reply(q) {
     if (r) spare = [r, n["만든 시각"]];
   }
   if (!navigator.onLine && stage < 2 && !App.own) return spare || [OFF, ""];  // 계산 도구를 이미 받아 둔 창이면 받아 둔 자료로 답한다
-  const id = ++seq;
+  const id = ++seq, before = last;
   const r = await new Promise(done => {
-    jobs.set(id, { q, home, done });
-    if (worker) worker.postMessage({ id, q, home }); else warm();
+    jobs.set(id, { q, home, before, done });
+    if (worker) worker.postMessage({ id, q, home, before }); else warm();
   });
   return r === DEAD && spare ? spare : [r, made];
 }
@@ -156,26 +157,36 @@ const PICKED = /(?:[^.]|\.(?=\d))*(?:(?:으?로|다고) 보고 답합니다|자�
 /* 답하지 못했을 때, 그 질문을 보낼 수 있게 한다. 누르기 전에는 아무것도 보내지 않는다. 받는 곳이 열려 있지 않으면 나오지 않는다 */
 const sent = new Set();
 let place = null;
-async function offer(box, q) {
+async function offer(box, q, wrong = false) {  // wrong: 답은 했는데 틀렸다고 누른 것. 받은 글 앞에 「틀린 답:」을 붙여 가른다
   place = place || fetch(SEND, { cache: "no-cache" }).then(r => r.ok ? r.json() : {}).then(d => d["주소"] || "").catch(() => "");
   const to = await place;
-  if (!to || q.length > 200) return;
+  const say = wrong ? `틀린 답: ${q}` : q;
+  if (!to || say.length > 200) return;
   const e = document.createElement("div");
   e.className = "send";
   const done = "질문을 받았습니다. 고맙습니다.";
   if (sent.has(same(q))) e.innerHTML = `<p>${done}</p>`;
-  else e.innerHTML = `<p>이 질문을 보내 주시면 다음에는 답할 수 있게 고치는 데 쓰겠습니다. 질문 글과 날짜만 저장하고 90일이 지나면 지웁니다. 이름이나 전화번호가 들어 있다면 보내지 마세요.</p><button type="button">이 질문 보내기</button><p role="status"></p>`;
+  else e.innerHTML = `<p>${wrong ? `보낼 질문: ${esc(q)}<br>` : ""}이 질문을 보내 주시면 다음에는 ${wrong ? "맞게 답하도록" : "답할 수 있게"} 고치는 데 쓰겠습니다. 질문 글과 날짜만 저장하고 90일이 지나면 지웁니다. 이름이나 전화번호가 들어 있다면 보내지 마세요.</p><button type="button">이 질문 보내기</button><p role="status"></p>`;
   const after = box.querySelector(".lead, .next");  // 이어서 물을 것보다 앞에
   after ? after.before(e) : box.append(e);
   if (fx) fx.enter([e]);
   const b = e.querySelector("button");
   if (b) b.addEventListener("click", async () => {
     b.disabled = true;
-    const ok = await (App.own ? fetch(`/_send?q=${encodeURIComponent(q)}`) : fetch(to, { method: "POST", body: q, credentials: "omit", referrerPolicy: "no-referrer" })).then(r => r.ok).catch(() => false);
+    const ok = await (App.own ? fetch(`/_send?q=${encodeURIComponent(say)}`) : fetch(to, { method: "POST", body: say, credentials: "omit", referrerPolicy: "no-referrer" })).then(r => r.ok).catch(() => false);
     if (ok) { sent.add(same(q)); e.innerHTML = `<p role="status">${done}</p>`; return; }
     b.disabled = false;
     e.querySelector("[role=status]").textContent = "지금은 보내지 못했습니다. 잠시 뒤에 다시 눌러 주세요.";
   });
+}
+
+/* 답한 것에도 틀렸다고 알릴 수 있게 작은 단추를 둔다. 누르면 보낼 글을 먼저 보이고, 거기서 「이 질문 보내기」를 눌러야 보낸다 */
+function doubt(box, q) {
+  const p = document.createElement("p"), next = box.querySelector(".next");
+  p.className = "doubt";
+  p.innerHTML = `<button type="button">답이 틀렸나요?</button>`;
+  next ? next.before(p) : box.append(p);
+  p.firstChild.addEventListener("click", () => { p.remove(); offer(box, q, true); });
 }
 
 /* 답이 어느 갈래의 것인지 「큰 갈래/작은 갈래」로. [갈래, 출처, 결론에 든 말(있을 때만)]. 위에서부터 먼저 맞는 것이고, 모르면 빈 글 */
@@ -209,6 +220,8 @@ async function show(box, q, again, beside = []) {
   const slow = setTimeout(() => { box.innerHTML = waiting(); waits(); }, 150);  // 바로 나올 답에는 기다림 표시를 하지 않는다
   const [r, when] = await reply(q);
   clearTimeout(slow);
+  const whole = r["이음"] || q;  // 이어 읽은 질문이면 앞의 것까지 든 글
+  if (r["됨"]) last = whole;
   const more = (r["예시"] || []).filter(x => (!r["됨"] || !beside.includes(x)) && !off.has(same(x)));
   const next = more.length ? `<div class="next">${more.map(x => `<button type="button">${esc(x)}</button>`).join("")}</div>` : "";
   // 까닭이 「…답하지 못합니다.」로 시작하면 그 문장을 결론으로 올린다(같은 말을 두 번 하지 않게)
@@ -231,7 +244,8 @@ async function show(box, q, again, beside = []) {
     }
   }
   if (fx) fx.enter([...box.children].flatMap(e => e.classList.contains("facts") ? [...e.children] : [e]));
-  if (r !== DEAD && r !== OFF && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, q);
+  if (r !== DEAD && r !== OFF && (no || (r["알림"] || "").replace(PICKED, "").trim())) offer(box, whole);
+  else if (r !== DEAD && r !== OFF) doubt(box, whole);
   box.querySelectorAll(".next button").forEach(b => b.addEventListener("click", () => again(b.textContent)));
   return field(r);
 }
