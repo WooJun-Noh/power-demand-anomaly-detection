@@ -34,6 +34,7 @@ from .by_day import reply as by_day_reply
 from .versus import reply as versus_reply
 from .hours import reply as hours_reply
 from .whatif import reply as whatif_reply
+from .months import reply as months_reply
 from .years import reply as years_reply
 
 # 답 하나에 정규식을 2천 개쯤 쓴다. 파이썬은 512개까지만 기억해 질문마다 모두 다시 만들었고, 답 하나에 걸리는 시간의 열에 아홉이 그 일이었다
@@ -264,7 +265,7 @@ def _topic(question, data, today, now):
         return finish(r, question)
     if r := lines_ahead.reply(question, data, today) or together.reply(question, data):
         return finish(r, question)
-    r = whatif_reply(question, data, today) or years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or by_day_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
+    r = whatif_reply(question, data, today) or months_reply(question, data, today) or years_reply(question, data, today) or hours_reply(question, data, today) or versus_reply(question, data, today) or by_day_reply(question, data, today) or topic_reply(question, data, today, now, lambda q: _reply(q, data, today, now))
     r = r if r is None or "한줄" in r else named(r, question)
     if r is None or "한줄" in r:
         r = r or _reply(question, data, today, now)

@@ -9,7 +9,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from analyst.ask import far, usual, words
+from analyst.ask import far, months, usual, words
 from analyst.ask.live import Files
 from part4_forecast import usual_days
 
@@ -35,6 +35,31 @@ class Curve(unittest.TestCase):
             self.assertLess(abs(usual.values("평균", when)["서울"].to_numpy() - year_round(when)).max(), .5)
             self.assertAlmostEqual(usual.values("비", when)["서울"].mean(), .25, 2)
             self.assertAlmostEqual(usual.values("강수", when)["서울"].mean(), 2, 1)
+
+
+class FarMonths(unittest.TestCase):
+    def test_past_years_instead_of_a_guess(self):
+        t = months.table().loc["평균"].xs(2, level="달").mean()
+        r = months.reply("다음 달 추울까?", None, date(2027, 1, 2))
+        self.assertTrue(r["답"].startswith("2월 전체의 날씨는 아직 예상하지 못합니다."))
+        self.assertIn(f"평균 {t.mean():.1f}°C였습니다. 가장 추웠던 해는 {t.idxmin()}년({t.min():.1f}°C)", r["답"])
+        for q, want in (("다음 달 서울 비 많이 올까?", "서울의 2월 비와 눈의 양은"), ("올여름 더울까?", "가장 더웠던 해는"), ("내년 여름 더울까?", "2028년 여름 전체의 날씨는"), ("7월 비 많이 올까?", "전국의 7월 비의 양은"), ("2월 부산 평균기온 예상", "부산의 2월 평균기온은")):
+            with self.subTest(q):
+                self.assertIn(want, months.reply(q, None, date(2027, 1, 2))["답"])
+        self.assertFalse(months.reply("다음 달 눈 많이 와?", None, date(2027, 1, 2))["됨"])
+
+    def test_leaves_the_rest(self):
+        for q in ("다음 달 전기 얼마나 쓸까?", "2월 서울 보통 몇 도야?", "2월 서울 추웠어?", "작년 2월 추웠어?", "이번 달 추울까?", "이번 겨울 추울까?", "1월 15일 추울까?", "2월에 추우면 전기 더 써?", "다음 달 집값 오를까?", "2월에 따뜻한 곳 어디야?", "내일 추울까?"):
+            with self.subTest(q):
+                self.assertIsNone(months.reply(q, None, date(2027, 1, 2)))
+
+    def test_table_counts_full_months(self):
+        days = pd.date_range("2021-01-01", "2024-12-31")
+        t = pd.DataFrame({"평균": np.tile(days.month * 1., 2), "최저": 0., "최고": 9., "강수": 1.}, index=pd.MultiIndex.from_product([["108", "112"], days], names=["지점", "날짜"]).swaplevel())
+        t.loc[(t.index.get_level_values(1) == "112") & (t.index.get_level_values(0) >= "2022-03-05") & (t.index.get_level_values(0) <= "2022-03-31"), "평균"] = np.nan
+        got = usual_days.months(t.sort_index())
+        self.assertEqual((got.loc[("평균", "서울", 5), 2023], got.loc[("강수", "서울", 2), 2024]), (5, 29))
+        self.assertTrue(np.isnan(got.loc[("평균", "인천", 3), 2022]))
 
 
 class YearsAgo(unittest.TestCase):
