@@ -3095,6 +3095,67 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertTrue(closed.reply("마트 휴무일 언제야", date(2027, 1, 1))["답"].startswith("마트가 언제 쉬는지는 자료에 없습니다."))
         self.assertIsNone(closed.mart("마트 매출 언제 쉬는 날보다 많아", date(2027, 1, 1)))
 
+    def test_wordy_questions_of_new_years_night(self):
+        """1/1 밤에 물은 것. 제 사정을 길게 말하면 여는 병원이나 월세, 에어컨값으로 답하던 것."""
+        from analyst.ask import heed
+        for q, said in (("우리 아부지 모시고 내일 병원 가는데 청주 길 미끄럽나", "내일 청주 길 미끄럽나"), ("가게 월세 말고 강릉에 카페 몇 개나 있어", "강릉에 카페 몇 개나 있어"), ("새해 첫 출근이 월요일인데 그날 아침 서울 몇 도야", "월요일 아침 서울 몇 도야"),
+                        ("담주 수욜 대전 비 오나", "다음 주 수요일 대전 비 오나"), ("의정부랑 양주 중에 애 키우기 어디가 나아", "의정부랑 양주 중에 애 키우기 좋은 곳은"), ("해운대구랑 수영구 살기 어디가 좋아", "해운대구랑 수영구 살기 어디가 좋아"),
+                        ("주말에 군산 놀러가는데 뭐 볼 거 있어", "주말에 군산 놀러가는데 가볼 만한 곳"), ("강남구랑 마포구 중에 일하는 사람 어디가 많아", "강남구랑 마포구 중에 직장인 어디가 많아"), ("장항 날씨 내일", "서천 날씨 내일"), ("아침 7시에 퇴근인데 대전 많이 추워?", "아침에 대전 많이 추워?"),
+                        ("사천 삼천포 내일 배 뜰까", "사천 내일 배 뜰까"), ("주말 내내 눈 온다는데 진짜야?", "주말 눈 와?"), ("태양광 겨울에는 얼마나 덜 나와", "태양광 겨울이랑 여름 차이"),
+                        # 그대로 두어야 하는 것
+                        ("고양 장항동 날씨", "고양 장항동 날씨"), ("마니산 날씨", "마니산 날씨"), ("월세 말고 전세로 살면 얼마야", "월세 말고 전세로 살면 얼마야"), ("내일 병원 여는 데 있어 청주", "내일 병원 여는 데 있어 청주"), ("요즘 볼 만한 영화 있어?", "요즘 볼 만한 영화 있어?"), ("목욜에 서울 추워?", "목요일에 서울 추워?")):
+            self.assertEqual(words.wordy(q), said)
+        self.assertEqual(heed.missed(words.wordy("가게 월세 말고 강릉에 카페 몇 개나 있어"), "강원 강릉시에는 카페가 923곳 있습니다"), [])
+
+    def test_part_time_hours_a_day(self):
+        """「하루 6시간 주5일 하면 한 달 얼마」에 하루치만 답하던 것. 30시간 + 주휴 6시간 = 한 주 36시간."""
+        for q in ("편의점 알바 하루 6시간 주5일 하면 한달 얼마 받아", "알바 하루에 6시간씩 일주일에 5일 하면 한 달 얼마"):
+            self.assertIn("일주일에 30시간 일하면 주휴수당까지 넣어 한 주에 385,200원", figures.wage(words.wordy(q), date(2027, 1, 1))["답"], q)
+        self.assertEqual(words.wordy("알바 하루 8시간 주5일 한 달 얼마"), "알바 주 40시간 한 달 얼마")
+        self.assertEqual(words.wordy("하루 10시간 주6일 일하면"), "하루 10시간 주6일 일하면")
+
+    def test_hot_days_asked_in_winter(self):
+        """「더우면 전기 많이 써?」를 겨울에 물으면 최근 네 주로 「추울수록 많이 쓴다」고 거꾸로 답하던 것."""
+        jan, aug = date(2027, 1, 1), date(2027, 8, 1)
+        self.assertEqual(words.other_season("더우면 전기 많이 써?", jan), "지난여름 더우면 전기 많이 써?")
+        self.assertEqual(words.other_season("추운 날 전기 더 써?", aug), "지난겨울 추운 날 전기 더 써?")
+        for q, day in (("추우면 전기 더 써?", jan), ("더우면 전기 많이 써?", aug), ("작년에 더운 날 전기 많이 썼어?", jan), ("더워지면 전기 얼마나 더 써", jan), ("더우면 전기요금 많이 나와?", jan), ("제일 더운 날 전기 얼마나 써", jan)):
+            self.assertEqual(words.other_season(q, day), q)
+
+    def test_hours_and_reason_by_season(self):
+        """「많이 쓰는 시간이 겨울이랑 여름이랑 달라?」에 평균 사용량을, 「여름에 전기 왜 많이 써」에 까닭은 모른다고 답하던 것."""
+        from analyst.ask import habit
+        t = pd.date_range("2025-09-01", "2026-12-31 23:00", freq="h")
+        days = pd.date_range("2025-09-01", "2026-12-31")
+        warm = pd.Series([25 + d.day % 7 if d.month in (6, 7, 8) else -d.day % 7 - 5 if d.month in (12, 1, 2) else 15 for d in days], days, dtype=float)
+        x = pd.Series([60000 + 5000 * (h.hour == (19 if h.month in (6, 7, 8) else 18)) + (1000 * warm[h.normalize()] if h.month in (6, 7, 8) else 0) for h in t], t, dtype=float)
+        it = SimpleNamespace(demand=x, weather=pd.DataFrame({"기온": warm}))
+        got = habit.reply("전기 제일 많이 쓰는 시간이 겨울이랑 여름이랑 달라?", it, date(2027, 1, 1))["답"]
+        self.assertTrue(got.startswith("전기를 가장 많이 쓰는 시각은 겨울 18시, 여름 19시로 서로 다릅니다."), got)
+        got = habit.reply("여름에 전기 왜 많이 써", it, date(2027, 1, 1))["답"]
+        self.assertIn("1°C 높을 때마다 평균 1,000MW를 더 썼습니다", got)
+        self.assertIn("확인한 것은 아니지만", got)
+        for q in ("여름이랑 겨울 중에 전기 언제 더 많이 써?", "여름에 전기 제일 많이 쓴 날", "겨울 도매가격 왜 비싸"):
+            self.assertIsNone(habit.season_hours(q, it, date(2027, 1, 1)) or habit.why_season(q, it, date(2027, 1, 1)), q)
+
+    def test_air_conditioner_household_and_silver(self):
+        """「에어컨 계속 틀면 한 달에 얼마」에 에어컨값이 오른 만큼을, 「은값」 「4인 가구 평균 전기요금」에 모르는 말이라고 답하던 것."""
+        from analyst.ask import bill, gold
+        jan = date(2027, 1, 1)
+        pay = lambda k: bill.cost(300 + k, True, False)["청구"] - bill.cost(300, True, False)["청구"]  # noqa: E731
+        got = bill.reply("에어컨 24도로 계속 틀면 한달에 얼마 나와", jan)["답"]
+        self.assertTrue(got.startswith(f"에어컨을 하루 24시간씩 한 달 틀면 8월 전기요금이 적게는 {pay(360):,}원, 많게는 {pay(1296):,}원쯤 늘어납니다."), got)
+        self.assertIn("맞춘 온도에 따라", got)
+        self.assertIn(f"{pay(120):,}원", bill.reply("에어컨 하루 8시간 틀면 한 달 전기요금 얼마야", jan)["답"])
+        self.assertIn("1,800W를 하루 8시간씩", bill.reply("1.8kW 에어컨 하루 8시간 켜면 8월 전기요금 얼마 늘어?", jan)["답"])
+        self.assertIsNone(bill.cooler("에어컨값 얼마나 올랐어", jan))
+        self.assertTrue(bill.reply("4인 가구 평균 전기요금", jan)["답"].startswith("식구 수에 따라"))
+        self.assertIn("온풍기의 소비전력을 1,500W로", bill.reply("온풍기 전기 많이 먹어?", jan)["답"])
+        self.assertFalse(bill.reply("전기밥솥 전기 많이 먹어?", jan)["됨"])
+        self.assertIsNone(bill.eats("우리나라 전기 많이 써?", jan))
+        self.assertIn("은값은 자료에 없습니다", gold.reply("은 지금 팔까", None, jan)["답"])
+        self.assertIsNone(gold.reply("서울은 지금 살까", None, jan))
+
 
 if __name__ == "__main__":
     unittest.main()
