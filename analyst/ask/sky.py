@@ -4,6 +4,7 @@
 70%라고 한 날들 가운데 실제로 일곱에 가까운 날에 비가 왔는지 시험해 두었다(part4_forecast/README.md).
 """
 
+import math
 import re
 
 import pandas as pd
@@ -13,7 +14,7 @@ from . import ahead, spots, words
 FAR_DAYS = " 먼 날일수록 잘 맞지 않습니다."
 PARTS = ["새벽", "오전", "오후", "밤"]  # 0시부터 여섯 시간씩
 WHEN = {"새벽": r"새벽", "오전": r"아침|오전|출근\S*(?:\s*(?:시간|때|길)\S*)?", "오후": r"점심\S*|한낮|대낮|(?<![가-힣])낮(?:에|에는|엔)?(?=\s|$)|오후", "밤": r"저녁|(?<![가-힣])밤|퇴근\S*(?:\s*(?:시간|때|길)\S*)?"}
-UMBRELLA, LAUNDRY = r"우산(?!동)\S*(?:\s*(?:챙|가져|들고|가지고|필요|있어야|써야|쓰)\S*)*(?:\s*(?:가야|나가|해야|할까|해|하나|돼|되나|될까)\S*)*", r"(?:빨래|세탁|이불)\S*(?:\s*(?:밖에|널|말려|말리|마를|해도|하기|돌려)\S*)*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
+UMBRELLA, LAUNDRY = r"우산(?!동)\S*(?:\s*(?:챙|가져|들고|가지고|필요|있어야|써야|쓰)\S*)*(?:\s*(?:가야|나가|해야|할까|해|하나|돼|되나|될까)\S*)*", r"(?:빨래|세탁|이불)\S*(?:\s*(?:밖에|널|말려|말리|마[르를]|말라|마른|잘(?=\s)|해도|하기|돌려)\S*)*(?:\s*(?:돼|되나|될까|좋|괜찮)\S*)*"
 SKY = (r"(?<![가-힣])(?:비|눈|소나기|장마|첫눈|빗방울|눈비|폭우|호우|큰\s*비|장대비|집중\s*호우)(?:이나|가|이|는|은|도|나|랑|올)?\s*(?:많이\s*|제일\s*많이\s*|좀\s*|안\s*)*"
        r"(?:(?:오|온|올|와|내리|내린|내릴|내려|쏟|그치|그칠|그쳐|예보|소식|확률|가능성)[가-힣]*|(?=\s|[?.!]|$))|강[수우설](?:량|\s*확률)?\S*|적설량?|비\s*(?:예보|소식|확률)|눈\s*(?:예보|소식|확률)|(?<![가-힣])눈[이은도]?\s+(?:[가-힣0-9]+\s+){0,3}쌓|쌓\S*\s*눈|눈사람|눈\s*치[우워울]|(?<![가-힣])(?:폭설|대설)(?:이|은|도)?(?:\s*(?:주의보|특보|예보|오|올|와|온|내)[가-힣]*)?")
 FOLLOW = r"(?:확률|가능성|예보|소식|예정|정도|양)\S*|있(?:어|나|을까|니|을지|나요|어요)\S*|몇\s*(?:퍼센트|%|mm|밀리)\S*|얼마나|많이|언제\S*|올까\S*|올지\S*|오나\S*|온대\S*|온다\S*|와(?:요)?(?=\s|[?.!]|$)|오는\s*(?:날|곳|데)\S*|날(?=\s|[?.!]|$)|안(?=\s)"
@@ -193,6 +194,8 @@ def rain(question, data, today):
     text = will(p, f"{when}{part} {name}에", kind)
     if asked:
         text = advice(asked, p, f"{when}{part} {name}") + f" {ga(kind)} 올 확률은 {odds(p)}입니다."
+    if asked == "빨래" and p < 40:
+        text += drying(data, first, stations, r)
     if hour and not clock:
         text += slots(here, True, ahead_, at)
     elif clock:
@@ -283,6 +286,21 @@ def advice(asked, p, name):
     if asked == "세차":
         return f"{name} 세차를 미루는 것이 좋습니다." if p >= 40 else f"{name} 세차를 해도 될 것 같습니다."
     return f"{name} 빨래를 밖에 말리지 않는 것이 좋습니다." if p >= 40 else f"{name} 빨래를 밖에 말려도 되지만 하늘을 살피세요." if p >= 20 else f"{name} 빨래를 밖에 말려도 될 것 같습니다."
+
+
+def drying(data, day, stations, r):
+    """비가 오지 않을 날 빨래가 얼마나 잘 마를지 한 문장. 그날의 평균 기온과 습도로 공기가 물기를 더 머금을 수 있는 양(kPa)을 셈해 가른다. 0.3과 0.8은 이 프로그램이 정한 선이다."""
+    from . import wind
+    d = data.live.get(wind.SHEET) if data.live is not None and stations else None
+    if not d or str(day) not in (d.get("날") or []):
+        return ""
+    got = {k: wind._mean(wind._values(d, "예상", k, [str(day)], {s: i for i, s in enumerate(d["지점"])}).get(str(day), {}), stations) for k in ("습도", "최대 바람")}
+    if None in got.values():
+        return ""
+    t = (r["최저"] + r["최고"]) / 2
+    room = .611 * math.exp(17.27 * t / (t + 237.3)) * (1 - got["습도"] / 100)
+    how = "낮에도 영하라 빨래가 얼 수 있고 더디게 마릅니다" if r["최고"] <= 0 else "더디게 마를 것 같습니다" if room < .3 else "잘 마를 것 같습니다" if room > .8 else "보통으로 마를 것 같습니다"
+    return f" 평균 습도는 {got['습도']:.0f}%, 가장 센 바람은 {got['최대 바람']:.0f}m/s로 예상해, {how}." + (" 바람이 세니 날아가지 않게 집어 두세요." if got["최대 바람"] >= 9 else "")
 
 
 HOUR = r"몇\s*시\S*|언제\S*|그[쳐칠]\S*|그치(?:나|니|는|냐)\S*|(?<=[가-힣]\s)멈[춰출]\S*"

@@ -1,5 +1,6 @@
 """앞날의 비 · 눈과 최저 · 최고기온: 고칠 값(part4_forecast/spots_sky.py)과 답(analyst/ask/sky.py)."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analyst.ask import data, ever, sky, web
+from analyst.ask import data, ever, live, sky, web, wind
 from part4_forecast import rain_hours, sky_mix, spots_sky
 from tests.test_ask_page import TODAY, full
 
@@ -134,6 +135,29 @@ class SkyTest(unittest.TestCase):
         self.assertEqual(self.say("서울 우산 필요해?")["한줄"], "오늘 서울은 우산이 없어도 될 것 같습니다.")
         self.assertIn("말리지 않는 것이 좋습니다", self.say("내일 서울 빨래 널어도 돼?")["한줄"])
         self.assertIn("세차를 해도 될 것", self.say("내일 부산 세차해도 돼?")["한줄"])
+
+    def test_laundry_drying(self):
+        """「잘 마를까」를 모르는 말이라고 하던 것. 비가 안 올 날에는 습도와 바람도 보고 답한다."""
+        self.assertIn("말리지 않는 것이 좋습니다", self.say("내일 서울 빨래 잘 마를까?")["한줄"])
+        self.d.live, places = live.Files(), ["부산", "서울"]
+        self.d.sky.loc[("2026-12-27", "부산"), ["최저", "최고"]] = 20.0, 30.0
+        for damp, blow, want in ((40, 3.0, "잘 마를 것 같습니다"), (70, 3.0, "잘 마를 것 같습니다"), (85, 3.0, "보통으로 마를 것 같습니다"), (95, 11.0, "더디게 마를 것 같습니다. 바람이 세니")):
+            row = {"습도": [[damp] * 2] * 2, "최대 바람": [[blow] * 2] * 2}
+            self.d.live.put(wind.SHEET, json.dumps({"만든 날": "2026-12-26", "지점": places, "날": ["2026-12-26", "2026-12-27"], "예상": row}))
+            self.assertIn(want, self.say("내일 부산 빨래 잘 마를까?")["답"])
+        self.d.sky.loc[("2026-12-27", "부산"), ["최저", "최고"]] = -9.0, -1.0
+        self.assertIn("얼 수 있고", self.say("내일 부산 빨래 잘 말라?")["답"])
+
+    def test_will_tomorrow_break_the_record(self):
+        top = self.d.demand.max()
+        for times, want in ((.5, "넘지 않을 것으로 예측합니다"), (.99, "넘을 수도 있습니다"), (1.1, "넘을 것으로 예측합니다")):
+            self.d.week = pd.DataFrame({"예측": top * times, "오차율(%)": 1.5, "최대 폭(%)": 3.0}, pd.date_range("2026-12-27", periods=72, freq="h"))
+            got = self.say("내일 최대 수요 기록 깰까?")["답"]
+            self.assertIn(f"내일은 역대 최고 기록을 {want}", got)
+            self.assertRegex(got, r"역대 최고는 .+MW입니다")
+        self.assertIn("아직 없습니다", ever.will_break("30일 뒤 최대 수요 기록 깰까?", self.d, TODAY)["답"])
+        for q in ("어제 최대수요 기록 깼어?", "내일 태양광 기록 깰까?", "역대 최대수요는 언제였어?"):
+            self.assertIsNone(ever.will_break(q, self.d, TODAY), q)
 
     def test_what_time(self):
         """「몇 시에 와?」 「언제 그쳐?」에는 여섯 시간씩 나눈 확률로 답한다."""
