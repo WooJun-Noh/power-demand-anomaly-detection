@@ -24,7 +24,7 @@ from .left import lead
 from . import firm_ahead, firm_news, follow, heed, lines_ahead, price_week, record, season, together
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
-from .money import reply as money_reply
+from .money import reply as money_reply, side_rank
 from .narrator import template
 from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
@@ -274,7 +274,7 @@ def _reply(question, data, today, now):
     r = live_reply(question, data.live, now)
     if not r:
         attach(question, data)  # 옛 발전원 자료는 물을 때만 받는다
-    r = r or margin_reply(question, data, today, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
+    r = r or margin_reply(question, data, today, now) or ever_reply(question, data, today) or talk_reply(question, data, today) or fuel_hours_reply(question, data, today) or fuel_reply(question, data, today) or homes_ahead_reply(question, data) or side_rank(question, data.money) or match_reply(question, data.town) or town_reply(question, data.town) or money_reply(question, data.money, today, data.town)
     if r:
         return finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)
     r, kinds = _power(question, data, today)

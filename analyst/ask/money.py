@@ -841,6 +841,40 @@ def side_by_side(q, nation):
     return _out(text, "전세와 집값의 1년 변화", year_table(rows), [_bar("전세 1년 변화에서 집값 1년 변화를 뺀 것", "%p", [(r["지역"], round(r[LEASE_YEAR] - r["1년(%)"], 1)) for r in rows])], "집") | ({} if "전국" in q else {"전국으로": True})
 
 
+def side_rank(q, money):
+    """「서울에서 전세가 집값보다 더 오른 구 어디야」. 둘의 1년 변화 차이로 구와 시, 군을 줄 세운다. 그렇게 묻지 않았으면 None."""
+    m = re.search(r"(전세|집값|매매\s*(?:가격|가|값)?|아파트\s*(?:값|가격))(?:이|가)?\s*(?:(?:더|많이|크게)\s*)*(전세|집값|매매\s*(?:가격|가|값)?|아파트\s*(?:값|가격))\s*보다\s*(?:(?:더|많이|크게)\s*)*(오른|뛴|상승한)"
+                  r"|(전세|집값|매매\s*(?:가격|가|값)?|아파트\s*(?:값|가격))\s*보다\s*(전세|집값|매매\s*(?:가격|가|값)?|아파트\s*(?:값|가격))(?:이|가)\s*(?:(?:더|많이|크게)\s*)*(?:오른|뛴|상승한)", q)
+    nation = (money or {}).get("nation")
+    if not m or not nation or not (unit := re.search(r"(?:오른|뛴|상승한)\s*(시군구|구|시|군|곳|데|지역|동네|동)(?![가-힣]*역)", q)) or re.search(rf"{BOUGHT}|월세|인구|가게|대출|금리|\d", q):
+        return None
+    more = "전세" if (m[1] or m[5]).startswith("전세") else "집값"
+    said = sidos_in(q)
+    have = [nation[k] for k in (said or (["서울", "인천", "경기"] if "수도권" in q else SIDO)) if k in nation]
+    if (m[1] or m[5]).startswith("전세") == (m[2] or m[4]).startswith("전세") or not have or len(have) < WIDE and not said and "수도권" not in q or found(q, nation) and not said:
+        return None
+    sign = 1 if more == "전세" else -1
+    rows = [(f"{x['지역']} {g['구']}" if len(have) > 1 else g["구"], g[LEASE_YEAR], g["1년(%)"]) for x in have for g in x["구"]
+            if g.get(LEASE_YEAR) is not None and g.get("1년(%)") is not None and (unit[1] not in ("시", "군", "구") or g["구"].endswith(unit[1]))]
+    won = sorted((r for r in rows if sign * (r[1] - r[2]) > 0 and (r[1] if sign > 0 else r[2]) > 0), key=lambda r: sign * (r[2] - r[1]))
+    if not rows:
+        return None
+    where = "·".join(said) if said else "수도권" if "수도권" in q else "전국"
+    kind = {"시": "시", "군": "군", "구": "구"}.get(unit[1], "시·군·구")
+    less = "집값" if more == "전세" else "전세"
+    front = "동마다 나눈 전세 변화는 없어 구와 시, 군으로 답합니다. " if unit[1] in ("동", "동네") else ""
+    gap = lambda r: f"{r[0]}(전세 {pct(r[1])}, 집값 {pct(r[2])})"  # noqa: E731
+    if won:
+        text = (f"{where}에서 1년 사이 {more}{'가' if more == '전세' else '이'} {less}보다 더 오른 {kind}는".replace("군는", "군은") + f" {len(rows)}곳 가운데 {len(won)}곳입니다. 차이가 가장 큰 곳은 {gap(won[0])}입니다. "
+                + (f"그다음은 {', '.join(map(gap, won[1:4]))}입니다. " if len(won) > 1 else ""))
+    else:
+        text = f"{where}에서 1년 사이 {more}{'가' if more == '전세' else '이'} {less}보다 더 오른 {kind}는 없습니다. ".replace("군는", "군은")
+    text += "같은 단지, 같은 면적끼리 비교했습니다. 값을 계산할 만큼 거래가 없는 곳은 뺐습니다."
+    lines = ["| 곳 | 전세 1년 변화 | 집값 1년 변화 |", "| --- | --- | --- |"] + [f"| {n} | {pct(a)} | {pct(b)} |" for n, a, b in won[:10]] if won else []
+    chart = [_bar(f"{more} 1년 변화에서 {less} 1년 변화를 뺀 것", "%p", [(n, round(sign * (a - b), 1)) for n, a, b in won[:10]])] if won else []
+    return _out(front + text, f"{where}에서 {more}가 {less}보다 더 오른 곳".replace("값가", "값이"), lines, chart, "집")
+
+
 def across(q, nation, said):
     """「서울 경기 인천 중에 어디가 제일 올랐어?」 「수도권 집값」. 자료가 있는 시도끼리 비교한다. 비교할 것이 없으면 None."""
     whole = "수도권" if "수도권" in q else "전국" if "전국" in q else ""

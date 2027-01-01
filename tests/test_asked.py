@@ -3213,6 +3213,29 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual("도매가격 제일 싼 때 몇 시야", words.wordy("도매가격 제일 쌀 때 몇 시야"))
         self.assertEqual("쌀 때문에 걱정", words.wordy("쌀 때문에 걱정"))
 
+    def test_where_lease_rose_more_and_office_hours(self):
+        """「전세가 집값보다 더 오른 구」에 둘 다 오른 동을, 「은행 몇 시에 열어」에 모르는 말이라고 답하던 것."""
+        gu = lambda name, a, b: GU | {"구": name, "전세 1년(%)": a, "1년(%)": b}  # noqa: E731
+        one = lambda name, *rows: {"지역": name, "구": [gu(*r) for r in rows], "동": []}  # noqa: E731
+        d = {"nation": {"서울": one("서울", ("강남구", 7.2, -1.2), ("노원구", 23.0, 20.1), ("광진구", 9.1, 9.6), ("중구", None, 3.0)), "경기": one("경기", ("평택시", 8.5, -1.8), ("가평군", -1.0, -4.0)),
+                        **{k: one(k, ("남구", 1.0, 2.0)) for k in ("부산", "대구", "울산", "광주")}}}
+        said = lambda q: money.side_rank(q, d)["답"]  # noqa: E731
+        self.assertTrue(said("서울에서 전세가 집값보다 더 오른 구").startswith("서울에서 1년 사이 전세가 집값보다 더 오른 구는 3곳 가운데 2곳입니다. 차이가 가장 큰 곳은 강남구(전세 +7.2%, 집값 -1.2%)입니다. 그다음은 노원구"))
+        self.assertIn("집값이 전세보다 더 오른 구는 3곳 가운데 1곳입니다. 차이가 가장 큰 곳은 광진구", said("서울에서 전세보다 집값이 더 많이 오른 구 어디야"))
+        self.assertTrue(said("전세가 매매보다 더 오른 동네").startswith("동마다 나눈 전세 변화는 없어 구와 시, 군으로 답합니다. 전국에서"))
+        self.assertIn("더 오른 군은 없습니다", said("경기도에서 전세가 집값보다 더 오른 군"))
+        for q in ("전세가 집값보다 더 올랐어?", "전세가 오른 구", "집값 오르고 전세 내린 동네", "광진구 전세가 집값보다 더 올랐어?"):
+            self.assertIsNone(money.side_rank(q, d), q)
+        sat = date(2027, 1, 2)
+        for q in ("월요일에 은행 몇 시에 열어", "국민은행 몇 시에 문 열어", "은행 영업시간"):
+            self.assertTrue(closed.reply(q, sat)["답"].startswith("은행 창구는 보통 평일 오전 9시에 열어 오후 4시에 닫습니다. 2027년 4월부터는"), q)
+        self.assertTrue(closed.reply("은행 몇 시에 열어", date(2027, 4, 1))["답"].startswith("은행 창구는 보통 평일 오전 9시 30분에 열어 오후 4시에 닫습니다. 지점마다"))
+        self.assertIn("이날은 쉬고, 다음으로 여는 날은 1월 4일(월)입니다.", closed.reply("내일 주민센터 몇 시까지 해", sat)["답"])
+        for q in ("은행 금리 얼마야", "근처 은행 어디야", "은행 몇 개야", "은행 많은 동네"):
+            self.assertIsNone(closed.desk(q, sat), q)
+        self.assertEqual("오늘 밤 수원 몇 도까지 떨어져", words.wordy("당직 서는데 오늘 밤 수원 몇 도까지 떨어져"))
+        self.assertEqual("지금 전기 얼마나 쓰고 있어", words.wordy("새벽 세 시인데 지금 전기 얼마나 쓰고 있어"))
+
 
 if __name__ == "__main__":
     unittest.main()
