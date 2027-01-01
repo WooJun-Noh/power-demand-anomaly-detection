@@ -137,50 +137,83 @@ def filings(key, begin, end, workers=8):
 TITLE = re.compile(r"(?:20)?(\d\d)\s?년\s*(\d+)월\s*1일?\s*[~∼～-]\s*(?:\d+월\s*)?(\d+)일")
 
 
-def plain(body):
-    """보도자료 화면에 적힌 글. 숫자가 든 「수출 … 억 달러」가 없으면(붙임만 있는 것) 빈 글."""
-    t = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style).*?</\1>", " ", body))).split())
-    m = re.search(r"수출[^가-힣]{0,12}[은]?\s*[\d,.]+\s*억\s*달러", t)
-    return t[max(0, m.start() - 300):m.start() + 6000] if m else ""
-
-
-def customs(since, old=None):
-    """관세청이 달 안에 내는 수출입 현황의 글(붙임 PDF의 글). 있던 것은 다시 받지 않는다."""
+def words(got):
+    """붙임 파일(한글 · PDF)의 글. 다른 꼴이면 빈 글."""
     import io
+    import struct
+    import zlib
+    if got[:4] == b"%PDF":
+        from pypdf import PdfReader
+        return "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(got)).pages[:3])
+    if got[:4] != b"\xd0\xcf\x11\xe0":
+        return ""
+    import olefile
+    out = []
+    with olefile.OleFileIO(io.BytesIO(got)) as o:
+        packed = o.openstream("FileHeader").read()[36] & 1
+        for name in sorted("/".join(x) for x in o.listdir() if x[0] == "BodyText")[:1]:
+            d = o.openstream(name).read()
+            d, at = zlib.decompress(d, -15) if packed else d, 0
+            while at + 4 <= len(d):  # 기록마다 [종류 10비트, 깊이 10비트, 크기 12비트]. 67번이 문단의 글이다
+                head, at = struct.unpack("<I", d[at:at + 4])[0], at + 4
+                size = head >> 20
+                if size == 0xFFF:
+                    size, at = struct.unpack("<I", d[at:at + 4])[0], at + 4
+                if head & 0x3FF == 67:
+                    t, i = d[at:at + size].decode("utf-16-le", "replace"), 0
+                    line = []
+                    while i < len(t):  # 32보다 작은 글자는 표나 그림의 자리. 줄바꿈 따위를 빼면 여덟 글자를 차지한다
+                        c = ord(t[i])
+                        if c >= 32:
+                            line.append(t[i])
+                        i += 8 if c < 32 and c not in (0, 10, 13, 24, 25, 26, 27, 28, 29, 30, 31) else 1
+                    out.append("".join(line))
+                at += size
+    return "\n".join(out)
 
-    from pypdf import PdfReader
+
+def customs(since, old=None, workers=6):
+    """관세청이 달 안에 내는 수출입 현황의 글(붙임 파일의 글). 있던 것은 다시 받지 않는다."""
     old = None if old is None else old[old["글"] != ""]
     ids, had = {}, set() if old is None else set(old["번호"])
-    for y in range(since if old is None or len(old) < 100 else now_kst().year - 1, now_kst().year + 1):
+
+    def year(y):
+        seen = {}
         for page in range(1, 40):
             ask = dict(srchWord="수출입 현황", pageIndex=page, startDate=f"{y}-01-01", endDate=f"{y}-12-31", repCodeType="외청", repCode="B00003")
             body, new = fetch(PRESS + "List.do?" + urllib.parse.urlencode(ask)), {}
             for n, text in re.findall(r"pressReleaseView\.do\?newsId=(\d+)[^>]*>(.*?)</a>", body, re.S):
                 t = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
-                if t and n not in ids:
+                if t and n not in seen:
                     new.setdefault(n, t)
-            ids |= new
+            seen |= new
             if not new:
-                break
-            time.sleep(.5)
-    want = [(n, t, m) for n, t in ids.items() if n not in had and (m := TITLE.search(t[:60]))]
-    print("보도자료", len(ids), "개 가운데 수출입 현황", len(want), flush=True)
-    out = []
-    for n, t, m in want:
+                return seen
+
+    def one(ntm):
+        n, t, m = ntm
         body = fetch(f"{PRESS}View.do?newsId={n}")
-        day, text = re.search(r"20\d\d\.\d\d\.\d\d", body), plain(body)
-        for f in [] if text else dict.fromkeys(re.findall(r"/common/download\.do\?fileId=\d+&(?:amp;)?tblKey=\w+", body)):
-            try:
-                with urllib.request.urlopen(urllib.request.Request("https://www.korea.kr" + html.unescape(f), headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
-                    got = r.read()
-                if got[:4] == b"%PDF":
-                    text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(got)).pages[:6])
+        day, text = re.search(r"20\d\d\.\d\d\.\d\d", body), ""
+        for f in dict.fromkeys(re.findall(r"/common/download\.do\?fileId=\d+&(?:amp;)?tblKey=\w+", body)):
+            for tries in range(4):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request("https://www.korea.kr" + html.unescape(f), headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+                        text = words(r.read())
                     break
-            except Exception as e:  # noqa: BLE001 붙임 하나를 못 읽으면 다음 붙임을 본다
-                print("붙임을 못 읽음", n, type(e).__name__)
-        out.append((2000 + int(m[1]), int(m[2]), int(m[3]), day[0] if day else "", n, t[:400], text[:9000]))
-        time.sleep(.3)
-    d = pd.DataFrame(out, columns=["해", "달", "까지", "낸 날", "번호", "요약", "글"])
+                except Exception as e:  # noqa: BLE001 못 읽으면 잠깐 쉬고 다시, 그래도 안 되면 다음 붙임을 본다
+                    if tries == 3:
+                        print("붙임을 못 읽음", n, type(e).__name__)
+                    time.sleep(3 * (tries + 1))
+            if text:
+                break
+        return 2000 + int(m[1]), int(m[2]), int(m[3]), day[0] if day else "", n, t[:400], text[:9000]
+
+    with ThreadPoolExecutor(workers) as ex:
+        for got in ex.map(year, range(since if old is None or len(old) < 100 else now_kst().year - 1, now_kst().year + 1)):
+            ids |= got
+        want = [(n, t, m) for n, t in ids.items() if n not in had and (m := TITLE.search(t[:60]))]
+        print("보도자료", len(ids), "개 가운데 수출입 현황", len(want), flush=True)
+        d = pd.DataFrame(ex.map(one, want), columns=["해", "달", "까지", "낸 날", "번호", "요약", "글"])
     return d if old is None else pd.concat([old, d], ignore_index=True)
 
 
