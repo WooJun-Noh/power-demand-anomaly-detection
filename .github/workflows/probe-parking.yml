@@ -24,7 +24,7 @@ jobs:
               tc = re.search(r'"totalCount"\s*:\s*"?(\d+)', b)
               print(f"{path.split('/')[1]} p{page} n{size} {s} {time.time()-t:.1f}s len={len(b)} total={tc and tc[1]} head={b[:160]!r}", flush=True)
           P = "B553881/Parking_v1/PrkRealtimeInfo_v1"
-          for page, size in [(1,10),(10,250),(12,250),(1,250),(19,250),(40,100),(100,50),(10,100)]:
+          for page, size in [(20,100),(30,100),(40,100),(50,100),(5,100),(60,50),(80,50),(99,50),(2,50),(25,200),(1,200)]:
               go(P, page, size, {"format": 2})
           go("B553881/Parking_v1/PrkSttusInfo_v1" if False else P, 1, 1, {"format": 2})
           go("B551178/parking-realtime-status/info", 1, 5, {"type": "JSON"})
