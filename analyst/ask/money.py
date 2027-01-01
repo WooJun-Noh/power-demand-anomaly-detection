@@ -1292,17 +1292,31 @@ def peak_time(q, g, where, r):
                 [_bar("가장 비쌌던 때와 비교한 지금", "%", [(x["구"], x["최고"]["그때보다(%)"]) for x in gs[:12]])] if len(gs) > 2 else [], "집")
 
 
+def peak_near(q, kind, p, where, r):
+    """값이 그곳에 없으면 그곳을 품은 더 넓은 곳으로 답하고, 그렇게 답한다고 먼저 밝힌다."""
+    g, why = p or r, ""
+    if kind == "동":
+        g, where = next((x for x in r["구"] if x["구"] == p["구"]), {}), p["구"]
+        why = f"집값이 가장 비쌌던 때는 동마다 계산해 두지 않아 {where} 전체로 답합니다. "
+    if g is not r and not g.get("최고"):
+        g, why, where = r, f"{_un(where)} 거래가 적어 가장 비쌌던 때를 가려내지 못했습니다. {r['지역']} 전체로 답합니다. ", r["지역"]
+    a = peak_time(q, g, where, r)
+    return a and a | {"답": why + a["답"]}
+
+
 def peak_nation(q, nation):
     """지역을 말하지 않은 「집값 제일 비쌌던 때」. 시도마다 말한다."""
-    gs = sorted((x for x in nation.values() if x.get("최고")), key=lambda x: -x["최고"]["그때보다(%)"])
+    near = ("서울", "인천", "경기") if "수도권" in q else tuple(nation)
+    gs = sorted((x for x in nation.values() if x.get("최고") and x["지역"] in near), key=lambda x: -x["최고"]["그때보다(%)"])
     if not asks_peak(q) or len(gs) < 3:
         return None
     new, old = [x for x in gs if not x["최고"]["그때보다(%)"]], [x for x in gs if x["최고"]["그때보다(%)"]]
-    text = f"아파트값은 지금이 가장 비싼 시도가 {len(gs)}곳 가운데 {len(new)}곳입니다({', '.join(x['지역'] for x in new)}). " if new else f"아파트값이 지금 가장 비싼 시도는 {len(gs)}곳 가운데 한 곳도 없습니다. "
+    head = "수도권 " if len(near) == 3 else ""
+    text = f"{head}아파트값은 지금이 가장 비싼 시도가 {len(gs)}곳 가운데 {len(new)}곳입니다({', '.join(x['지역'] for x in new)}). " if new else f"{head}아파트값이 지금 가장 비싼 시도는 {len(gs)}곳 가운데 한 곳도 없습니다. "
     text += " ".join(f"{_un(x['지역'])} {peaked(x)}." for x in old[:3]) + " "
     low = old[-1] if len(old) > 3 else None
     text += f"최고점에서 가장 멀리 떨어진 곳은 {low['지역']}({season_of(low['최고']['때'])}보다 {-low['최고']['그때보다(%)']:.1f}% 낮음)입니다. " if low else ""
-    return _out(text + "그때와 지금 모두 팔린 같은 단지, 같은 크기끼리 비교했습니다. 전국을 합친 값은 계산해 두지 않았습니다.", "시도마다 아파트값이 가장 비쌌던 때",
+    return _out(text + f"그때와 지금 모두 팔린 같은 단지, 같은 크기끼리 비교했습니다. {'수도권' if head else '전국'}을 합친 값은 계산해 두지 않았습니다.", "시도마다 아파트값이 가장 비쌌던 때",
                 _table(["시도", "가장 비쌌던 때", "그때와 비교한 지금"], [(x["지역"], season_of(x["최고"]["때"]), pct(x["최고"]["그때보다(%)"]) if x["최고"]["그때보다(%)"] else "지금이 최고") for x in gs]),
                 [_bar("가장 비쌌던 때와 비교한 지금", "%", [(x["지역"], x["최고"]["그때보다(%)"]) for x in gs[::-1]])], "집")
 
@@ -1325,7 +1339,7 @@ def _home(q, nation, left):
     if (mix := uneven(q, nation)) and (a := across(q, mix, list(mix))):
         return a
     if not said and re.search(PEAK, q) and not any(place(q, r)[0] for r in nation.values()) and (a := peak_nation(q, nation)):
-        return a | {"전국으로": True}
+        return a | ({} if re.search("전국|수도권", q) else {"전국으로": True})
     far = [] if len(said) == 1 or any(len(places(q, r)) > 1 for r in nation.values()) else spread(q, nation)
     if len(far) < 2 and (len(said) > 1 or re.search("수도권|전국", q)) and (a := across(q, nation, said)):
         return a
@@ -1358,7 +1372,7 @@ def _home(q, nation, left):
     then = past(spot, at, year, int(r["마지막 거래"][:4]) - year) if year else None
     then = covid(spot, at) if re.search(COVID, q) and not re.search(r"전세|월세|거래", q) and len(many) < 2 and not re.search(PLACE_RANK, q) else then
     then = (two_years(spot, at, q) if len(many) < 2 and not re.search(PLACE_RANK, q) else None) or then
-    then = (peak_time(q, p or r, where, r) if kind != "동" and len(many) < 2 else None) or then
+    then = (peak_near(q, kind, p, where, r) if len(many) < 2 else None) or then
     gap = between(p or r, f"{p['구']} {p['동']}" if kind == "동" else where) if re.search(r"전세", q) and re.search(r"집값|매매|아파트\s*값|아파트\s*(?:이?랑|와|하고)\s*전세", q) and re.search(GAP, q) and len(many) < 2 and not year and not re.search(PLACE_RANK, q) else None
     if then:
         a = then
