@@ -596,7 +596,7 @@ def _amount(text):
 
 def times(q, ask):
     """「원전이 태양광보다 몇 배 많아?」. 「몇 배」를 떼고 물어, 나란히 답한 두 값으로 몇 배인지 센다. 두 값이 나란히 나오지 않으면 None."""
-    if not re.search(r"몇\s*배", q) or re.search(r"전세", q):  # 매매와 전세의 차이는 money.between이 답한다
+    if not re.search(r"몇\s*배", q) or re.search(r"전세|비싼[^?]*싼|(?<!비)싼[^?]*비싼", q):  # 매매와 전세의 차이는 money.between이, 비싼 동네와 싼 동네의 차이는 money.rank가 답한다
         return None
     rest = re.sub(TIMES, " ", q.rstrip("?!. "))
     rest = " ".join((rest if re.search(r"보다|비교|많|적|비싸|높|크|커|넓", rest) else re.sub(r"(?<=[가-힣])(?:의)?\s*$", "", rest) + " 비교").split())
