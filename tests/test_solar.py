@@ -71,9 +71,24 @@ class Predict(unittest.TestCase):
             self.assertEqual(len(g), 24)
             self.assertEqual(g["모델"].iloc[0], 0)
             self.assertEqual(s["채점"]["날 수"], 1)
+            first = s["날"]["2026-06-10"]
+            self.assertTrue(all(lo <= round(v, -1) + 10 and v <= hi + 10 for lo, v, hi in zip(first["시각 아래"], first["예상"], first["시각 위"], strict=True)))
             self.assertEqual([v.get("며칠 뒤") for v in s["날"].values()], [None, 2, 3, 4, 5, 6])
             self.assertEqual(len(pd.read_csv(store / "solar_forecast" / "far_scores.csv")), 2)  # 발전량이 있는 6월 11 · 12일
             self.assertAlmostEqual(s["채점"]["모델"], (g["모델"] - self.real["2026-06-10"].fillna(0)).abs().mean(), delta=1)
+
+    def test_hour_limits(self):
+        """시각마다의 범위는 예상을 품고, 해가 없으면 0이며, 모델들의 답이 갈릴수록 넓다."""
+        at = pd.date_range("2026-06-10", periods=24, freq="h")
+        sun = np.clip(np.sin((np.arange(24) - 5) / 15 * np.pi), 0, None) * 5000
+        g = pd.DataFrame({k: sun for k in ("모델", "나무", "신경망", "닮은 날", solar.BASE, "네 주")}, at)
+        w = pd.read_csv(solar.HOURS, index_col="무엇")
+        near, apart = solar.hour_limits(g, w), solar.hour_limits(g.assign(**{"닮은 날": sun * .7, "신경망": sun * 1.2}), w)
+        for each in (near, apart):
+            self.assertTrue((each["아래"].between(0, g["모델"]) & (each["위"] >= g["모델"])).all())
+            self.assertEqual(each[sun <= 0].abs().sum().sum(), 0)
+        self.assertGreater((apart["위"] - apart["아래"])[at[12]], (near["위"] - near["아래"])[at[12]])
+        self.assertTrue(np.isfinite(solar.hour_limits(g.assign(**{"닮은 날": np.nan}), w)).all().all())
 
     def test_sun_of_six_hours_is_split(self):
         f = np.array([10, 40, 100, 150, 80, 50.])[:, None]
@@ -98,6 +113,15 @@ class Answer(unittest.TestCase):
             r = self.ask(q)
             self.assertTrue(r["됨"], q)
             self.assertIn(want, r["답"], q)
+
+    def test_hours(self):
+        d = self.sheet["날"]["2026-12-30"]
+        d |= {"시각 아래": [v * 7 // 10 for v in d["예상"]], "시각 위": [v * 13 // 10 for v in d["예상"]]}
+        self.data.live.put("ask/solar.json", json.dumps(self.sheet))
+        for q, want in (("내일 낮 12시 태양광 몇 MW야?", "12시에서 13시 사이의 태양광은 평균 7,000MW쯤"), ("내일 낮 12시 태양광 몇 MW야?", "열에 아홉은 4,900~9,100MW"), ("내일 오후 3시 태양광 예상", "15시에서 16시 사이의 태양광은 평균 3,000MW쯤"),
+                        ("내일 밤 9시 태양광 나와?", "거의 나오지 않을"), ("내일 오전 태양광 얼마나 나올까", "오전(5~12시) 태양광은 15,000MWh쯤"), ("내일 오전 태양광 얼마나 나올까", "41%입니다")):
+            self.assertIn(want, self.ask(q)["답"], q)
+        self.assertNotIn("열에 아홉", self.ask("오늘 낮 12시 태양광 예상")["답"])  # 시각마다의 범위가 아직 없던 날
 
     def test_days_ahead(self):
         for k in range(2, 7):
