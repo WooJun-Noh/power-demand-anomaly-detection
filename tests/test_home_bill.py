@@ -73,6 +73,14 @@ class HomeBillTest(unittest.TestCase):
             self.assertIn("온풍기, 전기히터처럼 열을 내는 것이 전기를 많이 씁니다.", say(q), q)
         self.assertNotIn("집 전기요금은", say("공장 전기요금 주말에 싸?"))
 
+    def test_factory_on_days_off(self):
+        """「공장 전기요금 주말에 싸?」를 「공장」 때문에 답하지 못한다고 하고, 「산업용 전기 밤에 싸?」에 도매가격으로 답하던 것."""
+        for q in ("공장 전기요금 주말에 싸?", "공장은 일요일 전기 요금 할인돼?", "공장 토요일 전기요금"):
+            self.assertTrue(bill.bands(q, TODAY)["답"].startswith("공장의 전기요금은 일요일과 공휴일에 하루 내내 가장 싼 값"), q)
+        self.assertIn("밤 10시~아침 8시에 전기요금이 가장 쌉니다", bill.bands("산업용 전기 밤에 싸?", TODAY)["답"])
+        self.assertTrue(bill.bands("가게 전기요금 주말에 싸?", TODAY)["답"].startswith("작은 가게가 많이 쓰는 일반용(갑)Ⅰ 요금제는 언제 써도"))
+        self.assertIsNone(bill.bands("주말에 전기요금 할인돼?", TODAY))
+
     def test_when_factories_pay_most(self):
         """시간대와 단가는 「내 전기요금 진단」(part3_tool/bill.py)과 같아야 한다."""
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "part3_tool"))
