@@ -17,7 +17,7 @@ NOT = r"요금|전기세|가격|도매|SMP|smp|발전|태양|원전|원자력|�
 MONTH = r"(?:내년\s*|올해\s*)?(?<!\d)(?P<n>1[0-2]|[1-9])\s*월\s*(?:달)?(?:에는|에도|에|엔|은|는|의|달)?"
 SPAN = r"(?:앞으로|향후)\s*(?:의\s*)?(?P<k>\d+|[한두세석네넉]|다섯|여섯|일곱|여덟)\s*(?:달|개월)(?:\s*(?:간|동안))?"
 NUMBER = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8}
-REST = r"얼마(?:나|쯤|정도|로|만큼)?|어느\s*정도|얼마\S*|몇\s*(?:MW|GW|만|메가와트|기가와트)?\S*|많이|적게|[높많]은|날(?:은|이|에)?|언제\S*|며칠\S*|제일|가장|젤|최대\S*|최고\S*|피크\S*|역대|신?기록\S*|평균|하루|한\s*시간|보통|대략|혹시|우리나라|한국|전국|전체|달|값\S*|정도|치|또|더|다시|좀|올해|내년|어때\S*|어떨\S*|알려\S*|궁금\S*|일까\S*|될까\S*|까요|요|에는|에|은|는|이|가|을|를|의"
+REST = r"[쓰쓸](?:는|\s*)|얼마(?:나|쯤|정도|로|만큼)?|어느\s*정도|얼마\S*|몇\s*(?:MW|GW|만|메가와트|기가와트)?\S*|많이|적게|[높많]은|날(?:은|이|에)?|언제\S*|며칠\S*|제일|가장|젤|최대\S*|최고\S*|피크\S*|역대|신?기록\S*|평균|하루|한\s*시간|보통|대략|혹시|우리나라|한국|전국|전체|달|값\S*|정도|치|또|더|다시|좀|올해|내년|어때\S*|어떨\S*|알려\S*|궁금\S*|일까\S*|될까\S*|까요|요|에는|에|은|는|이|가|을|를|의"
 THAN = r"(?<![가-힣])(?:작년|지난해|전년)(?:\s*(?:이맘때|같은\s*(?:달|때|철)|이\s*때))?\s*(?:보다|대비|에\s*비해)(?:는|도)?"
 CREDIT = "출처: 한국전력거래소(전력수요), 기상청(지난 날씨)"
 ASKS = ["올겨울 전기 최대 얼마나 될까?", "다음 달 전기 얼마나 쓸까?", "올여름 최대전력 기록 깰까?"]
@@ -89,7 +89,7 @@ def _which(p):
 def reply(question, data, today):
     q = words.spell(question)
     q, than = re.subn(THAN, " ", q)  # 「작년보다 늘까?」는 답에 늘 함께 적는 견줌이다
-    if data.live is None or not re.search(r"전기|전력|수요|부하", q) or re.search(NOT, q) or not re.search(WILL, q) and not re.search(r"다음\s*달|내달|기록[^?]*(?:까|려나)|(?:최대|얼마|언제)\S*\s*일까", q):
+    if data.live is None or not re.search(r"전기|전력|수요|부하", q) or re.search(NOT, q) or not re.search(WILL, q) and not re.search(r"다음\s*달|내달|기록[^?]*(?:까|려나)|(?:최대|얼마|언제)\S*\s*일까|쓸\s*(?:날|때)(?:은|이|는|가)?\s*언제", q):
         return None
     if not re.search(rf"{SPAN}|{MONTH}|여름|겨울|이번\s*달|이달|다음\s*달|내달|{RECORD}", q):
         return None
@@ -120,7 +120,7 @@ def reply(question, data, today):
             if not top and not re.search(RECORD, q):  # 얼마나 쓸지만 물었으면 평균을 먼저 말한다
                 mean = _period(d, k)["평균"]
                 say = f"{name}에는 전기를 시간마다 평균 {_mw(mean['예측'])}MW쯤 쓸 것으로 예상합니다.{_than(mean, '같은 철', than)} " + say.replace(f"{name}에 전기를 ", "", 1)
-            parts.append(f"{_chance(d, p)} {say}" if re.search(RECORD, q) else f"{say}{_which(p)} {_chance(d, p)}")
+            parts.append(f"{_chance(d, p)} {say}" if re.search(RECORD, q) else f"{name}에 전기를{_which(p).replace(' 전기를', '')} 어느 날일지는 두 주보다 앞서 알 수 없습니다. {say.replace(f'{name}에 전기를 ', '', 1)}" if when and _which(p) else f"{say}{_which(p)} {_chance(d, p)}")
         text = " ".join(parts)
         months = [f"{k}" for k in (x["기간"] for x in d["기간"] if x["값"] == "최대") if re.fullmatch(r"\d{4}-\d\d", k) and _period(d, keys[0])["최대"]["첫날"][:7] <= k <= _period(d, keys[0])["최대"]["끝날"][:7]]
     elif len(keys) == 1:

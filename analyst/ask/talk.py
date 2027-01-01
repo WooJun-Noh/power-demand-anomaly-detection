@@ -300,6 +300,10 @@ def latest(a, b, last, today):
 RAIN = r"(?<![가-힣])(?:비|눈)(?:가|이|는|은|도)?\s*(?:(?:(?:더|제일|가장|얼마나)\s*)*많이\s*|얼마나\s*|더\s*)?(?:(?:오|온|올|왔|내리|내린|내렸|쌓)[가-힣]*|와(?:요)?(?=\s*(?:[?.!]|$)))|강수량?|강우량?|적설량?"
 
 
+def none(n):
+    return f"{n}일입니다" if n else "없었습니다"
+
+
 def rain(question, data, today):
     """비 · 눈이 온 곳과 양. 전기와 엮은 질문이거나 비를 묻지 않았으면 None."""
     from .planner import _periods, cannot, winters
@@ -348,7 +352,7 @@ def rain(question, data, today):
         most = f"가장 많이 온 날은 {big:%Y-%m-%d}입니다. 전국 {int(d.at[big, '곳'])}개 지점 평균 {d.at[big, '강수']:.1f}mm였습니다."
         first = re.search(rf"{words.MOST}|언제|날", question)
         text = f"{a}~{b}에 비나 눈이 {most} {amount}" if first else f"{amount} {most}"
-        text += f" 절반이 넘는 곳에 비나 눈이 온 날은 {int((d['비온곳'] >= d['곳'] / 2).sum())}일입니다."
+        text += f" 절반이 넘는 곳에 비나 눈이 온 날은 {none(int((d['비온곳'] >= d['곳'] / 2).sum()))}."
         text += f" 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""
         month = d["강수"].groupby(d.index.to_period("M")).sum()
         if len(month) > 1 and re.search(r"달(?=[은는이가을\s?.!]|$)|몇\s*월|무슨\s*달", question) and re.search(rf"{words.MOST}", question):
@@ -361,12 +365,12 @@ def rain(question, data, today):
         return _ok(lead + text, f"비 · 눈 {a}~{b}", ["어제 날씨 어땠어?"], 그래프=[chart], **credit)
     if re.search(r"며칠|몇\s*일", question):
         n = int((d["비온곳"] >= d["곳"] / 2).sum())
-        text = (f"{a}~{b}에 전국 지점의 절반이 넘는 곳에 비나 눈이 온 날은 {n}일입니다. 지역마다 비가 온 날수는 다릅니다. 예를 들어 「올해 서울에 며칠이나 비 왔어?」처럼 물어보세요."
+        text = (f"{a}~{b}에 전국 지점의 절반이 넘는 곳에 비나 눈이 온 날은 {none(n)}. 지역마다 비가 온 날수는 다릅니다. 예를 들어 「올해 서울에 며칠이나 비 왔어?」처럼 물어보세요."
                 + (f" 자료가 있는 {len(d)}일로 계산했습니다." if len(d) < (b - a).days + 1 else ""))
         return _ok(text, f"비 · 눈 {a}~{b}", ["올해 비 가장 많이 온 날은?"], **credit)
     many = int((d["비온곳"] >= d["곳"] / 2).sum())
     text = (f"{a}~{b}에 비나 눈이 가장 널리 온 날은 {top:%Y-%m-%d}입니다. {int(r['곳'])}개 지점 가운데 {int(r['비온곳'])}곳에 왔고, 평균 {r['강수']:.1f}mm였습니다. "
-            f"절반이 넘는 곳에 비나 눈이 온 날은 {many}일입니다.")
+            f"절반이 넘는 곳에 비나 눈이 온 날은 {none(many)}.")
     if len(d) < (b - a).days + 1:
         text += f" 이 기간 {(b - a).days + 1}일 가운데 자료가 있는 {len(d)}일로 계산했습니다."
     chart = {"꼴": "막대", "제목": "비나 눈이 온 지점 수", "단위": "곳", "x": [f"{t:%m-%d}" for t in d.index], "값": [{"이름": "지점", "y": [int(v) for v in d["비온곳"]]}]}

@@ -216,6 +216,11 @@ def reply(q, data, today, wide=False):
             return a | {"답": moved + nicks + plain_front + a["답"]}
         if many:  # 「판교랑 분당」은 둘 다 분당구다
             side, gu, dong = many[0]
+    metro = [k for k in ("서울", "인천", "경기") if k in sheet["시도"]] if "수도권" in said and not gu and not dong else []  # 동네 표는 「수도권」을 서울로 읽는다
+    side = "" if metro else side
+    if len(metro) > 1 and not re.search(RANK, q) and not re.search(r"\d\s*만", q):
+        a = versus(sheet, [(k, "", "") for k in metro], kinds, one, size, what, pay, n, note, bool(re.search(r"비싼|비싸|높", q)))
+        return a | {"답": plain_front + a["답"]}
     top = re.search(r"(\d{2,3})\s*만|월세\s*(\d{2,3})(?=\s*(?:이하|아래|미만|밑|까지|안|이상|넘|초과))", q) if not lease else None
     side_ = edge(q[top.end():]) if top else "이하"
     band = bool(top and re.match(r"\s*원?\s*대(?=[\s인이의는은에로]|$)", q[top.end():]))  # 「40만 원대」
@@ -227,9 +232,11 @@ def reply(q, data, today, wide=False):
         return a | {"답": front + a["답"]}
     if (re.search(RANK, q) or top or not side) and not which:
         dear = bool(re.search(r"비싼|비싸|높", q))
-        by_gu = not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한는인])\s*(구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q) or not side
+        by_gu = not gu and re.search(r"(?:어느|어떤|무슨|[싼쌀한는인])\s*(구|시|군)(?=[은는이가\s?]|$)|시군구|구별", q) or not side and not metro
         if by_gu:
-            rows = [(f"{s} {g}" if not side else g, v[f"{one} {size}"]) for s, x in sheet["시도"].items() if not side or s == side for g, v in x["구"].items() if f"{one} {size}" in v]
+            rows = [(f"{s} {g}" if not side else g, v[f"{one} {size}"]) for s, x in sheet["시도"].items() if (s in metro if metro else not side or s == side) for g, v in x["구"].items() if f"{one} {size}" in v]
+        elif metro:
+            rows = [(f"{s} {g} {d}", v[f"{one} {size}"]) for s in metro for g, ds in sheet["시도"][s]["동"].items() for d, v in ds.items() if f"{one} {size}" in v]
         else:
             x = sheet["시도"][side]
             inside = merged(x, gu) or [gu]
@@ -238,7 +245,7 @@ def reply(q, data, today, wide=False):
         only = by_gu is not True and by_gu and by_gu[1]  # 「가장 싼 시」에 군을, 「가장 싼 군」에 시를 말하지 않는다. 구가 있는 시는 구마다의 값이라 함께 둔다
         fit = [r for r in rows if (r[0][-1] == only if only != "시" else r[0][-1] != "군")] if only else []
         rows = fit if len(fit) > 1 else rows
-        name = f"{side} {gu}".strip() or f"전국 시도 {len(sheet['시도'])}곳"
+        name = ("수도권" if metro else f"{side} {gu}".strip()) or f"전국 시도 {len(sheet['시도'])}곳"
         if len(rows) < 2:
             return _no(f"{name}에는 {what}의 새 계약이 모자라 비교하지 못합니다.") | {"예시": ASKS}
         show = lambda r: f"{r[0]}({won(r[1][n])})"  # noqa: E731

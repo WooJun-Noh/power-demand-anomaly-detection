@@ -3042,6 +3042,46 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertTrue(bill.reply("보일러랑 온풍기 중에 뭐가 싸 전기세", day)["답"].startswith("가스보일러에 드는 돈은 자료에 없어"))
         self.assertTrue(bill.reply("온풍기 하루 3시간 틀면 전기요금 얼마야", day)["답"].startswith("온풍기의 소비전력을"))
 
+    def test_times_around_new_year(self):
+        """「주말에 전기 얼마나 썼어」에 네 주의 평균을, 「새해 연휴에 비 왔어?」에 어제 하루를, 「새해 들어」에 지난 네 주를 답하던 것."""
+        fri, mon = date(2027, 1, 1), date(2027, 1, 4)
+        for q, day, want in (("주말에 전기 얼마나 썼어", mon, "지난 주말에 전기 얼마나 썼어"), ("주말 날씨 어땠어", mon, "지난 주말 날씨 어땠어"), ("주말에 추웠어?", date(2027, 1, 3), "이번 주말에 추웠어?"),
+                             ("주말에 비 왔어?", mon, "2027-01-02 ~ 2027-01-03 비 왔어?"), ("지난 주말에 부산 눈 많이 왔어?", fri, "2026-12-26 ~ 2026-12-27 부산 눈 많이 왔어?")):
+            self.assertEqual(" ".join(words.past_weekend(q, day).split()), want)
+        for q in ("주말에 전기 덜 썼어?", "주말에 전기 얼마나 써", "주말이 평일보다 추웠어?", "주말에 비 와?", "주말에 카페 많이 갔어", "지난 주말에 전기 얼마나 썼어"):
+            self.assertEqual(words.past_weekend(q, mon), q)
+        for q, day, want in (("새해 연휴에 비 왔어?", mon, "1월 1일부터 1월 3일까지 비 왔어?"), ("새해 연휴 전기 얼마나 썼어", fri, "1월 1일 전기 얼마나 썼어"), ("새해 연휴 전기 얼마나 쓸까", fri, "1월 1일부터 1월 3일까지 전기 얼마나 쓸까"),
+                             ("새해 연휴에 비 와?", fri, "새해 연휴에 비 와?"), ("새해 연휴에 비 왔어?", date(2029, 1, 4), "새해 연휴에 비 왔어?")):  # 2029년 1월 1일은 월요일이라 사흘 연휴
+            got = words.past_break(q, day)
+            self.assertEqual(got, want if day.year == 2027 else "2028년 12월 30일부터 1월 1일까지 비 왔어?")
+        for q, day, want in (("새해 들어 전기 얼마나 썼어", mon, "1월 1일부터 1월 4일까지 전기 얼마나 썼어"), ("새해 들어 추워졌어?", fri, "오늘 추워졌어?"), ("새해 들어 코스피 올랐어?", mon, "올해 들어 코스피 올랐어?"), ("올 3월 추웠어?", mon, "올해 3월 추웠어?"), ("올 들어 집값", mon, "올해 들어 집값")):
+            self.assertEqual(words.since_new_year(q, day), want)
+        self.assertIn("서울 최저기온은?", words.typo("어제 서울 몇 도까지 내려갔어"))
+        self.assertIn("부산 어제 최고기온은?", words.typo("부산 어제 몇 도까지 올랐어"))
+        self.assertIn("몇 도까지", words.typo("오늘 새벽에 몇 도까지 떨어졌어"))
+
+    def test_same_day_last_year(self):
+        """「어제 전기 작년 같은 날보다」에 견주지 않고 어제 값만 말하던 것."""
+        x = pd.Series(1.0, pd.date_range("2024-01-01", "2027-01-03 23:00", freq="h"))
+        for q in ("어제 전기 작년 같은 날보다", "어제 전기 작년 이맘때보다 많이 썼어"):
+            self.assertTrue(words.plain(q, date(2027, 1, 4), x, x).startswith("2027-01-03 비교 2026-01-04"), q)
+
+    def test_wide_area_and_last_break(self):
+        """「수도권에서 월세 제일 싼 데」에 서울만, 「지난 연휴에 눈 왔어?」에 거절, 「엄마가 당뇨인데 내과」에 당뇨병 비율을 답하던 것."""
+        from analyst.ask import feast, rooms
+        v = lambda won: {"모두 작은": [50, won, 500, 20, 9000], "오피스텔 작은": [50, won, 500, 20, 9000]}  # noqa: E731
+        side = lambda gu, dongs: {"모두": v(60), "구": {gu: v(60), f"새{gu}": v(65)}, "동": {gu: {d: v(w) for d, w in dongs.items()}}}  # noqa: E731
+        sheet = {"시도": {"서울": side("마포구", {"가동": 40, "나동": 70}), "인천": side("부평구", {"다동": 35}), "경기": side("시흥시", {"라동": 30}), "부산": side("남구", {"마동": 20})}}
+        it = SimpleNamespace(live=SimpleNamespace(get=lambda f: sheet), money={}, town=None)
+        got = rooms.reply("수도권에서 월세 제일 싼 데", it, date(2027, 1, 1))["답"]
+        self.assertTrue(got.startswith("수도권에서 오피스텔과 빌라 월세가 가장 싼 동은 경기 시흥시 라동(30만 원)입니다. 그다음은 인천 부평구 다동(35만 원), 서울 마포구 가동(40만 원)"), got)
+        self.assertIn("4곳을 비교했습니다", got)
+        asked = []
+        feast.gone("지난 연휴에 강원도 눈 많이 왔어?", date(2027, 1, 1), lambda q: asked.append(q) or {"됨": False})
+        self.assertEqual(asked, ["2026-12-25 ~ 2026-12-27 강원도 눈 많이 왔어?"])
+        self.assertEqual(words.vacation("작년 여름 휴가철에 전기 얼마나 썼어"), "작년 7월 25일부터 8월 10일까지 전기 얼마나 썼어")
+        self.assertEqual(aside.kin("엄마가 당뇨인데 내과 많은 동네 대구", SimpleNamespace(town=None)), "내과 많은 동네 대구")
+
 
 if __name__ == "__main__":
     unittest.main()
