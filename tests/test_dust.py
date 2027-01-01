@@ -16,7 +16,7 @@ RUN = pd.DatetimeIndex(["2026-12-29"])
 
 
 def fake(level=20.0):
-    x = np.zeros((1, 4, 4, 10, len(dust.LATS), len(dust.LONS)), "f4")
+    x = np.zeros((1, 7, 4, 10, len(dust.LATS), len(dust.LONS)), "f4")
     x[:, :, :, 0], x[:, :, :, 1] = level, 1
     x[:, :, :, 2:4], x[:, :, :, 4], x[:, :, :, 5], x[:, :, :, 6] = 2, 280, 50, 275
     return x
@@ -27,7 +27,7 @@ class Dust(unittest.TestCase):
         x = fake()
         x[:, 1, :, 0] = 50  # 이틀째에만 먼지가 짙다
         t = dust.hints(x, RUN)
-        self.assertEqual(len(t), 17 * 4)
+        self.assertEqual(len(t), 17 * 7)
         self.assertFalse(t.isna().any().any())
         f = dust.full(t)
         third = f.loc[("서울", 3, pd.Timestamp("2027-01-01"))]
@@ -36,6 +36,15 @@ class Dust(unittest.TestCase):
         self.assertAlmostEqual(first["전날 먼지"], first["먼지"], 6)  # 전날 값이 없는 첫날
         self.assertEqual(f[list(dust.PLACES)].sum(axis=1).unique().tolist(), [1.0])
         self.assertEqual(list(t.columns), [c for c in dust.load_past().columns if c != "실제"])
+
+    def test_carry(self):
+        """에어로졸 예보가 끝난 뒤는 마지막 값을 잇는다. 날씨는 건드리지 않는다."""
+        x = fake()
+        x[:, 4, 2, 0], x[:, 4, 3, :2], x[:, 5:, :, :2] = 33, np.nan, np.nan
+        y = dust.carry(x)
+        self.assertEqual({float(y[0, 4, 3, 0, 0, 0]), float(y[0, 6, 3, 0, 0, 0])}, {33.0})
+        self.assertTrue((y[:, :, :, 2:] == x[:, :, :, 2:]).all() and np.isnan(x[0, 6, 0, 0]).all())
+        self.assertFalse(dust.hints(x, RUN).isna().any().any())
 
     def test_alike_days(self):
         """닮은 날 모델은 17곳을 모두 내고, 먼지 예보가 짙으면 높게 낸다."""

@@ -838,14 +838,14 @@ function dustCard(m) {
     notes: [`하루 평균이 35µg/m³를 넘은 날을 셌습니다. ${ys[0]}년부터 계속 잰 측정소만 썼고, 며칠 차이는 그해 날씨만으로도 생깁니다. `, "출처: 국립환경과학원 대기오염도 확정자료"],
     body: table(["시도", `${last}년`, `${ys[0]}~${ys[2].slice(2)}년 평균`, `${ys[ys.length - 3]}~${last.slice(2)}년 평균`], m.시도.map(r => [r[0], `${num(r[1])}일`, `${num(r[2])}일`, `${num(r[3])}일`])) });
 }
-/* 우리 모델이 낸 하루 평균 초미세먼지. 공식 예보는 등급만 있고 모레까지라, 숫자와 글피를 여기서 본다 */
+/* 우리 모델이 낸 하루 평균 초미세먼지. 공식 예보는 등급만 있고 모레까지라, 숫자와 엿새 뒤까지를 여기서 본다 */
 function dustAheadCard(s, to) {
   const days = Object.keys(s ? s.날 : {}).sort().filter(k => dayGap(k) > 0);
   if (!days.length) return;
   const v = s.날[days[0]], rows = Object.keys(v).sort((a, b) => v[b][0] - v[a][0]), top = rows[0], low = rows[rows.length - 1], un = "µg/m³", risk = days.flatMap(k => rows.filter(n => (s.날[k][n] || [])[3] >= 30).map(n => `${dayName(k)} ${n}`));
   card({ ai: true, to, title: `${dayName(days[0])} 초미세먼지`, big: `서울 ${num(v.서울[0])}${un}`, line: `가장 높을 곳은 ${top}(${num(v[top][0])}${un}), 가장 낮을 곳은 ${low}(${num(v[low][0])}${un})입니다. 15까지가 「좋음」, 35까지가 「보통」입니다.`,
-    notes: [risk.length ? `「나쁨」일 가능성이 30%를 넘는 때와 곳: ${risk.join(", ")}.` : "앞으로 며칠 사이 「나쁨」일 가능성이 30%를 넘는 곳은 없습니다.", `하루 평균을 예측한 값입니다. 2025년으로 시험해 보니 평균 ${num(Math.min(...s.빗나감), 1)}~${num(Math.max(...s.빗나감), 1)}${un} 빗나갔습니다. 「나쁨」인 날은 셋에 하나쯤만 미리 맞혔으니 공식 예보를 먼저 보세요.`, "출처: 직접 만든 모델, 미국 해양대기청의 먼지와 날씨 예보(GEFS)"],
-    body: table(["곳", ...days.map(short)], rows.map(n => [n, ...days.map(k => s.날[k][n] ? num(s.날[k][n][0]) : "–")])) });
+    notes: [risk.length ? `「나쁨」일 가능성이 30%를 넘는 때와 곳: ${risk.join(", ")}.` : "앞으로 며칠 사이 「나쁨」일 가능성이 30%를 넘는 곳은 없습니다.", `하루 평균을 예측한 값입니다. 2025년으로 시험해 보니 평균 ${num(Math.min(...s.빗나감), 1)}~${num(Math.max(...s.빗나감), 1)}${un} 빗나갔습니다. 「나쁨」인 날은 ${days.length > 3 ? "글피까지는 셋에 하나쯤, 그 뒤로는 열에 한두 번" : "셋에 하나쯤"}만 미리 맞혔으니 공식 예보를 먼저 보세요.`, "출처: 직접 만든 모델, 미국 해양대기청의 먼지와 날씨 예보(GEFS)"],
+    body: table(["곳", ...days.map(k => `${+k.slice(8)}(${wd(k)})`)], rows.map(n => [n, ...days.map(k => s.날[k][n] ? num(s.날[k][n][0]) : "–")])) });
 }
 function windCard(s, from) {
   const next = s && s.날.find(r => r[0] > from);

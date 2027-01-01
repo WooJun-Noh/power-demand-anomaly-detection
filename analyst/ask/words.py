@@ -304,8 +304,8 @@ def this_break(q, today):
     a, b = max(near[0], today), near[1]
     if (a - today).days > 6:
         return q
-    if re.search(r"미세\s*먼지", q):  # 미세먼지의 앞날은 글피까지뿐이라 첫날로 묻는다
-        return q.replace(m[0], ("오늘", "내일", "모레", "글피")[(a - today).days], 1) if (a - today).days < 4 else q
+    if re.search(r"미세\s*먼지", q):  # 미세먼지는 첫날로 묻는다
+        return q.replace(m[0], ("오늘", "내일", "모레", "글피", "나흘 뒤", "닷새 뒤", "엿새 뒤")[(a - today).days], 1)
     b = min(b, today + timedelta(days=6))
     if x := re.match(r"\s*[^?!.,]{1,20}?(?:건데|는데|은데|인데)(?:요)?[,.]?\s+(?=\S)", q[m.end():]):  # 「이번 연휴에 스키장 갈건데 평창 추워?」의 날짜는 물음 쪽에 붙인다
         q = q[:m.start()] + q[m.end():m.end() + x.end()].lstrip() + m[0] + " " + q[m.end() + x.end():]

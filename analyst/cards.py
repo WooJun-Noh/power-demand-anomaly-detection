@@ -185,7 +185,7 @@ def dust(d):
 
 
 def coming_dust(d, today):
-    """우리 모델이 낸 오늘부터 글피까지의 하루 평균 초미세먼지. 날마다 {시도: [값, 아래, 위, 「나쁨」일 가능성(%)]}. 지난 것뿐이면 None."""
+    """우리 모델이 낸 오늘부터 엿새 뒤까지의 하루 평균 초미세먼지. 날마다 {시도: [값, 아래, 위, 「나쁨」일 가능성(%)]}. 지난 것뿐이면 None."""
     days = {k: v for k, v in sorted(d["날"].items()) if k >= str(today)}
     return {"날": days, "빗나감": d["빗나감"]} if days and d["만든 날"] >= str(today - timedelta(days=1)) else None
 

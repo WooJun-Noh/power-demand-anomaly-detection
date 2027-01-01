@@ -1,7 +1,8 @@
-"""시도 17곳의 초미세먼지(하루 평균, ㎍/㎥)를 오늘부터 사흘 뒤까지 숫자로 예측한다. 매일 자정 뒤에 한 번 만든다.
+"""시도 17곳의 초미세먼지(하루 평균, ㎍/㎥)를 오늘부터 엿새 뒤까지 숫자로 예측한다. 매일 자정 뒤에 한 번 만든다.
 
-에어코리아 예보는 「좋음」 「보통」 같은 등급이고 모레까지다. 이 모델은 숫자와 「나쁨」일 확률을 글피까지 낸다.
+에어코리아 예보는 「좋음」 「보통」 같은 등급이고 모레까지다. 이 모델은 숫자와 「나쁨」일 확률을 엿새 뒤까지 낸다.
 - 입력: 미국 해양대기청의 에어로졸 예보(GEFS-Aerosols)와 31개 예보 평균(GEFS)의 바람 · 습도 · 기온 · 비. 전날 15시(KST)에 시작한 것. 저작권이 없다
+- 에어로졸 예보는 120시간 앞(나흘 뒤 낮)에서 끝난다. 그 뒤는 마지막 값을 이어 쓰고 날씨 예보만 새로 본다
 - 정답: 국립환경과학원 대기오염도 확정자료(공공데이터포털 15070898, 이용허락범위 제한 없음). 시도 안 측정소들의 하루 평균
 - 에어코리아의 실시간 값은 변경금지 조건이라 배우거나 고치는 데 쓰지 않는다. 그래서 어제 값을 모르는 채로 예측한다
 - 2022년까지의 에어로졸 예보는 중국 쪽 값이 지금의 두 배쯤이라(2022년에 바뀐 것으로 보임) 2023년부터만 배운다
@@ -30,7 +31,8 @@ PAST, WIDTH, SCORE = HERE / "dust_past.csv.gz", HERE / "dust_width.csv", HERE / 
 CHEM = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/chem/pgrb2ap25/gefs.chem.t06z.a2d_0p25.f{h:03d}.grib2"
 GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5/geavg.t06z.pgrb2a.0p50.f{h:03d}"
 LATS, LONS = np.arange(44, 29.9, -1.0), np.arange(110, 133.1, 1.0)
-DAYS, HOURS = (1, 2, 3, 4), (12, 18, 24, 30)  # 예보를 시작한 날로부터 며칠 뒤, 그날의 3 · 9 · 15 · 21시(KST)
+DAYS, HOURS = (1, 2, 3, 4, 5, 6, 7), (12, 18, 24, 30)  # 예보를 시작한 날로부터 며칠 뒤, 그날의 3 · 9 · 15 · 21시(KST)
+CHEM_END = 120  # 에어로졸 예보가 끝나는 시각
 DUST = ("total aerosol", "dust dry")
 SKY = (":UGRD:10 m above", ":VGRD:10 m above", ":TMP:2 m above", ":RH:2 m above", ":TMP:850 mb", ":APCP:", ":UGRD:850 mb", ":VGRD:850 mb")
 PLACES = {"서울": (37.55, 127), "인천": (37.45, 126.6), "경기": (37.4, 127.1), "강원": (37.7, 128.3), "충북": (36.8, 127.7), "충남": (36.6, 126.9), "세종": (36.5, 127.3), "대전": (36.35, 127.4), "전북": (35.75, 127.1),
@@ -72,8 +74,8 @@ def part(url, hits):
 
 
 def hour(run, h):
-    """(에어로졸 둘 + 날씨 여덟, 위도, 경도)"""
-    dust = [crop(m, 1) for m in part(CHEM.format(d=run, h=h), [lambda x, w=w: ":PMTF:surface" in x and w in x.lower() for w in DUST])]
+    """(에어로졸 둘 + 날씨 여덟, 위도, 경도). 에어로졸 예보가 끝난 뒤는 빈칸."""
+    dust = [np.full((len(LATS), len(LONS)), np.nan)] * 2 if h > CHEM_END else [crop(m, 1) for m in part(CHEM.format(d=run, h=h), [lambda x, w=w: ":PMTF:surface" in x and w in x.lower() for w in DUST])]
     sky = [crop(m) for m in part(GEFS.format(d=run, h=h), [lambda x, w=w: w in x for w in SKY])]
     return np.array(dust + sky, "f4")
 
@@ -87,8 +89,19 @@ def download(runs, workers=16):
 
 # ---------- 배울 표 ----------
 
+def carry(x):
+    """에어로졸의 빈칸을 같은 예보의 마지막 값으로 채운다."""
+    x = x.copy()
+    c = x[:, :, :, :2].reshape(len(x), -1, 2, *x.shape[4:])
+    for i in range(1, c.shape[1]):
+        c[:, i] = np.where(np.isnan(c[:, i]), c[:, i - 1], c[:, i])
+    x[:, :, :, :2] = c.reshape(x[:, :, :, :2].shape)
+    return x
+
+
 def hints(x, runs):
     """download()의 결과 → (곳, 며칠 뒤, 날짜)마다 한 줄."""
+    x = carry(x)
     log = lambda v: np.log1p(np.maximum(v, 0))  # noqa: E731
     out = []
     for n, a in enumerate(DAYS):
@@ -138,13 +151,18 @@ def years(past):
     return "·".join(map(str, sorted(set(past.index.get_level_values("날짜").year))))
 
 
+def together(a, ahead):
+    """함께 배울 예보. 이틀째까지는 하루 앞뒤, 그 뒤로는 그날과 더 정확한 앞의 이틀."""
+    return np.abs(a - ahead) <= 1 if ahead < 3 else (a <= ahead) & (a >= ahead - 2)
+
+
 def alike_days(past, rows, ahead):
     """조건이 닮은 지난 날들로 17곳을 한꺼번에 맞힌 값(로그). rows의 ahead일 뒤만."""
     import alike
     both, groups = day_rows(pd.concat([full(past), full(rows)], keys=[0, 1], names=["앞뒤"]))
     new, a = both.index.get_level_values("앞뒤") == 1, both.index.get_level_values("며칠 뒤")
     y, middle, size = day_targets(past)
-    known = ~new & (np.abs(a - ahead) <= 1) & both.index.droplevel("앞뒤").isin(y.index)
+    known = ~new & together(a, ahead) & both.index.droplevel("앞뒤").isin(y.index)
     now = new & (a == ahead)
     known, now = (pd.Series(v, both.index) for v in (known, now))
     z = alike._scaled(both, known)
@@ -153,7 +171,7 @@ def alike_days(past, rows, ahead):
 
 
 def fit_predict(past, rows, ahead):
-    """past(실제가 있는 표)로 배워 rows의 ahead일 뒤를 예측한다. 하루 앞뒤의 예보도 함께 배운다. 나무 모델과 신경망 넷의 평균에 닮은 날 모델을 섞는다."""
+    """past(실제가 있는 표)로 배워 rows의 ahead일 뒤를 예측한다. 가까운 날의 예보도 함께 배운다. 나무 모델과 신경망 넷의 평균에 닮은 날 모델을 섞는다."""
     import warnings
 
     from sklearn.ensemble import HistGradientBoostingRegressor
@@ -162,7 +180,7 @@ def fit_predict(past, rows, ahead):
     from sklearn.preprocessing import StandardScaler
     from threadpoolctl import threadpool_limits
     a = past.index.get_level_values("며칠 뒤").to_numpy()
-    use = (np.abs(a - ahead) <= 1) & past["실제"].notna().to_numpy()
+    use = together(a, ahead) & past["실제"].notna().to_numpy()
     x, y = full(past)[use].to_numpy(), np.log1p(past["실제"].to_numpy()[use])
     z = full(rows)[rows.index.get_level_values("며칠 뒤") == ahead]
     with threadpool_limits(1), warnings.catch_warnings():
