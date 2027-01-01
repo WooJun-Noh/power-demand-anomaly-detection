@@ -160,8 +160,8 @@ def recent(store):
 
 
 def score(store, real):
-    """지난 예상을 실제와 견준다. 며칠 뒤마다 하루 한 줄."""
-    rows = []
+    """지난 예상을 실제와 견준다. 며칠 뒤마다 하루 한 줄. 그 지점의 보통 볕과 만든 날의 전날 볕으로만 말했을 때를 나란히 적는다."""
+    rows, often = [], pd.read_csv(PLACES, index_col="지점")["볕"]
     for f in sorted((Path(store) / "forecast" / "clear").glob("20*.csv")):
         p, made = pd.read_csv(f, index_col=INDEX[:0:-1], parse_dates=["날짜"]), pd.Timestamp(f.stem)
         for d, t in p.groupby(level=0):
@@ -172,6 +172,9 @@ def score(store, real):
             if ok.sum() > 50:
                 t, a = t[ok], answers(y[ok])
                 row = {"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "지점 수": int(ok.sum()), "볕 차이(%p)": round(np.abs(t["해"].to_numpy() - 100 * y[ok]).mean(), 1)}
+                at, before = t.index.get_level_values(1), real[real.index < made].tail(1)
+                row["보통 볕이라면"] = round(np.nanmean(np.abs(often.reindex(at).to_numpy() - y[ok])) * 100, 1)
+                row["전날 그대로라면"] = round(np.nanmean(np.abs(before.iloc[0].reindex(at).to_numpy() - y[ok])) * 100, 1) if len(before) else None
                 for k in KEYS[1:]:
                     said = t[k].to_numpy() >= 50
                     row |= {f"{k} 곳": int(a[k].sum()), f"{k} 말한 곳": int(said.sum()), f"{k} 맞은 곳": int(a[k][said].sum()), f"{k} 확률 점수": round(((t[k].to_numpy() / 100 - a[k]) ** 2).mean(), 4)}

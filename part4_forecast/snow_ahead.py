@@ -150,6 +150,7 @@ def score(store):
     t = pd.DataFrame(list(got.values()), index=pd.MultiIndex.from_tuples(list(got)), columns=["ta", "dsnw", "rn"]).apply(pd.to_numeric, errors="coerce")
     ta, depth, rain = (t[c].unstack().rename(index=pd.Timestamp).sort_index().asfreq("h") for c in t)
     real = new_snow(depth, ta, rain)
+    often = np.exp(pd.read_csv(PLACES, index_col="지점")["잦기"])  # 지점마다 눈이 쌓이는 날의 비율. 예보 없이 이것만 말했을 때와 나란히 적는다
     for f in sorted((store / "forecast" / "snow").glob("20*.csv")):
         p, made = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])["쌓임"], pd.Timestamp(f.stem)
         for d, q in p.groupby(level=0):
@@ -158,7 +159,8 @@ def score(store):
                 ok = ~np.isnan(r)
                 if ok.sum() > 50:
                     y, v = r[ok] >= DEEP, q.to_numpy()[ok]
-                    rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "지점 수": int(ok.sum()), "쌓인 곳": int(y.sum()), "말한 확률의 합": round(v.sum() / 100, 1), "절반 넘게 말한 곳": int((v >= 50).sum()), "그 가운데 쌓인 곳": int(y[v >= 50].sum()), "확률 점수": round(((v / 100 - y) ** 2).mean(), 4)})
+                    rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "지점 수": int(ok.sum()), "쌓인 곳": int(y.sum()), "말한 확률의 합": round(v.sum() / 100, 1), "절반 넘게 말한 곳": int((v >= 50).sum()), "그 가운데 쌓인 곳": int(y[v >= 50].sum()), "확률 점수": round(((v / 100 - y) ** 2).mean(), 4),
+                                 "보통 때로 말했다면": round(((often.reindex(q.index.get_level_values(1)).fillna(often.mean()).to_numpy()[ok] - y) ** 2).mean(), 4)})
     return pd.DataFrame(rows)
 
 

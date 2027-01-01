@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from . import store
+from . import marks, store
 from .ask import air, apply as ask_apply, around as ask_around, basket as ask_basket, bill, births, births_town, budget, college, company, data as ask_data, doors as ask_doors, etf as ask_etf, facts, figures, firm_ahead, firm_news, gold as ask_gold, homes_ahead, jobs_town as ask_jobs_town, living, loan, moves as ask_moves, oil, past, people as ask_people, policy, prices, prices_towns, rates, solar_ahead, spots, sun, wind as ask_wind, visit as ask_visit, trip as ask_trip, town_stats as ask_town_stats, unsold as ask_unsold
 
 FUELS = [("원자력", ["원자력"]), ("석탄", ["유연탄", "국내탄"]), ("가스", ["가스"]), ("태양광", ["태양광"]), ("그 밖의 신재생", ["신재생"]), ("수력", ["수력"]), ("유류", ["유류"])]
@@ -240,7 +240,7 @@ def record(root):
         return [[r["날짜"], *(None if pd.isna(r[c]) else round(float(r[c]), 2) for c in cols)] for _, r in d.iterrows()]
     sky = Path(root) / "ask" / "spots_score.json"
     return {"전력": rows("forecast/scores.csv", ["모델", "지난주 같은 시각", "전력거래소 예측", "모델 오차율(%)"]),
-            "가격": rows("price_forecast/scores.csv", ["예측 평균 가격", "실제 평균 가격", "모델", "지난주 같은 시각"])} | ({"날씨": json.loads(sky.read_text(encoding="utf-8"))} if sky.exists() else {})
+            "가격": rows("price_forecast/scores.csv", ["예측 평균 가격", "실제 평균 가격", "모델", "지난주 같은 시각"])} | ({"나머지": rest} if (rest := marks.sheet(root)) else {}) | ({"날씨": json.loads(sky.read_text(encoding="utf-8"))} if sky.exists() else {})
 
 
 def solar(s, today):

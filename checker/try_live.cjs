@@ -1,11 +1,11 @@
 /* 공개된 화면에서 실제 AI로 시험 질문을 물어본다(.github/workflows/checker.yml). 화면에 주소를 알리기 전에도 되게, 주소 파일만 이 창에서 바꿔 끼운다.
    node checker/try_live.cjs <서버 주소> <질문 수> <결과 파일> */
-const { chromium } = require("playwright"), fs = require("fs"), path = require("path");
+const { chromium } = require("playwright-core"), fs = require("fs"), path = require("path");
 const [, , url, n, out] = process.argv;
 (async () => {
   const items = JSON.parse(fs.readFileSync(path.join(__dirname, "../tests/ai_try/fresh.json"), "utf8"))["문항"], step = Math.max(1, Math.floor(items.length / Math.min(20, +n))), rows = [];
   let left = Math.min(20, +n);
-  const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ko-KR", timezoneId: "Asia/Seoul", serviceWorkers: "block" });
+  const b = await chromium.launch({ channel: "chrome" }), c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ko-KR", timezoneId: "Asia/Seoul", serviceWorkers: "block" });
   await c.addInitScript(() => { localStorage.siriusnaut = JSON.stringify({ intro: false, ai: "on" }); });
   await c.route(/ask\/check\.json/, r => r.fulfill({ body: JSON.stringify({ "주소": url }), headers: { "access-control-allow-origin": "*", "content-type": "application/json" } }));
   let calls = [];

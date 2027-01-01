@@ -102,7 +102,7 @@ jobs:
           N: ${{ inputs.try }}
         run: |
           mkdir "$RUNNER_TEMP/play" && cd "$RUNNER_TEMP/play"
-          npm init -y > /dev/null && npm i --silent playwright@1.56.1 && npx playwright install --with-deps chromium > /dev/null
+          npm init -y > /dev/null && npm i --silent playwright-core@1.56.1  # 실행 기계에 깔려 있는 크롬을 쓴다
           NODE_PATH="$PWD/node_modules" node "$GITHUB_WORKSPACE/checker/try_live.cjs" "$URL" "$N" "$RUNNER_TEMP/check_try.json"
 
       - name: 화면에 주소 알리기
