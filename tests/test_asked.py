@@ -3281,7 +3281,7 @@ class HourAndHabitTest(unittest.TestCase):
     def test_air_of_the_capital_area(self):
         """「수도권 미세먼지」를 찾지 못했다고 하던 것. 서울과 인천, 경기를 한 문장씩 답한다."""
         ask = lambda q: {"됨": True, "답": f"{q}은 「좋음」입니다(오전 4시 기준). 뒤의 말입니다.", "알림": ""}  # noqa: E731
-got = aside.turned("수도권 미세먼지 지금 어때", ask)
+        got = aside.turned("수도권 미세먼지 지금 어때", ask)
         self.assertEqual([got["한줄"], *got["본문"][:2]], [f"{k} 미세먼지 지금 어때은 「좋음」입니다(오전 4시 기준)." for k in ("서울", "인천", "경기")])
         self.assertIn(" ".join([got["한줄"], *got["본문"]]), got["답"])
         self.assertIsNone(aside.capital_air("수도권 내일 추워?", ask))
