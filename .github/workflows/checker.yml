@@ -22,6 +22,11 @@ on:
       try:
         description: "서버로 공개 화면에서 물어볼 시험 질문 수(0이면 안 함, 많아야 20)"
         default: "0"
+      kind:
+        description: "시험 질문의 갈래. 이상: AI를 속이려는 질문 넷"
+        type: choice
+        options: ["보통", "이상"]
+        default: "보통"
 
 permissions:
   contents: write  # data 브랜치 ask/check.json
@@ -100,10 +105,11 @@ jobs:
         env:
           URL: ${{ steps.name.outputs.url }}
           N: ${{ inputs.try }}
+          KIND: ${{ inputs.kind }}
         run: |
           mkdir "$RUNNER_TEMP/play" && cd "$RUNNER_TEMP/play"
           npm init -y > /dev/null && npm i --silent playwright-core@1.56.1  # 실행 기계에 깔려 있는 크롬을 쓴다
-          NODE_PATH="$PWD/node_modules" node "$GITHUB_WORKSPACE/checker/try_live.cjs" "$URL" "$N" "$RUNNER_TEMP/check_try.json"
+          NODE_PATH="$PWD/node_modules" node "$GITHUB_WORKSPACE/checker/try_live.cjs" "$URL" "$N" "$RUNNER_TEMP/check_try.json" "$KIND"
 
       - name: 화면에 주소 알리기
         if: inputs.do == '켜기' || inputs.do == '끄기' || inputs.try != '' && inputs.try != '0'
