@@ -9,7 +9,7 @@ from datetime import date
 
 from .closed import us as us_open
 from .facts import STOCKS, named, won_big
-from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, last_year, moved, peak, runs, since, together, week)
+from .money import (AHEAD, BIG, DOWN, FELL, HIGH, LOW, NOT_AHEAD, UP, _bar, _line, _no, _table, asked_span, back_then, big_move, crossed, from_month, last_year, moved, no_deal, peak, runs, since, together, week)
 
 ETFS, US = "dashboard/etf.json", "dashboard/us.json"
 WAIT = "ETF와 미국 지수의 자료를 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요."
@@ -306,7 +306,7 @@ def single(q, name, d, today, front=""):
     x = like_index(name, d)
     q_ = re.sub(r"(?<!\d)\d+\s*배", " ", q)
     said, words_ = asked(q_), asked_span(q_, {KEYS[n]: 0 for n in KEYS})
-    front += NOT_AHEAD if ahead(q_) else ""
+    front = no_deal(q, today) + front + (NOT_AHEAD if ahead(q_) else "")
     is_ = eun(name)
     price = f"{at} 종가는 {v[1]:,}원입니다. "
     won = lambda s: re.sub(r"(\d)\.00(?=\D)", r"\1원", s).replace("원로", "원으로").replace("원이고", "원이고")  # noqa: E731

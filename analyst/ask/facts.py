@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .live import CENTER
-from .money import _bar, _no, _table, last_year, together
+from .money import _bar, _no, _table, last_year, no_deal, together
 from .planner import PART
 from .town import CREDIT, eun, when
 
@@ -1169,7 +1169,8 @@ def stock(q, d, power=None, today=None):
     blank = "주식 수가 크게 바뀌었거나 그때 상장하지 않아 비교하지 못합니다"
     if not names:
         if re.search(RANK, q) and not re.search(WHICH_DAY, q):
-            return ranking(q, d)
+            a = ranking(q, d)
+            return a | {"답": no_deal(q, today) + a["답"]} if today and a and a["됨"] else a
         if re.search(BIG, q) or re.search(r"회사|기업|종목", q) and re.search(r"주가|수익률", q):
             return _no("그 회사의 주가를 찾지 못했습니다. 상장된 이름을 그대로 적어 주세요.") | {"예시": STOCK_ASKS}
         return None
@@ -1220,6 +1221,7 @@ def stock(q, d, power=None, today=None):
         text = f"{josa(k, '은', '는')} {word} 사이 {abs(x[n]):.1f}% {'올랐습니다' if x[n] > 0 else '떨어졌습니다' if x[n] < 0 else '그대로입니다'}. {date}는 {x[1]:,}원입니다. " + together([r for r in span if r[0] != word])
     else:
         text = f"{k}의 {date}는 {x[1]:,}원입니다. {word} 사이의 변화는 {blank}. " + together(span)
+    front = (no_deal(q, today) if today else "") + front
     cap = f"{x[2] / 1e4:,.1f}조 원입니다" if x[2] >= 1e4 else f"{x[2]:,}억 원입니다"
     if re.search(r"시가\s*총액|시총", q):
         text = f"{k}의 시가총액은 {cap}. {date} {x[1]:,}원에 주식 수를 곱한 값입니다. " + re.sub(rf"^{re.escape(k)}의 \S+ \S+ 종가는 {x[1]:,}원(?:이고, |입니다\. )", f"{josa(k, '은', '는')} ", text.replace(f" {date}는 {x[1]:,}원입니다.", ""))
