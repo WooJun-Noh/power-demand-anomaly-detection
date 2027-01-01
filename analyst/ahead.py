@@ -347,7 +347,7 @@ def build(root, now, d):
         pic |= {"보기": "3억 원을 빌리면", "단위": "만 원", "자리": 0, "지난": [won(v) for v in pic["지난"]], "앞": [[won(v) for v in r] for r in pic["앞"]], **({"되짚음": [won(v) for v in pic["되짚음"]]} if "되짚음" in pic else {})}
         out["집값/대출"] = {"줄": [{"이름": "3억 원을 빌려 30년 동안 갚는 돈", "카드": r"^3억 원을", "근거": home["갈래"], "글": f"{when(t, now)}에 빌리면 한 달에 " + (f"{man(mid)}만 원쯤으로 봅니다. 열에 여덟은 " if mid is not None else "") + f"{man(lo)}만~{man(hi)}만 원 사이입니다.", "곁": basis(home) + " 주택담보대출 금리의 예상으로 계산했습니다.", "지금": f"{man(home['값'])}만 원", "앞": f"{man(mid)}만 원쯤" if mid is not None else f"{man(lo)}만~{man(hi)}만 원", "끝": when(t, now), "그림": pic} | ({"폭": f"{man(lo)}만~{man(hi)}만 원"} if mid is not None else {})]}
         rate = line(home, now)  # 갚는 돈 아래에 붙으므로 무엇의 값인지 함께 적는다
-        out["집값/대출"]["줄"].insert(0, rate | {"카드": r"값의 절반을 빌리면$", "글": "주택담보대출 금리는 " + rate["글"], "짧게": "주택담보대출 금리 " + rate["앞"]})
+        out["집값/대출"]["줄"].insert(0, rate | {"카드": r"값의 절반을 빌리면$", "글": "주택담보대출 금리는 " + rate["글"], "짧게": "대출 금리 " + rate["앞"]})
     cost = d.get("장바구니")
     if cost and rows:
         box = out.setdefault("경제/장바구니", {"줄": []})["줄"]

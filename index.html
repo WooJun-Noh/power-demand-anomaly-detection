@@ -264,7 +264,7 @@ const later = path => got && got.앞날 && got.앞날[path] || { 줄: [] };
 const soon = c => c.ai || /시군구/.test(c.title) ? null : c.next || later(where()).줄.find(x => x.카드 && new RegExp(x.카드).test(c.title));
 const next = (x, seen) => {
   if (!x) return "";
-  const pic = !seen && View.trail(x), when = x.끝말 || x.끝, what = x.말 || x.짧게 || x.앞, kin = `${KIN[x.근거]}${x.못함 ? ", 아직 「그대로」보다 못 맞힘" : ""}`;
+  const pic = !seen && View.trail(x), when = x.끝말 || x.끝, what = (x.말 || x.짧게 || x.앞 || "").replace("%쯤", "%\u2060쯤"), kin = `${KIN[x.근거]}${x.못함 ? ", 아직 「그대로」보다 못 맞힘" : ""}`;
   return `<p class="next${x.근거 === "모델" ? "" : " plain"}${pic ? " drawn" : ""}"${x.색 ? ` style="--c:${x.색}"` : ""}>${pic || DOTS}<span>${what ? `<b class="sr">앞날. ${esc(x.글)}</b><span aria-hidden="true"><b>${tie(esc(`${when} ${what}`))}</b>${x.폭 ? `<small>${/^오름/.test(x.폭) ? "" : "범위 "}${tie(esc(x.폭)).replaceAll("~", "~\u200b")}</small>` : ""}</span>` : `<b class="sr">앞날</b>${tie(esc(x.글))}`}${seen && what ? "" : `<small>${kin}</small>`}</span></p>`;
 };
 function card(c) {
