@@ -1,8 +1,9 @@
 """달이 끝나기 전의 수출과 수입. 관세청이 21일쯤 내는 「1일~20일 수출입 현황」에서 그 달 전체를 어림한다.
 
-    python -m part6_ahead.customs --store store        # 새로 나온 것을 받아 learn/앞날/customs.csv에 잇는다
+    python -m part6_ahead.customs --store store        # 새로 나온 것을 받아 learn/앞날/customs.csv와 trade.csv에 잇는다
 
 2017년부터의 값은 part6_ahead/customs.csv에 옮겨 두었다(관세청 보도자료, 정책브리핑 korea.kr, 공공누리 제1유형). 숫자는 보도자료에 붙은 한글 파일의 글에서 뽑는다.
+산업통상부가 다음 달 1일에 내는 「수출입 동향」의 한 달 값도 함께 받는다(trade.csv). 한국은행 통계에 실리기 전 보름 동안 이것을 그 달의 값으로 쓴다.
 어림하는 법은 둘의 가운데다. 얼마나 맞는지는 README.md에 있다.
 - 20일까지의 하루치에 그 달의 일하는 날을 곱하고, 지난 열두 달에 늘 어긋나던 만큼을 더한다
 - 20일까지의 하루치가 한 해 전보다 늘어난 만큼 지난해 그 달을 늘리고, 일하는 날의 차이를 셈한다
@@ -27,8 +28,11 @@ import pandas as pd
 from analyst.sources.base import now_kst
 
 SITE = "https://www.korea.kr"
+COLS = ["달", "수출", "수입", "번호"]
 SEED = Path(__file__).with_name("customs.csv")
 TITLE = re.compile(r"(?:20)?(\d\d)\s?년\s*(\d+)월\s*1일?\s*[~∼～-]\s*(?:\d+월\s*)?(\d+)일")
+
+MONTH = re.compile(r"^(20\d\d)년\s*(\d+)\s*월\s*(?:및\s*연간\s*)?수출입\s*동향")
 
 
 def get(url, tries=4):
@@ -80,6 +84,13 @@ def read(text):
     return tuple(next((float(m[1]) for m in re.finditer(w + r"[^가-힣\d]{0,12}[은는이가]?(\d+(?:\.\d+)?)억(?:달러|불)", t)), None) for w in ("수출", "수입"))
 
 
+def month(text):
+    """「수출입 동향」의 글 → 그 달의 (수출, 수입) 억 달러. 쌓아 온 값과 헷갈리지 않게 두 값이 나란히 적힌 문장만 본다."""
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", re.sub(r"\s+", "", text))
+    m = re.search(r"월수출은(?:전년동월대비)?[\d.]+%(?:증가|감소)한([\d.]+)억달러,수입은(?:전년동월대비)?[\d.]+%(?:증가|감소)한([\d.]+)억달러", t) or re.search(r"월\)?수출(\d+)억달러\([^)]*\),수입(\d+)억달러\(", t)
+    return (float(m[1]), float(m[2])) if m else (None, None)
+
+
 def titles(body):
     """보도자료 목록의 화면 → {번호: 제목}."""
     found = {}
@@ -89,26 +100,49 @@ def titles(body):
     return found
 
 
-def fresh(had, today):
-    """최근 석 달의 보도자료에서 아직 없는 달의 20일까지의 값을 받는다."""
-    ask = {"srchWord": "수출입 현황", "pageIndex": 1, "startDate": f"{today - pd.Timedelta(days=90):%Y-%m-%d}", "endDate": f"{today:%Y-%m-%d}", "repCodeType": "외청", "repCode": "B00003"}
+def fresh(had, today, ask, when, numbers):
+    """최근 석 달의 보도자료에서 아직 없는 달의 값을 받는다. when은 제목에서 달을, numbers는 글에서 두 값을 읽는다."""
+    ask = {"pageIndex": 1, "startDate": f"{today - pd.Timedelta(days=90):%Y-%m-%d}", "endDate": f"{today:%Y-%m-%d}"} | ask
     found = titles(get(f"{SITE}/briefing/pressReleaseList.do?{urllib.parse.urlencode(ask)}").decode("utf-8", "replace"))
     if not found:
         raise ValueError("보도자료 목록이 비었음")
     rows = []
     for n, t in found.items():
-        m = TITLE.search(t[:60])
-        if not m or m[3] != "20" or (month := f"20{m[1]}-{int(m[2]):02d}") in had:
+        m = when(t)
+        if not m or m in had:
             continue
         body = get(f"{SITE}/briefing/pressReleaseView.do?newsId={n}").decode("utf-8", "replace")
         for f in dict.fromkeys(re.findall(r"/common/download\.do\?fileId=\d+&(?:amp;)?tblKey=\w+", body)):
-            out, into = read(words(get(SITE + html.unescape(f))))
+            out, into = numbers(words(get(SITE + html.unescape(f))))
             if out and into and 50 < out < 3000 and 50 < into < 3000:
-                rows.append([month, out, into, n])
+                rows.append([m, out, into, n])
                 break
         else:
-            print(f"::warning::{month} 수출입 속보의 숫자를 찾지 못함")
-    return pd.DataFrame(rows, columns=["달", "수출", "수입", "번호"])
+            print(f"::warning::{m} 수출입의 숫자를 찾지 못함({n})")
+    return pd.DataFrame(rows, columns=COLS).drop_duplicates("달")
+
+
+def part_of(title):
+    m = TITLE.search(title[:60])
+    return f"20{m[1]}-{int(m[2]):02d}" if m and m[3] == "20" else None
+
+
+def month_of(title):
+    m = MONTH.search(title)
+    return f"{m[1]}-{int(m[2]):02d}" if m else None
+
+
+def kept(f):
+    return pd.read_csv(f, dtype={"번호": str}) if f.exists() else pd.DataFrame(columns=COLS)
+
+
+def announced(store, name, s):
+    """통계에 아직 없는 달을 산업통상부가 발표한 값으로 잇는다."""
+    d = kept(Path(store) / "learn" / "앞날" / "trade.csv").set_index("달")[name].to_dict()
+    s = s.dropna()
+    while (v := d.get(str(s.index[-1] + 1))) is not None:
+        s = pd.concat([s, pd.Series([float(v)], pd.period_range(s.index[-1] + 1, periods=1, freq="M"))])
+    return s
 
 
 def load(store):
@@ -140,13 +174,22 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--store", type=Path, required=True)
     a = p.parse_args(argv)
-    f = a.store / "learn" / "앞날" / "customs.csv"
-    old = pd.read_csv(f, dtype={"번호": str}) if f.exists() else pd.DataFrame(columns=["달", "수출", "수입", "번호"])
-    new = fresh({*pd.read_csv(SEED)["달"], *old["달"]}, pd.Timestamp(now_kst().date()))
-    print("수출입 속보", new["달"].tolist() or "새로 나온 것 없음")
-    if len(new):
-        f.parent.mkdir(parents=True, exist_ok=True)
-        pd.concat([old, new] if len(old) else [new], ignore_index=True).sort_values("달").to_csv(f, index=False, encoding="utf-8")
+    today, bad, folder = pd.Timestamp(now_kst().date()), 0, a.store / "learn" / "앞날"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, file, seed, ask, when, numbers in (
+            ("20일까지", "customs.csv", kept(SEED), {"srchWord": "수출입 현황", "repCodeType": "외청", "repCode": "B00003"}, part_of, read),
+            ("한 달", "trade.csv", kept(Path("없음")), {"srchWord": "월 수출입 동향"}, month_of, month)):
+        old = kept(folder / file)
+        try:
+            new = fresh({*seed["달"], *old["달"]}, today, ask, when, numbers)
+        except (OSError, ValueError) as e:
+            bad += 1
+            print(f"::warning::수출입 {name}: {type(e).__name__} {e}")
+            continue
+        print("수출입", name, new.drop(columns="번호").to_numpy().tolist() or "새로 나온 것 없음")
+        if len(new):
+            pd.concat([old, new] if len(old) else [new], ignore_index=True).sort_values("달").to_csv(folder / file, index=False, encoding="utf-8")
+    return bad
 
 
 if __name__ == "__main__":

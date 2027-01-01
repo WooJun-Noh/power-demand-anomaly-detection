@@ -323,7 +323,7 @@ def load(store, brent=None):
         add(k, "경제/미국 증시", months(v.get("옛 달마다", {}) | v["달마다"]), WIDE, 단위="", 날마다=True, 무리="주가")
     for k in ("수출", "수입"):
         if k in long.get("무역", {}):
-            add(k, "경제/일과 물가", packed(long["무역"][k]), FLOW, 단위="억 달러")
+            add(k, "경제/일과 물가", announced(store, k, packed(long["무역"][k])), FLOW, 단위="억 달러")
     for k, v in long.get("인구", {}).items():
         s = packed(v)
         add("전국 주민등록 인구" if k == "전국" else k, "동네/인구", s, FLOW, 규칙=YEAR, 달=12, 단위="명", **({} if k == "전국" else {"숨김": True}))
@@ -389,6 +389,16 @@ def rivals(got, brent, gold):
         if items and (market is not None or not POOL[kind][1]):
             out |= together(items, kind, market)
     return out
+
+
+def announced(store, name, s):
+    """수출과 수입의 마지막 달을 산업통상부가 발표한 값으로 잇는다. 읽지 못하면 그대로 둔다."""
+    try:
+        from part6_ahead import customs
+        return customs.announced(store, name, s)
+    except (ImportError, OSError, ValueError, KeyError) as e:
+        print(f"::warning::수출입 발표를 읽지 못함: {type(e).__name__}")
+        return s
 
 
 def customs_(store):

@@ -1,7 +1,9 @@
 """기사와 공시, 보도자료를 숫자로 만드는 것(part6_ahead/customs.py, news_read.py)."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -39,6 +41,23 @@ class Press(unittest.TestCase):
         self.assertEqual(customs.read("수출은 1,012억 달러, 수입은 501.5억 달러"), (1012., 501.5))
         self.assertEqual(customs.read("확정치를 알립니다"), (None, None))
 
+    def test_month(self):
+        """산업통상부의 한 달 값. 쌓아 온 값(1~11월 누적 수출 1조 518억 달러, 수입 7,082억 달러)을 그 달의 값으로 읽지 않는다."""
+        old = "- 1~11월 누적 수출 1조 518억 달러, 수입 7,082억 달러, 수지 +3,436억 달러 * 11월 수출 1,216억 달러(+100.2%), 수입 730억 달러(+42.4%), 수지 486억 달러 흑자 "
+        self.assertEqual(customs.month(old), (1216., 730.))
+        self.assertEqual(customs.month(old + "【총괄】‘26.11월 수출은 전년 동월 대비 100.2% 증가한 1,216.4억 달러, 수입은 42.4% 증가한 730.3억 달러"), (1216.4, 730.3))
+        self.assertEqual(customs.month_of("2026년 12월 및 연간 수출입 동향 2026 년"), "2026-12")
+        self.assertIsNone(customs.month_of("2026년 11 월 정보통신산업(ICT) 수출입 동향"))
+
+    def test_announced(self):
+        """통계에 없는 바로 다음 달만 잇고, 이미 있는 달은 건드리지 않는다."""
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "learn" / "앞날"
+            f.mkdir(parents=True)
+            (f / "trade.csv").write_text("달,수출,수입,번호\n2026-11,1,1,1\n2026-12,1413,797.2,2\n2027-02,5,5,3\n", encoding="utf-8")
+            got = customs.announced(d, "수출", pd.Series([1154., 1217.], pd.period_range("2026-10", periods=2, freq="M")))
+        self.assertEqual((got.tolist(), str(got.index[-1])), ([1154., 1217., 1413.], "2026-12"))
+
     def test_days(self):
         """2026년 12월 20일까지 관세청이 적은 일하는 날은 15.5일이다."""
         self.assertEqual(customs.days(pd.period_range("2026-12", "2026-12", freq="M"), 20).iloc[0], 15.5)
@@ -61,7 +80,7 @@ class Press(unittest.TestCase):
     def test_seed(self):
         d = customs.load("없는 곳")
         self.assertGreater(len(d), 110)
-        self.assertTrue(d["수출"].between(150, 1000).all() or d["수출"].isna().sum() < 4)
+        self.assertTrue(d["수출"].dropna().between(150, 1000).all())
 
 
 if __name__ == "__main__":

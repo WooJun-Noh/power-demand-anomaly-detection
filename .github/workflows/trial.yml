@@ -13,4 +13,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q pandas numpy holidays olefile pypdf && PYTHONPATH=. python trial/m.py && mkdir -p st && python -m part6_ahead.customs --store st
+      - run: pip install -q pandas numpy holidays olefile pypdf && mkdir -p st && python -m part6_ahead.customs --store st && cat st/learn/앞날/trade.csv
