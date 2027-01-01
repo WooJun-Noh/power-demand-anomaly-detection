@@ -2,13 +2,29 @@ name: trial2
 on:
   push:
     branches: ["claude/project-thread-bp516p"]
-    paths: ["trial/k.py"]
+    paths: ["trial/customs"]
 permissions:
   contents: read
 jobs:
   k:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
+    env:
+      STORE: ${{ github.repository_owner }}/business-data
+      STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q pandas && python -u trial/k.py
+      - run: pip install -q pandas pyarrow pypdf
+      - run: |
+          U="https://x-access-token:${STORE_TOKEN}@github.com/${STORE}.git"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python -m part6_ahead.clues_raw customs --out got --since 2014
+          for i in 1 2 3 4 5 6; do
+            rm -rf clues; git clone -q --depth 1 --branch clues "$U" clues
+            cp got/* clues/; cd clues; git add -A; git commit -qm "clues: customs"
+            if git push -q origin clues; then exit 0; fi
+            cd ..; sleep $((i * 7))
+          done
+          exit 1

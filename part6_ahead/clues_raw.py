@@ -134,35 +134,46 @@ def filings(key, begin, end, workers=8):
     return d.sort_values("접수", ignore_index=True)
 
 
-TITLE = re.compile(r"(20\d\d)년\s*(\d+)월\s*1일\s*[~∼-]\s*(?:\d+월\s*)?(\d+)일")
+TITLE = re.compile(r"(?:20)?(\d\d)\s?년\s*(\d+)월\s*1일?\s*[~∼～-]\s*(?:\d+월\s*)?(\d+)일")
 
 
-def customs(since):
-    """관세청이 달 안에 내는 수출입 현황의 글. {newsId: (해, 달, 며칠까지, 낸 날, 글)}."""
-    ids, out = {}, []
-    for y in range(since, now_kst().year + 1):
-        for half in (("01-01", "06-30"), ("07-01", "12-31")):
-            for page in range(1, 30):
-                body = fetch(PRESS + "List.do?" + urllib.parse.urlencode(dict(srchWord="수출입 현황", pageIndex=page, startDate=f"{y}-{half[0]}", endDate=f"{y}-{half[1]}", period="direct", srchKeyword="title", repCodeType="정부기관", repCode="A00013")))
-                new = {}
-                for n, text in re.findall(r'pressReleaseView\.do\?newsId=(\d+)[^"]*"[^>]*>(.*?)</a>', body, re.S):
-                    t = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
+def customs(since, old=None):
+    """관세청이 달 안에 내는 수출입 현황의 글(붙임 PDF의 글). 있던 것은 다시 받지 않는다."""
+    import io
+
+    from pypdf import PdfReader
+    ids, had = {}, set() if old is None else set(old["번호"])
+    for y in range(since if old is None else now_kst().year - 1, now_kst().year + 1):
+        for page in range(1, 40):
+            ask = dict(srchWord="수출입 현황", pageIndex=page, startDate=f"{y}-01-01", endDate=f"{y}-12-31", repCodeType="외청", repCode="B00003")
+            body, new = fetch(PRESS + "List.do?" + urllib.parse.urlencode(ask)), {}
+            for n, text in re.findall(r"pressReleaseView\.do\?newsId=(\d+)[^>]*>(.*?)</a>", body, re.S):
+                t = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
+                if t and n not in ids:
                     new.setdefault(n, t)
-                fresh = {n: t for n, t in new.items() if n not in ids}
-                ids |= fresh
-                if not fresh:
-                    break
-                time.sleep(.5)
-    print("보도자료", len(ids), "개", [t[:60] for t in list(ids.values())[:3]])
-    for n, t in ids.items():
-        if not (m := TITLE.search(t)):
-            continue
+            ids |= new
+            if not new:
+                break
+            time.sleep(.5)
+    want = [(n, t, m) for n, t in ids.items() if n not in had and (m := TITLE.search(t[:60]))]
+    print("보도자료", len(ids), "개 가운데 수출입 현황", len(want), flush=True)
+    out = []
+    for n, t, m in want:
         body = fetch(f"{PRESS}View.do?newsId={n}")
-        text = " ".join(html.unescape(re.sub(r"<(script|style).*?</\1>|<[^>]+>", " ", body, flags=re.S)).split())
-        day = re.search(r"20\d\d\.\d\d\.\d\d", text)
-        out.append((int(m[1]), int(m[2]), int(m[3]), day[0] if day else "", n, text[max(0, text.find(t[:20])):][:4000]))
+        day, text = re.search(r"20\d\d\.\d\d\.\d\d", body), ""
+        for f in dict.fromkeys(re.findall(r"/common/download\.do\?fileId=\d+&(?:amp;)?tblKey=\w+", body)):
+            try:
+                with urllib.request.urlopen(urllib.request.Request("https://www.korea.kr" + html.unescape(f), headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+                    got = r.read()
+                if got[:4] == b"%PDF":
+                    text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(got)).pages[:6])
+                    break
+            except Exception as e:  # noqa: BLE001 붙임 하나를 못 읽으면 다음 붙임을 본다
+                print("붙임을 못 읽음", n, type(e).__name__)
+        out.append((2000 + int(m[1]), int(m[2]), int(m[3]), day[0] if day else "", n, t[:400], text[:9000]))
         time.sleep(.3)
-    return pd.DataFrame(out, columns=["해", "달", "까지", "낸 날", "번호", "글"])
+    d = pd.DataFrame(out, columns=["해", "달", "까지", "낸 날", "번호", "요약", "글"])
+    return d if old is None else pd.concat([old, d], ignore_index=True)
 
 
 def owners(key, codes, workers=8):
@@ -229,8 +240,9 @@ def main(argv=None):
             d.to_parquet(f, compression="zstd", index=False)
             print(y, "공시", len(d), flush=True)
     elif a.what == "customs":
-        d = customs(a.since)
-        d.to_parquet(a.out / "customs.parquet", index=False)
+        f = a.out / "customs.parquet"
+        d = customs(a.since, pd.read_parquet(f) if f.exists() else None)
+        d.to_parquet(f, index=False)
         print("수출입 속보", len(d))
     elif a.what == "trades":
         d = trades(os.environ["DART_KEY"], sorted(pd.read_parquet(a.stocks / "filings.parquet").query("stock_code != ''")["corp_code"].unique()))
