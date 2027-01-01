@@ -5,7 +5,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from analyst import cards
-from analyst.ask import topic, town_stats, unsold
+from analyst.ask import topic, town_stats, unsold, words
 from facts import stats
 from tests import test_town_stats
 
@@ -51,6 +51,10 @@ class UnsoldTest(unittest.TestCase):
         self.assertIn(town_stats.VITAL, self.ask("이혼율 얼마야", town_stats)["메모"][0])
         for q in ("올해 이혼 건수 작년보다 늘었어?", "작년에 결혼한 사람 몇 명이야?", "교통사고 사망자 많은 구", "결혼 비용 얼마야", "이혼 소송 어떻게 해"):
             self.assertIsNone(self.ask(q, town_stats), q)
+
+    def test_plain_words(self):
+        for q, said in (("제주도에서 다 짓고 안 팔린 집 많은 데 어디야", "제주도에서 악성 미분양 많은 데 어디야"), ("세종시 아파트 안 팔린 거 있어?", "세종시 미분양 있어?"), ("작년에 세상 떠난 사람 몇 명이야", "작년에 사망자 몇 명이야"), ("서울 떠난 사람 몇 명이야", "서울 떠난 사람 몇 명이야")):
+            self.assertEqual(words.typo(q), said)
 
     def test_cards(self):
         got = cards.unsold(sheet())
