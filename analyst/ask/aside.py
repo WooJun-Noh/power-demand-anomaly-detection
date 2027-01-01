@@ -217,7 +217,7 @@ def cheap(q, ask):
 
 def days_with(q, data, today, ask):
     """자료가 아직 없는 날을 가장 가까운 날로 바꿔 묻는다: 오늘의 발전원(이튿날 아침에 들어온다)과 새해 첫날의 도매가격(예측은 내일까지)."""
-    if re.search(r"어제", q) and re.search(r"오늘", q) and re.search(r"발전|원전|원자력|석탄|가스|LNG|태양광|신재생|수력", q) and not re.search(r"내일|시간|몇\s*시|언제|가격|요금|주가|SMP|smp", q) and len(data.gen):
+    if re.search(r"어제", q) and re.search(r"오늘", q) and re.search(r"발전|원전|원자력|석탄|가스|LNG|태양광|신재생|수력", q) and not re.search(r"내일|시간|몇\s*시|언제|가격|요금|주가|SMP|smp", q) and not re.search(r"태양광\S*\s[^?]*(?:까|나올|예상|예측)", q) and len(data.gen):
         last = data.gen.dropna(how="all").index[-1].date()
         a = last - pd.Timedelta(days=1)
         if last >= today:

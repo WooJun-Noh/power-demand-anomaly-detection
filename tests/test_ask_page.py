@@ -63,6 +63,10 @@ class PageTest(unittest.TestCase):
         self.assertTrue(r["됨"])
         self.assertTrue(r["그래프"][0]["점"])
 
+    def test_patterns_are_kept(self):
+        """정규식을 512개까지만 기억해 질문마다 다시 만들던 것."""
+        self.assertGreaterEqual(re._MAXCACHE, 4096)
+
     def test_shown_questions_are_answered_ahead(self):
         """화면이 보이는 질문은 모두 미리 셈하고, 셈이 깨지지 않는다."""
         from tests.test_town import fake  # 그 파일이 이 파일을 불러온다

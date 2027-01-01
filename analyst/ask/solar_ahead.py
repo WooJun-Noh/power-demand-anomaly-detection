@@ -91,6 +91,38 @@ def _day(s, day, name, front="", q=""):
     return _out(text, f"{day} 태양광 발전량 예상", [ONLY, f"- {how}", _made(d)], [chart])
 
 
+def _against(s, q, data, today):
+    """「오늘 태양광 어제보다 많이 나올까」 「내일 태양광 오늘보다 적을까」. 하루치를 나란히 견준다. 어제 것은 실제 값이고, 아직 안 들어왔으면 들어온 마지막 날과 견준다."""
+    ahead = re.search(r"내일(?!\s*모레)", q) and re.search(r"오늘", q)
+    if re.search(r"모레|글피|그제|시간|\d\s*시|몇\s*시|아침|오전|오후", q) or not (ahead or re.search(r"오늘", q) and re.search(r"어제", q)):
+        return None
+    day = today + timedelta(days=1) if ahead else today
+    have, name = s["날"], "내일" if ahead else "오늘"
+    if f"{day}" not in have:
+        return None
+    new, front = have[f"{day}"]["하루"], ""
+    if ahead:
+        if f"{today}" not in have:
+            return None
+        old, base, was = have[f"{today}"]["하루"], "오늘", f"오늘 예상은 {_r(have[f'{today}']['하루']):,}MWh입니다"
+    else:
+        gen = data.gen["태양광"].dropna() if "태양광" in getattr(data.gen, "columns", ()) else ()
+        last = gen.index[-1].date() if len(gen) else None
+        if last is None or last >= today or (today - last).days > 4:
+            return None
+        old, late = float(gen[gen.index.normalize() == gen.index[-1].normalize()].mean()) * 24, (today - last).days > 1
+        base = f"{last.month}월 {last.day}일" if late else "어제"
+        front = f"어제 발전량은 아직 들어오지 않아 {base}과 비교합니다. " if late else ""
+        was = f"{base}{"" if base == "어제" else "에는"} {_r(old):,.0f}MWh가 나왔습니다"
+    pct = (new / old - 1) * 100 if old else 0
+    how = "비슷하게" if abs(pct) < 5 else "많이" if pct > 0 else "적게"
+    near = f"{base}{'과' if (ord(base[-1]) - 0xAC00) % 28 else '와'}" if how == "비슷하게" else f"{base}보다"
+    r = _day(s, day, name)
+    times = f"{base}의 {new / old:.1f}배" if old and new > old * 2 else f"{abs(pct):.0f}% {'많습니다' if pct > 0 else '적습니다'}"
+    text = f"{front}{name} 태양광은 {near} {how} 나올 것으로 예상합니다. {name} 예상은 하루 {_r(new):,}MWh쯤이고, {was}. " + ("" if how == "비슷하게" else f"{name}이 {times}{'입니다' if '배' in times else ''}. ")
+    return r | {"답": text + r["답"][r["답"].index("최근"):], "읽은 뜻": f"{name}과 {base}의 태양광 발전량"}
+
+
 def _days(s, days, front=""):
     """여러 날을 나란히."""
     got = {d: s["날"][f"{d}"] for d in days}
@@ -139,13 +171,17 @@ def reply(question, data, today):
     right = re.search(RIGHT, q) and re.search(r"예측|예상|전망|AI|모델", q)
     far, tomorrow = re.search(r"모레|글피", q) or re.search(FAR, q) and re.search(WILL, q), re.search(r"내일", q)
     now = re.search(r"오늘", q) and re.search(TODAY, q)
-    if not (right or far or tomorrow or now or re.search(r"예측|예상|전망", q)) or re.search(r"어제|그제|지난|작년", q):
+    if not (right or far or tomorrow or now or re.search(r"예측|예상|전망", q)) or re.search(r"어제|그제|지난|작년", re.sub(r"어제(?=\S*보다)", "", q) if now else q):
         return None
     s = data.live.get(SHEET)
     if not s or not s.get("날"):
         return _no("태양광 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     if right:
         return _right(s)
+    if r := _against(s, q, data, today):
+        return r
+    if re.search(r"어제", q):
+        return None
     next_day, have = today + timedelta(days=1), s["날"]
     if now and not tomorrow and not far:
         return _day(s, today, "오늘", q=q) if f"{today}" in have else _no("오늘 태양광 예상은 만들어지지 않았습니다. 예상은 날마다 밤 10시가 지나면 다음 날 것부터 나옵니다.")

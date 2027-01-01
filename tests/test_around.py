@@ -54,6 +54,18 @@ class AroundTest(unittest.TestCase):
                         ("인천 역세권 동네 어디?", "2곳이 지하철역에서 1km 안에")):
             self.assertIn(want, self.ask(q)["답"], q)
 
+    def test_cities_with_several_gus(self):
+        """「경기도에서 학교 많은 시」에 수원과 용인을 구로 쪼개 남양주가 가장 많다고 답하던 것."""
+        raw = json.loads(json.dumps(made()))
+        raw["시군구"], one = [["경기도", "수원시 장안구"], ["경기도", "수원시 권선구"], ["경기도", "평택시"], ["경기도", "양평군"]], raw["동"][0]
+        raw["동"] = [[n, f"{x}동", *one[2:]] for n, x in enumerate("가나다라")]
+        near = sheet() | {"역": [], "곳": {f"경기도|{g}|{x}동": [0, 3.0, 0, 10, v, .7, 1, 1, 2, 0, 3.0, 2] for (_, g), x, v in zip(raw["시군구"], "가나다라", (30, 25, 40, 5))}}
+        files = {rooms.SHEET: {"시도": {}}, "ask/facts.json": {"동": {"곳": SPOTS}}, "ask/open.json": OPEN, around.SHEET: near}
+        data = SimpleNamespace(town=town.Town(raw), money={"nation": {}}, live=SimpleNamespace(get=files.get))
+        said = around.reply("경기도에서 초등학교 많은 시", data)["답"]
+        self.assertTrue(said.startswith("경기에서 초등학교가 가장 많은 곳은 수원시(55곳)입니다. 그다음은 평택시(40곳)"), said)
+        self.assertTrue(around.reply("경기도에서 학교 많은 시", data)["답"].startswith("경기에서 학교(초등학교와 중학교, 고등학교)가 가장 많은 곳은 수원시(59곳)"))
+
     def test_around_a_station(self):
         """「강남역 버스 정류장 몇 개야」처럼 역 이름으로 물으면 그 역이 있는 동으로 답한다."""
         for q in ("젊은역 버스 정류장 몇 개야", "젊은역 근처 버스정류장"):
