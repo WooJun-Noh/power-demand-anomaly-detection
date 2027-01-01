@@ -78,7 +78,7 @@ def left(d, today):
 
 
 def out(text, read, lines=(), asks=None):
-    return {"됨": True, "답": text.strip(), "읽은 뜻": read, "메모": ["출처: 한국천문연구원의 음양력에 맞춘 달력 계산"], "줄": list(lines), "그래프": [], "예시": list(asks or ASKS)}
+    return {"됨": True, "답": text.strip(), "읽은 뜻": read, "메모": ["출처: 한국천문연구원의 음양력으로 계산한 값"], "줄": list(lines), "그래프": [], "예시": list(asks or ASKS)}
 
 
 def day(q, today):
