@@ -3298,6 +3298,23 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertTrue(a.startswith("군위군은 거래가 적어 가장 비쌌던 때를 가려내지 못했습니다. 대구 전체로 답합니다. 대구 아파트값이"), a)
         self.assertIsNone(money.peak_near("군위군 집값 고점 언제", "구", {"구": "군위군"}, "군위군", {"지역": "대구", "구": []}))
 
+    def test_dearest_in_other_words(self):
+        """「부천 집값 꼭지」 「세종 아파트 반토막 났어?」에 1년 변화만, 「집값 폭락한 곳」에 많이 오른 곳부터 말하던 것."""
+        self.assertEqual(words.typo("부천 집값 꼭지가 언제였어"), "부천 집값 꼭대기가 언제였어")
+        self.assertEqual(words.typo("세종 아파트 반토막 났어?"), "세종 아파트 반토막?")
+        self.assertEqual(words.typo("집값 폭락한 곳 어디야"), "집값 많이 떨어진 곳 어디야")
+        self.assertIn("유성구 아파트값 최고점 대비", words.typo("대전 유성구 최고점 대비 얼마나 떨어졌어"))
+        self.assertNotIn("아파트값", words.typo("미국증시 고점 대비 얼마나 떨어졌어"))
+        g = {"지역": "세종", "최고": {"때": ["2021-07", "2021-09"], "그때보다(%)": -25.0}, "구": []}
+        self.assertTrue(money.peak_time("세종 아파트 반토막?", g, "세종시", g)["답"].startswith("절반까지 내리지는 않았습니다. 세종시 아파트값이 가장 비쌌던 때는 2021년 7~9월입니다."))
+
+    def test_stock_on_the_day_after_a_holiday(self):
+        """「삼성전자 어제 종가」를 1월 2일에 물으면 어제 시장이 쉬었다는 말이 먼저다."""
+        self.assertEqual(money.no_deal("삼성전자 어제 종가", date(2027, 1, 2)), "어제는 새해 첫날이라 주식시장이 열리지 않았습니다. ")
+        self.assertEqual(money.no_deal("오늘 삼성전자 주가", date(2027, 1, 2)), "오늘은 토요일이라 주식시장이 열리지 않는 날입니다. ")
+        self.assertEqual(money.no_deal("삼성전자 어제 종가", date(2027, 1, 6)), "")
+        self.assertEqual(money.no_deal("삼성전자 얼마야", date(2027, 1, 2)), "")
+
     def test_rent_compared_with_last_year(self):
         """「은평구 빌라 전세 작년과 비교」에 지금 값만 말하던 것."""
         for q in ("은평구 빌라 전세 작년과 비교", "서울 원룸 월세 작년이랑 비교해줘", "빌라 전세 1년 전이랑 비교", "월세 작년하고 얼마나 비교돼"):

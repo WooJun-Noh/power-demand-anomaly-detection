@@ -1249,7 +1249,7 @@ def towns(q, nation):
     return a | {"여러 시도": len(have) > 1, "답": text, "읽은 뜻": a["읽은 뜻"].replace(" 구별", f" {unit}별"), "줄": _table([unit, "84㎡ 안팎", "전세 84㎡ 안팎", "1년", "5년"], [(g["구"], won(g, DEAL), won(g, LEASE), pct(g.get("1년(%)")), pct(g.get("5년(%)"))) for g in sorted(rows, key=lambda g: g.get(LEASE if "전세" in q else DEAL) or 10 ** 9)])}
 
 
-PEAK = (r"전\s*고점|최고점|고점|꼭대기|정점|최고가(?=[^?]*(?:언제|때|였))|(?:제일|가장|젤|최고로)\s*(?:비쌌|높았|비쌀|높을)|(?:제일|가장|젤|최고로)\s*(?:비싼|높은)\s*(?:때|시기|적|해(?![가-힣])|건\s*언제|게\s*언제)"
+PEAK = (r"전\s*고점|최고점|고점|꼭대기|꼭지|정점|반\s*토막|최고가(?=[^?]*(?:언제|때|였))|(?:제일|가장|젤|최고로)\s*(?:비쌌|높았|비쌀|높을)|(?:제일|가장|젤|최고로)\s*(?:비싼|높은)\s*(?:때|시기|적|해(?![가-힣])|건\s*언제|게\s*언제)"
         r"|(?:몇\s*년(?:도|에|이)?|어느\s*해|언제)[^?]*(?:비쌌|높았)")
 NOT_PEAK = r"전세|월세|거래|동네|어디|지역|단지|아파트는|(?:어느|무슨|어떤|비쌌던|높았던)\s*(?:구|동|시|군|곳)(?![가-힣])|얼마(?!나)|㎡|평(?![가-힣])"
 
@@ -1280,6 +1280,8 @@ def peak_time(q, g, where, r):
             f"{where} 아파트값이 가장 비쌌던 때는 {when}입니다. 지금은 그때{'와 거의 같습니다' if gap > -1 else f'보다 {-gap:.1f}% 낮습니다'}. ")
     if re.search(r"회복|넘었|넘어|뚫|돌파", q):
         text = f"{where} 아파트값은 {'앞선 최고점을 넘었습니다' if not gap else '앞선 최고점을 거의 회복했습니다' if gap > -1 else '아직 앞선 최고점에 못 미칩니다'}. " + text
+    if re.search(r"반\s*토막", q):
+        text = ("절반까지 내리지는 않았습니다. " if gap > -45 else "거의 절반으로 내렸습니다. ") + text
     gs = sorted((x for x in r["구"] if x.get("최고") and (not g.get("안") or x["구"] in g["안"])), key=lambda x: x["최고"]["그때보다(%)"]) if g is r or g.get("안") else []
     if len(gs) > 2:
         new = [x["구"] for x in gs if not x["최고"]["그때보다(%)"]]
@@ -1997,11 +1999,7 @@ def _stock(q, m, today=None):
     elif not said and x.get("주 시작") and re.search(r"(?:이번|지난|저번|금)\s*주(?!\s*식)|일주일|한\s*주", q) and not ("코스피" in q and "코스닥" in q):
         text = week(name, x, q, today or now_kst().date())
     elif not said and re.search(r"오늘|어제|하루", q) and not ("코스피" in q and "코스닥" in q):
-        from .closed import no_trade  # closed가 이 파일을 쓰는 days를 쓴다
-        word = re.search(r"오늘|어제|$", q)[0]
-        day = (today or now_kst().date()) - timedelta(days=word == "어제")
-        shut = no_trade(day) if word else ""
-        text = (f"{word}{'은' if word == '오늘' else '는'} {shut}{'이라' if (ord(shut[-1]) - 0xAC00) % 28 else '라'} 주식시장이 열리지 않{'는 날입' if word == '오늘' else '았습'}니다. " if shut else "") + (f"자료에 있는 마지막 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
+        text = no_deal(q, today or now_kst().date()) + (f"자료에 있는 마지막 거래일인 {x['날']}에 {name}{'은' if name == '코스닥' else '는'} 하루 전보다 {moved(x['하루(%)'])}. 종가는 {x['종가']:,.2f}입니다. "
                 f"한 달 전보다는 {moved(x['1달(%)'])}. 1년 전보다는 {moved(x['1년(%)'])}. 자료는 영업일 기준으로 하루 늦게 들어옵니다.")
     elif said and not key:
         text = since(name, x, said) or text
@@ -2087,6 +2085,14 @@ def from_month(name, x, q, today):
 
 
 OLD = "옛 달마다"  # 2019년까지의 달마다의 값(part5_money/charts.py가 붙인다). 코스피와 코스닥은 달의 마지막 종가, S&P 500은 달 평균이다
+
+
+def no_deal(q, today):
+    """「코스피 어제 왜 떨어졌어」를 쉬는 날 다음 날 물은 때의 첫 문장. 그날 주식시장이 열렸으면 빈 글."""
+    from .closed import no_trade  # closed가 이 파일을 쓰는 days를 쓴다
+    word = re.search(r"오늘|어제|$", q)[0]
+    shut = no_trade(today - timedelta(days=word == "어제")) if word else ""
+    return f"{word}{'은' if word == '오늘' else '는'} {shut}{'이라' if (ord(shut[-1]) - 0xAC00) % 28 else '라'} 주식시장이 열리지 않{'는 날입' if word == '오늘' else '았습'}니다. " if shut else ""
 
 
 def runs(x, skip=()):
