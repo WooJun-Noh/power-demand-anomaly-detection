@@ -1,27 +1,23 @@
-"""잠깐 쓰는 것. KOSIS 표의 꼴을 본다. 합치기 전에 지운다."""
-import json, os, time, urllib.parse, urllib.request
-from concurrent.futures import ThreadPoolExecutor
+"""잠깐 쓰는 것. 새로 더한 표를 받아 본다. 합치기 전에 지운다."""
+import json, os, sys
+sys.path.insert(0, ".")
+from facts import stats
 K = os.environ["KOSIS_KEY"]
-def get(path, **q):
-    for n in range(3):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"https://kosis.kr/openapi/{path}?" + urllib.parse.urlencode({"apiKey": K, "format": "json", "jsonVD": "Y"} | q), headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
-                return json.loads(r.read().decode())
-        except Exception as e:
-            err = type(e).__name__
-            time.sleep(1)
-    return {"err": err}
-if isinstance(get("statisticsList.do", method="getList", vwCd="MT_GTITLE01", parentListId=""), dict):
-    raise SystemExit("안 닿음")
-for org, t, o in (("101", "DT_1YL20881E", {}), ("101", "DT_1YL20881E", {"objL2": "ALL"}), ("101", "DT_1YL20881E", {"objL2": "ALL", "objL3": "ALL"}), ("408", "DT_PLCAHTUSE", {"objL2": "ALL"})):
-    for se in ("M", "Y"):
-        d = get("Param/statisticsParameterData.do", method="getList", orgId=org, tblId=t, objL1="ALL", itmId="ALL", prdSe=se, newEstPrdCnt=1, **o)
-        print("===", org, t, se, list(o), str(d)[:150].replace(K, "") if isinstance(d, dict) else len(d), flush=True)
-        if isinstance(d, list):
-            for r in d[:14] + d[100:140] + d[-6:]:
-                print(" | ".join(f"{k}={v}" for k, v in r.items() if v and k not in ("TBL_NM", "TBL_ID", "ORG_ID") and "ENG" not in k and "OBJ" not in k))
-for org, t in (("101", "DT_1YL20881E"), ("408", "DT_PLCAHTUSE")):
-    d = get("statisticsData.do", method="getMeta", type="ITM", orgId=org, tblId=t)
-    print("== 분류", t, len(d))
-    for r in d[:60] + d[-30:] if isinstance(d, list) else [str(d)[:200].replace(K, "")]:
-        print(" | ".join(str(r.get(k)) for k in ("OBJ_ID", "OBJ_NM", "ITM_ID", "ITM_NM", "UP_ITM_ID", "UNIT_NM")) if isinstance(r, dict) else r)
+stats.fetch.__defaults__ = (2, 20)
+stats.LIFE = {k: v for k, v in stats.LIFE.items() if k in ("인구", "교통사고", "음주운전 사고", "화재", "사업체", "유치원", "쓰레기")}
+for name, f in (("land", stats.land), ("towns", stats.towns)):
+    try:
+        d = f(K, {})
+    except Exception as e:
+        print("실패", name, type(e).__name__, str(e)[:300].replace(K, "")); continue
+    t = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+    print("===", name, len(t))
+    if name == "land":
+        print(d["때"])
+        for k in ("전국", "인천", "경기 평택시", "경기 고양시 덕양구", "광주", "전남", "광주 동구", "전남 순천시"):
+            print(k, d["값"].get(k))
+        print(sorted(k for k in d["값"] if k.startswith("인천") or k.startswith("경기 부천") or k.startswith("경기 화성") or " " not in k or k.startswith("강원")))
+        print("짧음", [(k, sum(x is not None for x in v)) for k, v in d["값"].items() if None in v])
+    else:
+        for k, v in d["값"].items():
+            print(k, v["해"], v["값"]["전국"], v["값"]["인천 부평구"], v["값"].get("세종"))
