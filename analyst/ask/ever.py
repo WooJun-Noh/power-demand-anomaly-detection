@@ -102,6 +102,51 @@ def broke(question, data, today):
             "그래프": [{"꼴": "막대", "제목": "가장 많이 쓴 한 시간", "단위": "MW", "x": ["그 앞의 최고", "물은 기간"], "값": [{"이름": "최대", "y": [round(float(old[top])), round(float(part[at]))]}]}], "예시": ["역대 최대수요는 언제였어?", "이번 겨울 최대수요 기록 깰까?"]}
 
 
+BREAK = r"(?:깰|깨질|깨지|깨나|갱신|경신|넘을|넘나|넘어|넘길|찍을|나올|나오)\S*(?:\s*(?:수\s*있\S*|것\S*|거\S*|가능성\S*|같\S*))*"
+
+
+def will_break(question, data, today):
+    """「내일 최대 수요 기록 깰까?」. 앞날의 예측에서 가장 많이 쓸 때와 모아 둔 자료의 최고. 두 주보다 먼 계절은 season.py가 답한다."""
+    if (not re.search(r"역대|사상|기록", question) or not re.search(BREAK, question) or not re.search(r"수요|전기|전력|사용량|피크|부하", question)
+            or re.search(rf"{PRICE}|{BROKE}|발전|태양광|기온|더[웠운위울]|추[웠운위울]|겨울|여름|올해|내년|언제|이번\s*달|다음\s*달", question)):
+        return None
+    from . import sky
+    got = sky.days(re.sub(rf"{BREAK}|기록\S*|역대|사상", " ", question), today)
+    x, model = data.demand.dropna(), data.model.dropna()
+    if not got or x.empty or not re.search(r"오늘|내일|모레|글피|주말|(?:이번|다음)\s*주|앞으로|뒤|요일|\d\s*일", question):
+        return None
+    a, b, _ = got
+    week = re.search(r"이번\s*주(?!\s*말)", question)
+    a = today if week else a
+    parts = [data.fixed["예측"] if len(data.fixed) and data.fixed.index[-1].date() == today else model[str(today):str(today)]] if a <= today else []
+    parts += [data.week["예측"].dropna()[str(a):str(b)]] if len(data.week) else []
+    f = pd.concat(parts) if parts else pd.Series(dtype=float)
+    if f.empty:
+        return {"됨": False, "답": "그날의 전력수요 예측은 아직 없습니다. 두 주 뒤까지만 예측합니다.", "예시": ["내일 최대 수요 기록 깰까?"]}
+    at = f.idxmax()
+    wide = data.week["최대 폭(%)"].get(at) if len(data.week) else None
+    seen = x[str(today - pd.Timedelta(days=today.weekday()) if week else today):str(today)] if a <= today else x[:0]  # 이번 주를 물으면 월요일부터의 실제 값도 본다
+    real = len(seen) > 0 and seen.max() > f[at]
+    if real:
+        at, f, wide = seen.idxmax(), seen, None
+    a = min(a, seen.index[0].date()) if real else a
+    x = x[:pd.Timestamp(a) - pd.Timedelta(hours=1)]  # 물은 기간보다 앞의 기록과 견준다
+    top = x.idxmax()
+    lo, hi = (f[at] * (1 + s * wide / 100) for s in (-1, 1)) if wide and wide == wide else (f[at], f[at])
+    name = f"{a}" if a == b else f"{a}~{b}"
+    said = "넘을 것으로 예측합니다" if f[at] > x[top] else "넘을 수도 있습니다" if hi > x[top] else "넘지 않을 것으로 예측합니다"
+    text = f"{name}에는 역대 최고 기록을 {'이미 넘었습니다' if real and f[at] > x[top] else said}. "
+    text += f"지금까지 가장 많이 쓴 때는 {at:%Y-%m-%d} {at.hour}시의 {f[at]:,.0f}MW이고, 남은 시간에는 이보다 적을 것으로 예측합니다." if real else f"가장 많이 쓸 때는 {at:%Y-%m-%d} {at.hour}시로 약 {f[at]:,.0f}MW입니다." + (f" 대개 {lo:,.0f}MW~{hi:,.0f}MW 사이에 듭니다." if hi > lo else "")
+    text += f" 역대 최고는 {top:%Y-%m-%d} {top.hour}시의 {x[top]:,.0f}MW입니다."
+    cold = x[x.index.month.isin((12, 1, 2))]
+    if at.month in (12, 1, 2) and top.month not in (12, 1, 2) and len(cold):
+        k = cold.idxmax()
+        text += f" 겨울만 보면 {k:%Y-%m-%d} {k.hour}시의 {cold[k]:,.0f}MW가 가장 많습니다."
+    text += f" {x.index[0].year}년부터의 자료에서 찾은 기록입니다."
+    return {"됨": True, "답": text, "읽은 뜻": f"{name}의 최대 예측과 역대 최대", "메모": [CREDIT], "줄": [],
+            "그래프": [{"꼴": "막대", "제목": "가장 많이 쓰는 한 시간", "단위": "MW", "x": ["역대 최고", "물은 기간의 예측"], "값": [{"이름": "최대", "y": [round(float(x[top])), round(float(f[at]))]}]}], "예시": ["올겨울 최대 수요 기록 깰까?", "역대 최대수요는 언제였어?"]}
+
+
 DAYS = r"며칠|몇\s*(?:일|번)"  # 있었는지가 아니라 몇 날이었는지를 물었다
 DEGREE = r"영하\s*(?P<cold>\d+)\s*도|(?P<zero>영하)|(?P<n>\d+)\s*도"
 EXTREME = r"(?:제일|가장)\s*(?P<w>더운|더울|더웠던|추운|추울|추웠던)\s*(?:날|때)(?:에는|에|엔|은|는)?"
