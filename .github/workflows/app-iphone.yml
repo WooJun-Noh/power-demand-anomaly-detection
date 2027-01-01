@@ -62,10 +62,14 @@ jobs:
           done
           shot end
           [ -z "$film" ] || kill -INT $film
-          if [ -n "$log" ]; then cut -c1-600 "$log" | tee out/iphone-try.log; fi
           sleep 9; shot outside                       # 바깥 주소가 사파리로 열렸는지
           xcrun simctl launch "$id" $me; sleep 3; shot back   # 다른 앱에 갔다가 돌아온 때
           xcrun simctl terminate "$id" $me
+          # 한 번 더 연다. 깔고 처음 열 때는 느려서 첫 장면이 다르게 나올 수 있다
+          xcrun simctl io "$id" recordVideo --codec h264 --force out/iphone-again.mp4 & film=$!
+          sleep 2; xcrun simctl launch "$id" $me; sleep 11; kill -INT $film; wait $film || true
+          xcrun simctl terminate "$id" $me
+          if [ -n "$log" ]; then cut -c1-600 "$log" | tee out/iphone-try.log; fi
           xcrun simctl spawn "$id" log show --last 15m --style compact --predicate 'process == "Siriusnaut" AND messageType == error' 2> /dev/null | grep -v "^Timestamp" | cut -c1-240 | sort -u -k5 | tail -30 || true
           grep -q "끝$" out/iphone-try.log
           ! grep "오류" out/iphone-try.log | grep -v "view transition"  # 화면을 빨리 옮기면 전환을 건너뛰었다고 적는다

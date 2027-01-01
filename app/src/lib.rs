@@ -52,6 +52,15 @@ const BARS: &str = r#"addEventListener("DOMContentLoaded", () => {
   new MutationObserver(tell).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
 });"#;
 
+/// 첫 장면은 준비가 되어 첫 그림을 놓으면 html.intro를 뗀다(site/intro.js). 그때까지 표지를 덮어 두어 빈 화면이 비치지 않게 한다
+#[cfg(target_os = "ios")]
+const OPEN: &str = r#"addEventListener("DOMContentLoaded", () => {
+  const root = document.documentElement, look = new MutationObserver(() => go());
+  const go = () => { if (root.classList.contains("intro")) return; look.disconnect(); requestAnimationFrame(() => setTimeout(() => fetch("/_open"))); };
+  look.observe(root, { attributes: true, attributeFilter: ["class"] });
+  go();
+});"#;
+
 /// 화면이 현재 위치를 찾을 때 웹뷰의 것 대신 앱의 것(iphone::here)을 쓰게 한다. site/where.js는 어디서나 같은 코드를 쓴다
 #[cfg(target_os = "ios")]
 const HERE: &str = r#"(() => {
@@ -254,6 +263,11 @@ impl Store {
                 say(200, "", vec![])
             }
             #[cfg(target_os = "ios")]
+            _ if path == "_open" => {
+                iphone::open();
+                say(200, "", vec![])
+            }
+            #[cfg(target_os = "ios")]
             _ if path == "_here" && request.uri().query() == Some("may") => say(200, "", iphone::may().into()),
             #[cfg(target_os = "ios")]
             _ if path == "_here" => match iphone::here() {
@@ -376,6 +390,16 @@ mod iphone {
         CLOCK.load(Relaxed)
     }
 
+    /// 덮어 둔 표지를 걷는다. 첫 장면이 그려지기 시작했거나 나오지 않기로 한 때 온다(OPEN)
+    pub fn open() {
+        let _ = APP.get().map(|a| a.run_on_main_thread(|| unsafe {
+            let top = COVER.swap(null_mut(), Relaxed);
+            if !top.is_null() {
+                let _: () = msg_send![top, removeFromSuperview];
+            }
+        }));
+    }
+
     /// 화면이 그려질 준비가 되었을 때와 색이 바뀔 때마다 온다(BARS)
     pub fn color(hex: &str) {
         let (Some(n), Some(app)) = (hex.trim().strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()), APP.get()) else { return };
@@ -387,10 +411,6 @@ mod iphone {
             let part = |at: u32| f64::from(n >> at & 255) / 255.0;
             let c: *mut AnyObject = msg_send![class!(UIColor), colorWithRed: part(16), green: part(8), blue: part(0), alpha: 1.0f64];
             let _: () = msg_send![back, setBackgroundColor: c];
-            let top = COVER.swap(null_mut(), Relaxed);
-            if !top.is_null() {
-                let _: () = msg_send![top, removeFromSuperview];
-            }
             // 시계 줄의 글자가 바탕에 묻히지 않게 한다. 기기는 밝은데 화면만 어둡게 고른 때와 첫 장면의 검은 바탕에서 필요하다
             CLOCK.store(if 0.299 * part(16) + 0.587 * part(8) + 0.114 * part(0) > 0.5 { 3 } else { 1 }, Relaxed);
             let window: *mut AnyObject = msg_send![back, window];
@@ -541,7 +561,7 @@ pub fn run() {
             #[cfg(mobile)] // 시계 줄과 단추 줄의 색을 화면에 맞춘다(안드로이드는 MainActivity.kt의 Bars, 아이폰은 iphone::color)
             let me = format!("{me}\n{BARS}");
             #[cfg(target_os = "ios")]
-            let me = format!("{me}\n{HERE}");
+            let me = format!("{me}\n{OPEN}\n{HERE}");
             #[cfg(feature = "try")] // 화면 안에서 스스로 해 보고 적는다(app/try.js). 나누어 주는 앱에는 들어가지 않는다
             let me = format!("{me}\n{}", include_str!("../try.js"));
             let opener = app.handle().clone();

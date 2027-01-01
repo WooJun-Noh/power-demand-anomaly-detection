@@ -37,7 +37,7 @@
     async () => {
       const t = await until(() => $("#lead").innerText.trim(), 20000);
       await rest(5500);
-      log("첫 장면", film.from ? `${film.from}~${film.to}ms` : "없었음", "그려진 수", film.gaps.length, "앞의 간격", film.gaps.slice(0, 16).join(" "));
+      log("첫 장면", film.from ? `${film.from}~${film.to}ms` : "없었음", "그려진 수", film.gaps.length, "앞의 간격", film.gaps.slice(0, 16).join(" "), "| 읽음", Math.round(performance.getEntriesByType("navigation")[0].domContentLoadedEventStart), ...performance.getEntriesByType("resource").filter(r => /logo\.svg|intro\.js|woff2/.test(r.name)).map(r => `${r.name.split("/").pop()} ${Math.round(r.startTime)}~${Math.round(r.responseEnd)}`));
       log("첫 화면", t, text("#head"), "|", text("#status"), "| 경고:", text("#bad"), "| 그림", document.querySelectorAll("#stage path").length, "| 넘침", document.documentElement.scrollWidth - innerWidth);
       log("앱", App.own, "움직임 줄임", matchMedia("(prefers-reduced-motion: reduce)").matches, "안", App.inside, "안전", isSecureContext, "고친 때", document.lastModified, "크기", innerWidth, innerHeight, "띠", ($("meta[name=theme-color]") || {}).content || "");
     },
