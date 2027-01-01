@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from analyst.ask import facts, firm_news
 from analyst.ask.live import Files
-from part5_money.articles import add, alike, finder, notices, when
+from part5_money.articles import CALLED, add, alike, finder, notices, when
 
 NAMES = ["삼성전자", "삼성전자우", "LG", "LG전자", "SK", "SK하이닉스", "현대차", "현대차증권", "대상", "레이", "한화", "한화에어로스페이스", "효성", "원"]
 
@@ -22,6 +22,11 @@ class 잇기(unittest.TestCase):
         for title, want in (("삼성전자, 새 휴대폰 공개", ["삼성전자"]), ("삼성전자·SK하이닉스 약세", ["삼성전자", "SK하이닉스"]), ("조현준 효성 회장 신년사", ["효성"]), ("한화에어로, 자주포 양산", []), ("SK하닉 배당금", []),
                             ("지성, 연기대상 대상 수상", []), ("대상, 김치 신제품 출시", ["대상"]), ("[신제품] 대상, 김치 출시", ["대상"]), ("2027 첫 곡 플레이리스트", []), ("코스피 4000원 시대", []),
                             ("현대차證 \"목표가 상향\"", []), ("현대차증권 \"삼성전자 목표가 상향\"", ["삼성전자"]), ("LG전자, CES서 'LG 온스파이어' 공개", ["LG전자"]), ("외인, 삼성전자우 담았다", ["삼성전자우"]), ("한화, 엔비디아 수주전 참여", ["한화"])):
+            self.assertEqual(f(title), want, title)
+
+    def test_기사가_부르는_이름은_상장된_이름으로_잇는다(self):
+        f = finder([*NAMES, "LG씨엔에스", "SK텔레콤"], CALLED)
+        for title, want in (("LG CNS, 전자결제 사업 맡는다", ["LG씨엔에스"]), ("SKT·LG, 함께 연구소", ["SK텔레콤", "LG"]), ("LG전자, 새 공장", ["LG전자"])):
             self.assertEqual(f(title), want, title)
 
     def test_경기와_인사_부고_기사는_뺀다(self):
@@ -63,6 +68,14 @@ class 답(unittest.TestCase):
         self.assertEqual(firm_news.reply("삼성전자우 공시 있어?", self.data)["소식"]["먼저"], "공시")
         self.assertIn("공시 1건입니다. 최근 30일 사이의 기사는 찾지 못했습니다", firm_news.reply("SK 소식 있어?", self.data)["답"])
         self.assertFalse(firm_news.reply("현대차 뉴스", self.data)["됨"])
+
+    def test_있었던_일을_세어_적고_ai가_나눴다고_밝힌다(self):
+        s = self.data.live.get(firm_news.SHEET)
+        self.data.live.put(firm_news.SHEET, json.dumps(s | {"일": {"삼성전자": {"투자": 3, "소송과 제재": 1}}}))
+        r = firm_news.reply("삼성전자 뉴스 알려줘", self.data)["답"]
+        self.assertIn("찾은 일은 투자 3건, 소송과 제재 1건입니다. AI가", r)
+        price = {"됨": True, "출처": "금융위원회 주식시세정보(한국거래소)"}
+        self.assertEqual(firm_news.attach("삼성전자 주가 얼마야?", self.data, price)["소식"]["있었던 일"], "투자 3건, 소송과 제재 1건")
 
     def test_회사를_말하지_않았거나_소식을_묻지_않았으면_넘긴다(self):
         for q in ("오늘 뉴스 알려줘", "공시지가 알려줘", "삼성전자 주가 얼마야?"):

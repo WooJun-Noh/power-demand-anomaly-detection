@@ -1,4 +1,4 @@
-# 회사마다의 최근 기사(제목과 주소)와 공시를 모아 data 브랜치 ask/firm_news.json에 낸다(part5_money/articles.py, 질문 화면과 첫 화면이 읽음).
+# 회사마다의 최근 기사(제목과 주소)와 공시를 모아 data 브랜치 ask/firm_news.json에 낸다(part5_money/articles.py, 질문 화면과 첫 화면이 읽음). 새 기사는 무슨 일인지 나눠 회사마다 세어 ask/firm_events.json에 둔다(happened.py, 회사 주가 화면이 읽음).
 # 기사는 GDELT 공개 자료에서 국내 언론사 것만 고른다. 지난번에 훑은 때부터 이어서 받아 한 번에 일이 분이면 끝난다. 처음이나 days를 적으면 그만큼 앞부터 받는다(하루에 30초쯤).
 # GitHub 예약은 자주 빠지므로 dart, money가 끝날 때도 이어서 돈다.
 
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
 
-      - run: pip install -q pandas holidays
+      - run: pip install -q pandas numpy holidays anthropic
 
       - name: 받아서 잇기
         run: |
@@ -43,7 +43,16 @@ jobs:
           git show FETCH_HEAD:dashboard/stocks.json > stocks.json
           git show FETCH_HEAD:ask/dart.json > dart.json
           git show FETCH_HEAD:ask/firm_news.json > old.json 2>/dev/null || rm -f old.json
-          python -m part5_money.articles --stocks stocks.json --dart dart.json --old old.json --out firm_news.json ${DAYS:+--days "$DAYS"}
+          python -m part5_money.articles --stocks stocks.json --dart dart.json --old old.json --out firm_news.json --fresh fresh.json ${DAYS:+--days "$DAYS"}
+
+      # 새 기사의 제목을 Claude가 읽고 회사마다 있었던 일을 센다. 한 달에 1달러쯤 든다. 실패해도 기사와 공시는 그대로 올린다
+      - name: 무슨 일인지 나눠 세기
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          git show FETCH_HEAD:ask/firm_events.json > events.json 2>/dev/null || rm -f events.json
+          python -m part5_money.happened --fresh fresh.json --old events.json --news firm_news.json --out firm_events.json
 
       - name: data 브랜치에 올리기
         run: |
@@ -53,6 +62,7 @@ jobs:
           git worktree add -q store FETCH_HEAD
           cd store && git checkout -q -B data
           mkdir -p ask && cp ../firm_news.json ask/ && git add ask/firm_news.json
+          if [ -s ../firm_events.json ]; then cp ../firm_events.json ask/ && git add ask/firm_events.json; fi
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git commit -qm "firm-news: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
           for i in 1 2 3 4 5; do

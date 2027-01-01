@@ -1,9 +1,10 @@
 """회사 기사의 제목을 Claude가 읽고 무슨 일인지 나눈 뒤, 같은 일을 다룬 기사끼리 묶어 회사마다 최근 30일에 있었던 일을 센다. .github/workflows/firm-news.yml이 부른다.
 
-    python -m part5_money.happened --fresh fresh.json --old events.json --news firm_news.json --out firm_events.json --dollars 0.5
+    python -m part5_money.happened --fresh fresh.json --old events.json --news firm_news.json --out firm_events.json
 
 두 번 읽는다. 처음에는 제목마다 사건의 종류를 나누고(part6_ahead/news_read.py와 같은 물음), 다음에는 한 회사의 같은 종류끼리 모아 정말 그 회사에 있었던 일인지 가려 같은 일에 같은 번호를 붙인다.
 회사가 겪거나 한 일이 뚜렷한 열 가지만 센다. 실적은 회사 화면에 따로 있고, 신제품 · 인사 · 홍보 · 시세 · 증권사의 평가는 넣지 않는다. 좋은 일인지 나쁜 일인지도 적지 않는다.
+2026년 12월의 기사로 돌려 보니 642건이었고, 그 가운데 110건을 사람 대신 Claude가 제목을 읽어 살펴보니 6건쯤이 뚜렷이 틀렸다(다른 회사의 수주, 공장이 아닌 지분 투자가 투자로 한 번 더 세어진 것 등).
 주가의 까닭처럼 읽히는 제목(급등, 특징주)은 처음부터 뺀다. 못 읽은 제목은 「기다림」에 두고 다음 차례에 다시 읽는다.
 내는 것: firm_events.json {"회사": {이름: [[종류, 일의 번호, 날, 언론사, 제목, 주소], …]}}. firm_news.json에는 {"일": {이름: {종류: 몇 건}}}을 더한다.
 """
@@ -17,27 +18,28 @@ from pathlib import Path
 
 import pandas as pd
 
-from analyst.cards import PRICED
 from analyst.sources.base import now_kst
 from part6_ahead import news_read
 
-DAYS, MOST = 30, 40  # 한 회사의 한 종류에서 묶어 볼 가장 많은 제목 수
+DAYS, MOST, TRIES = 30, 40, 12  # 남기는 날, 한 회사의 한 종류에서 묶어 볼 가장 많은 제목 수, 못 읽은 제목을 다시 읽어 볼 횟수
+PRICED = re.compile(r"목표\s*(?:가|주가)|특징주|주가(?!치)|증시|급등|급락|상한가|하한가|최고가|신고가|매수(?=세|\s*의견)|매도(?=세|\s*의견)|종목|관련주|소재株|장\s*(?:초반|중|마감)")  # 주가를 두고 하는 말
 PRICE = (.1, .5)     # 바로 물을 때 백만 토큰에 몇 달러(넣는 것, 나오는 것)
 KIND = {  # 첫 번째 읽기의 글자: [화면에 적는 이름, 두 번째 읽기에서 「그 일」로 치는 것]
     "B": ["수주", "이 회사가 일감이나 공급 · 수출 · 납품 계약을 따냈거나 맺음. 다른 회사가 이 회사에 물건이나 서비스를 대기로 한 것은 그 다른 회사의 수주이므로 0"],
-    "K": ["투자", "이 회사가 공장 · 설비 · 건물 · 연구소를 짓거나 늘리거나, 돈을 들이기로 정했거나 시작함. 새 사업 구상, 사업 확대 소개, 제품 개발, 행사 참가는 0"],
-    "E": ["인수와 매각", "회사나 사업, 지분을 사고팔거나 합치거나 나누기로 했거나, 그 일이 미뤄지거나 깨짐"],
+    "K": ["투자", "이 회사가 공장 · 설비 · 건물 · 연구소를 짓거나 늘리거나, 돈을 들이기로 정했거나 시작함. 다른 회사나 그 지분을 사는 것, 남의 공사를 맡은 것(재건축 · 재개발), 새 사업 구상, 사업 확대 소개, 제품 개발, 행사 참가는 0"],
+    "E": ["인수와 매각", "회사나 사업, 지분을 사고팔거나 합치거나 나누기로 했거나, 그 일이 미뤄지거나 깨짐. 임원 개인이 주식을 조금 판 것은 0"],
     "I": ["허가와 특허", "정부 · 규제 기관의 승인, 임상시험의 승인이나 결과, 특허 등록, 기술 수출. 상, 기록, 논문, 선정, 평가 등급은 0"],
     "C": ["자금 마련", "이 회사가 주식이나 사채를 찍거나 빌려 돈을 마련함, 신용등급이 바뀜, 빚을 갚지 못함, 회생을 신청함"],
     "D": ["배당과 자사주", "주주에게 줄 배당, 자사주 사기나 없애기, 무상증자, 액면분할을 정함. 임직원에게 주는 주식, 배당을 받는 법 안내는 0"],
-    "G": ["소송과 제재", "이 회사나 그 경영진이 소송 · 고소 · 수사 · 압수수색 · 과징금 · 제재의 당사자가 됨, 그 판결이나 처분이 나옴"],
+    "G": ["소송과 제재", "이 회사나 그 경영진이 소송 · 고소 · 수사 · 압수수색 · 과징금 · 제재의 당사자가 됨, 그 판결이나 처분이 나옴. 회사 사람이 피해자이거나, 이혼 · 상속 · 사망처럼 개인의 일이면 0"],
     "H": ["사고와 파업", "최근에 이 회사에서 사고, 화재, 리콜, 결함, 정보 유출, 파업, 노사 갈등이 일어남. 몇 달이나 몇 해 전 사고를 되새기는 기사는 0"],
-    "F": ["경영권", "이 회사의 경영권 다툼, 대주주가 바뀜, 주주와의 갈등, 승계"],
+    "F": ["경영권", "이 회사의 경영권 다툼, 대주주가 바뀜, 주주와의 갈등, 승계. 노사 갈등, 회장 개인의 이혼이나 사생활은 0"],
     "O": ["상장", "이 회사가 상장하거나, 상장을 신청하거나, 거래가 멈추거나, 상장폐지를 다툼"]}
 GROUP = """한국 상장회사의 기사 제목들을 읽고, 그 회사에 실제로 있었던 일을 세려고 합니다. 회사 이름과 사건의 종류, 날짜가 붙은 제목들을 드립니다.
 
 제목마다 「제목 번호:일의 번호」로 답하십시오.
 - 같은 일을 다룬 제목에는 같은 일의 번호를 붙입니다. 언론사가 달라 말이 달라도, 뒤이은 소식이어도 한 가지 일이면 같은 번호입니다. 일의 번호는 1부터 차례로 붙입니다.
+- 회사 이름이 그룹 이름과 같으면(LG, 한화처럼), 제목에 이름이 적힌 다른 계열사의 일은 0입니다.
 - 다음은 일의 번호를 0으로 합니다: 그 회사가 아닌 다른 회사나 기관의 일, 회사 이름과 같은 다른 낱말, 사건의 종류 설명에 맞지 않는 것, 업계 이야기, 아직 정해지지 않은 전망과 바람과 소문, 지난 일을 돌아보는 해설과 인터뷰와 홍보.
 - 0이 아닌 번호를 붙이기 전에, 제목에 적힌 일의 주체가 이 회사인지와 사건의 종류 설명에 맞는지를 하나씩 확인하십시오. 제목만 보고 확신할 수 없으면 0입니다.
 
@@ -126,7 +128,7 @@ def update(old, fresh, reader, since):
         if k is None:
             wait.append(r)
         elif k in KIND:
-            new.setdefault((r[0], k), []).append([k, 0, *r[1:]])
+            new.setdefault((r[0], k), []).append([k, 0, *r[1:5]])
 
     def one(item):
         (name, kind), rows = item
@@ -139,7 +141,10 @@ def update(old, fresh, reader, since):
                 wait += [[name, *r[2:]] for r in rows]
             else:
                 have[name] = [r for r in have.get(name, []) if r[0] != kind] + v
-    return {n: sorted(v, key=lambda r: r[2], reverse=True) for n, v in have.items() if v}, wait
+    full = reader.paid >= reader.dollars  # 금액이 차서 못 읽은 것은 횟수로 치지 않는다
+    tried = {(r[0], r[4]): r[5] if len(r) > 5 else 0 for r in todo}
+    wait = [[*r[:5], tried[r[0], r[4]] + (not full)] for r in wait]
+    return {n: sorted(v, key=lambda r: r[2], reverse=True) for n, v in have.items() if v}, [r for r in wait if r[5] < TRIES]
 
 
 def count(rows):
@@ -154,7 +159,7 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     for k in ("fresh", "old", "news", "out"):
         p.add_argument(f"--{k}", type=Path, required=True)
-    p.add_argument("--dollars", type=float, default=.5)
+    p.add_argument("--dollars", type=float, default=1., help="한 번에 이만큼 쓰면 멈춘다. 평소에는 1센트가 안 되고, 30일을 새로 읽으면 0.4달러쯤이다")
     a = p.parse_args(argv)
     load = lambda f: json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}  # noqa: E731
     old, news, fresh = load(a.old), load(a.news), load(a.fresh) or []
