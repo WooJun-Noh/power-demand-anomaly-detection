@@ -39,7 +39,7 @@ class HeedTest(unittest.TestCase):
     def test_refuses_when_it_read_nothing(self):
         text = "2026년 12월 5일~2027년 1월 1일에는 작년 같은 때보다 전기를 평균 1.8%(1,185MW) 더 썼습니다."
         self.assertFalse(heed.add("1년 전보다 늘어난 거야?", {"됨": True, "답": text})["됨"])
-        for q in ("전기 1년 전보다 늘어난 거야?", "작년 여름과 겨울 비교", "2026년 요약해줘", "지난달보다 많이 썼어?"):
+        for q in ("전기 1년 전보다 늘어난 거야?", "작년 평일이랑 주말 차이", "작년 여름과 겨울 비교", "2026년 요약해줘", "지난달보다 많이 썼어?"):
             self.assertTrue(heed.add(q, {"됨": True, "답": text})["됨"], q)
 
     def test_reads_lists_and_refusals(self):
