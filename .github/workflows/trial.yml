@@ -4,7 +4,7 @@ on:
     branches: [claude/project-thread-bp516p]
     paths: [trial/**]
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   t:
@@ -31,5 +31,6 @@ jobs:
       - run: |
           cp firm_news.json n.json
           python -m part5_money.happened --fresh fresh.json --old none.json --news n.json --out out.json --dollars 1.5
-      - uses: actions/upload-artifact@v4
-        with: { name: out, path: "*.json" }
+      - run: |
+          mkdir -p trial && cp out.json trial/out.json && python -c "import json;print(json.load(open('n.json')).get('일') is not None)"
+          git add trial/out.json && git -c user.name=t -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "시험 결과" && git push -q origin HEAD:refs/heads/claude/project-thread-bp516p

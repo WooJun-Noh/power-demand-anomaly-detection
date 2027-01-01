@@ -24,9 +24,9 @@ from part6_ahead import news_read
 DAYS, MOST = 30, 40  # 한 회사의 한 종류에서 묶어 볼 가장 많은 제목 수
 PRICE = (.1, .5)     # 바로 물을 때 백만 토큰에 몇 달러(넣는 것, 나오는 것)
 KIND = {  # 첫 번째 읽기의 글자: [화면에 적는 이름, 두 번째 읽기에서 「그 일」로 치는 것]
-    "B": ["수주", "일감이나 공급 · 수출 · 납품 계약을 따냈거나 맺음"], "K": ["투자", "공장 · 설비 · 연구소를 짓거나 늘리기로 함, 새 사업이나 해외에 나감"], "E": ["인수 · 매각", "회사나 사업, 지분을 사고팔거나 합치거나 나눔, 합작회사를 세움"],
-    "I": ["허가 · 특허", "임상 · 승인 · 인증 · 특허의 결과가 나왔거나 기술을 수출함"], "C": ["자금", "주식 · 사채를 찍거나 빌려 돈을 마련함, 신용등급이 바뀜, 돈을 갚지 못함"], "D": ["배당 · 자사주", "배당, 자사주 사기나 없애기, 무상증자, 액면분할을 정함"],
-    "G": ["소송 · 제재", "소송, 수사, 압수수색, 과징금, 제재를 받거나 냄, 판결이 나옴"], "H": ["사고 · 파업", "사고, 화재, 리콜, 결함, 정보 유출, 파업이나 노사 갈등이 일어남"], "F": ["경영권", "경영권 다툼, 주주와의 갈등, 승계가 벌어짐"], "O": ["상장", "상장하거나 거래가 멈추거나 상장폐지를 다툼"]}
+    "B": ["수주", "일감이나 공급 · 수출 · 납품 계약을 따냈거나 맺음"], "K": ["투자", "공장 · 설비 · 연구소를 짓거나 늘리기로 함, 새 사업이나 해외에 나감"], "E": ["인수와 매각", "회사나 사업, 지분을 사고팔거나 합치거나 나눔, 합작회사를 세움"],
+    "I": ["허가와 특허", "임상 · 승인 · 인증 · 특허의 결과가 나왔거나 기술을 수출함"], "C": ["자금 마련", "주식 · 사채를 찍거나 빌려 돈을 마련함, 신용등급이 바뀜, 돈을 갚지 못함"], "D": ["배당과 자사주", "배당, 자사주 사기나 없애기, 무상증자, 액면분할을 정함"],
+    "G": ["소송과 제재", "소송, 수사, 압수수색, 과징금, 제재를 받거나 냄, 판결이 나옴"], "H": ["사고와 파업", "사고, 화재, 리콜, 결함, 정보 유출, 파업이나 노사 갈등이 일어남"], "F": ["경영권", "경영권 다툼, 주주와의 갈등, 승계가 벌어짐"], "O": ["상장", "상장하거나 거래가 멈추거나 상장폐지를 다툼"]}
 GROUP = """한국 상장회사의 기사 제목들을 읽고, 그 회사에 실제로 있었던 일을 세려고 합니다. 회사 이름과 사건의 종류, 날짜가 붙은 제목들을 드립니다.
 
 제목마다 「제목 번호:일의 번호」로 답하십시오.
@@ -38,14 +38,14 @@ GROUP = """한국 상장회사의 기사 제목들을 읽고, 그 회사에 실�
 
 
 def groups(text, n):
-    """「제목 번호:일의 번호」들 → n개의 일의 번호. 하나라도 빠지거나 어긋나면 None."""
+    """「제목 번호:일의 번호」들 → n개의 일의 번호. 빠진 제목은 세지 않는다(0). 다섯에 하나 넘게 빠졌거나 번호가 겹치면 답을 버린다(None)."""
     at = {}
     for g in text:
-        m = re.fullmatch(r"\s*(\d+)\s*:\s*(\d+)\s*", g)
-        if not m or int(m[1]) in at:
+        m = re.fullmatch(r"\D*(\d+)\s*:\s*(\d+)\D*", g)
+        if not m or int(m[1]) in at or not 1 <= int(m[1]) <= n:
             return None
         at[int(m[1])] = int(m[2])
-    return [at[i] for i in range(1, n + 1)] if sorted(at) == list(range(1, n + 1)) else None
+    return [at.get(i, 0) for i in range(1, n + 1)] if len(at) >= n * .8 else None
 
 
 class Reader:
@@ -92,6 +92,7 @@ class Reader:
                 v = None
             if v:
                 return v
+            print(f"묶지 못함: 제목 {len(rows)}개, {m.stop_reason}", flush=True)
         return None
 
 
@@ -112,7 +113,9 @@ def update(old, fresh, reader, since):
     seen = {(n, r[5]) for n, v in have.items() for r in v}
     todo = list({(r[0], r[4]): r for r in [*old.get("기다림", []), *fresh] if r[1] >= since and (r[0], r[4]) not in seen and not PRICED.search(r[3])}.values())
     wait, new = [], {}
-    for r, k in zip(todo, reader.kinds(todo), strict=True):
+    kinds = reader.kinds(todo)
+    print(f"읽을 제목 {len(todo)}개 가운데 못 나눈 것 {kinds.count(None)}개", flush=True)
+    for r, k in zip(todo, kinds, strict=True):
         if k is None:
             wait.append(r)
         elif k in KIND:
