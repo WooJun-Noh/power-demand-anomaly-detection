@@ -49,7 +49,8 @@ function outlook(path, id, t) {
     if (was) o = { 근거: x.근거, 곁: x.곁, 끝: g.앞.map((_, i) => far(0, i + 1)), 앞: g.앞.map(r => r.map(v => v == null ? null : v / was * t.값)) };
   } else {
     const w = mine(k, id, t), f = w && will[k.file], at = f ? f.끝.map((_, i) => i).filter(i => f.끝[i] > t.날짜) : [];
-    if (at.length && t.값 / w.지금 > .6 && t.값 / w.지금 < 1.6) o = { 근거: k.file === "s" ? "모델" : "흐름", 곁: k.file === "s" ? `${day(f.날)} 종가와 재무제표, 기사, 환율, 금리를 함께 보고 냈습니다.` : "지난 세 해의 꾸준한 흐름을 이은 값입니다.", 끝: at.map(i => f.끝[i]), 앞: at.map(i => w.앞[i]) };
+    const won = at.map(i => [i, (f.안 || [])[i]]).filter(x => x[1]), thin = won.some(x => x[1] < .7) ? ` 지난 시험에서 실제 값이 이런 범위에 든 것은 ${won.map(([i, v]) => `${["한 주", "한 달", "석 달"][i]} 뒤 ${Math.round(v * 100)}%`).join(", ")}였습니다.` : "";
+    if (at.length && t.값 / w.지금 > .6 && t.값 / w.지금 < 1.6) o = { 근거: k.file === "s" ? "모델" : "흐름", 곁: k.file === "s" ? `${day(f.날)} 종가와 재무제표, 기사, 환율, 금리를 함께 보고 냈습니다.${thin}` : `지난 세 해의 꾸준한 흐름을 이은 값입니다.${thin}`, 끝: at.map(i => f.끝[i]), 앞: at.map(i => w.앞[i]) };
   }
   if (!o) return null;
   const days = s => (Date.parse(s) - Date.parse(t.날짜)) / 864e5, room = { "1개월": 32, "3개월": 94 }[span] || 1e4, i = Math.max(0, o.끝.findLastIndex(s => days(s) <= room)), [m, lo, hi] = o.앞[i], c = v => { const s = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 3); return nf(Math.round(v / s) * s); }, u = k.u || "";

@@ -71,13 +71,19 @@ def record(v, s):
     return text
 
 
+def within(s, n, lo, hi):
+    """범위의 문장. 열에 여덟이 들도록 잡았지만 지난 시험에서 그만큼 들지 않았으면 실제로 든 비율을 적는다."""
+    won = (s.get("안") or [1, 1, 1])[n]
+    return f"{lo:,}원과 {hi:,}원 사이로 범위를 잡았지만, 지난 시험에서 실제 값이 이런 범위에 든 것은 {won:.0%}였습니다. " if won < .7 else f"열에 여덟쯤 {lo:,}원과 {hi:,}원 사이에 듭니다. "
+
+
 def price(name, v, s):
     """→ (예상 주가의 문장, 표, 그래프)."""
     now, (week, month, quarter), (a, b, c) = v["지금"], v["앞"], s["끝"]
-    text = f"{name}의 주가를 한 달 뒤({dated(b)}) {month[0]:,}원쯤으로 예상합니다. {percent(now, month[0])}입니다. 한 주 뒤({dated(a)})는 {week[0]:,}원, 석 달 뒤({dated(c)})는 {quarter[0]:,}원쯤으로 봅니다. 예상치일 뿐이라 틀릴 수 있습니다. 한 달 뒤 값은 열에 여덟쯤 {month[1]:,}원과 {month[2]:,}원 사이에 듭니다. "
+    text = f"{name}의 주가를 한 달 뒤({dated(b)}) {month[0]:,}원쯤으로 예상합니다. {percent(now, month[0])}입니다. 한 주 뒤({dated(a)})는 {week[0]:,}원, 석 달 뒤({dated(c)})는 {quarter[0]:,}원쯤으로 봅니다. 예상치일 뿐이라 틀릴 수 있습니다. 한 달 뒤 값은 {within(s, 1, *month[1:])}"
     rows = [f"| {k}({dated(t)}) | {m:,}원 | {lo:,}~{hi:,}원 |" for k, t, (m, lo, hi) in zip(("한 주 뒤", "한 달 뒤", "석 달 뒤"), s["끝"], v["앞"])]
     why = [(WHY[k], x) for k, x in zip(s["재료"], v["까닭"])]
-    return text, ["| 때 | 예상 주가 | 열에 여덟이 드는 범위 |", "| --- | --- | --- |", *rows], [_bar("한 달 뒤 예상을 움직인 것", "%", why)]
+    return text, ["| 때 | 예상 주가 | 범위 |", "| --- | --- | --- |", *rows], [_bar("한 달 뒤 예상을 움직인 것", "%", why)]
 
 
 def calm(names, s, q):

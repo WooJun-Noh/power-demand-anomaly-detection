@@ -312,7 +312,7 @@ def days(d, root, now):
         for n, (name, (was, v)) in enumerate(said_["값"].items() if said_ else ()):
             m, lo, hi = v[1]
             end = f"{int(said_['끝'][1][5:7])}월 {int(said_['끝'][1][8:])}일"
-            put("경제/회사 주가", name, rf"^{name}, " if n else rf"^(?:{name}|시가총액이 큰)", f"{josa(name, '은', '는')} {end}에 {m:,}원쯤일 것으로 봅니다. 열에 여덟쯤은 {lo:,}~{hi:,}원 사이에 듭니다.", "직접 만든 모델의 예상치일 뿐입니다. 주가 흐름과 재무제표, 기사, 환율, 금리를 함께 보고 냈습니다. 사거나 팔라는 뜻이 아닙니다.", f"{was:,}원", f"{m:,}원쯤", end, wide=f"{lo:,}~{hi:,}원")
+            put("경제/회사 주가", name, rf"^{name}, " if n else rf"^(?:{name}|시가총액이 큰)", f"{josa(name, '은', '는')} {end}에 {m:,}원쯤일 것으로 봅니다. 범위는 {lo:,}~{hi:,}원입니다.", "직접 만든 모델의 예상치일 뿐입니다. 주가 흐름과 재무제표, 기사, 환율, 금리를 함께 보고 냈습니다. " + (f"지난 시험에서 실제 값이 이런 범위에 든 것은 {said_['안'][1]:.0%}였습니다. " if (said_.get("안") or [1, 1])[1] < .7 else "") + "사거나 팔라는 뜻이 아닙니다.", f"{was:,}원", f"{m:,}원쯤", end, wide=f"{lo:,}~{hi:,}원")
             if n:
                 out["경제/회사 주가"][-1]["접음"] = True  # 회사를 고를 때와 「모든 지표」에만 보인다
         for r in f["곳"] if not said_ else ():

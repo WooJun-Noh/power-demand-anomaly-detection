@@ -26,6 +26,7 @@ from analyst.sources.base import now_kst
 from part5_money.charts import PARTS, part
 
 from .firms import LONG, SIDES, Width, back, clues, load, quarters, table, wanted
+from .firms import look as seen
 
 AHEAD = (5, 21, 63)  # 거래일. 한 주, 한 달, 석 달
 STEP = 5             # 배울 때 판단하는 날의 간격
@@ -346,9 +347,8 @@ def records(p, folder, old):
 def predict(p, w, i):
     """i번째 날까지 본 사람의 예상 → {기간: 재료마다의 표}, {기간: (아래, 위)}."""
     t, x = lessons(p, i), p.look(i)
-    from .firms import look
     parts = {h: Price(t, h)(x) for h in AHEAD}
-    return parts, Span(p, w, i)(look(w, i, p.codes).reindex(x.index))
+    return parts, Span(p, w, i)(seen(w, i, p.codes).reindex(x.index))
 
 
 def main(argv=None):
@@ -372,7 +372,7 @@ def main(argv=None):
     (keep / "점수.json").write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
     old = json.loads((keep / "되짚음.json").read_text(encoding="utf-8")) if (keep / "되짚음.json").exists() else {}
     now, why = p.price.iloc[i], parts[21]
-    out = {"만든 때": f"{now_kst():%Y-%m-%d %H:%M}", "날": f"{day:%Y-%m-%d}", "끝": opens(day, AHEAD), "재료": list(why.columns), "점수": rows[-60:], "되짚음": old.get("모두"), "회사": {}}
+    out = {"만든 때": f"{now_kst():%Y-%m-%d %H:%M}", "날": f"{day:%Y-%m-%d}", "끝": opens(day, AHEAD), "재료": list(why.columns), "점수": rows[-60:], "되짚음": old.get("모두"), "안": old.get("안"), "회사": {}}
     for c in made.index.intersection(why.index):
         v = made.loc[c]
         one = {"지금": int(now[c]), "앞": [[tick(now[c] * np.exp(v[k])) for k in (f"{h}", f"아래{h}", f"위{h}")] for h in AHEAD], "까닭": [round(float(np.expm1(g)) * 100, 1) for g in why.loc[c]]}

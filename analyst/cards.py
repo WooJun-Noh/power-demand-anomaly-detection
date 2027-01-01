@@ -147,7 +147,7 @@ def firms_ahead(s, stocks, price=None):
     """시가총액이 큰 열 회사마다 [이름, 한 달 사이 아래(%), 위(%), 다음 분기 영업이익이 늘 가능성(%)]과, 「주가」에 한 주 · 한 달 · 석 달 뒤의 예상 주가. 차례는 시가총액이고, 예상으로 줄 세우지 않는다."""
     top = [n for n in sorted(stocks["종목"], key=lambda n: -stocks["종목"][n][2]) if n in s["회사"]][:10]
     return {"날": s["날"], "분기": s["분기"] and firm_ahead.profit(s), "곳": [[n, *s["회사"][n]] for n in top], "채점": s["점수"].get("폭", []),
-            **({"주가": {"날": price["날"], "끝": price["끝"], "값": {n: [v["지금"], v["앞"]] for n in top if (v := price["회사"].get(n))}, "되짚음": price["되짚음"], "맞힌 기록": price["점수"][-30:]}} if price else {})}
+            **({"주가": {"날": price["날"], "끝": price["끝"], "값": {n: [v["지금"], v["앞"]] for n in top if (v := price["회사"].get(n))}, "되짚음": price["되짚음"], "안": price.get("안"), "맞힌 기록": price["점수"][-30:]}} if price else {})}
 
 
 PRICED = re.compile(r"목표\s*(?:가|주가)|특징주|증시|급등|급락|상한가|하한가|매수|매도|장\s*(?:초반|중|마감)")  # 주가를 두고 하는 말은 뺀다. 기사가 주가의 까닭처럼 읽힌다

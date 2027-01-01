@@ -21,6 +21,7 @@ from .firms import SIDES
 from .price import AHEAD, opens, score
 
 LONG, LEAST = 750, 250  # 거래일. 흐름을 보는 길이, 이만큼은 상장해 있어야 예측한다
+WITHIN = [None, .69, .64]  # 시험 기간(2025~2026년)에 실제 값이 범위에 든 비율. 한 주는 적을 만큼 모자라지 않아 비운다
 DOUBT = 8               # 흐름을 얼마나 의심하나. 2에서 32까지 비슷해 가운데를 골랐다
 
 
@@ -76,7 +77,7 @@ def main(argv=None):
     rows, _, new = score(p, keep)
     (keep / "점수.json").write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
     now, step = p.price.iloc[i], lambda v: int(round(v / 5) * 5) if v >= 2000 else int(round(v))  # ETF의 호가는 2천 원부터 5원
-    out = {"만든 때": f"{now_kst():%Y-%m-%d %H:%M}", "날": f"{p.days[i]:%Y-%m-%d}", "끝": opens(p.days[i], AHEAD), "점수": rows[-60:],
+    out = {"만든 때": f"{now_kst():%Y-%m-%d %H:%M}", "날": f"{p.days[i]:%Y-%m-%d}", "끝": opens(p.days[i], AHEAD), "점수": rows[-60:], "안": WITHIN,
            "ETF": {c: {"이름": p.names[c], "지금": int(now[c]), "앞": [[step(now[c] * np.exp(v[k])) for k in (f"{h}", f"아래{h}", f"위{h}")] for h in AHEAD]} | ({"결과": new[c]} if c in new else {}) for c, v in made.iterrows() if now.get(c) == now.get(c)}}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")

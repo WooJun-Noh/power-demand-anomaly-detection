@@ -18,12 +18,13 @@ from . import price as P
 EVERY = 3  # 판단하는 날(21거래일 간격) 셋마다 다시 배운다
 
 
-def back(p, begin, end, drop=(), spans=P.AHEAD, all_=None):
-    """→ 줄마다 (판단한 날, 기간, 회사)의 예상과 실제. drop: 빼고 배울 재료."""
+def back(p, begin, end, drop=(), spans=P.AHEAD, all_=None, wide=False):
+    """→ 줄마다 (판단한 날, 기간, 회사)의 예상과 실제. drop: 빼고 배울 재료. wide: 그때 함께 냈을 범위(lo, hi)도 낸다."""
     at = [i for i in range(len(p.days) - 1 - 21, P.LONG, -21) if begin <= p.days[i] <= end][::-1]
     all_ = P.lessons(p, at[-1]) if all_ is None else all_
     out = []
     for n in range(0, len(at), EVERY):
+        span = P.Span(p, p.w, at[n]) if wide else None
         for h in spans:
             t = all_[all_["i"] + h <= at[n]]
             for g in drop:
@@ -38,7 +39,11 @@ def back(p, begin, end, drop=(), spans=P.AHEAD, all_=None):
                     x = x.assign(**{c: np.nan for c in P.GROUPS[g] if c != "size"})
                 y, market = p.came(i, h)
                 c = m(x)
-                out.append(c.assign(p=c.sum(axis=1), y=y.reindex(x.index), m=market, h=h, i=i, 크기=size))
+                c = c.assign(p=c.sum(axis=1), y=y.reindex(x.index), m=market, h=h, i=i, 크기=size)
+                if wide:
+                    lo, hi = span(P.seen(p.w, i, p.codes).reindex(x.index))[h]
+                    c = c.assign(lo=c["p"] + lo, hi=c["p"] + hi)
+                out.append(c)
     return pd.concat(out).dropna(subset=["y"]), all_
 
 
@@ -63,8 +68,13 @@ def main(argv=None):
     a = a.parse_args(argv)
     p = P.Panel(a.stocks)
     begin, end = pd.Timestamp(a.begin), pd.Timestamp(a.end) + pd.offsets.MonthEnd(1)
-    d, t = back(p, begin, end)
+    d, t = back(p, begin, end, wide=True)
     tell("모두 넣음", d)
+    d = d.assign(**{"안": d["y"].between(d["lo"], d["hi"])})
+    within = [round(float(d.loc[d["h"] == h, "안"].mean()), 4) for h in P.AHEAD]
+    print("범위에 든 비율", dict(zip(P.NAMED.values(), within)), "· 가장 나빴던 때", {P.NAMED[h]: round(float(g.groupby("i")["안"].mean().min()), 2) for h, g in d.groupby("h")}, flush=True)
+    say = d[d["h"] == 21].drop(columns=["y", "m", "h", "i", "크기", "lo", "hi", "안"])
+    print("재료마다 한 달 예상을 움직인 크기(%)", {k: round(float(say[k].abs().mean()) * 100, 2) for k in say}, flush=True)
     if a.each:
         for g in P.GROUPS:
             tell(f"{g} 뺌", back(p, begin, end, [g], all_=t)[0])
@@ -73,7 +83,7 @@ def main(argv=None):
         days = sorted(m["i"].unique())
         bp = (m.set_index("i", append=True)["p"] * 1e4).round().unstack().reindex(columns=days)
         whole = [int(m["i"].nunique()), round(float(m["hit"].mean()), 4), round(float(m["miss"].mean()), 2), round(float(m["rule"].mean()), 2), round(float((m["y"] <= 0).mean()), 4)]
-        a.out.write_text(json.dumps({"낸 날": [f"{p.days[i]:%Y-%m-%d}" for i in days], "모두": whole, "회사": P.tally(m), "예상": {c: [None if v != v else int(v) for v in r] for c, r in zip(bp.index, bp.to_numpy())}}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        a.out.write_text(json.dumps({"낸 날": [f"{p.days[i]:%Y-%m-%d}" for i in days], "모두": whole, "안": within, "회사": P.tally(m), "예상": {c: [None if v != v else int(v) for v in r] for c, r in zip(bp.index, bp.to_numpy())}}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 if __name__ == "__main__":
