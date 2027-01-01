@@ -76,7 +76,7 @@ def clock(m):
     return 0 if h == 24 or part in ("밤", "새벽") and h == 12 else h
 
 
-def each(t, said, part, a, b):
+def each(t, said, part, a, b, data=None):
     """이틀에서 이레까지 날마다의 그때 기온."""
     from .talk import _ok
     key, name = (MORNING, "아침 최저기온") if part in ("아침", "출근", "새벽") else (f"{AT[part][0]}시", f"{AT[part][0]}시 기온")
@@ -84,8 +84,16 @@ def each(t, said, part, a, b):
     v = here[key].groupby(level=0).mean()[str(a):str(b)]
     if len(v) < 2:
         return None
-    place = spots.label(*said[0]) if said else "전국"
-    text = f"{place} {name}은 " + ", ".join(f"{d:%Y-%m-%d} {x:.1f}°C" for d, x in v.items()) + "쯤으로 예상합니다. 먼 날일수록 잘 맞지 않습니다."
+    place, last, more = spots.label(*said[0]) if said else "전국", v.index[-1].date(), ""
+    if key == MORNING and last < b and data is not None and data.live is not None:  # 이레 뒤부터는 아침만 따로 낸 값이 없어 하루의 최저로 잇는다
+        from . import far
+        d = data.live.get(far.SHEET)
+        if d and d.get("날"):
+            low = far.table(d, data)["최저"]
+            low = (low[low.index.isin(said[0][1], level=1)] if said else low).groupby(level=0).mean()[str(last + pd.Timedelta(days=1)):str(b)]
+            if len(low):
+                v, more = pd.concat([v, low]), f" {low.index[0]:%Y-%m-%d}부터는 아침만 따로 예상하지 않아 하루 최저기온을 적었습니다."
+    text = f"{place} {name}은 " + ", ".join(f"{d:%Y-%m-%d} {x:.1f}°C" for d, x in v.items()) + "쯤으로 예상합니다. 먼 날일수록 잘 맞지 않습니다." + more
     text += f" {b:%Y-%m-%d} 값은 아직 없습니다." if v.index[-1].date() < b and (b - v.index[-1].date()).days == 1 else " 그 뒤는 아직 예상이 없습니다." if v.index[-1].date() < b else ""
     text += "" if said else " 전국 지점 97곳을 평균한 값이라, 지역을 함께 적으면 그곳의 기온으로 답합니다."
     chart = {"꼴": "선", "제목": f"{place} {name} 예상", "단위": "°C", "x": [f"{d:%Y-%m-%d}" for d in v.index], "값": [{"이름": "예상", "점선": True, "y": [round(float(x), 1) for x in v]}]}
@@ -119,9 +127,10 @@ def reply(q, data, today):
     t = data.sky[data.sky[MORNING].notna()]
     days = t.index.get_level_values(0)
     if pd.Timestamp(day) not in days:
-        return None
+        from . import far
+        return far.reply(q, data, today) if pd.Timestamp(day) > days.max() else None
     if end != day:  # 「이번 주말 아침 추워?」는 날마다의 값을 늘어놓는다
-        return each(t, said, part, day, end) if part and part != "밤" and not where else None
+        return each(t, said, part, day, end, data) if part and part != "밤" and not where else None
     now, ahead = pd.Timestamp(day), (day - days.min().date()).days
     h = clock(hour) if hour else None
     if hour and h is None:
