@@ -7,7 +7,7 @@
 import re
 from datetime import date, timedelta
 
-from . import words
+from . import hours, words
 
 SHEET = "ask/price_week.json"
 PRICE = r"(?:전력|전기)?\s*도매\s*(?:가격|요금|값|시세|전기\s*값)|전력\s*(?:시장\s*)?가격|SMP|smp|계통\s*한계\s*가격"
@@ -78,6 +78,9 @@ def reply(question, data, today):
     q = words.spell(question)
     if data.live is None or not re.search(PRICE, q) or re.search(NOT, q):
         return None
+    at = re.search(hours.OCLOCK, q)
+    hour = hours.of_day(at) if at else None
+    q = f"{q[:at.start()]} {q[at.end():]}" if hour is not None else q
     days = _when(q, today)
     if not days or max(days) <= today + timedelta(days=1) and len(days) < 2 or min(days) <= today and len(days) == 1:
         return None
@@ -101,7 +104,8 @@ def reply(question, data, today):
         d, v = got[0], have[got[0]]
         next_day = have.get(today + timedelta(days=1))
         than = _than(v["평균"], next_day["평균"], "내일의 예측") if next_day and d != today + timedelta(days=1) and re.search(r"내일(?!\s*모레)", q) else _than(v["평균"], week, "최근 이레의 평균")
-        text = f"{front}{_name(d)}의 도매가격(SMP)은 평균 {v['평균']:.0f}원/kWh쯤일 것으로 예상합니다. {than}{_wide(v)} {_hours(v)}"
+        front += f"{_name(d)} {hour}시에서 {hour + 1}시 사이의 도매가격(SMP)은 {v['시각'][hour]:.0f}원/kWh쯤일 것으로 예상합니다. " if hour is not None else ""
+        text = f"{front}{'하루로는' if hour is not None else f'{_name(d)}의 도매가격(SMP)은'} 평균 {v['평균']:.0f}원/kWh쯤일 것으로 예상합니다. {than}{_wide(v)} {_hours(v)}"
         chart = {"꼴": "선", "제목": f"{_name(d)} 시각마다 도매가격(예상)", "단위": "원/kWh", "x": [f"{h}시" for h in range(24)], "값": [{"이름": "예상", "y": v["시각"]}]}
     else:
         top, low = (f(got, key=lambda d: have[d]["평균"]) for f in (max, min))

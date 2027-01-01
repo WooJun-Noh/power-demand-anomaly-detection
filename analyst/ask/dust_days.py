@@ -429,6 +429,8 @@ def reply(q, data, now):
     if not ps and not end:
         return None
     past = re.search(DID, q)
+    if not past and not re.search(r"년|지난|저번", q) and re.search(r"내일|모레|글피|[흘새] 뒤", air.dated(q, today)):  # 12월 30일에 물은 「1월 2일 미세먼지」는 지난 1월이 아니라 사흘 뒤다
+        return None
     if ps and not end:
         if all(b < date(2026, 1, 1) and a.day == 1 and (b + timedelta(days=1)).day == 1 for a, b in ps):  # 확정된 해와 달은 facts.air가 달마다 정리한 표로 답한다
             return None
@@ -471,6 +473,8 @@ def reply(q, data, now):
         lines.append(got)
     last = max(max(x.days(date(2023, 1, 1), today), default=date(2023, 1, 1)) for x in lines or [side_line(d, "서울")])
     begun = [p for p in ps if p[0] <= last]
+    if not begun and air.dated(q, today) != q:  # 「1월 5일 미세먼지」처럼 날짜로 말한 앞날은 air가 예보와 예측으로 답한다
+        return None
     if len(begun) < len(ps):
         return _no(f"그날의 하루 평균은 아직 나오지 않았습니다. {day_(last, today)}까지 있습니다. 지금 값은 「지금 미세먼지 어때?」로 물어보세요.") | {"예시": ASKS}
     ps = [(a, min(b, last)) for a, b in ps]

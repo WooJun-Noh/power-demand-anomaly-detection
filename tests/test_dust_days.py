@@ -205,6 +205,13 @@ class Answer(unittest.TestCase):
         for q in ("내일 서울 미세먼지 어때?", "지금 미세먼지 어때?", "이번 주 미세먼지 어때?", "부평구 미세먼지 줄었어?", "봄에 미세먼지가 가장 심한 지역은?", "작년 봄에 미세먼지 어땠어", "2024년 서울 미세먼지 나쁨 며칠?", "어제 서울 추웠어?", "공기업 채용 언제였어?"):
             self.assertIsNone(self.reply(q), q)
 
+    def test_dates_to_come(self):
+        """날짜로 말한 앞날은 예보와 예측으로 답하는 air.py에 넘긴다."""
+        for q in ("1월 2일 서울 미세먼지", "31일 미세먼지 어때?", "1월 5일 아침 부평구 미세먼지"):
+            self.assertIsNone(self.reply(q), q)
+        self.assertIn("12월 24일", self.say("12월 24일 서울 미세먼지"))
+        self.assertIn("1월 2일", self.say("1월 2일 서울 미세먼지 어땠어?"))
+
     def test_without_the_files(self):
         self.d.live = live.Files()
         with self.assertRaises(live.Missing):

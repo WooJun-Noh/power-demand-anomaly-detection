@@ -7,7 +7,7 @@
 import re
 from datetime import timedelta
 
-from . import sky, words
+from . import hours, sky, words
 from .easy import oclock
 
 SHEET = "ask/gen_mix.json"
@@ -73,6 +73,16 @@ def _clean(d, i, v, name, front, start=0):
     return text
 
 
+def _hour(v, name, what, front, h):
+    """「내일 오전 10시 석탄 발전량」의 그 시각 값. 원자력은 하루가 거의 일정해 하루의 답을 그대로 쓴다."""
+    if what == "비중":
+        x, w = v["비중"][h], v["폭"][h] if "폭" in v else None
+        return f"{front}{name} {_at(h)}쯤에는 전기의 {x:.0f}%쯤을 석탄과 가스로 만들 것으로 예상합니다." + (f" 열에 아홉은 {max(x - w, 0):.0f}~{min(x + w, 100):.0f}% 안에 듭니다." if w is not None else "") + f" 하루로는 {sum(v['비중']) / 24:.0f}%쯤입니다."
+    x = v[what][h]
+    share = x / ((v["가스"][h] + v["석탄"][h]) / v["비중"][h] * 100) * 100
+    return f"{front}{name} {_at(h)}쯤의 {what} 발전은 {round(x * 1000, -2):,.0f}MW쯤, 그때 만드는 전기의 {share:.0f}%쯤으로 예상합니다. 하루 평균은 {round(sum(v[what]) / 24 * 1000, -2):,.0f}MW쯤입니다."
+
+
 def _fuel(d, i, v, name, what, front):
     if what == "비중":
         x = sum(v["비중"]) / 24
@@ -125,7 +135,9 @@ def reply(question, data, today, now=None):
     d = data.live.get(SHEET)
     if not d or not d.get("날"):
         return _no("전기를 무엇으로 만들지의 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
-    front = ""
+    front, at = "", re.search(hours.OCLOCK, q)
+    hour = hours.of_day(at) if at and not clean else None
+    q = f"{q[:at.start()]} {q[at.end():]}" if hour is not None else q  # 시각의 숫자를 날짜로 읽지 않게 뺀다
     if re.search(FAR, q) and (got := sky.days(re.sub(r"(?:이번|다음)\s*주(?!\s*[월화수목금토일]|말)(?=\s)", lambda m: m[0] + "에", q), today)):
         a, b = got[:2]
         days = [x for x in sorted(d["날"]) if f"{a}" <= x <= f"{b}"]
@@ -134,7 +146,7 @@ def reply(question, data, today, now=None):
         if len(days) > 1:
             return _week(d, days, what if what and not clean else "비중", front)
         if days[0] not in (f"{today}", f"{today + timedelta(days=1)}"):
-            return _say(d, days[0], days[0], what, clean, mix, front, 0)
+            return _say(d, days[0], days[0], what, clean, mix, front, 0, hour)
         q = "내일" if days[0] > f"{today}" else "오늘"
     name, day = ("내일", today + timedelta(days=1)) if "내일" in q else ("오늘", today)
     start = now.hour if now is not None and clean and name == "오늘" else 0
@@ -142,10 +154,10 @@ def reply(question, data, today, now=None):
         front, name, day, start = front + "오늘은 거의 지나서 내일로 답합니다. ", "내일", today + timedelta(days=1), 0
     if not d["날"].get(f"{day}"):
         return _no(f"{front}{name}의 예상이 아직 나오지 않았습니다. 예상은 날마다 자정이 지나면 나옵니다.")
-    return _say(d, f"{day}", name, what, clean, mix, front, start)
+    return _say(d, f"{day}", name, what, clean, mix, front, start, hour)
 
 
-def _say(d, day, name, what, clean, mix, front, start):
+def _say(d, day, name, what, clean, mix, front, start, hour=None):
     """하루의 답. name은 「오늘」 「내일」이나 날짜."""
     v, i = d["날"][day], sorted(d["날"]).index(day)
     if clean or not what:
@@ -154,7 +166,7 @@ def _say(d, day, name, what, clean, mix, front, start):
             avg = {k: round(sum(v[k]) / 24 * 1000, -2) for k in ("원자력", "석탄", "가스")}
             text = f"{front}{name} 전기는 " + ", ".join(f"{k} {avg[k]:,.0f}MW" for k in sorted(avg, key=avg.get, reverse=True)) + "쯤으로 만들 것으로 예상합니다(하루 평균). 석탄과 가스의 비중은 " + f"{sum(v['비중']) / 24:.0f}%입니다."
     else:
-        text = _fuel(d, i, v, name, what, front)
+        text = _hour(v, name, what, front, hour) if hour is not None and what != "원자력" else _fuel(d, i, v, name, what, front)
     key = what if what and not clean else "비중"
     y = v[key] if key == "비중" else [round(k * 1000) for k in v[key]]
     title, unit = ("석탄과 가스의 비중 예상", "%") if key == "비중" else (f"{key} 발전 예상", "MW")
