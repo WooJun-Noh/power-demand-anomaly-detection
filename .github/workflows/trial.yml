@@ -1,0 +1,16 @@
+name: trial
+on:
+  push:
+    branches: [claude/project-thread-bp516p]
+    paths: [trial/**]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas numpy holidays olefile pypdf && PYTHONPATH=. python trial/m.py && mkdir -p st && python -m part6_ahead.customs --store st
