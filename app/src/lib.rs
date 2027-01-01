@@ -52,6 +52,15 @@ const BARS: &str = r#"addEventListener("DOMContentLoaded", () => {
   new MutationObserver(tell).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] });
 });"#;
 
+/// 화면이 현재 위치를 찾을 때 웹뷰의 것 대신 앱의 것(iphone::here)을 쓰게 한다. site/where.js는 어디서나 같은 코드를 쓴다
+#[cfg(target_os = "ios")]
+const HERE: &str = r#"(() => {
+  const find = (ok, no) => fetch("/_here").then(async r => r.ok ? ok({ coords: await r.json(), timestamp: Date.now() }) : no({ code: r.status === 403 ? 1 : 2 }), () => no({ code: 2 }));
+  const p = navigator.permissions, ask = d => d.name === "geolocation" ? fetch("/_here?may").then(async r => ({ state: await r.text() })) : p.query(d);
+  Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: find } });
+  Object.defineProperty(navigator, "permissions", { value: { query: ask } });
+})();"#;
+
 #[cfg(feature = "try")]
 static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // 연결이 끊긴 때를 흉내 낸다
 
@@ -244,6 +253,13 @@ impl Store {
                 iphone::color(&decode(request.uri().query().unwrap_or("")));
                 say(200, "", vec![])
             }
+            #[cfg(target_os = "ios")]
+            _ if path == "_here" && request.uri().query() == Some("may") => say(200, "", iphone::may().into()),
+            #[cfg(target_os = "ios")]
+            _ if path == "_here" => match iphone::here() {
+                Ok((lat, lon, rough)) => say(200, "here.json", format!(r#"{{"latitude":{lat},"longitude":{lon},"accuracy":{rough}}}"#).into()),
+                Err(status) => say(status, "", vec![]),
+            },
             #[cfg(feature = "try")]
             _ if path == "_log" => {
                 let q = decode(request.uri().query().unwrap_or(""));
@@ -297,10 +313,11 @@ impl Store {
 /// 아이폰: 화면이 시계 줄 아래에서 시작하게 하고, 남은 자리를 화면의 색으로 칠한다. 첫 화면이 준비될 때까지 켜지는 화면의 표지를 그대로 둔다
 #[cfg(target_os = "ios")]
 mod iphone {
-    use objc2::{class, ffi, msg_send, runtime::{AnyObject, Imp, Sel}, sel};
+    use objc2::{class, ffi, msg_send, runtime::{AnyObject, ClassBuilder, Imp, Sel}, sel, Encode, Encoding};
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicIsize, AtomicPtr, Ordering::Relaxed};
-    use std::sync::{Once, OnceLock};
+    use std::sync::{mpsc::{channel, Sender}, Mutex, Once, OnceLock};
+    use std::time::Duration;
 
     pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
     static BACK: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 웹뷰를 담은 바탕. 앱이 켜져 있는 동안 없어지지 않는다
@@ -386,6 +403,97 @@ mod iphone {
             }
         });
     }
+
+    /* 현재 위치. 웹뷰의 것을 그대로 쓰면 앱의 물음에 이어 「localhost」가 한 번 더 묻고, 그 물음에는 우리 이름이 없다. 그래서 앱이 직접 찾아 준다(HERE) */
+    type Found = Result<(f64, f64, f64), u16>; // 위도, 경도, 오차(m). 못 찾으면 화면에 돌려줄 번호: 403은 허락하지 않음, 504는 찾지 못함
+    static WAITS: Mutex<Vec<Sender<Found>>> = Mutex::new(Vec::new());
+    static MANAGER: AtomicPtr<AnyObject> = AtomicPtr::new(null_mut()); // 한 번 만들면 그대로 둔다
+
+    #[repr(C)]
+    struct Spot {
+        lat: f64,
+        lon: f64,
+    }
+    unsafe impl Encode for Spot {
+        const ENCODING: Encoding = Encoding::Struct("CLLocationCoordinate2D", &[f64::ENCODING, f64::ENCODING]);
+    }
+
+    fn tell(r: Found) {
+        for w in WAITS.lock().unwrap().drain(..) {
+            let _ = w.send(r);
+        }
+    }
+
+    /// 허락받았는지: 0은 아직 묻지 않음, 1·2는 안 됨, 3·4는 됨(CLAuthorizationStatus)
+    unsafe fn go(m: *mut AnyObject) {
+        if WAITS.lock().unwrap().is_empty() {
+            return;
+        }
+        let may: i32 = msg_send![m, authorizationStatus];
+        match may {
+            0 => msg_send![m, requestWhenInUseAuthorization],
+            1 | 2 => tell(Err(403)),
+            _ => msg_send![m, requestLocation],
+        }
+    }
+    extern "C-unwind" fn changed(_: *mut AnyObject, _: Sel, m: *mut AnyObject) {
+        let may: i32 = unsafe { msg_send![m, authorizationStatus] };
+        if may != 0 {
+            unsafe { go(m) } // 만든 직후에도 한 번 온다. 아직 묻지 않은 것이면 물음에 답할 때 다시 온다
+        }
+    }
+    extern "C-unwind" fn got(_: *mut AnyObject, _: Sel, _: *mut AnyObject, all: *mut AnyObject) {
+        unsafe {
+            let at: *mut AnyObject = msg_send![all, lastObject];
+            if !at.is_null() {
+                let (p, rough): (Spot, f64) = (msg_send![at, coordinate], msg_send![at, horizontalAccuracy]);
+                tell(Ok((p.lat, p.lon, rough)));
+            }
+        }
+    }
+    extern "C-unwind" fn lost(_: *mut AnyObject, _: Sel, _: *mut AnyObject, e: *mut AnyObject) {
+        let code: isize = unsafe { msg_send![e, code] };
+        tell(Err(if code == 1 { 403 } else { 504 }));
+    }
+
+    unsafe fn manager() -> *mut AnyObject {
+        let m = MANAGER.load(Relaxed);
+        if !m.is_null() {
+            return m;
+        }
+        let mut c = ClassBuilder::new(c"SiriusnautHere", class!(NSObject)).expect("한 번만 만든다");
+        c.add_method(sel!(locationManagerDidChangeAuthorization:), changed as extern "C-unwind" fn(_, _, _));
+        c.add_method(sel!(locationManager:didUpdateLocations:), got as extern "C-unwind" fn(_, _, _, _));
+        c.add_method(sel!(locationManager:didFailWithError:), lost as extern "C-unwind" fn(_, _, _, _));
+        let ear: *mut AnyObject = msg_send![c.register(), new];
+        let m: *mut AnyObject = msg_send![class!(CLLocationManager), new];
+        let _: () = msg_send![m, setDesiredAccuracy: 100.0f64]; // 시군구만 알면 된다
+        let _: () = msg_send![m, setDelegate: ear];
+        MANAGER.store(m, Relaxed);
+        m
+    }
+
+    /// 묻는 창에 답할 때까지 기다리므로 넉넉히 둔다
+    pub fn here() -> Found {
+        let (tx, rx) = channel();
+        WAITS.lock().unwrap().push(tx);
+        APP.get().and_then(|a| a.run_on_main_thread(|| unsafe { go(manager()) }).ok()).ok_or(504u16)?;
+        rx.recv_timeout(Duration::from_secs(120)).unwrap_or(Err(504))
+    }
+
+    /// 이미 허락받았는지. 새로 묻지 않는다
+    pub fn may() -> &'static str {
+        let (tx, rx) = channel();
+        let _ = APP.get().map(|a| a.run_on_main_thread(move || unsafe {
+            let n: i32 = msg_send![manager(), authorizationStatus];
+            let _ = tx.send(n);
+        }));
+        match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(3 | 4) => "granted",
+            Ok(1 | 2) => "denied",
+            _ => "prompt",
+        }
+    }
 }
 
 /// 작업 표시줄과 Alt+Tab의 아이콘. Tauri는 제목 줄의 작은 것만 넣어 주어, 실행 파일에 든 큰 것을 직접 넣는다
@@ -430,6 +538,8 @@ pub fn run() {
             let me = format!("Object.defineProperty(navigator, 'siriusnaut', {{ value: Object.freeze({{ os: '{}', version: '{}' }}) }});", std::env::consts::OS, env!("CARGO_PKG_VERSION"));
             #[cfg(mobile)] // 시계 줄과 단추 줄의 색을 화면에 맞춘다(안드로이드는 MainActivity.kt의 Bars, 아이폰은 iphone::color)
             let me = format!("{me}\n{BARS}");
+            #[cfg(target_os = "ios")]
+            let me = format!("{me}\n{HERE}");
             #[cfg(feature = "try")] // 화면 안에서 스스로 해 보고 적는다(app/try.js). 나누어 주는 앱에는 들어가지 않는다
             let me = format!("{me}\n{}", include_str!("../try.js"));
             let opener = app.handle().clone();

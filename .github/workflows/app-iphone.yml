@@ -67,12 +67,14 @@ jobs:
           xcrun simctl terminate "$id" $me
           xcrun simctl spawn "$id" log show --last 15m --style compact --predicate 'process == "Siriusnaut" AND messageType == error' 2> /dev/null | grep -v "^Timestamp" | cut -c1-240 | sort -u -k5 | tail -30 || true
           grep -q "끝$" out/iphone-try.log
-          ! grep "오류" out/iphone-try.log
+          ! grep "오류" out/iphone-try.log | grep -v "view transition"  # 화면을 빨리 옮기면 전환을 건너뛰었다고 적는다
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         if: always()
-        run: gh release upload app-build out/* --clobber
+        run: |
+          for n in $(gh release view app-build --json assets --jq '.assets[].name | select(startswith("iphone-"))'); do gh release delete-asset app-build "$n" --yes; done  # 지난번 그림과 섞이지 않게
+          gh release upload app-build out/*
 
   real:  # 실제 아이폰의 칩으로 만들어지는지. 서명은 하지 않는다
     runs-on: macos-latest
