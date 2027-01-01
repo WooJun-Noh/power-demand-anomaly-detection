@@ -16,10 +16,12 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import rain_hours  # noqa: E402
 import spots_far  # noqa: E402
 import spots_map as maps  # noqa: E402
 
 SCORES, SHEET, RECENT, ENOUGH = "forecast/spots_scores.csv", "ask/spots_score.json", 30, 50
+HOURLY = "비 세 시간"  # 채점표에만 두고 화면의 성적에는 넣지 않는다
 WARM = {"평균": None, "최저": "최저폭", "최고": "최고폭"}  # 값 → 함께 말한 폭이 든 칸
 
 
@@ -40,6 +42,22 @@ def usual(actual, key, made, days):
     return pd.DataFrame(spots_far.usual(actual, key, y.index < made, days), index=days, columns=y.columns)
 
 
+def hourly(store, stem, actual, made, days):
+    """세 시간마다의 비 확률(rain_hours.py). 하루 여덟 칸을 모아 한 줄로 적는다."""
+    f = store / "forecast" / "sky" / f"{stem}.csv"
+    if not f.exists() or (t := pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])).columns.intersection(rain_hours.KEYS).empty:
+        return []
+    out, said, then = [], {k: t[k].unstack() for k in rain_hours.KEYS}, {k: usual(actual, k, made, days) for k in rain_hours.KEYS}
+    for d in days:
+        g = pd.DataFrame({(k, n): x.loc[d] for k in rain_hours.KEYS for n, x in (("말", said[k]), ("실제", actual[k]), ("그맘때", then[k]))}).stack(level=0, future_stack=True).dropna()
+        if len(g) < ENOUGH * len(rain_hours.KEYS):
+            continue
+        v, y, yes = g["말"] / 100, g["실제"], g["말"] >= 50
+        out.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "값": HOURLY, "지점 수": len(g) // len(rain_hours.KEYS), "빗나감": ((v - y) ** 2).mean(), "그맘때라면": ((g["그맘때"].clip(0, 1) - y) ** 2).mean(),
+                    "온 곳": y.sum(), "온다고 한 곳": yes.sum(), "그 가운데 온 곳": y[yes].sum(), "맞힌 비율": (yes == (y > 0)).mean() * 100})
+    return out
+
+
 def score(store, actual):
     rows, real = [], {k: actual[{"평균": maps.MEAN}.get(k, k)] for k in (*WARM, "비")}
     last = real["평균"].dropna(how="all").index.max()
@@ -48,6 +66,7 @@ def score(store, actual):
         if made > last or (p := made_on(store, stem)).empty:
             continue
         days = pd.DatetimeIndex(sorted(d for d in p.index.get_level_values(0).unique() if d <= last))
+        rows += hourly(store, stem, actual, made, days)
         for k in [c for c in real if c in p]:
             then = usual(actual, {"평균": maps.MEAN}.get(k, k), made, days)
             said, was = p[k].unstack(), real[k]
@@ -74,7 +93,7 @@ def score(store, actual):
 def sheet(s):
     """최근 30일의 하루 뒤 · 사흘 뒤 · 엿새 뒤 성적과 날마다의 하루 뒤 성적."""
     one = lambda v, n=1: None if pd.isna(v) else round(float(v), n)  # noqa: E731
-    s = s[s["날짜"] > f"{pd.Timestamp(s['날짜'].max()) - pd.Timedelta(days=RECENT):%Y-%m-%d}"]
+    s = s[(s["값"] != HOURLY) & (s["날짜"] > f"{pd.Timestamp(s['날짜'].max()) - pd.Timedelta(days=RECENT):%Y-%m-%d}")]
     out = {"처음": s["날짜"].min(), "끝": s["날짜"].max(), "값": {}, "날": []}
     for (k, a), g in s[s["며칠 뒤"].isin([1, 3, 5])].groupby(["값", "며칠 뒤"]):
         w = g["지점 수"]

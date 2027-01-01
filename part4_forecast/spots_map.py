@@ -44,6 +44,7 @@ WARM = {"평균": 3., "폭": 1., "움직임": .4, "비": .6, "때": 0., "계절"
 SETS = {"기온": (TEMPS, WARM, 1., 3.), "비": (RAIN, {"평균": 1., "폭": 1., "움직임": .5, "비": 2., "때": 2., "계절": .3}, .1, 3.),
         COLD: ([COLD], WARM | {"때": .6}, 1., 3.), HOT: ([HOT], WARM | {"때": .6}, 1., 3.),
         "바람": (WINDS, {"평균": .6, "폭": .6, "움직임": 0., "비": .6, "때": 0., "계절": .3, "습도": 1., "바람": 1., "방향": 1.}, .1, 2.)}
+SETS["비시각"] = ([f"비 {h}시" for h in range(0, 24, 3)], *SETS["비"][1:])  # rain_hours.py가 쓰는 것
 SETS["바람시각"] = (HOURLY, *SETS["바람"][1:])
 SEASON = {COLD: WINTER, HOT: SUMMER}
 WIDE = .1  # 얼마나 닮아야 닮은 것으로 치나
@@ -142,12 +143,15 @@ def real(store, end=None):
         for k in kinds:
             new = t[k].unstack().rename(index=pd.Timestamp).sort_index()
             old[k] = pd.concat([old[k], new[new.index > last]])
+    past = old["rn"].reindex(columns=SPOTS).asfreq("h")
     t, wind, damp, wet = ((v[v.index < end] if end is not None else v).reindex(columns=SPOTS).asfreq("h") for v in old.values())
     days = t.resample("D")
     whole = days.count() == 24
     out = {MEAN: days.mean(), "최저": days.min(), "최고": days.max(), sky.MORNING: t[t.index.hour.isin(range(3, 10))].resample("D").min(), "비": wet.fillna(0).resample("D").sum() >= sky.WET}
     out |= {k: t[t.index.hour == int(k[:-1])].pipe(lambda v: v.set_axis(v.index.normalize())) for k in sky.CLOCK}
     out |= {k: wet.fillna(0)[wet.index.hour // 6 == i].resample("D").sum() >= sky.WET for i, k in enumerate(sky.PARTS)}
+    fell = past.shift(-1).reindex(wet.index).fillna(0)  # 「1시」의 강수는 0시부터 1시까지 내린 것이라, 세 시간 칸은 한 시간 당겨 센다
+    out |= {f"비 {3 * i}시": fell[fell.index.hour // 3 == i].resample("D").sum() >= sky.WET for i in range(8)}
     for name, v in (("바람", wind), ("습도", damp), ("세 시간", t)):  # 그 시각과 앞뒤 한 시간씩의 평균
         v = v.rolling(3, center=True, min_periods=2).mean()
         out |= {f"{name} {h}시": v[v.index.hour == h].pipe(lambda g: g.set_axis(g.index.normalize())) for h in range(0, 24, 3)}
@@ -198,7 +202,7 @@ def guess(maps, actual, sets, target, use, damp=None):
             base = base_of(x[on])[:, None] if name == "기온" else np.zeros((on.sum(), 1, 1))
             y = np.stack([actual[c].reindex(days[on])[SPOTS].to_numpy(float) for c in keys], axis=1) - base
             p = solve(z[k], y[k].reshape(k.sum(), -1), z[now[on]], straight, noise).reshape(-1, len(keys), len(SPOTS)) + base[now[on]]
-            got[season[target]] = np.clip(p, 0, 1) * 100 if name == "비" else p
+            got[season[target]] = np.clip(p, 0, 1) * 100 if name.startswith("비") else p
         out |= {c: got[:, i] for i, c in enumerate(keys)}
     return out
 

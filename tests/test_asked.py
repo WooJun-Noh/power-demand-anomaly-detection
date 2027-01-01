@@ -2207,10 +2207,10 @@ class HourAndHabitTest(unittest.TestCase):
         asked = []
         ask = lambda q: asked.append(q) or {"됨": True, "답": "값입니다.", "알림": ""}  # noqa: E731
         for q, want in (("강남 3구 집값", "강남구랑 서초구랑 송파구 집값 비교"), ("강남구 서초구 송파구 집값 비교", "강남구랑 서초구랑 송파구 집값 비교"), ("냉방이랑 난방 중에 전기 더 쓰는 게 뭐야", "여름이랑 겨울 중에 언제 전기 더 써"),
-                        ("내년 여름 덥나", "올해 여름 평균기온은"), ("오늘 저녁 7시에 비 와?", "오늘 저녁에 비 와?"), ("올해 마지막 해넘이 어디서 봐", "해넘이 행사 어디서 해"), ("해돋이 어디서 봐", "해돋이 보기 좋은 곳"), ("제야의 종 칠 때 보신각 붐빌까", "보신각 붐빌까")):
+                        ("내년 여름 덥나", "올해 여름 평균기온은"), ("올해 마지막 해넘이 어디서 봐", "해넘이 행사 어디서 해"), ("해돋이 어디서 봐", "해돋이 보기 좋은 곳"), ("제야의 종 칠 때 보신각 붐빌까", "보신각 붐빌까")):
             self.assertTrue(aside.turned(q, ask), q)
             self.assertEqual(asked[-1], want)
-        for q in ("내일 해돋이 축제 있어?", "수원시 영통구 집값", "내일 비 와?", "에어컨 전기요금 얼마", "해넘이 몇 시야", "새해 해돋이 어디가 제일 빨라"):
+        for q in ("내일 해돋이 축제 있어?", "수원시 영통구 집값", "내일 비 와?", "오늘 저녁 7시에 비 와?", "에어컨 전기요금 얼마", "해넘이 몇 시야", "새해 해돋이 어디가 제일 빨라"):
             self.assertIsNone(aside.turned(q, ask), q)
 
     def test_hottest_and_coldest_together(self):
@@ -2424,13 +2424,13 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual([words.typo(q) for q in ("인구 젤 많은 구", "카페 제일 만은 동네", "나만은 추워")], ["인구 제일 많은 구", "카페 제일 많은 동네", "나만은 추워"])
 
         def turn(q):
-            for t in aside.TURN[39:44]:
+            for t in aside.TURN[38:43]:
                 q = re.sub(t[0], t[1], q)
             return " ".join(q.split())
         self.assertEqual([turn(q) for q in ("밤에 애가 열나는데 수원에 문 연 데 있어?", "아이가 아픈데 부평구 병원 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 공장 쉬면 전기 얼마나 줄어?", "공장 많은 동네", "연말에 서울에서 제일 안 붐비는 데")],
                          ["밤에 수원에 문 연 소아과 있어?", "부평구 문 연 소아과 어디", "병원 가까운 아파트가 비싸?", "아이 많은 동네 병원 몇 개야", "새해 첫날 전기 얼마나 줄어?", "공장 많은 동네", "지금 서울에서 제일 안 붐비는 데"])
 
-        self.assertIn(("요즘 기름값 올랐어?", "내일 부산 날씨 어때?"), [tuple(re.sub(t[0], t[1], q) for q, t in zip(("요즘 유가 올랐어?", "내일 부산 등산하기 좋은 날씨야?"), (aside.TURN[43], aside.TURN[42])))])
+        self.assertIn(("요즘 기름값 올랐어?", "내일 부산 날씨 어때?"), [tuple(re.sub(t[0], t[1], q) for q, t in zip(("요즘 유가 올랐어?", "내일 부산 등산하기 좋은 날씨야?"), (aside.TURN[42], aside.TURN[41])))])
         d = {"날": "2026-12-29", "출처": "", "종목": {"삼성전자": ["KOSPI", 181100, 10587611, 1.1, -33.5, 51.5, 130.7]}, "주": {"시작": "2026-12-28", "지난주 끝": "2026-12-24", "그 앞 주 끝": "2026-12-18", "변화": {"삼성전자": [-1.4, 2.0]}}}
         late = "자료는 12월 29일까지 있고, 그 뒤의 값은 하루나 이틀 뒤에 들어옵니다. "
         self.assertTrue(facts.stock("삼성전자 오늘 올랐어?", d)["답"].startswith("삼성전자는 이번 주 들어 12월 29일까지 1.4% 떨어졌습니다. " + late))
@@ -2750,7 +2750,7 @@ class HourAndHabitTest(unittest.TestCase):
         """2027년 1월 1일에 물은 것: 앞날의 전기를 지난 며칠로, 「출근길 대구」를 날씨가 아닌 것으로 읽던 것."""
         self.assertEqual(words.typo("새해 첫 주 전기 사용량 어떨 것 같아?").strip(), "새해 첫 주 전기 사용량 예상")
         self.assertNotIn("예상", words.typo("지난주 전기 사용량 어땠어?"))
-        find, put = aside.TURN[47][:2]
+        find, put = aside.TURN[46][:2]
         self.assertEqual(re.sub(find, put, "내일 출근길 대구 미끄러워?"), "내일 대구 출근길 미끄러워?")
         self.assertIsNone(re.search(find, "내일 출근길 미끄러워?"))
         for q in ("설날 언제야? 며칠 쉬어?", "설날 언제고 며칠 쉬어?"):

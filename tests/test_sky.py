@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analyst.ask import data, ever, web
-from part4_forecast import sky_mix, spots_sky
+from analyst.ask import data, ever, sky, web
+from part4_forecast import rain_hours, sky_mix, spots_sky
 from tests.test_ask_page import TODAY, full
 
 
@@ -142,6 +142,48 @@ class SkyTest(unittest.TestCase):
             self.assertRegex(got, r"때마다의 확률은 새벽 .+, 오전 .+, 오후 .+, 밤 .+입니다\. 여섯 시간씩")
         self.assertRegex(self.say("내일 몇 시에 비 와?")["답"], r"절반을 넘는 곳(은 .+에 가장 많습니다\(새벽 \d+곳|이 없습니다)")
         self.assertNotIn("여섯 시간씩", self.say("내일 서울 비 와?")["답"])
+
+    def test_three_hours(self):
+        """세 시간마다의 확률이 있는 날에는 몇 시에 오는지, 말한 시각에 오는지를 그것으로 답한다."""
+        for k, v in zip(sky.THREE, (5, 10, 20, 55, 75, 60, 30, 10)):
+            self.d.sky[k] = float(v)
+        self.d.sky = data.unpack(data.pack(self.d)).sky
+        for q in ("내일 서울 몇 시에 비 와?", "내일 서울 비 언제 그쳐?"):
+            got = self.say(q)
+            self.assertIn("확률이 절반을 넘는 때는 9~18시이고, 가장 높은 때는 12~15시(75%)입니다. 18시가 지나면 절반 아래로 내려갑니다.", got["답"])
+            self.assertIn(f"{sky.HIT[1]}%에 실제로", got["답"])
+            self.assertEqual(got["그래프"][0]["값"][0]["y"], [5, 10, 20, 55, 75, 60, 30, 10])
+        self.assertIn("9~12시에 확률이 절반을 넘는 곳이 가장 많습니다(", self.say("내일 몇 시에 비 와?")["답"])
+        for q, want in (("내일 서울 오후 3시에 비 와?", "내일 15~18시 서울에"), ("내일 오전 9시에 서울 비 와?", "내일 9~12시 서울에"), ("내일 저녁 8시에 비 와?", "내일 18~21시에는"), ("오늘 밤 1시에 서울 비 와?", "내일 0~3시 서울에")):
+            self.assertIn(want, self.say(q)["답"], q)
+        self.assertIn("12~18시이고", self.say("내일 서울 오후 몇 시에 비 와?")["답"])
+        self.assertNotIn("15~18시", self.say("내일 서울 3시에 세차해도 돼?")["답"])
+        self.d.sky[sky.THREE] = 2.0
+        self.assertIn("모든 때가 5% 아래", self.say("내일 서울 몇 시에 비 와?")["답"])
+        self.d.sky[sky.THREE] = 30.0
+        self.assertIn("절반을 넘는 때는 없고", self.say("내일 서울 몇 시에 비 와?")["답"])
+
+    def test_a_named_hour_without_the_three_hour_columns(self):
+        self.assertRegex(self.say("내일 서울 오후 3시에 비 와?")["답"], r"내일 오후 서울에 .+ 여섯 시간씩 나누어 예상한 값입니다")
+
+    def test_three_hour_model(self):
+        """비가 오는 세 시간의 확률이 오르고, 하루 확률보다 높지 않으며, 답에 적은 적중 비율은 시험한 값이다."""
+        s = pd.read_csv(rain_hours.SCORE, index_col="며칠 뒤")
+        self.assertEqual([round(100 * v) for v in s["절반 넘게 말한 칸에 온 비율"]], sky.HIT)
+        self.assertTrue((s["확률 점수"] < s["그맘때라면"]).all())
+        self.assertEqual(sky.THREE, rain_hours.KEYS)
+        days = pd.date_range("2026-12-27", periods=7)
+        x = grid(7)
+        x[:, 5:, 3] += 9  # 12시와 15시 사이에만 온다
+        first, other = spots_sky.look(x), np.full((7, 14, len(spots_sky.GRID)), 5.0)
+        other[:, 10:] = 0
+        other[:, 12] = 9
+        self.assertTrue(np.allclose(first["비 세 시간"].sum(axis=1), 9) and np.allclose(first["비 세 시간"][:, 4], 9))
+        got = rain_hours.add(pd.DataFrame({"비": 60.0}, index=pd.MultiIndex.from_product([days, sky_mix.rain_cells()], names=["날짜", "지점"])), first, {k: sky_mix.look(other) for k in sky_mix.SOURCES}, days)
+        self.assertFalse(got.isna().any().any())
+        self.assertEqual(got.loc[days[0], rain_hours.KEYS].mean().idxmax(), "비 12시")
+        self.assertLess(got.loc[days[0], "비 0시"].mean(), 10)
+        self.assertLessEqual(rain_hours.tidy(got)[rain_hours.KEYS].max().max(), 60)
 
     def test_low_and_high(self):
         for q, want in (("내일 서울 최저기온", "내일 서울 최저기온은 -8.0°C쯤"), ("내일 서울 최고기온은 몇 도야?", "내일 서울 최고기온은 1.0°C쯤"), ("오늘 서울 최고기온", "오늘 서울 최고기온은 4.0°C쯤"),
