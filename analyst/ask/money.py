@@ -1001,6 +1001,12 @@ def rank(r, q, rows, where, kind):
     text = (f"{note}{where}에서 {subject} 가장 {ends[0]} {kind}은 {name(ds[0])}({show(ds[0][key])})입니다. ".replace("구은", "구는")
             + "그다음은 " * (len(ds) > 3) + ", ".join(f"{name(d)}({show(d[key])})" for d in ds[1:min(4, len(ds) - 1)]) * (len(ds) > 3) + "입니다. " * (len(ds) > 3)
             + f"가장 {ends[1]} {kind}은 {name(ds[-1])}({show(ds[-1][key])})입니다.".replace("구은", "구는"))
+    hit = [d for d in ds if (d[key] < 0 if down else d[key] > 0)]
+    if change and 0 < len(hit) < min(4, len(ds)):  # 「서울에서 집값 떨어진 구」에 오른 구를 「그다음」으로 대던 것
+        done, rest, other = ("내린", ds[len(hit):], "올랐") if down else ("오른", ds[len(hit):], "내렸")
+        flat = any(not d[key] for d in rest)
+        text = (f"{note}{where}에서 {what} {done} {kind}은 {', '.join(f'{name(d)}({show(d[key])})' for d in hit)} {['하나', '둘', '셋'][len(hit) - 1]}뿐입니다. "
+                f"나머지 {kind} {len(rest)}곳은 {'그대로이거나 ' if flat else '모두 '}{other}습니다. 가장 많이 {ends[1].split()[-1]} {kind}은 {name(ds[-1])}({show(ds[-1][key])})입니다.").replace("구은", "구는")
     if key in ("㎡당(만원)", DEAL, LEASE) and re.search(r"차이|몇\s*배|격차", q) and ds[-1][key]:
         text += f" 가장 비싼 곳이 가장 싼 곳의 {max(ds[0][key], ds[-1][key]) / min(ds[0][key], ds[-1][key]):.1f}배입니다."
     if kind == "구" and any(d["구"].endswith("시") for d in rows):
@@ -1014,6 +1020,36 @@ def rank(r, q, rows, where, kind):
     title = {LEASE: "전세금 중간값", DEAL: "84㎡ 안팎 중간값", "전세가율(%)": "전세가율", "㎡당(만원)": "1㎡ 값", "거래": "1년 거래", "1년 거래": "1년 거래"}.get(key, f"{what} {'변화'}")
     return _out(text, f"{where} {kind}별 {title.replace('아파트값이', '아파트값').replace('전세가 ', '전세 ')}", _gu_table(r) if kind == "구" else _dong_table(ds),
                 [_bar(f"{ends[0]} {kind}부터, {title.replace('아파트값이', '아파트값').replace('전세가 ', '전세 ')}", "건" if deals else "만 원" if key in ("㎡당(만원)", LEASE, DEAL) else "%", [((d["구"] if kind == "구" else d["동"].split()[-1]), d[key]) for d in ds[:12]])], "집")
+
+
+LESS_THAN = re.compile(r"(?P<a>[가-힣]+?(?: [가-힣]+?[시군구])?)(?:에서|에|의|\s*안에서)?\s+(?:아파트\s*|집\s*)?(?P<b>[가-힣]+?(?: [가-힣]+?[시군구])?)\s*보다\s*(?:더\s*)?(?:(?:집|아파트)\s*(?:값|가격)?(?:이|가)?\s*)?(?:더\s*)?(?P<w>싼|비싼|저렴한|낮은|높은)\s*(?:(?:집|아파트)\s*(?:있는\s*)?)?(?:동네|동|곳|데)(?![가-힣]*구)")
+
+
+def cheaper_than(q, nation):
+    """「인천에서 부산보다 집 싼 동네」. 뒤의 지역 전체의 84㎡ 중간값보다 싼(비싼) 앞 지역의 동. 두 지역의 동을 섞어 줄 세우던 것. 물은 것이 아니면 None."""
+    m = LESS_THAN.search(q)
+    if not m or re.search(r"월세|전세|오른|내린|인구|가게|병원|\d", q) or not re.search(r"집|아파트", q):
+        return None
+
+    def at(w):
+        if said := [k for k in sidos_in(w) if re.fullmatch(SIDO[k] + r"(?:시|도|청도|상도|라도)?", w)]:
+            return (said[0], nation[said[0]], nation[said[0]]["동"]) if said[0] in nation else None
+        got = [(p["구"], p, [d for d in r["동"] if d["구"] in p.get("안", [p["구"]])]) for r in nation.values() for kind, p in [place(w, r)] if kind == "구"]
+        return got[0] if len(got) == 1 else None
+    a, b = at(m["a"]), at(m["b"])
+    if not a or not b or a[0] == b[0] or not b[1].get(DEAL):
+        return None
+    line, low = b[1][DEAL], m["w"] in ("싼", "저렴한", "낮은")
+    have = [d for d in a[2] if d.get(DEAL)]
+    hit = sorted((d for d in have if (d[DEAL] < line if low else d[DEAL] > line)), key=lambda d: d[DEAL], reverse=not low)
+    w = "싼" if low else "비싼"
+    if len(have) < 2:
+        return _no(f"{a[0]}에서 동끼리 비교하기에는 거래가 모자랍니다.")
+    top = ", ".join(f"{d['구']} {d['동']}({eok(d[DEAL])})" for d in hit[:4])
+    text = (f"{a[0]}의 동 {len(have)}곳 가운데 {len(hit)}곳이 {b[0]} 전체({eok(line)})보다 {'쌉' if low else '비쌉'}니다. 가장 {w} 곳부터 {top}{' 순' if len(hit) > 1 else ''}입니다. " if hit
+            else f"{a[0]}에는 {b[0]} 전체({eok(line)})보다 {w} 동이 없습니다. ")
+    text += "84㎡ 안팎 아파트가 최근 1년 동안 팔린 값의 중간값으로 비교했습니다. 거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다."
+    return _out(text, f"{b[0]}보다 집값이 {w} {a[0]}의 동", _dong_table(hit) if hit else [], [_bar(f"{a[0]} 안에서 {w} 동부터, 84㎡ 안팎 중간값", "만 원", [(d["동"].split()[-1], d[DEAL]) for d in hit[:12]])] if len(hit) > 1 else [], "집")
 
 
 TOWNS = r"(?:제일|가장|젤)\s*(?:(?:아파트|집)\s*값(?:이)?\s*|(?:아파트|전세)(?:가|금이|이)?\s*)?(?:많이\s*)?(?:싼|비싼|저렴한|높은|낮은|오른|오르는|내린|떨어진)\s*(시|도시|군)(?=[은는이가을를\s?.!]|$)|(?:(시|도시|군)\s*(?:중에?서?|가운데)?\s*(?:에서\s*)?(?:어디가\s*)?(?:제일|가장|젤)\s*(?:싼|비싼))"
@@ -1061,6 +1097,8 @@ def _home(q, nation, left):
         return a | {"답": so_far(list(nation), [k for k in SIDO if k not in nation]) + a["답"]} if wide and a["됨"] else a
     q, old = renamed(q, nation)
     said = sidos_in(q)
+    if a := cheaper_than(q, nation):
+        return a
     if a := towns(q, nation):
         return a
     if (mix := uneven(q, nation)) and (a := across(q, mix, list(mix))):

@@ -58,7 +58,7 @@ def where(q, sheet, town):
     words = [w if w in NICK else re.sub(r"(?<=[가-힣]{2})(?:에서|에는|에|은|는|이|가|의|도|쪽|근처|주변)+$", "", w) for w in re.findall(r"[가-힣\d]+", q)]
     words = [NICK.get(w, re.sub(r"(?<=[가-힣]{2})역$", "동", w)) for w in words]
     words += [f"{w}동" for w in words if small and len(w) > 1 and w not in ("공항", "대학", "시장", "가정", "고등")]  # 「주안」 「사당」은 거래 표에 「주안동」 「사당동」으로 있다
-    hits = [(sum((v.get("모두 작은") or [0, 0, 0, 0])[i] for i in (0, 3)), s, g, n) for s, x in sheet["시도"].items() if not side or s == side for g, ds in x["동"].items() if not gu or g == gu or g.startswith(gu.removesuffix("시") + " ") for n, v in ds.items() if n in words]
+    hits = [(sum((v.get("모두 작은") or [0, 0, 0, 0])[i] for i in (0, 3)), s, g, n) for s, x in sheet["시도"].items() if not side or s == side for g, ds in x["동"].items() if not gu or g == gu or g.startswith(gu.removesuffix("시") + " ") for n, v in ds.items() if n in words or re.sub(r"(?<=동)\d가$", "", n) in words]
     if hits:
         _, side, gu, dong = max(hits)
         return side, gu, dong
@@ -206,6 +206,8 @@ def reply(q, data, today, wide=False):
     gone += [m[1] for m in re.finditer(r"([가-힣]{2,}?)(?:이|가|도)?\s*(?:많|적)(?:고|은|으면서|으며)", said) if not re.search(rf"{GONE}|월세|전세|보증금|계약", m[1])]  # 「치킨집 많은」
     front = lead(gone) + front
     plain_front, front = front, nick + front
+    if side and gu and not dong and not re.search(RANK, q) and (w := re.search(r"(?<![가-힣])([가-힣]{2,}\d*동)(?=(?:에서|에|은|는|의|쪽)?(?:\s|[?.!]|$))", q)) and w[1] in (data.town.at if data.town else ()):  # 「율암동 월세」에 말없이 구의 값을 내던 것
+        front += f"{w[1]}은 새 계약이 모자라 따로 값을 내지 못해, {gu} 전체로 답합니다. "
     n = 4 if lease else 1
     if re.search(PAIR, said):
         many, nicks = several(said, sheet, data.town, (data.money or {}).get("nation") or {})

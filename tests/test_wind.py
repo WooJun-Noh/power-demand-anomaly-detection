@@ -103,7 +103,7 @@ class Answer(unittest.TestCase):
         self.assertTrue(got.startswith("2026-12-30~2027-01-03 전국에서 체감온도가 가장 낮을 날은 2026-12-30("), got)
         self.assertIn("그날 체감온도가 가장 낮을 곳은 대관령(-15.0°C)입니다.", got)
         self.assertIn("바람이 가장 셀 날은 2027-01-03(", self.ask("이번 주말 바람 제일 센 날")["답"])
-        self.assertTrue(self.ask("내일 아침 출근할 때 서울 체감온도")["답"].startswith("낮과 밤을 나눈 값은 없어"))
+        self.assertTrue(self.ask("내일 아침 출근할 때 서울 체감온도")["답"].startswith("체감온도는 시각마다 나누어 예상하지 않아 하루 전체로 답합니다."))
 
     def test_leaves_other_questions(self):
         for q in ("풍력 발전 비중", "바람 쐬러 갈 만한 곳", "체감 물가", "내일 비 와?", "건조기 전기 얼마나 써?", "내일 미세먼지 어때?", "습도가 높으면 전기를 더 써?", "내일 비 오고 바람 불어?"):
