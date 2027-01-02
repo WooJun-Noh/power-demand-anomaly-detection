@@ -120,7 +120,8 @@ def ecb(begin, out):
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "종류", "제목", "누가", "길", "글"])
     site, rows, kinds = "https://www.ecb.europa.eu", {}, {"is": "기자회견", "mp": "결정 요지", "mg": "회의 기록"}
     named = re.compile(r"/ecb\.(is|mp|mg)(\d{2})(\d{2})(\d{2})[~.]")  # 글의 날짜는 주소에 들어 있다. 목록의 한 날짜 아래에는 앞선 글과 방송도 함께 걸려 있어 목록의 날짜를 쓰면 틀린다
-    old = old[[bool(m) and f"20{m[2]}-{m[3]}-{m[4]}" == t[:10] for m, t in ((named.search(a), b) for a, b in zip(old["길"], old["때"]))]].drop_duplicates("길")
+    good = [bool(m) and f"20{m[2]}-{m[3]}-{m[4]}" == t[:10] for m, t in ((named.search(a), b) for a, b in zip(old["길"], old["때"], strict=True))]
+    old = old[pd.Series(good, index=old.index, dtype=bool)].drop_duplicates("길")
     for path in ("press_conference/monetary-policy-statement", "accounts"):
         for y in range(pd.Timestamp(begin).year, pd.Timestamp.now().year + 1):
             for link, title in re.findall(r'(?s)<a href="([^"]+\.en\.html)"[^>]*>(.*?)</a>', get(f"{site}/press/{path}/{y}/html/index_include.en.html")):
