@@ -55,23 +55,22 @@ def index(key, begin):
 
 
 def bank(key):
-    """(표, 항목 이름, 달, 값). 표에 든 항목을 모두 받는다."""
-    from facts.stats import ecos, fetch
+    """(표, 항목, 기준, 달, 값). 항목마다 물으면 한국은행이 잠시 막으므로 표를 통째로 받는다."""
+    from facts.stats import ECOS, fetch
     out = []
     for name, (table, cycle) in TABLES.items():
-        d = fetch(f"https://ecos.bok.or.kr/api/StatisticItemList/{key}/json/kr/1/2000/{table}").get("StatisticItemList", {}).get("row", [])
-        todo = {x["ITEM_CODE"]: x["ITEM_NAME"].strip() for x in d if x["CYCLE"] == cycle and x.get("GRP_CODE") in ("Group1", None, "")}
-
-        def one(kv):
-            try:
-                return [(name, kv[1], t, v) for t, v in ecos(key, table, cycle, "201501", f"{now_kst():%Y%m}", kv[0]).items()]  # noqa: B023
-            except (ValueError, OSError):
-                return []
-        with ThreadPoolExecutor(6) as ex:
-            got = [x for g in ex.map(one, todo.items()) for x in g]
-        print(name, "항목", len(todo), "값", len(got), flush=True)
-        out += got
-    return pd.DataFrame(out, columns=["표", "항목", "달", "값"])
+        start, total = 1, 1
+        while start <= total:
+            d = fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/201501/{now_kst():%Y%m}")
+            if "StatisticSearch" not in d:
+                print(name, "못 받음", d.get("RESULT"), flush=True)
+                break
+            rows, total = d["StatisticSearch"]["row"], int(d["StatisticSearch"]["list_total_count"])
+            out += [(name, (r["ITEM_NAME1"] or "").strip(), (r.get("ITEM_NAME2") or "").strip(), r["TIME"], float(r["DATA_VALUE"])) for r in rows if r["DATA_VALUE"] not in (None, "", "-")]
+            start += len(rows)
+            time.sleep(3)
+        print(name, "줄", total, flush=True)
+    return pd.DataFrame(out, columns=["표", "항목", "기준", "달", "값"])
 
 
 def plain(body):
