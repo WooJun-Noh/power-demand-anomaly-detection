@@ -3571,6 +3571,39 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertNotRegex("북한산", live.CALM)
         self.assertRegex("지금 한산한 곳", live.CALM)
 
+    def test_loan_rate_without_a_percent_sign(self):
+        """「대출 2억 금리 4.5」에서 금리를 놓치고 평균 금리로 계산하던 것."""
+        for q, a in (("대출 2억 금리 4.5", "대출 2억 금리 4.5%"), ("3억 금리 4로 30년 대출", "3억 금리 4%로 30년 대출"), ("금리 4.5에 2억 대출", "금리 4.5%에 2억 대출")):
+            self.assertEqual(words.typo(q), a)
+        for q in ("대출 2억 금리 4.5%", "금리 4.5 %", "금리 2025년 1월", "금리 12월", "이자 50만 원", "금리 0.25%p 오르면", "금리 3번 올랐어", "대출 금리 2 프로"):
+            self.assertEqual(words.typo(q), q)
+
+    def test_park_by_the_apartment(self):
+        """「우리 아파트 단지 옆에 공원 있나 목동」에 집값으로 답하던 것."""
+        self.assertEqual(words.typo("우리 아파트 단지 옆에 공원 있나 목동"), "공원 있나 목동")
+        self.assertEqual(words.typo("아파트 근처에 공원 있어? 송도"), "공원 있어? 송도")
+        for q in ("아파트 단지 옆 공원이 집값에 영향 줘?", "목동 아파트 얼마야"):
+            self.assertIn("아파트", words.typo(q))
+
+    def test_home_price_from_two_years_ago(self):
+        self.assertEqual(words.typo("세종 아파트 재작년보다 떨어졌어?"), "세종 아파트 2년 전보다 떨어졌어?")
+        self.assertIn("재작년", words.typo("코스피 재작년보다 올랐어?"))
+
+    def test_how_many_days_the_index_rose(self):
+        """「작년에 코스피 오른 날이 많아 내린 날이 많아」에 한 해의 변화만 말하던 것."""
+        days = pd.bdate_range("2024-12-31", "2026-12-29")
+        s = pd.Series([100 + (i % 3) for i in range(len(days))], days, dtype=float)
+        x = market.moves(s) | {"날": "2026-12-29", "종가": 101.0, "달마다": {"2026-11": 101.0, "2026-12": 102.0}}
+        g, today = x["해마다"]["2026"], date(2027, 1, 2)
+        up = int((s.pct_change()["2026"] > 0).sum())
+        self.assertEqual(g["오른 날수"], up)
+        for q in ("코스피 작년에 며칠 올랐어", "작년에 코스피 오른 날이 많아 내린 날이 많아", "코스피 올해 며칠 올랐어"):
+            self.assertTrue(money.how_often("코스피", x, q, today)["답"].startswith(f"2026년에 코스피가 오른 날은 {up}일, 내린 날은 {g['내린 날수']}일입니다."), q)
+        for q in ("코스피 작년에 제일 많이 오른 날", "코스피 며칠 연속 올랐어", "코스피 작년에 얼마나 올랐어"):
+            self.assertIsNone(money.how_often("코스피", x, q, today), q)
+        del g["오른 날수"]  # 날수를 세기 전에 만든 자료
+        self.assertIsNone(money.how_often("코스피", x, "코스피 작년에 며칠 올랐어", today))
+
 
 if __name__ == "__main__":
     unittest.main()

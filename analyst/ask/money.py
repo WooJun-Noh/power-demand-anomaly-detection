@@ -1964,6 +1964,24 @@ def big_day(name, x, q, today):
     return _out(text, f"{y}년에 {un} 가장 많이 {word} 날", [], [_line(f"{name} 달 끝 값", "", {name: {k: v for k, v in x["달마다"].items() if k[:4] == str(y)}})], "주식")
 
 
+def how_often(name, x, q, today):
+    """「코스피 작년에 며칠 올랐어?」 「오른 날이 많아 내린 날이 많아?」. 해를 말하지 않았으면 올해(아직 없으면 지난해). 모르면 None."""
+    if not re.search(r"(?:며칠|몇\s*일|몇\s*번)\s*(?:이나\s*)?(?:올랐|오른|내렸|내린|떨어)|(?:오른|내린|떨어진|상승|하락)\s*(?:한\s*)?날(?:이|은|수)?[^?]*(?:며칠|몇|많|더|얼마)", q) or re.search(r"제일|가장|연속|잇달아|째|월(?!급)|부터|까지|지난\s*(?:달|주)|이번\s*(?:달|주)|최근", q):
+        return None
+    ys = re.findall(r"(20\d\d)\s*년", q)
+    y = int(ys[0]) if len(ys) == 1 else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"작년|지난해", q) else int(x["날"][:4])
+    g = x.get("해마다", {}).get(str(y), {})
+    if len(ys) > 1 or "오른 날수" not in g:
+        return None
+    up, down, now = g["오른 날수"], g["내린 날수"], y == today.year
+    who = "코스닥이" if name == "코스닥" else "코스피가"
+    text = f"{y}년{f' 들어 {x['날']}까지' if now else '에'} {who} 오른 날은 {up}일, 내린 날은 {down}일입니다. "
+    text += f"거래한 날의 {up / (up + down) * 100:.0f}%에 올랐습니다. " if up + down else ""
+    text += f"가장 많이 오른 날은 {g['가장 오른 날'][0]}({g['가장 오른 날'][1]:+.2f}%), 가장 많이 내린 날은 {g['가장 내린 날'][0]}({g['가장 내린 날'][1]:+.2f}%)입니다. 앞 거래일의 종가와 비교했습니다."
+    rows = [(f"{k}년", f"{v['오른 날수']}일", f"{v['내린 날수']}일") for k, v in sorted(x["해마다"].items(), reverse=True) if "오른 날수" in v]
+    return _out(text, f"{y}년에 {who} 오른 날과 내린 날", _table(["해", "오른 날", "내린 날"], rows), [_line(f"{name} 달 끝 값", "", {name: {k: v for k, v in x["달마다"].items() if k[:4] == str(y)} if len([k for k in x["달마다"] if k[:4] == str(y)]) > 1 else x["달마다"]})], "주식")
+
+
 def week(name, x, q, today):
     """이번 주나 지난주에 얼마나 움직였나. 이번 주 자료가 아직 없으면 그렇다고 말하고 마지막 주로 답한다."""
     begin, un = date.fromisoformat(x["주 시작"]), name + ("은" if name == "코스닥" else "는")
@@ -1991,7 +2009,7 @@ def _stock(q, m, today=None):
     x = m["지수"][name]
     if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
         return a
-    if not ("코스피" in q and "코스닥" in q) and (a := big_day(name, x, q, today or now_kst().date()) or back_then(name, x, q, today or now_kst().date())):
+    if not ("코스피" in q and "코스닥" in q) and (a := how_often(name, x, q, today or now_kst().date()) or big_day(name, x, q, today or now_kst().date()) or back_then(name, x, q, today or now_kst().date())):
         return a
     if "코스피" in q and "코스닥" in q and (a := both_then(m, q, today or now_kst().date())):
         return a
