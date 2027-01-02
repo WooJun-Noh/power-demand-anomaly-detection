@@ -1,0 +1,265 @@
+"""작은 신호가 먼저 나타나고 커져 결과로 이어지는 순서를 찾는다. 다달이 나오는 지표끼리 무엇이 무엇보다 몇 달 먼저 움직이는지 본다.
+
+    python -W ignore -m part6_ahead.early pairs --store <data 브랜치> --flows <릴리스 news-titles를 받은 폴더> --clues <clues 브랜치> [--more 달표.parquet ...] --out pairs.csv
+
+재는 법
+- 지표마다 석 달 평균이 한 해 전보다 얼마나 변했는지를 쓴다. 철마다 오르내리는 것이 지워진다. 비율(%)과 설문은 뺀 값, 나머지는 로그로 잰다.
+- y의 앞으로 h달의 변화를, y 자신의 지금 값과 요즘 방향으로 먼저 설명하고, 남은 것을 x의 요즘 방향이 설명하는지 본다. y가 스스로 이어지는 것을 x가 앞선다고 잘못 읽지 않으려는 것이다.
+- x는 그달에 실제로 알 수 있던 값만 쓴다(발표가 늦는 달 수만큼 늦춘다).
+- 짝이 많으면 우연히 앞서 보이는 짝이 반드시 나온다. 그래서 앞 기간(PICK까지)에서 고르고 뒤 기간에서 같은 쪽으로 다시 나오는 것만 남긴다. 그래도 남을 우연의 수는 x를 여러 해씩 밀어 짝을 일부러 어긋나게 한 자료에 똑같이 해 보고 센다(luck).
+merged는 짝 하나하나가 아니라 작은 신호를 모두 모은 것이 앞날을 말해 주는지 잰다.
+앞선다는 것은 원인이라는 뜻이 아니다. 둘 다 다른 것에 끌려 움직였을 수도 있다.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+PICK = "2017-12"  # 여기까지로 고르고, 그 뒤로 확인한다
+AHEAD = (3, 6, 12)
+LATE = {"수출": 0, "수입": 0, "환율": 0, "물가": 0}  # 그달의 값을 다음 달 초까지 아는 것. 나머지는 한 달 늦춘다
+RATE = ("률", "율", "금리", "심리", "전망", "전세가율")
+
+
+def months(v):
+    """{'200501': 값} → 달마다의 값"""
+    s = pd.Series({pd.Period(f"{k[:4]}-{k[4:]}", "M"): x for k, x in v.items() if x is not None}, dtype=float).sort_index()
+    return s.reindex(pd.period_range(s.index[0], s.index[-1], freq="M"))
+
+
+def packed(v):
+    return pd.Series(v[1], pd.period_range(f"{v[0][:4]}-{v[0][4:]}", periods=len(v[1]), freq="M"), dtype=float)
+
+
+def open_(store, clues, more=()):
+    """달 × 지표의 표. 공개된 것만 읽고, more로 준 표(달을 줄로, 지표를 칸으로)를 옆에 붙인다."""
+    ask = lambda n: json.loads((Path(store) / f"ask/{n}.json").read_text(encoding="utf-8"))
+    f, long, rates, d = ask("figures")["지표"], ask("long"), ask("rates")["달"], {}
+    for k in ("실업률", "청년 실업률", "고용률", "취업자", "자영업자", "가계대출", "미분양", "땅값", "전세가율", "실업급여", "온라인쇼핑"):
+        d[k] = months(f[k]["전국"])
+    for k in ("대출", "예금"):
+        if k in rates:
+            d[f"{k} 금리"] = months(rates[k])
+    d["환율"], d["수출"], d["수입"], d["물가"] = packed(long["환율"]["달러"]), packed(long["무역"]["수출"]), packed(long["무역"]["수입"]), packed(long["물가"]["총지수"])
+    for k in ("농축수산물", "경유", "전세", "월세"):
+        if k in long["물가"]:
+            d[f"{k} 물가"] = packed(long["물가"][k])
+    mood = pd.read_parquet(Path(clues) / "mood.parquet")
+    mood.index = pd.DatetimeIndex(mood.index).to_period("M")
+    mood = mood.groupby(level=0).last()
+    for k in ("뉴스심리", "소비심리", "집값 전망", "금리 전망", "물가 전망", "업황 전망", "제조업 전망", "수출 전망", "원자재값 전망", "판매값 전망", "신규수주 전망"):
+        d[f"{k}" if "전망" in k or "심리" in k else k] = mood[k].dropna()
+    t = pd.DataFrame(d)
+    for m in more:
+        x = pd.read_parquet(m)
+        x.index = pd.PeriodIndex(x.index, freq="M")
+        t = t.join(x, how="outer")
+    return t[t.index >= "2000-01"]
+
+
+def move(s):
+    """한 해 전보다 얼마나 변했나(석 달 평균끼리). 지표가 보통 흔들리는 크기로 나눈다."""
+    v = s.rolling(3).mean() if s.name.endswith(RATE) or (s.dropna() <= 0).any() else np.log(s.rolling(3).mean())
+    g = v.diff(12)
+    return g / g[g.index <= PICK].std()
+
+
+def known(s):
+    """그달 말에 알 수 있던 값. 모르는 지표는 한 달 늦게 나온다고 본다."""
+    return s.shift(LATE.get(s.name, 1))
+
+
+def table(d):
+    """{이름: (변화 g, 그달에 알 수 있던 요즘 방향 k)}"""
+    out = {}
+    for c in d:
+        g = move(d[c])
+        if g[g.index <= PICK].count() >= 72 and g[g.index > PICK].count() >= 60:
+            out[c] = g, known(g - g.shift(3))
+    return out
+
+
+def rest(y, h):
+    """y의 앞으로 h달의 변화 가운데 y 자신으로 설명되지 않는 것. 앞뒤 기간을 따로 맞춘다. 같은 것을 x에서도 빼기 위해 쓴 칸도 준다."""
+    g, _ = y
+    Z = pd.DataFrame({"지금": known(g.rename("y")), "방향": known((g - g.shift(3)).rename("y")), "방향2": known((g.shift(3) - g.shift(6)).rename("y"))})
+    return g.shift(-h) - g, Z
+
+
+def partial(t, Z, x):
+    """(상관, 겹치는 것을 감안한 t값, 줄 수). Z로 설명되는 것을 양쪽에서 뺀다."""
+    q = np.isfinite(t) & np.isfinite(x) & np.isfinite(Z).all(1)
+    if q.sum() < 48:
+        return 0., 0., int(q.sum())
+    A = np.column_stack([np.ones(q.sum()), Z[q]])
+    out = [v[q] - A @ np.linalg.lstsq(A, v[q], rcond=None)[0] for v in (t, x)]
+    a, b = (v / (v.std() + 1e-12) for v in out)
+    return float((a * b).mean()), a, b
+
+
+def sure(a, b, lag):
+    u = a * b
+    r, v, n = u.mean(), u - u.mean(), len(u)
+    var = (v @ v + 2 * sum((1 - k / (lag + 1)) * (v[k:] @ v[:-k]) for k in range(1, lag + 1))) / n
+    return r / np.sqrt(max(var, 1e-9) / n)
+
+
+def judge(d, slide=0, least=2.5, again=1.65):
+    """짝마다 (x, y, h, 앞 기간의 상관과 t, 뒤 기간의 상관과 t, 남았나). slide를 주면 x를 그만큼 돌려 일부러 어긋나게 한다."""
+    made, rows = table(d), []
+    at = d.index
+    first, last = at <= PICK, at > PICK
+    for yn, y in made.items():
+        for h in AHEAD:
+            t, Z = rest(y, h)
+            tv, Zv = t.reindex(at).to_numpy(), Z.reindex(at).to_numpy()
+            tv1 = np.where(at + h <= pd.Period(PICK, "M"), tv, np.nan)  # 고를 때 뒤 기간의 값을 미리 보지 않게
+            for xn, x in made.items():
+                if xn == yn or kin(xn, yn):
+                    continue
+                k = x[1].reindex(at)
+                if slide:
+                    v = k.dropna()
+                    k = pd.Series(np.roll(v.to_numpy(), slide), v.index).reindex(at)
+                k = k.to_numpy()
+                got = []
+                for q, goal in ((first, tv1), (last, tv)):
+                    r = partial(goal[q], Zv[q], k[q])
+                    got.append((r[0], sure(r[1], r[2], h + 2)) if not np.isscalar(r[1]) else (0., 0.))
+                (r1, t1), (r2, t2) = got
+                rows.append((xn, yn, h, r1, t1, r2, t2, abs(t1) >= least, abs(t1) >= least and r1 * r2 > 0 and abs(t2) >= again))
+    return pd.DataFrame(rows, columns=["먼저", "나중", "달", "앞 상관", "앞 t", "뒤 상관", "뒤 t", "고름", "남음"])
+
+
+SAME = [("실업률", "청년 실업률", "고용률", "취업자", "실업급여"), ("업황 전망", "제조업 전망", "신규수주 전망"), ("대출 금리", "예금 금리"), ("물가", "농축수산물 물가", "경유 물가"), ("전세 물가", "월세 물가")]
+
+
+def kin(a, b):
+    """같은 것을 조금 달리 잰 짝. 앞서는 것이 나와도 뜻이 없다."""
+    return any(a in s and b in s for s in SAME) or " " in a and " " in b and a.split()[0] == b.split()[0] and a.split()[0] == "가게"
+
+
+def merged(d, slide=0):
+    """작은 신호 여럿을 모았을 때. y마다 앞 기간에서 잰 상관을 무게로 모든 지표의 요즘 방향을 더하고, 그 합이 뒤 기간에서 y의 앞날을 설명하는지 본다. 뚜렷한 것만 고르지 않고 약한 것도 모두 넣는다."""
+    made, at, rows = table(d), d.index, []
+    first, last = at <= PICK, at > PICK
+    K = {n: x[1].reindex(at) for n, x in made.items()}
+    K = {n: (k - k[first].mean()) / k[first].std() for n, k in K.items()}
+    for yn, y in made.items():
+        for h in AHEAD:
+            t, Z = rest(y, h)
+            tv, Zv = t.reindex(at).to_numpy(), Z.reindex(at).to_numpy()
+            tv1, s, n = np.where(at + h <= pd.Period(PICK, "M"), tv, np.nan), np.zeros(len(at)), 0
+            for xn, k in K.items():
+                if xn == yn or kin(xn, yn):
+                    continue
+                k = k.to_numpy()
+                if slide:
+                    q = np.isfinite(k)
+                    k = k.copy()
+                    k[q] = np.roll(k[q], slide)
+                r = partial(tv1[first], Zv[first], k[first])[0]
+                s, n = s + r * np.nan_to_num(k).clip(-3, 3), n + 1
+            r = partial(tv[last], Zv[last], s[last])
+            lamps = (s[last] - np.nanmean(s[first])) / np.nanstd(s[first])
+            rows.append((yn, h, n, r[0], sure(r[1], r[2], h + 2) if not np.isscalar(r[1]) else 0., *low(tv[last], lamps)))
+    return pd.DataFrame(rows, columns=["나중", "달", "모은 수", "뒤 상관", "뒤 t", "나쁜 쪽일 때", "그 밖"])
+
+
+def low(t, s):
+    """모은 신호가 아래쪽(한 편차 아래)일 때와 그 밖일 때, y가 앞으로 나빠진 정도의 평균."""
+    q = np.isfinite(t)
+    a, b = q & (s < -1), q & (s >= -1)
+    return (float(t[a].mean()) if a.sum() >= 6 else np.nan), (float(t[b].mean()) if b.sum() >= 6 else np.nan)
+
+
+def luck(d, what, times=20, seed=0):
+    """짝을 일부러 어긋나게 한 자료에 똑같이 한 결과들. 진짜로 남은 수와 견준다."""
+    from joblib import Parallel, delayed
+    return Parallel(-1)(delayed(what)(d, slide=int(k)) for k in np.random.default_rng(seed).integers(30, 150, times))
+
+
+def small_first(folder, lang="ko", weeks=1):
+    """적게 다뤄진 기사가 먼저 늘고 널리 다뤄진 기사가 뒤따르는가, 아니면 거꾸로인가. 흐름마다 주마다의 수를 로그로 바꾸고, 다음 주의 한쪽을 이번 주의 두 쪽으로 어림했을 때 다른 쪽의 몫을 낸다.
+
+    → 흐름마다 (적은 것 → 널리, 그 t, 널리 → 적은 것, 그 t). 전체 기사 수의 움직임과 해마다의 철은 빼고 본다."""
+    d = pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob(f"days_{lang}_*.parquet"))], ignore_index=True)
+    d["주"] = pd.to_datetime(d["날"]).dt.to_period("W-SUN").dt.start_time
+    d["널리"] = d["수"] - d["드문수"]
+    flat = {k: d.pivot_table(index="주", columns="흐름", values=k, aggfunc="sum").asfreq("7D") for k in ("수", "드문수", "널리")}
+    whole = flat["수"]["전체"]
+    good = whole > whole.median() * .3
+    out = {}
+    for k in flat["수"].columns.drop("전체"):
+        a, b = (np.log1p(flat[c][k].fillna(0)) - np.log(whole) for c in ("드문수", "널리"))
+        if flat["수"][k].mean() < 20:
+            continue
+        a, b = (v.where(good) - v.where(good).rolling(53, center=True, min_periods=26).mean() for v in (a, b))
+        row = []
+        for x, y in ((a, b), (b, a)):
+            t = pd.DataFrame({"x": x / x.std(), "y": y / y.std(), "뒤": (y / y.std()).shift(-weeks)}).dropna()
+            X = np.c_[np.ones(len(t)), t["x"], t["y"]]
+            w, *_ = np.linalg.lstsq(X, t["뒤"], rcond=None)
+            e = t["뒤"] - X @ w
+            row += [w[1], w[1] / np.sqrt(e.var() * np.linalg.inv(X.T @ X)[1, 1])]
+        out[k] = row
+    return pd.DataFrame(out, index=["적은 것 → 널리", "t", "널리 → 적은 것", "t "]).T
+
+
+# 주식 시장에 나쁜 쪽(결과를 보기 전인 2027-01-02에 적음). +는 강해지는 것이, -는 약해지는 것이 나쁜 쪽이다
+BAD = {"미국 금리": 1, "한국 금리": 1, "물가": 1, "환율": 1, "국제 유가": 1, "중동 정세": 1, "전염병": 1, "미국 관세와 무역 협상": 1, "미국과 중국의 다툼": 1, "남북 관계": 1, "선거와 정국": 1, "은행과 빚의 위험": 1, "부동산 PF와 건설 위기": 1, "경기와 성장": -1, "증시로 드는 돈": -1, "메모리 값": -1, "중국 경기와 부양책": -1}
+
+
+def pile(flows, close, lang="ko", begin="2020-07-01", end="2024-12-31"):
+    """작은 변동이 여럿 겹친 때 뒤에 시장이 더 흔들리거나 내리는가. 날마다 조금 세진(평소 흔들림의 0.7~2배) 흐름의 수, 크게(2배 넘게) 세진 흐름의 수, 그 가운데 나쁜 쪽인 것의 수를 센다.
+
+    → 셈마다 뒤따른 코스피(21일 · 63일의 등락, 그 크기, 그 사이 가장 많이 내린 폭)와의 차례 상관과, 때를 돌려 맞춘 것보다 큰 비율."""
+    from .flows_check import strength
+    p, rows = np.log(close), []
+    after_ = {}
+    for h in (21, 63):
+        r = p.shift(-h) - p
+        after_ |= {(h, "등락"): r, (h, "움직인 크기"): r.abs(), (h, "가장 많이 내린 폭"): p - p[::-1].rolling(h, min_periods=h).min()[::-1].shift(-1)}
+    when = (p.index >= begin) & (p.index <= end)
+    for part in ("", "사실", "드문", "일"):
+        v = strength(flows, lang, p.index, part)["tone21"].set_axis(p.index)
+        bad = pd.DataFrame({k: v[k] * sign for k, sign in BAD.items()})
+        sums = {"조금 세지거나 약해진 흐름": ((v.abs() > .7) & (v.abs() <= 2)).sum(axis=1), "크게 세지거나 약해진 흐름": (v.abs() > 2).sum(axis=1), "나쁜 쪽으로 조금": ((bad > .7) & (bad <= 2)).sum(axis=1), "나쁜 쪽으로 모두": (bad > .7).sum(axis=1), "나쁜 쪽의 합": bad.sum(axis=1)}
+        for name, s in sums.items():
+            for (h, what), y in after_.items():
+                d = pd.DataFrame({"s": s, "y": y})[when].dropna().rank().to_numpy()
+                c = np.corrcoef(d.T)[0, 1]
+                turn = np.array([np.corrcoef(np.roll(d[:, 0], k), d[:, 1])[0, 1] for k in range(63, len(d) - 63, 7)])
+                half = len(d) // 2
+                rows.append({"기사": part or "모두", "센 것": name, "뒤": h, "무엇": what, "상관": c, "우연보다 큰 비율": (turn < c).mean(), "앞": np.corrcoef(d[:half].T)[0, 1], "뒤쪽": np.corrcoef(d[half:].T)[0, 1]})
+    return pd.DataFrame(rows)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument("what", choices=["pairs", "merged"])
+    p.add_argument("--store", type=Path, required=True)
+    p.add_argument("--clues", type=Path, required=True)
+    p.add_argument("--more", type=Path, nargs="*", default=())
+    p.add_argument("--out", type=Path)
+    a = p.parse_args(argv)
+    d = open_(a.store, a.clues, a.more)
+    if a.what == "merged":
+        m, l = merged(d), luck(d, merged)
+        for h in AHEAD:
+            g, e = m[m["달"] == h], [x[x["달"] == h] for x in l]
+            print(f"{h}달 뒤: 모은 신호가 뒤 기간에서 맞는 쪽으로 t 2를 넘은 지표 {(g['뒤 t'] > 2).sum()}/{len(g)}개(어긋나게 하면 {np.mean([(x['뒤 t'] > 2).sum() for x in e]):.1f}개), 상관의 평균 {g['뒤 상관'].mean():.3f}(어긋나게 하면 {np.mean([x['뒤 상관'].mean() for x in e]):.3f} ± {np.std([x['뒤 상관'].mean() for x in e]):.3f})")
+        print(m.sort_values("뒤 t", ascending=False).head(40).round(2).to_string(index=False))
+        return
+    j, l = judge(d), luck(d, judge)
+    print(f"지표 {len(table(d))}가지, 짝 {len(j)}개. 고른 것 {j['고름'].sum()}개(일부러 어긋나게 하면 {np.mean([x['고름'].sum() for x in l]):.0f}개), 뒤 기간에도 남은 것 {j['남음'].sum()}개(어긋나게 하면 {np.mean([x['남음'].sum() for x in l]):.1f}개)")
+    if a.out:
+        j.to_csv(a.out, index=False, float_format="%.3f")
+    print(j[j["남음"]].sort_values("뒤 t", key=abs, ascending=False).head(60).round(2).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
