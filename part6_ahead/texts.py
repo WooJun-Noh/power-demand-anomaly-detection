@@ -60,24 +60,32 @@ def day(t):
         got |= {x[0]: x for x in new}
         if len(new) < 20:
             break
-        time.sleep(.3)
+        time.sleep(.5)
     return list(got.values())
 
 
 def press(begin, end, out):
-    """해마다 한 파일. 이미 있는 파일에는 이어 붙이고, 겹쳐 받은 날은 새것으로 바꾼다."""
-    days = [f"{t:%Y-%m-%d}" for t in pd.date_range(begin, end)]
-    with ThreadPoolExecutor(2) as ex:  # 정부 누리집에 무리를 주지 않게 둘씩만
-        got = list(ex.map(day, days))
-    d = pd.DataFrame([r for g in got for r in g], columns=["번호", "날", "부처", "제목", "글"]).drop_duplicates("번호")
-    if len(days) > 20 and len(d) < len(days) * 10:
-        raise SystemExit(f"{len(days)}일에 {len(d)}건뿐. 화면의 꼴이 바뀌었는지 볼 것")
-    for y, g in d.groupby(d["날"].str[:4]):
-        f = Path(out) / f"press_{y}.parquet"
-        old = pd.read_parquet(f) if f.exists() else g[:0]
-        new = pd.concat([old[~old["번호"].isin(g["번호"])], g], ignore_index=True).sort_values(["날", "번호"])
+    """해마다 한 파일. 한 달씩 이어 붙여 두고, 이미 받은 달은 건너뛴다(끝 달은 늘 다시 받는다). 겹쳐 받은 날은 새것으로 바꾼다.
+
+    정부 누리집에 무리를 주지 않게 하나씩 받는다. 여럿을 함께 받다가 응답이 끊긴 일이 있었다(2027-01-02). 끊기면 거기까지 남기고 멈추고, 다음에 이어 받는다."""
+    begin, end = pd.Timestamp(begin), pd.Timestamp(end)
+    for m in pd.period_range(begin, end, freq="M"):
+        f = Path(out) / f"press_{m.year}.parquet"
+        old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["번호", "날", "부처", "제목", "글"])
+        days = [f"{t:%Y-%m-%d}" for t in pd.date_range(max(begin, m.start_time), min(end, m.end_time.normalize()))]
+        if len(days) == m.days_in_month and m.end_time < end and old["날"].str.startswith(str(m)).sum() > 300:
+            continue
+        try:
+            got = [r for t in days for r in day(t)]
+        except OSError as e:
+            print(f"::warning::{m} 보도자료를 받다가 끊김({type(e).__name__}). 여기까지 남김", flush=True)
+            return
+        if len(days) > 20 and len(got) < len(days) * 10:
+            raise SystemExit(f"{m} {len(days)}일에 {len(got)}건뿐. 화면의 꼴이 바뀌었는지 볼 것")
+        new = pd.DataFrame(got, columns=old.columns).drop_duplicates("번호")
+        new = pd.concat([old[~old["번호"].isin(new["번호"])], new], ignore_index=True).sort_values(["날", "번호"])
         new.to_parquet(f, compression="zstd", compression_level=12, index=False)
-        print(y, "보도자료", len(new), "글의 길이(가운데)", int(new["글"].str.len().median()), flush=True)
+        print(m, "보도자료", len(got), flush=True)
 
 
 def fed(begin, out):
