@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["kinds --plain 60000 --dollars 1.5"]
+        what: ["links --who think --dollars 1.5"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
