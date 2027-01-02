@@ -19,7 +19,7 @@ from . import price as P
 from .flows import NAMES
 
 BEGIN, END, SPLIT = "2021-07-01", "2024-12-31", "2023-07-01"  # 고르는 기간. SPLIT 앞뒤에서 같은 쪽이어야 믿는다
-WINDOWS = (5, 21)
+WINDOWS, PARTS = (5, 21), ("사실", "드문", "일")
 
 
 def left(stocks, end=END):
@@ -36,14 +36,13 @@ def left(stocks, end=END):
     return pd.concat(out, ignore_index=True)
 
 
-def strength(folder, lang, days):
-    """{이름: 날 × 흐름}. 주말의 기사는 다음 거래일의 것으로 센다."""
+def strength(folder, lang, days, part=""):
+    """{이름: 날 × 흐름}. 주말의 기사는 다음 거래일의 것으로 센다. part는 어떤 기사만 세나: 사실(일어난 일을 전하는 것), 드문(혼자 다뤄진 것), 일(여럿이 다룬 일을 한 번으로 센 것), 빈칸이면 모든 기사."""
     d = pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob(f"days_{lang}_*.parquet"))], ignore_index=True)
     d["자리"] = days.searchsorted(pd.to_datetime(d["날"]))
     d = d[d["자리"] < len(days)]
     flat = lambda c: d.pivot_table(index="자리", columns="흐름", values=c, aggfunc="sum").reindex(index=range(len(days)), columns=[*NAMES, "전체"]).fillna(0)
-    n, s = flat("수"), (flat("강") - flat("약"))[NAMES]
-    whole, n, out = n["전체"], n[NAMES], {}
+    whole, n, s, out = flat("수")["전체"], flat(f"{part}수")[NAMES], (flat(f"{part}강") - flat(f"{part}약"))[NAMES], {}
     first = int(d["자리"].min())
     for w in WINDOWS:
         on = lambda v, k: v.rolling(k, min_periods=min(k, 60)).sum()
@@ -107,7 +106,7 @@ def moves(folder, days):
 def blocks(stocks, flows, rest):
     """신호를 만드는 재료. rest의 줄마다 {달린 정도 이름: 줄 × 흐름}과 {세진 정도 이름: 줄 × 흐름}."""
     days = pd.DatetimeIndex(sorted({d for f in sorted(Path(stocks).glob("price_*.parquet")) for d in pd.read_parquet(f, columns=["날"])["날"].unique()}))
-    push = {f"{lang} {k}": v for lang in ("ko", "en") for k, v in strength(flows, lang, days).items()} | moves(Path(flows), days)
+    push = {f"{lang} {part}{k}": v for lang in ("ko", "en") for part in ("", *PARTS) for k, v in strength(flows, lang, days, part).items()} | moves(Path(flows), days)
     codes = sorted(rest["코드"].unique())
     at, who = days.get_indexer(rest["날"]), pd.Index(codes).get_indexer(rest["코드"])
     books, rows = reported(flows, codes), pd.concat([pd.read_parquet(f) for f in sorted(Path(flows).glob("firm_*.parquet"))], ignore_index=True)
@@ -139,14 +138,14 @@ def firms(stocks, flows, rest, end=END):
     have, push = blocks(stocks, flows, one)
     sums = {f"{a} × {b}": (have[a] * push[b]).sum(axis=1) for a in have for b in push}
     for a in have:
-        for k in ("tone5", "tone21", "push5", "push21"):
+        for k in [f"{part}{v}{w}" for part in ("", *PARTS) for v in ("tone", "push") for w in WINDOWS]:
             sums[f"{a} × 두 말 {k}"] = sums[f"{a} × ko {k}"] + sums[f"{a} × en {k}"]
     out = []
     for h in P.AHEAD:
         g = one[["날", "코드"]].merge(d[d["h"] == h], on=["날", "코드"], how="left")
         y = g["z"] - g["p"]
         y -= y.groupby(g["날"]).transform("median")
-        more = {f"배운 {a} × {b}": learned(have[a] * push[b], y.to_numpy(), one["날"].to_numpy(), h) for a in have for b in ("ko push21", "ko tone21", "en push21", "move21", "move5")}
+        more = {f"배운 {a} × {b}": learned(have[a] * push[b], y.to_numpy(), one["날"].to_numpy(), h) for a in have for b in ("ko push21", "ko 사실push21", "ko 드문push21", "ko tone21", "en push21", "move21", "move5")}
         for name, s in {**sums, **more}.items():
             ic = rank_ic(s, y.to_numpy(), one["날"].to_numpy())
             lag = h // P.STEP
