@@ -3,15 +3,15 @@
 - 정답: 앞이 1km도 안 보이고 습도가 90% 이상인 시각이 하루에 한 번이라도 있었는가(기상청 ASOS 시간자료의 시정 · 습도)
 - 입력: 미국 예보(GFS)의 0 · 3 · 6 · 9시 시정, 기온과 이슬점의 차이, 땅과 공기의 온도 차이, 낮은 구름, 바람, 750m 위의 기온과 습도, 공기가 섞이는 높이.
   유럽의 AI 날씨 모델(AIFS)이 말한 밤 9시 · 새벽 3시 · 아침 9시의 기온과 이슬점 · 바람 · 비(smart). 그날 낸 최저 · 최고기온과 비 확률, 지점마다 따뜻한 때와 추운 때에 안개가 끼는 잦기
-- 로지스틱 회귀 하나에 꺾이는 자리와 곱을 넣은 것(BASE)에, 전국 예보 지도로 닮은 날을 찾은 값(spots_odds.py)을 반 섞는다. 나무 모델은 조금 낫지만 날마다 다시 배워야 해 쓰지 않는다(README)
-- AI 예보를 못 받은 날은 그것 없이 맞춘 계수(fog_fit.csv)로 낸다. 있으면 fog_fit_ai.csv
+- 로지스틱 회귀 하나에 꺾이는 자리와 곱을 넣은 것(BASE)에, 나무 모델(미리 배워 둔 fog_trees.npz)을 TREES만큼 섞고, 전국 예보 지도로 닮은 날을 찾은 값(spots_odds.py)을 MAPS만큼 섞는다
+- AI 예보를 못 받은 날은 그것 없이 맞춘 계수(fog_fit.csv)에 예보 지도만 반 섞는다. 있으면 fog_fit_ai.csv
 
 data 브랜치 forecast/fog/<만든 날>.csv(고치지 않음) · forecast/fog_scores.csv, 질문 화면이 읽는 ask/fog.json에 남긴다.
 
     python part4_forecast/fog_ahead.py --store store [--date 2026-12-31]
     python part4_forecast/fog_ahead.py --store store --score                       # 어제 실제 값이 들어온 뒤 채점
     python part4_forecast/fog_ahead.py --grab 2024-01-01 2026-12-26 --out 폴더     # 지난 예보 받기(날마다, 30분쯤)
-    python part4_forecast/fog_ahead.py --tune 폴더 --temps temps.csv.gz --real store/history   # 3분쯤. 폴더에 받아 둔 AI 예보 aifs_raw.npz도 있어야 한다
+    python part4_forecast/fog_ahead.py --tune 폴더 --temps temps.csv.gz --real store/history   # 4분쯤. 폴더에 받아 둔 AI 예보 aifs_raw.npz도 있어야 한다
 """
 
 import argparse
@@ -41,6 +41,7 @@ SMART_FIELDS = ("2t", "tp", "2d", "10u", "10v")
 WARM = range(3, 9)  # 3~8월과 나머지는 안개가 끼는 까닭이 달라 지점의 잦기를 따로 센다
 INDEX = ["며칠 뒤", "지점", "날짜"]
 KEEP = 300.0
+TREE, TREES, MAPS = HERE / "fog_trees.npz", .7, .3  # 미리 배운 나무, 식과 섞을 때 나무의 몫, 그 뒤 예보 지도의 몫
 
 
 # ---------- 예보 ----------
@@ -144,6 +145,40 @@ def apply(t, fit):
     return pd.concat(out)
 
 
+def learn_trees(t, y):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    return HistGradientBoostingClassifier(max_iter=600, learning_rate=.04, max_leaf_nodes=63, min_samples_leaf=300, l2_regularization=20, max_features=.4, early_stopping=False, random_state=0).fit(where(t), y)
+
+
+def where(t):
+    """나무 모델의 입력. 며칠 뒤인지와 지점에서 가장 가까운 격자의 자리를 더한다."""
+    at = {s: [float(v) for v in sky.GRID[c[0]].split("/")] for s, c in sky_mix.rain_cells().items()}
+    spot = t.index.get_level_values("지점")
+    return t.assign(며칠=t.index.get_level_values("며칠 뒤"), 위도=spot.map(lambda s: at[s][0]), 경도=spot.map(lambda s: at[s][1])).astype("f4")
+
+
+def keep_trees(model, names, path):
+    """매일의 수집에는 scikit-learn이 없어, 갈림길만 배열로 남긴다."""
+    trees = [p[0].nodes for p in model._predictors]
+    n = np.concatenate(trees)
+    np.savez_compressed(path, names=np.array(list(names), dtype=str), start=np.cumsum([0] + [len(v) for v in trees[:-1]]), base=np.ravel(model._baseline_prediction)[0], feature=np.where(n["is_leaf"], -1, n["feature_idx"]).astype("i2"),
+                        cut=n["num_threshold"].astype("f4"), left=n["left"].astype("u1"), right=n["right"].astype("u1"), value=n["value"].astype("f4"))
+
+
+def see_trees(t, path=TREE):
+    """keep_trees()가 남긴 나무 → 확률(%)."""
+    z = np.load(path)
+    x, total, line = where(t)[list(z["names"])].to_numpy(), np.full(len(t), float(z["base"])), np.arange(len(t))
+    feature, cut, left, right, value = (z[k] for k in ("feature", "cut", "left", "right", "value"))
+    for start in z["start"]:
+        at = np.full(len(t), start)
+        while (go := feature[at] >= 0).any():
+            k = at[go]
+            at[go] = start + np.where(x[line[go], feature[k]] <= cut[k], left[k], right[k])
+        total += value[at]
+    return pd.Series(100 / (1 + np.exp(-total)), t.index)
+
+
 # ---------- 매일 ----------
 
 def recent(store):
@@ -182,13 +217,16 @@ def predict(x, temps, first, ai=None):
         t = t.join(pd.concat([smart_hints(ai[[i]], pd.DatetimeIndex([first + pd.Timedelta(days=a)]), a) for i, a in enumerate(DAYS)]))
     at = pd.MultiIndex.from_arrays([t.index.get_level_values(2), t.index.get_level_values(1)], names=["날짜", "지점"])
     often = pd.read_csv(PLACES, index_col="지점")
-    p = apply(shape(t, temps[["최저", "최고", "비"]].reindex(at).set_axis(t.index), place_of(t.index, often)), pd.read_csv(FIT if ai is None else FIT_AI, index_col=["며칠 뒤", "칸"]))
+    t = shape(t, temps[["최저", "최고", "비"]].reindex(at).set_axis(t.index), place_of(t.index, often))
+    p = apply(t, pd.read_csv(FIT if ai is None else FIT_AI, index_col=["며칠 뒤", "칸"]))
+    if ai is not None:
+        p = p * (1 - TREES) + see_trees(t) * TREES
     usual = [often.at[s, f"{d.month}월"] for d, s in at]
     return pd.DataFrame({"안개": p.to_numpy().round(1), "보통": usual}, index=at).sort_index().dropna()
 
 
-def with_maps(p, store, day, x):
-    """예보 지도 전체로 본 값(spots_odds.py)을 반 섞는다."""
+def with_maps(p, store, day, x, share=MAPS):
+    """예보 지도 전체로 본 값(spots_odds.py)을 share만큼 섞는다."""
     try:
         spots_odds.keep_fog(store, day, x)
         real = foggy(*spots_odds.hourly(store, {"vs": "시정", "hm": "습도"}, day)).gt(0).astype(float).where(lambda t: t.notna())
@@ -196,7 +234,7 @@ def with_maps(p, store, day, x):
         print("안개: 예보 지도에서 닮은 날도 찾아 섞음")
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         got = print(f"예보 지도로 보지 못함: {e!r}")
-    return p.assign(안개=spots_odds.blend(p["안개"], got).round(1))
+    return p.assign(안개=spots_odds.blend(p["안개"], got, share).round(1))
 
 
 def sheet(p, day, real):
@@ -220,7 +258,7 @@ def run(store, day, only_score=False):
             ai = smart(first)
         except (OSError, RuntimeError, KeyError, ValueError) as e:
             ai = print(f"AI 예보 없이 만듦: {e!r}", file=sys.stderr)
-        p = with_maps(predict(x, temps, first, ai), store, day, x)
+        p = with_maps(predict(x, temps, first, ai), store, day, x, spots_odds.SHARE if ai is None else MAPS)
         folder.mkdir(parents=True, exist_ok=True)
         p.to_csv(path, encoding="utf-8")
         print(f"안개가 낄 확률: {path.name} · {len(p)}줄 · 20% 넘는 곳 {(p['안개'] >= 20).groupby(level=0).sum().tolist()} · AI 예보 {'없음' if ai is None else '있음'}")
@@ -262,12 +300,13 @@ def tune(folder, temps, real_folder):
     for out in sorted(set(days.year)):  # 한 해씩 빼고 배워 그해를 맞힌다
         on = days.year != out
         x = shape(t, given, place_of(t.index, places(y[on & once], spot[on & once], warm[on & once])))
-        p.append(apply(x[~on & seen], learn(x[on & seen], y[on & seen])))
+        q = apply(x[~on & seen], learn(x[on & seen], y[on & seen]))
+        p.append(q * (1 - TREES) + TREES * 100 * learn_trees(x[on & seen], y[on & seen]).predict_proba(where(x[~on & seen]))[:, 1])
         if (~on & ~seen).any():
             p.append(apply(x[~on & ~seen].drop(columns=SMART), learn(x[on].drop(columns=SMART), y[on])))
         usual.append(pd.Series(month(on).reindex(pd.MultiIndex.from_arrays([spot[~on], days.month[~on]])).to_numpy(), t.index[~on]))
     more = spots_odds.past(spots_odds.fog_maps(), real.gt(0).astype(float).where(real.notna()))
-    p, usual, rows = spots_odds.blend(pd.concat(p).reindex(t.index), more) / 100, pd.concat(usual).reindex(t.index), {}
+    p, usual, rows = np.where(seen, *(spots_odds.blend(pd.concat(p).reindex(t.index), more, v) for v in (MAPS, spots_odds.SHARE))) / 100, pd.concat(usual).reindex(t.index), {}
     for when, keep in (("모두", days.year > 0), *((str(z), days.year == z) for z in sorted(set(days.year)))):
         for a in DAYS:
             i = keep & (ahead == a)
@@ -284,6 +323,10 @@ def tune(folder, temps, real_folder):
     x = shape(t, given, place_of(t.index, often))
     for path, fit in ((FIT, learn(x.drop(columns=SMART), y)), (FIT_AI, learn(x[seen], y[seen]))):
         fit.map(lambda v: float(f"{v:.5g}")).to_csv(path, encoding="utf-8")
+    trees = learn_trees(x[seen], y[seen])
+    keep_trees(trees, where(x[:1]).columns, TREE)
+    off = np.abs(see_trees(x[seen][::50]) - 100 * trees.predict_proba(where(x[seen][::50]))[:, 1])
+    print(f"나무 {TREE.stat().st_size / 1e6:.1f}MB, 남긴 것과 배운 것의 차이 평균 {off.mean():.4f}%p, 최대 {off.max():.2f}%p")
 
 
 def grab(first, last, out):

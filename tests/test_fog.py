@@ -47,6 +47,18 @@ class Predict(unittest.TestCase):
         self.assertTrue(fit.loc[(1, model.SMART), "폭"].gt(0).all())
         self.assertFalse(pd.read_csv(model.FIT)["칸"].str.startswith("AI").any())  # 못 받은 날의 계수에는 없다
 
+    def test_kept_trees_say_the_same(self):
+        try:
+            from sklearn.ensemble import HistGradientBoostingClassifier
+        except ImportError:
+            self.skipTest("scikit-learn 없음")
+        r, spots = np.random.default_rng(0), list(model.sky_mix.rain_cells())[:10]
+        t = pd.DataFrame(r.normal(size=(600, 4)).astype("f4"), columns=list("가나다라"), index=pd.MultiIndex.from_product([model.DAYS, spots, pd.date_range("2026-01-01", periods=20)], names=model.INDEX))
+        m = HistGradientBoostingClassifier(max_iter=20, random_state=0).fit(model.where(t), t["가"] + t["나"] > 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            model.keep_trees(m, model.where(t).columns, Path(tmp) / "t.npz")
+            np.testing.assert_allclose(model.see_trees(t, Path(tmp) / "t.npz"), 100 * m.predict_proba(model.where(t))[:, 1], atol=.01)
+
     def test_index_does_not_take_averages(self):
         self.assertIn(":UGRD:10 m above", model.FIELDS)  # 하늘 높은 곳의 10mb를 집지 않는다
 

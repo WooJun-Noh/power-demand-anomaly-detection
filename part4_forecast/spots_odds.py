@@ -116,9 +116,9 @@ def past(maps, real, weights=None):
     return pd.concat(out)
 
 
-def blend(p, got):
+def blend(p, got, share=SHARE):
     """이 모델의 값이 없는 자리는 앞의 값을 둔다."""
-    return p if got is None else (SHARE * got.reindex(p.index) + (1 - SHARE) * p).fillna(p)
+    return p if got is None else (share * got.reindex(p.index) + (1 - share) * p).fillna(p)
 
 
 # ---------- 실제 값 ----------
