@@ -9,6 +9,7 @@
 2026-12-30부터는 나무 모델에, 세 시간마다의 햇빛과 습도까지 배운 신경망 둘(sun_hints.py)을 섞는다. 나무의 몫은 내일 30%, 모레 40%, 그 뒤 50%다.
 2026-12-31부터는 그 두 신경망이 전국 108곳의 햇빛(sun_hints.WIDE)도 본다. 전날 밤 태양광 예측이 받아 둔 것(solar_forecast/far_weather.csv)을 쓴다.
 같은 날부터 이렇게 섞은 것과 닮은 날을 찾는 모델(alike.py)을 다시 반씩 섞는다. 무게는 하루 뒤를 예측하며 정한 것을 그대로 쓴다.
+2027-01-03부터 전국의 햇빛은 유럽의 AI 날씨 모델(AIFS)까지 섞은 것이다(smart). 그것을 못 받은 날은 전과 같은 값을 쓴다.
 전국의 햇빛을 못 받은 날에는 도시의 햇빛만으로, 습도와 햇빛도 못 받은 날에는 전처럼 나무 모델과 신경망의 평균으로 낸다.
 
 그다음 요즘 빗나간 만큼을 고친다. 같은 신경망이 하루 뒤를 예측해 빗나간 몫(learn/수요/)의 최근 평균을 절반만 더하거나 뺀다.
@@ -114,11 +115,23 @@ def ask_big(path: Path):
     return (lambda frame: pretrained.outside(python, frame, "수요", path)) if python else None
 
 
+def smart(gfs: pd.DataFrame, weather: dict) -> tuple:
+    """전국의 햇빛 칸을 AI 예보까지 섞은 값으로 바꾼 (gfs, weather). AI 예보를 하나도 못 받았으면 그 칸만 뺀 것, 어느 날만 없으면 그날은 그대로."""
+    names = dict(zip(sun_hints.SMART_COLUMNS, sun_hints.WIDE_COLUMNS))
+    has = {a: all(pd.notna(w.get(c)) for c in names) for a, w in weather.items()}
+    use = set(names) <= set(gfs) and any(has.values())
+    past = gfs.drop(columns=[c for c in names if c in gfs])
+    if use:
+        past = past.assign(**{c: gfs[n].fillna(gfs[c]) for n, c in names.items()})
+    return past, {a: {k: v for k, v in w.items() if k not in names} | ({c: w[n] for n, c in names.items()} if use and has[a] else {}) for a, w in weather.items()}
+
+
 def predict(x: pd.Series, gfs: pd.DataFrame, weather: dict, day: pd.Timestamp, more: dict | None = None, ask=None) -> tuple:
     """(day의 자정에 본 다음 날부터 엿새의 예측, 쓴 방법). weather는 며칠 뒤마다의 예보, more는 방법마다의 요즘 빗나간 비율(learn_ways.level).
 
     ask는 big_frame()의 표를 받아 미리 학습된 모델의 답을 주는 함수. 없거나 답이 없으면 섞지 않는다."""
     x = live.fill_gaps(x[:day - pd.Timedelta(hours=1)].asfreq("h"))
+    gfs, weather = smart(gfs, weather)
     jobs, tables = [], []
     for a in weather:
         target = day + pd.Timedelta(days=a - 1)
@@ -152,7 +165,7 @@ def saved_sun(store: Path, first: pd.Timestamp) -> pd.DataFrame:
     """전날 밤 태양광 예측이 받아 둔 first부터의 전국 햇빛. 그 밤에 받은 것이 아니면 빈 표."""
     file = store / "solar_forecast" / "far_weather.csv"
     t = pd.read_csv(file, index_col="날짜", parse_dates=True) if file.exists() else pd.DataFrame()
-    return t[sun_hints.WIDE_COLUMNS] if len(t) and t.index[0] == first else pd.DataFrame()
+    return t[sun_hints.WIDE_COLUMNS + [c for c in sun_hints.SMART_COLUMNS if c in t]] if len(t) and t.index[0] == first else pd.DataFrame()
 
 
 def fresh_sun(run: pd.Timestamp, days) -> dict:
@@ -160,9 +173,17 @@ def fresh_sun(run: pd.Timestamp, days) -> dict:
     import eccodes
 
     import solar
-    fit = solar.load_fit()
+    fit, line = solar.load_fit(), lambda columns, v: dict(zip(columns, v[:len(solar.SUNS) - 1].ravel().round(3)))  # noqa: E731
+    out = {}
     try:
-        return {a: dict(zip(sun_hints.WIDE_COLUMNS, solar.far_sun(run, a, fit)[:len(solar.SUNS) - 1].ravel().round(3))) for a in days}
+        for a in days:
+            three = solar.three(run, a, fit)
+            out[a] = line(sun_hints.WIDE_COLUMNS, solar.narrow(*three, fit))
+            try:
+                out[a] |= line(sun_hints.SMART_COLUMNS, solar.narrow(*three, fit, solar.smart(run, 24 * (a - 1))))
+            except (OSError, StopIteration, IndexError, ValueError, RuntimeError, eccodes.CodesInternalError) as e:
+                print(f"{a}일 뒤 AI 예보 없이 만듦: {e!r}", file=sys.stderr)
+        return out
     except (OSError, StopIteration, IndexError, ValueError, KeyError, RuntimeError, eccodes.CodesInternalError) as e:
         print(f"전국의 햇빛 예보를 아직 못 받음: {e!r}", file=sys.stderr)
         return {}
