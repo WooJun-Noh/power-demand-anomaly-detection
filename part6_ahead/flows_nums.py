@@ -111,11 +111,11 @@ TOWN = {  # KOSIS 통계표: 이름 → (기관, 표, 고르는 것(None이면 �
 
 def shape(key, org, code):
     """그 표를 모두 달라고 할 때의 물음. 갈래가 몇 개인지 하나씩 늘려 가며 찾는다."""
-    from facts.stats import table
+    from facts.stats import fetch, table
     for n in range(1, 5):
         q = {f"objL{k}": "ALL" for k in range(1, n + 1)} | {"itmId": "ALL"}
         try:
-            table(key, code, org=org, prdSe="M", newEstPrdCnt=1, **q)
+            table(key, code, lambda u: fetch(u, tries=5, wait=120), org=org, prdSe="M", newEstPrdCnt=1, **q)
             return q
         except ValueError as e:
             said = str(e)[:120]
@@ -125,7 +125,7 @@ def shape(key, org, code):
 
 def home(key, only=None):
     """집값에 쓸 시군구마다의 달 자료: (표, 지역 번호, 지역, 둘째 이름, 항목, 달, 값)."""
-    from facts.stats import num, shift, table
+    from facts.stats import fetch, num, shift, table
     now, out = f"{now_kst():%Y%m}", []
     for name, (org, code, q, step, first) in TOWN.items():
         if only and name not in only or not (q := q or shape(key, org, code)):
@@ -133,7 +133,7 @@ def home(key, only=None):
         t, got = first, 0
         while t <= now:
             try:
-                rows = table(key, code, org=org, prdSe="M", startPrdDe=t, endPrdDe=min(shift(t, step - 1), now), **q)
+                rows = table(key, code, lambda u: fetch(u, tries=5, wait=120), org=org, prdSe="M", startPrdDe=t, endPrdDe=min(shift(t, step - 1), now), **q)
             except ValueError as e:
                 if "30" not in str(e)[:80]:  # 30은 그때의 자료가 없다는 뜻
                     print(name, t, str(e)[:120], flush=True)

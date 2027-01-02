@@ -4,7 +4,7 @@
 한 번에 한 흐름만 묻는다. 흐름 133가지를 늘어놓고 번호로 고르게 했더니 엉뚱한 번호를 자주 적었다(2027-01-02, 8천 개로 시험).
 흐름을 더하면 새 흐름의 후보만 더 읽히고 다시 배우면 된다. 이미 읽힌 것은 다시 읽히지 않는다. 목록에 없는 흐름은 hunt가 찾는다.
 
-    python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # taught.parquet. 돈이 든다
+    python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # answers.parquet. 돈이 든다
     python -m part6_ahead.flows_read hunt --titles 폴더 --out 폴더 --plain 20000 --dollars .3   # missing.parquet: 목록에 없는 흐름의 이름. 돈이 든다
     python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # links.parquet: 회사 × 흐름. 돈이 든다
     python -m part6_ahead.flows_read learn --out 폴더                                        # sorter.joblib
@@ -149,8 +149,8 @@ def listed(titles):
 
 
 def teach(titles, out, each, dollars):
-    """taught.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
-    f = Path(out) / "taught.parquet"
+    """answers.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
+    f = Path(out) / "answers.parquet"
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "흐름", "부호"])
     d = pd.concat([sample(titles, "ko", each, 0, old)[0], sample(titles, "en", each // 2, 0, old)[0]], ignore_index=True)
     d = d.sample(frac=1, random_state=0)
@@ -261,7 +261,7 @@ def yes_of(X, flow, made):
 def learn(out):
     """말마다 「그 흐름이 맞는가」와 「어느 쪽인가」를 배운다. 다섯에 하나를 떼어 두고 재고, 모두로 다시 배운다."""
     import joblib
-    taught = pd.read_parquet(Path(out) / "taught.parquet")
+    taught = pd.read_parquet(Path(out) / "answers.parquet")
     made, notes = {}, {}
     for lang, d in taught.groupby("말"):
         d = d.reset_index(drop=True)
