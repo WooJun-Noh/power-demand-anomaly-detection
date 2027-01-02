@@ -182,11 +182,6 @@ def one_day(day) -> dict:
         return out | dict.fromkeys(SMART, np.nan)
 
 
-def far_sun(run, a, fit):
-    """run에 시작한 세 예보로 본 a일 뒤의 햇빛(SUNS × SLOTS)."""
-    return narrow(*three(run, a, fit), fit)
-
-
 def three(run, a, fit):
     """run에 시작한 세 예보의 a일 뒤: (GFS, [미국 평균, 유럽])."""
     import fetch_gfs

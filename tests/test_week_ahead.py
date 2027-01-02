@@ -47,6 +47,20 @@ class TableTest(unittest.TestCase):
             pd.testing.assert_frame_equal(one, two)
             self.assertEqual(one["어제 같은 시각"].iloc[5], x[known + pd.Timedelta(hours=5)])
 
+    def test_ai_sunlight_takes_the_place(self):
+        import sun_hints
+        import week_ahead
+        days, wide, ai = pd.date_range("2026-06-01", periods=3), sun_hints.WIDE_COLUMNS, sun_hints.SMART_COLUMNS
+        gfs = pd.DataFrame(1.0, days, wide).join(pd.DataFrame(2.0, days, ai)).assign(기온_00=5.0)
+        row = lambda v: dict.fromkeys(wide, 3.0) | dict.fromkeys(ai, v) | {"기온_00": 6.0}  # noqa: E731
+        past, ahead = week_ahead.smart(gfs, {2: row(4.0), 3: row(float("nan"))})
+        self.assertTrue((past[wide] == 2).all(axis=None) and (past["기온_00"] == 5).all())
+        self.assertEqual([set(w) for w in ahead.values()], [{*wide, "기온_00"}] * 2)
+        self.assertEqual([ahead[a][wide[0]] for a in (2, 3)], [4, 3])  # 못 받은 날은 그대로
+        past, ahead = week_ahead.smart(gfs, {2: dict.fromkeys(wide, 3.0)})
+        self.assertTrue((past[wide] == 1).all(axis=None) and not set(ai) & set(past))
+        self.assertEqual(ahead[2], dict.fromkeys(wide, 3.0))
+
     def test_shares(self):
         import week_ahead
         for way in week_ahead.WAYS:
