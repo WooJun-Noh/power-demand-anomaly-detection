@@ -47,6 +47,8 @@ def during(data, a, b):
     from .data import unpack_spots
     first = data.spots.index.get_level_values(0).min()
     years = [y for y in data.spot_years if a.year <= y <= b.year and (a if y == a.year else date(y, 1, 1)) < first.date()]
+    if hasattr(data.live, "want"):
+        data.live.want([f"ask/spots_{y}.json" for y in years])
     old = [t for y in years if (d := data.live.get(f"ask/spots_{y}.json")) for t in [unpack_spots(d)] for t in [t[t.index.get_level_values(0) < first]] if len(t)]
     return pd.concat([*old, data.spots]) if old else data.spots
 

@@ -129,6 +129,9 @@ class Answer(unittest.TestCase):
     def test_glance_and_missing(self):
         self.assertEqual(clear.glance(self.data, date(2026, 12, 31), ["서울"]), " 하늘은 흐릴 것으로 예상합니다.")
         self.assertEqual(clear.glance(SimpleNamespace(live=None), TODAY), "")
+        self.assertEqual(clear.verdict(65, 5, 55), clear.BOTH)  # 「맑을 것으로 예상합니다. 눈이 올 확률은 55%입니다」라고 하던 것
+        self.assertEqual(clear.verdict(65, 5, 40), "맑을 것으로 예상합니다.")
+        self.assertEqual(clear.verdict(5, 80, 90), "흐릴 것으로 예상합니다.")
         self.data.live = Files()
         with self.assertRaises(Missing):
             self.ask("내일 맑아?")
