@@ -29,6 +29,9 @@ from analyst.sources.base import fetch_all_pages, find_key, now_kst, service_key
 KEEP = 7000  # 사업의 내용에서 남길 글자 수
 TABLES = {"수출물가": ("402Y014", "M"), "수출금액": ("403Y001", "M"), "수입물가": ("401Y015", "M"), "통화량": ("161Y005", "M"), "생산자물가": ("404Y014", "M")}
 
+WORLD = {  # 환율을 볼 때(won.py) 쓰는 나라 사이의 달 자료. 1995년부터
+    "달러에 견준 값": "731Y005", "원화 값": "731Y006", "국제수지": "301Y013", "경상수지": "301Y017", "외환보유액": "732Y001", "나라마다 외환보유액": "902Y014", "정책금리": "902Y006", "국제금리": "902Y023", "시장금리": "721Y001", "나라마다 주가": "902Y002", "해외 투자": "901Y060", "주식 산 사람": "901Y055", "교역조건": "403Y005", "원자재": "902Y003",
+}
 EARLY = {  # 무엇이 먼저 움직이는지 볼 때(early.py) 쓰는 나라 전체의 달 자료. 2000년부터
     "경기지수": "901Y067", "소비자동향": "511Y002", "기업경기": "512Y013", "기업경기 전망": "512Y014", "경제심리": "513Y001", "연체율": "901Y054", "새 연체율": "901Y124", "주식시장": "901Y014", "증시 둘레 돈": "901Y056", "주식 산 사람": "901Y055", "카드": "601Y002",
     "소매판매": "901Y100", "가게 종류별 판매": "901Y098", "서비스업": "901Y038", "전산업": "901Y033", "가동률": "901Y025", "재고율": "901Y026", "설비투자": "901Y066", "기계수주": "901Y018", "건설수주": "901Y020", "건설기성": "901Y104", "건축착공": "901Y103", "건축허가": "901Y037", "주택인허가": "901Y105", "미분양": "901Y074",
@@ -220,7 +223,7 @@ def about(key, stocks, year, part):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["index", "bank", "about", "home", "look", "shelf", "early"])
+    p.add_argument("what", choices=["index", "bank", "about", "home", "look", "shelf", "early", "world"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--stocks", type=Path)
     p.add_argument("--year", type=int)
@@ -240,6 +243,8 @@ def main(argv=None):
         bank(os.environ["ECOS_KEY"].strip()).to_parquet(a.out / "bank_months.parquet", compression="zstd", index=False)
     elif a.what == "early":
         bank(os.environ["ECOS_KEY"].strip(), {k: (v, "M") for k, v in EARLY.items()}, "200001").to_parquet(a.out / "early_months.parquet", compression="zstd", index=False)
+    elif a.what == "world":
+        bank(os.environ["ECOS_KEY"].strip(), {k: (v, "M") for k, v in WORLD.items()}, "199501").to_parquet(a.out / "world_months.parquet", compression="zstd", index=False)
     elif a.what == "home":
         home(os.environ["KOSIS_KEY"].strip(), a.words).to_parquet(a.out / (f"home_{list(TOWN).index(a.words[0])}.parquet" if a.words else "home_months.parquet"), compression="zstd", index=False)
     elif a.what == "shelf":
