@@ -8,6 +8,10 @@
 - 20배면 「조짐」, 20배에 갈래의 수를 곱한 만큼이면 「맞기 시작함」. 갈래를 여럿 보면 하나쯤은 우연히 조짐을 보이기 때문이다.
 """
 
+import argparse
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -54,3 +58,72 @@ def judge(rows, fields=1):
         if (hit := np.flatnonzero(money >= need)).size:
             out |= {"판정": name, "알아본 때": str(rows["날"].iat[hit[0]])[:10], "시작한 때": str(rows["날"].iat[start[hit[0]]])[:10]}
     return out
+
+
+# ── 실제로 미리 낸 예측에 대기 ─────────────────
+
+LEARN = {"집값": ("석 달 뒤 집값", 85), "출생": ("석 달 뒤 출생아 수", 85), "기온": ("내일 기온", 1)}  # part4_forecast/learn.py가 채점하는 갈래: (이름, 겹치지 않으려면 떨어져야 하는 날)
+SPAN = {"한 주": 7, "한 달": 30, "석 달": 89}
+
+
+def learned(folder):
+    """scores.csv에서 그때 쓰던 방법과 그대로의 오차. 되짚음까지의 것은 미리 낸 예측이 아니므로 세지 않는다."""
+    s = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    d = pd.read_csv(folder / "scores.csv")
+    d = d[d["날짜"] > (s.get("되짚음") or "")]
+    used = pd.Series(s["지금"], index=d.index)
+    if s.get("부터") and s.get("전"):
+        used[d["날짜"] < s["부터"]] = s["전"]
+    model = [d.at[i, w] if w in d else np.nan for i, w in used.items()]
+    return pd.DataFrame({"날": d["날짜"], "예측": model, "그대로": d["그대로"]}).dropna()
+
+
+def marked(path):
+    """회사와 ETF: 날마다의 평균 빗나감(price.score). → {기간: 표}"""
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    return {k: pd.DataFrame([{"날": r["날"], "예측": r["빗나감"], "그대로": r["그대로"]} for r in rows if r["기간"] == k], columns=["날", "예측", "그대로"]) for k in SPAN}
+
+
+def monthly(made, now, step=1):
+    """여러 지표(lines.py): step달 뒤를 두고 낸 값과 그대로의 오차. 모델이 낸 것만 세고, 아직 끝나지 않은 달은 세지 않는다. → {이름: 표}"""
+    out = {}
+    for x in now["지표"]:
+        if x.get("갈래") != "모델" or x.get("품목") or "앞" not in x or len(x["때"]) != 7:
+            continue
+        first, v = x["지난"]
+        real = {str(pd.Period(first, "M") + i): b for i, b in enumerate(v) if b is not None and str(pd.Period(first, "M") + i) < now["만든 때"][:7]}
+        m = made[(made["이름"] == x["이름"]) & made["가운데"].notna()].drop_duplicates(["때", "달"], keep="first")
+        m = m[[a in real and b in real and pd.Period(a, "M") + step == pd.Period(b, "M") for a, b in zip(m["때"], m["달"])]]
+        out[x["이름"]] = pd.DataFrame({"날": m["때"] + "-01", "예측": [abs(g - real[b]) for g, b in zip(m["가운데"], m["달"])], "그대로": [abs(real[a] - real[b]) for a, b in zip(m["때"], m["달"])]})
+    return out
+
+
+def gather(store):
+    """{갈래: 겹치지 않게 고른 겨룸의 표}"""
+    learn, out = Path(store) / "learn", {}
+    for k, (name, gap) in LEARN.items():
+        if (learn / k / "scores.csv").exists():
+            out[name] = (learned(learn / k), gap)
+    for name, path in (("주가", learn / "회사/주가/점수.json"), ("ETF", learn / "ETF/값/점수.json")):
+        out |= {f"{k} 뒤 {name}": (t, SPAN[k]) for k, t in marked(path).items()}
+    made, now = learn / "앞날/made.csv", Path(store) / "ask/lines_ahead.json"
+    if made.exists() and now.exists():
+        made, now = pd.read_csv(made, dtype={"때": str, "달": str}), json.loads(now.read_text(encoding="utf-8"))
+        out |= {f"한 달 뒤 {k}": (t, 27) for k, t in monthly(made, now).items()}
+        out |= {f"석 달 뒤 {k}": (t, SPAN["석 달"]) for k, t in monthly(made, now, 3).items() if k == "1달러"}
+    return {k: t.sort_values("날").iloc[apart(t.sort_values("날")["날"], gap)].reset_index(drop=True) for k, (t, gap) in out.items()}
+
+
+def main(argv=None):
+    a = argparse.ArgumentParser()
+    a.add_argument("--store", type=Path, required=True, help="data 브랜치를 받아 둔 곳")
+    a = a.parse_args(argv)
+    got = gather(a.store)
+    out = {"본 날": f"{pd.Timestamp.now(tz='Asia/Seoul'):%Y-%m-%d}", "기준": [SIGN, SIGN * len(got)], "갈래": {k: judge(t, len(got)) for k, t in got.items()}}
+    (a.store / "ask/since.json").write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
+    for k, v in out["갈래"].items():
+        print(k, v)
+
+
+if __name__ == "__main__":
+    main()

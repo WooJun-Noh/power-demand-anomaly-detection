@@ -1,5 +1,7 @@
 """예측이 맞기 시작한 때를 알아보는 기준(part6_ahead/since.py)."""
 
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -35,3 +37,18 @@ def test_apart():
 def test_duel():
     assert since.duel([1, 0, 2], [1, 0, 1]).tolist()[:2] == [0, 0]
     assert since.duel([2], [1])[0] < 0
+
+
+def test_only_what_was_told_before(tmp_path):
+    """되짚어 낸 것과 아직 끝나지 않은 달은 세지 않고, 겹치는 기간은 한 번만 센다."""
+    f = tmp_path / "learn/집값"
+    f.mkdir(parents=True)
+    (f / "state.json").write_text(json.dumps({"지금": "새것", "부터": "2027-03-01", "전": "옛것", "되짚음": "2026-10-01"}), encoding="utf-8")
+    pd.DataFrame({"날짜": [f"2026-{m:02d}-01" for m in (9, 10, 11, 12)] + [f"2027-{m:02d}-01" for m in (1, 2, 3)], "새것": 1., "옛것": 2., "그대로": 3.}).to_csv(f / "scores.csv", index=False)
+    (tmp_path / "learn/앞날").mkdir()
+    (tmp_path / "ask").mkdir()
+    pd.DataFrame([["2027-01-02", "금", "2026-12", "2027-01", 11., 0, 0], ["2027-02-02", "금", "2027-01", "2027-02", 11., 0, 0]], columns=["만든 날", "이름", "때", "달", "가운데", "아래", "위"]).to_csv(tmp_path / "learn/앞날/made.csv", index=False)
+    (tmp_path / "ask/lines_ahead.json").write_text(json.dumps({"만든 때": "2027-02-10T00:00+09:00", "지표": [{"이름": "금", "갈래": "모델", "때": "2027-01", "앞": [], "지난": ["2026-12", [10., 12., 13.]]}]}), encoding="utf-8")
+    got = since.gather(tmp_path)
+    assert got["석 달 뒤 집값"].to_numpy().tolist() == [["2026-11-01", 2., 3.], ["2027-02-01", 2., 3.]]
+    assert got["한 달 뒤 금"].to_numpy().tolist() == [["2026-12-01", 1., 2.]]
