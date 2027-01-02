@@ -1,9 +1,11 @@
 """기사 제목이 어느 흐름(flows.py)의 이야기이고 그 흐름이 강해진다는 말인지 약해진다는 말인지 나눈다. 회사마다 어느 흐름에 영향받는지도 읽는다.
 
-제목 천만 개를 모두 AI에게 읽히면 돈이 많이 든다. 그래서 Claude에게는 흐름마다 고르게 뽑은 몇만 개만 읽히고(teach), 그 답으로 작은 분류기를 배워(learn) 나머지와 앞으로 나올 기사를 돈 들이지 않고 나눈다(sort).
-흐름을 더하면 새 흐름의 후보만 더 읽히고 다시 배우면 된다. 이미 읽힌 것은 다시 읽히지 않는다.
+제목 천만 개를 모두 AI에게 읽히면 돈이 많이 든다. 그래서 flows.py의 낱말로 후보를 넓게 잡고, 흐름마다 후보 몇백 개만 Claude에게 읽혀 「정말 그 흐름의 이야기인가, 어느 쪽인가」를 묻는다(teach). 그 답으로 작은 분류기를 배워(learn) 나머지와 앞으로 나올 기사를 돈 들이지 않고 나눈다(sort).
+한 번에 한 흐름만 묻는다. 흐름 133가지를 늘어놓고 번호로 고르게 했더니 엉뚱한 번호를 자주 적었다(2027-01-02, 8천 개로 시험).
+흐름을 더하면 새 흐름의 후보만 더 읽히고 다시 배우면 된다. 이미 읽힌 것은 다시 읽히지 않는다. 목록에 없는 흐름은 hunt가 찾는다.
 
     python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # taught.parquet. 돈이 든다
+    python -m part6_ahead.flows_read hunt --titles 폴더 --out 폴더 --plain 20000 --dollars .3   # missing.parquet: 목록에 없는 흐름의 이름. 돈이 든다
     python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # links.parquet: 회사 × 흐름. 돈이 든다
     python -m part6_ahead.flows_read learn --out 폴더                                        # sorter.joblib
     python -m part6_ahead.flows_read sort --titles 폴더 --out 폴더                            # flow_말_연월.parquet(제목마다), days_말_연월.parquet(날 × 흐름), towns_ko_연월.parquet(날 × 시군구 × 흐름)
@@ -24,38 +26,57 @@ import pandas as pd
 from .flows import HOME, NAMES, F, near
 
 MODEL, PRICE = "claude-haiku-5-5", (.05, .25)  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것). news_read.py와 같다
-SIZE, MOST = 50, 3
-TABLE = "\n".join(f"{n}. {k}: {v[1]}" for n, (k, v) in enumerate(F.items(), 1))
-ASK = f"""기사 제목들을 읽고, 제목마다 아래 흐름 가운데 어느 것의 이야기인지 나누십시오. 번호 뒤의 말은 그 흐름이 「강해진다」는 것의 뜻입니다.
+SIZE, MOST = 50, 4
+TABLE = "\n".join(f"- {k}: {v[1]} (영향받는 곳: {v[2]})" for k, v in F.items())
+SIGNS = {"+": 1, "-": -1, "=": 0, "x": 9}  # 9는 그 흐름의 이야기가 아니라는 뜻
+
+
+def about(k):
+    """한 흐름만 묻는 글."""
+    _, means, who = F[k][:3]
+    return f"""기사 제목마다 「{k}」라는 흐름의 이야기인지, 그렇다면 그 흐름이 어느 쪽으로 움직인다고 전하는지 나누십시오.
+
+- 흐름: {k}
+- 이 흐름이 「강해진다」는 것의 뜻: {means}
+- 이 흐름에 영향받는 곳: {who}
+
+제목마다 번호 뒤에 기호 하나를 붙여 답하십시오.
++ 강해지는 쪽의 소식(「{means}」 쪽으로 움직였거나 그렇게 될 일이 생김)
+- 약해지는 쪽의 소식(그 반대로 움직였거나 그렇게 될 일이 생김)
+= 이 흐름의 이야기이지만 어느 쪽인지 갈리거나 제목만으로 알 수 없음
+x 낱말만 같고 이 흐름의 이야기가 아님(사람 · 연예 · 운동 경기, 한 회사의 홍보, 다른 뜻의 낱말)
+
+뒤에 어떻게 됐는지 아는 것은 쓰지 말고 제목에 적힌 것만 보십시오. 기사가 좋은 소식인지 나쁜 소식인지가 아니라 흐름의 쪽을 적습니다.
+번호를 빠뜨리지 말고 제목 하나에 답 하나씩 적으십시오. 보기: ["1+", "2x", "3-", "4="]"""
+
+
+HUNT = f"""기사 제목들을 읽고, 여러 회사의 주가나 집값에 영향을 줄 만한 세상의 변화인데 아래 목록의 어느 것에도 들지 않는 것을 찾으십시오.
+
+이미 있는 흐름: {" · ".join(F)}
+
+- 그런 제목만 「번호:흐름 이름」으로 답합니다. 이름은 그 기사 하나가 아니라 같은 종류의 기사를 모두 묶을 수 있게 짧게 짓습니다.
+- 있는 흐름에 조금이라도 들어가면 적지 않습니다. 사람 · 사건 · 연예 · 운동 경기, 한 회사나 한 기관만의 소식, 지역 행사도 적지 않습니다.
+- 대부분의 묶음에는 하나도 없습니다. 없으면 빈 목록으로 답하십시오.
+
+보기: 「결혼식장 부족에 예식 비용 급등」이 3번이면 ["3:결혼과 예식 비용"]"""
+LINK = f"""상장회사가 사업보고서에 적은 사업 내용을 읽고, 아래 흐름 가운데 그 회사의 벌이를 실제로 움직일 만한 것을 고르십시오. 이름 뒤의 말은 그 흐름이 「강해진다」는 것의 뜻입니다.
 
 {TABLE}
 
-제목마다 「제목 번호:흐름 번호와 부호」로 답하십시오.
-- 부호: 제목이 그 흐름이 강해진다고 전하면 +, 약해진다고 전하면 -, 갈리거나 알 수 없으면 =. 부호를 빠뜨리지 마십시오.
-- 흐름이 둘이나 셋이면 쉼표로 잇고, 가장 들어맞는 것을 앞에 둡니다. 셋까지만 적습니다.
-- 낱말만 같고 그 흐름의 이야기가 아니면 넣지 않습니다. 사람 · 사건 · 연예 · 운동 경기처럼 어느 흐름도 아니면 x라고 적습니다.
-- 어느 흐름도 아니지만 여러 회사의 주가나 집값에 영향을 줄 만한 세상의 변화라면 x 뒤에 그 흐름의 이름을 짧게 적습니다.
-- 뒤에 어떻게 됐는지 아는 것은 쓰지 말고 제목에 적힌 것만 보십시오.
-
-보기: 「D램 고정가 석 달째 상승…데이터센터 투자가 이끌어」가 1번이면 1:1+,2+ · 「류현진, 시즌 10승」이 2번이면 2:x · 「결혼식장 부족에 예식 비용 급등」이 3번이면 3:x예식 비용
-번호를 빠뜨리지 말고 제목 하나에 답 하나씩 적으십시오."""
-LINK = f"""상장회사가 사업보고서에 적은 사업 내용을 읽고, 아래 흐름 가운데 그 회사의 벌이를 실제로 움직일 만한 것을 고르십시오. 번호 뒤의 말은 그 흐름이 「강해진다」는 것의 뜻입니다.
-
-{TABLE}
-
-「흐름 번호 · 부호 · 세기」로 답하십시오.
-- 부호: 그 흐름이 강해지면 이 회사의 벌이가 좋아지면 +, 나빠지면 -.
-- 세기: 회사의 매출 대부분이 달렸으면 3, 꽤 달렸으면 2, 조금이면 1.
+흐름의 이름과 세기로 답하십시오.
+- 세기: 그 흐름이 강해질 때 이 회사의 벌이가 좋아지면 양수, 나빠지면 음수. 회사의 매출 대부분이 달렸으면 3, 꽤 달렸으면 2, 조금이면 1.
 - 센 것부터 여덟 개까지. 모든 회사에 해당하는 말(경기, 증시)은 유난히 크게 달린 회사에만 적습니다.
 - 파는 것, 손님의 업종, 쓰는 원료와 전기, 수출하는 나라, 빚, 정부 규제를 차례로 따져 보고, 글에 근거가 있는 것만 적습니다.
 - 글이 적힌 뒤에 그 회사에 생긴 일은 쓰지 마십시오.
 
-보기: 메모리 반도체 검사 장비를 만드는 회사라면 ["1+3", "5+3", "2+2", "6-1"]"""
+보기: 메모리 반도체 검사 장비를 만드는 회사라면 메모리 값 3, 반도체 공장 짓기 3, AI · 데이터센터 투자 2, 반도체 수출 통제 -1"""
 SHAPE = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "string"}}}, "required": ["답"], "additionalProperties": False}}
 
+LINKED = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "object", "properties": {"흐름": {"type": "string", "enum": list(F)}, "세기": {"type": "integer", "enum": [-3, -2, -1, 1, 2, 3]}}, "required": ["흐름", "세기"], "additionalProperties": False}}}, "required": ["답"], "additionalProperties": False}}
 
-def params(system, text, room):
-    return {"model": MODEL, "max_tokens": room, "system": system, "thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": SHAPE}}
+
+def params(system, text, room, shape=SHAPE):
+    return {"model": MODEL, "max_tokens": room, "system": system, "thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": shape}}
 
 
 def ask(todo, dollars, out_tokens, wait=150):
@@ -95,76 +116,84 @@ def ask(todo, dollars, out_tokens, wait=150):
 # ── 본보기 뽑기와 읽히기 ─────────────────────────────
 
 def sample(folder, lang, each, plain, old, seed=0):
-    """흐름마다 each개씩의 후보와, 아무 흐름에도 안 걸린 plain개. 달마다 고르게 뽑고 이미 읽힌 제목은 뺀다."""
-    files, r, got = sorted(Path(folder).glob(f"{lang}_*.parquet")), np.random.default_rng(seed), []
-    if not files:
-        return pd.DataFrame(columns=["때", "제목", "말"])
-    had = pd.Series(old["흐름들"].map(list).tolist() if len(old) else [], dtype=object).explode().value_counts() if len(old) else {}
-    want = {k: max(each - int(had.get(n, 0)), 0) for n, k in enumerate(NAMES)}
-    for f in files:
+    """(흐름마다 each개씩의 후보, 아무 흐름에도 안 걸린 plain개). 달마다 고르게 뽑고, 그 흐름으로 이미 읽힌 제목은 뺀다."""
+    files, r, got, none = sorted(Path(folder).glob(f"{lang}_*.parquet")), np.random.default_rng(seed), [], []
+    had = old[old["말"] == lang]
+    done, seen = had["흐름"].value_counts(), set(had["제목"] + "|" + had["흐름"])
+    want = {k: max(each - int(done.get(k, 0)), 0) for k in NAMES}
+    for f in files if any(want.values()) or plain else []:
         d = pd.read_parquet(f, columns=["때", "제목"]).drop_duplicates("제목")
-        d = d[~d["제목"].isin(old["제목"])] if len(old) else d
-        d = d.sample(min(len(d), 25000), random_state=seed)
-        d["걸린"] = [near(t, lang) for t in d["제목"]]
-        none = d[d["걸린"].str.len() == 0]
-        got.append(none.sample(min(len(none), plain // len(files) + 1), random_state=seed))
-        x = d.explode("걸린").dropna(subset=["걸린"])
-        for k, g in x.groupby("걸린"):
-            n = want[k] / len(files) * 1.3
+        d = d.sample(min(len(d), 40000), random_state=seed).reset_index(drop=True)
+        d["흐름"] = [near(t, lang) for t in d["제목"]]
+        no = d[d["흐름"].str.len() == 0]
+        none.append(no.sample(min(len(no), plain // len(files) + 1), random_state=seed)[["때", "제목"]])
+        x = d.explode("흐름").dropna(subset=["흐름"])
+        x = x[~(x["제목"] + "|" + x["흐름"]).isin(seen)]
+        for k, g in x.groupby("흐름"):
+            n = want[k] / len(files) * 1.2
             n = int(n) + (r.random() < n % 1)
             if n:
-                got.append(d.loc[g.sample(min(len(g), n), random_state=seed).index])
-    d = pd.concat(got).drop_duplicates("제목")
-    return d.assign(말=lang)[["때", "제목", "말"]].sample(frac=1, random_state=seed).reset_index(drop=True)
+                got.append(g.sample(min(len(g), n), random_state=seed))
+    empty = pd.DataFrame(columns=["때", "제목", "흐름"])
+    return (pd.concat(got, ignore_index=True) if got else empty).assign(말=lang), (pd.concat(none, ignore_index=True) if none else empty[["때", "제목"]])
 
 
 def parse(answers, n):
-    """「3:12+,4-」 꼴의 답 n개 → [(흐름 번호들, 부호들, 빠진 흐름의 이름)]. 못 읽은 것은 None."""
-    at = {}
-    for a in answers or []:
-        m = re.match(r"\s*(\d+)\s*:\s*(.*)$", a)
-        if not m:
-            continue
-        rest = m[2].strip()
-        if rest[:1] in "xX":
-            at[int(m[1])] = ((), (), rest[1:].strip(" :-"))
-            continue
-        k = [(int(a) - 1, {"+": 1, "-": -1, "=": 0}[b]) for a, b in re.findall(r"(\d+)\s*([+\-=])", rest) if 0 < int(a) <= len(NAMES)][:MOST]
-        if k:
-            at[int(m[1])] = (tuple(a for a, _ in k), tuple(b for _, b in k), "")
-    return [at.get(i) for i in range(1, n + 1)] if len(at) >= n * .9 else [None] * n
+    """「3+」 꼴의 답 n개 → 부호들. 못 읽은 것은 None. 많이 빠뜨린 답은 번호가 밀렸을 수 있어 모두 버린다."""
+    at = {int(m[1]): SIGNS[m[2].lower()] for a in answers or [] if (m := re.fullmatch(r"\s*(\d+)\s*[:.]?\s*([+\-=xX])\s*", a))}
+    return [at.get(i) for i in range(1, n + 1)] if len(at) >= n * .9 and max(at, default=0) <= n else [None] * n
 
 
-def teach(titles, out, each, plain, dollars):
+def listed(titles):
+    return f"제목 {len(titles)}개입니다.\n\n" + "\n".join(f"{n}. {' '.join(t.split())}" for n, t in enumerate(titles, 1))
+
+
+def teach(titles, out, each, dollars):
+    """taught.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
     f = Path(out) / "taught.parquet"
-    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["제목", "흐름들"])
-    d = pd.concat([sample(titles, "ko", each, plain, old), sample(titles, "en", each // 3, plain // 3, old)], ignore_index=True)
-    parts = {f"t{n}": d.iloc[n:n + SIZE] for n in range(0, len(d), SIZE)}
-    text = lambda g: f"제목 {len(g)}개입니다.\n\n" + "\n".join(f"{n}. {' '.join(t.split())}" for n, t in enumerate(g["제목"], 1))
-    got = ask({k: params(ASK, text(g), 2500) for k, g in parts.items()}, dollars, SIZE * 9)
-    rows = [(*r, *v) for k, g in parts.items() for r, v in zip(g.itertuples(index=False), parse(got.get(k), len(g))) if v]
-    new = pd.DataFrame(rows, columns=["때", "제목", "말", "흐름들", "부호들", "빠진"])
-    new = pd.concat([old, new], ignore_index=True) if len(old) else new
+    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "흐름", "부호"])
+    d = pd.concat([sample(titles, "ko", each, 0, old)[0], sample(titles, "en", each // 2, 0, old)[0]], ignore_index=True)
+    d = d.sample(frac=1, random_state=0)
+    parts = {f"t{NAMES.index(k)}-{lang}-{n}": g.iloc[n:n + SIZE] for (k, lang), g in d.groupby(["흐름", "말"]) for n in range(0, len(g), SIZE)}
+    got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900) for c, g in parts.items()}, dollars, SIZE * 5)
+    new = pd.concat([g.assign(부호=parse(got.get(c), len(g))) for c, g in parts.items()], ignore_index=True).dropna(subset=["부호"])
+    new = pd.concat([old, new], ignore_index=True)[["때", "제목", "말", "흐름", "부호"]].astype({"부호": "int8"})
     new.to_parquet(f, compression="zstd", index=False)
-    print("본보기", len(new), "흐름이 있는 것", int((new["흐름들"].str.len() > 0).sum()), "목록에 없다는 것", int((new["빠진"] != "").sum()))
+    print("본보기", len(new), "그 흐름이 맞는 것", int((new["부호"] != 9).sum()))
 
 
-def links(about, out, dollars, room=3500):
-    """사업보고서의 글마다 → (코드, 해, 흐름, 세기에 부호를 붙인 값)."""
+def hunt(titles, out, plain, dollars, size=80):
+    """missing.parquet: (때, 제목, 이름). 아무 흐름에도 안 걸린 제목 가운데 세상의 변화로 보이는 것."""
+    f = Path(out) / "missing.parquet"
+    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "이름"])
+    nothing = pd.DataFrame(columns=["제목", "말", "흐름"])
+    d = pd.concat([sample(titles, lang, 0, n, nothing, seed=len(old))[1] for lang, n in (("ko", plain), ("en", plain // 4))], ignore_index=True)
+    parts = {f"h{n}": d.iloc[n:n + size] for n in range(0, len(d), size)}
+    got, rows = ask({c: params(HUNT, listed(g["제목"]), 900) for c, g in parts.items()}, dollars, 60), []
+    for c, g in parts.items():
+        for a in got.get(c) or []:
+            if (m := re.match(r"\s*(\d+)\s*:\s*(.{2,40})$", a)) and 0 < int(m[1]) <= len(g) and m[2].strip() not in F:
+                rows.append((g["때"].iat[int(m[1]) - 1], g["제목"].iat[int(m[1]) - 1], m[2].strip()))
+    new = pd.concat([old, pd.DataFrame(rows, columns=old.columns)], ignore_index=True).drop_duplicates("제목")
+    new.to_parquet(f, compression="zstd", index=False)
+    print("읽은 제목", len(d), "목록에 없다는 것", len(rows), "이름", len({r[2] for r in rows}))
+
+
+def links(about, out, dollars, few=0, room=3500):
+    """사업보고서의 글마다 → (코드, 해, 흐름, 세기에 부호를 붙인 값). few를 주면 그만큼만 고르게 뽑아 시험한다."""
     d = pd.concat([pd.read_parquet(f).assign(해=int(f.stem.split("_")[1])) for f in sorted(Path(about).glob("about_*.parquet"))], ignore_index=True)
     d = d[d["글"].str.len() > 300].reset_index(drop=True)
     f = Path(out) / "links.parquet"
     old = pd.read_parquet(f) if f.exists() else None
     if old is not None:
         d = d[~(d["코드"] + d["해"].astype(str)).isin(set(old["코드"] + old["해"].astype(str)))]
-    got = ask({f"c{r.코드}-{r.해}": params(LINK, r.글[:room], 300) for r in d.itertuples()}, dollars, 60)
+    d = d.sample(few, random_state=0) if few else d
+    got = ask({f"c{r.코드}-{r.해}": params(LINK, r.글[:room], 700, LINKED) for r in d.itertuples()}, dollars, 130)
     rows = []
     for k, v in got.items():
         code, year = k[1:].split("-")
         for a in (v or [])[:8]:
-            m = re.match(r"\s*(\d+)\s*[·:]?\s*([+\-])\s*[·:]?\s*([123])", a)
-            if m and 0 < int(m[1]) <= len(NAMES):
-                rows.append((code, int(year), NAMES[int(m[1]) - 1], int(m[3]) * (1 if m[2] == "+" else -1)))
+            rows.append((code, int(year), a["흐름"], a["세기"]))
     new = pd.DataFrame(rows, columns=["코드", "해", "흐름", "세기"]).drop_duplicates(["코드", "해", "흐름"])
     new = new if old is None else pd.concat([old, new], ignore_index=True)
     new.to_parquet(f, compression="zstd", index=False)
@@ -174,6 +203,7 @@ def links(about, out, dollars, room=3500):
 # ── 배운 분류기 ─────────────────────────────
 
 BITS = 2 ** 18
+NUMBER = {k: n for n, k in enumerate(NAMES)}
 MIX = 2654435761  # 글자 조각 번호에 흐름 번호를 섞는 홀수
 
 
@@ -192,96 +222,85 @@ def crossed(X, flow):
     return sparse.hstack([X, mixed], format="csr", dtype=np.float32)
 
 
-def fit_flows(X, has, jobs=-1):
-    """흐름마다 「이 흐름의 이야기인가」. 본보기가 15개도 없으면 배우지 않는다(늘 아니라고 함)."""
-    from joblib import Parallel, delayed
-    from sklearn.linear_model import LogisticRegression
-
-    def one(y):
-        if y.sum() < 15:
-            return np.zeros(BITS, np.float32), -20.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            m = LogisticRegression(C=12, max_iter=200).fit(X, y)
-        return m.coef_[0].astype(np.float32), float(m.intercept_[0])
-    got = Parallel(jobs)(delayed(one)(has[:, k]) for k in range(has.shape[1]))
-    return np.stack([w for w, _ in got], 1), np.array([b for _, b in got], np.float32)
-
-
-def fit_signs(X, flow, sign):
+def logit(X, y, C):
     from sklearn.linear_model import LogisticRegression
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FutureWarning)
-        return LogisticRegression(C=6, max_iter=300).fit(crossed(X, flow), sign)
+        warnings.simplefilter("ignore")
+        return LogisticRegression(C=C, max_iter=300).fit(X, y)
 
 
-def chance(X, W, b):
-    return 1 / (1 + np.exp(-(X @ W + b)))
+LEAST = 40  # 흐름마다 본보기가 이만큼은 있어야 그 흐름만의 분류기를 둔다
 
 
-def wide(d):
-    has = np.zeros((len(d), len(NAMES)), np.int8)
-    for n, ks in enumerate(d["흐름들"]):
-        has[n, list(ks)] = 1
-    return has
+def fit_yes(X, flow, yes, jobs=-1):
+    """{흐름 번호: (무게, 치우침)}. 낱말에 걸린 후보 가운데 정말 그 흐름의 이야기인 것을 가린다. 모두 맞거나 모두 아니면 그 비율만 둔다."""
+    from joblib import Parallel, delayed
+
+    def one(k):
+        q = flow == k
+        y = yes[q]
+        few = min(y.sum(), len(y) - y.sum())
+        if len(y) < LEAST or few < 5:
+            p = (y.sum() + 1) / (len(y) + 2)
+            return k, None, float(np.log(p / (1 - p)))
+        m = logit(X[q], y, 8)
+        return k, m.coef_[0].astype(np.float32), float(m.intercept_[0])
+    return {k: (w, b) for k, w, b in Parallel(jobs)(delayed(one)(k) for k in np.unique(flow))}
 
 
-def cut(p, has):
-    """흐름마다 맞힌 것과 놓친 것이 함께 가장 나은(F1) 문턱. 본보기가 적으면 모두의 문턱 쪽으로 당긴다."""
-    at = np.arange(.1, .91, .05)
-
-    def f1(P, H):
-        hit = np.array([((P >= a) & (H > 0)).sum(0) for a in at], float)
-        return 2 * hit, np.array([(P >= a).sum(0) for a in at]) + H.sum(0)
-    top, low = f1(p, has)
-    allof = top.sum(1) / low.sum(1)
-    each = (top + 60 * allof[:, None]) / (low + 60)
-    return at[each.argmax(0)].astype(np.float32)
+def yes_of(X, flow, made):
+    """후보의 줄마다 정말 그 흐름일 확률."""
+    p = np.zeros(len(flow), np.float32)
+    for k in np.unique(flow):
+        q = np.flatnonzero(flow == k)
+        w, b = made.get(int(k), (None, 0.))
+        p[q] = 1 / (1 + np.exp(-((X[q] @ w if w is not None else 0) + b)))
+    return p
 
 
 def learn(out):
-    """말마다 나눔과 부호를 배운다. 다섯에 하나를 떼어 두고 재고, 문턱도 거기서 고른 뒤 모두로 다시 배운다."""
+    """말마다 「그 흐름이 맞는가」와 「어느 쪽인가」를 배운다. 다섯에 하나를 떼어 두고 재고, 모두로 다시 배운다."""
     import joblib
     taught = pd.read_parquet(Path(out) / "taught.parquet")
     made, notes = {}, {}
     for lang, d in taught.groupby("말"):
         d = d.reset_index(drop=True)
-        X, has, part = letters(d["제목"]), wide(d), pd.util.hash_pandas_object(d["제목"], index=False).to_numpy() % 5
+        X, flow, sign = letters(d["제목"]), d["흐름"].map(NAMES.index).to_numpy(), d["부호"].to_numpy(int)
+        yes, part = sign != 9, pd.util.hash_pandas_object(d["제목"], index=False).to_numpy() % 5
         a, b = part > 0, part == 0
-        W, c = fit_flows(X[a], has[a])
-        p = chance(X[b], W, c)
-        bar = cut(p, has[b])
-        guess = p >= bar
-        x = d[["흐름들", "부호들"]].assign(줄=range(len(d))).explode(["흐름들", "부호들"]).dropna()
-        row, flow, sign = x["줄"].to_numpy(int), x["흐름들"].to_numpy(int), x["부호들"].to_numpy(int)
-        m = fit_signs(X[row[part[row] > 0]], flow[part[row] > 0], sign[part[row] > 0])
-        q = part[row] == 0
-        s = m.predict(crossed(X[row[q]], flow[q]))
+        p = yes_of(X[b], flow[b], fit_yes(X[a], flow[a], yes[a]))
+        guess, true = p >= .5, yes[b]
+        q = b & yes
+        m = logit(crossed(X[a & yes], flow[a & yes]), sign[a & yes], 6)
+        s = m.predict(crossed(X[q], flow[q]))
         sure = (s != 0) & (sign[q] != 0)
-        notes[lang] = {"본보기": len(d), "떼어 둔 것": int(b.sum()), "맞다고 한 것 가운데 맞은 비율": float((guess & (has[b] > 0)).sum() / max(guess.sum(), 1)), "있는 것 가운데 찾은 비율": float((guess & (has[b] > 0)).sum() / has[b].sum()),
-                       "부호가 같은 비율": float((s == sign[q]).mean()), "둘 다 세다거나 약하다고 한 것 가운데 반대인 비율": float((s != sign[q])[sure].mean())}
-        each = pd.DataFrame({"흐름": NAMES, "본보기": has.sum(0), "맞은": (guess & (has[b] > 0)).sum(0) / np.maximum(guess.sum(0), 1), "찾은": (guess & (has[b] > 0)).sum(0) / np.maximum(has[b].sum(0), 1)})
-        print(lang, json.dumps(notes[lang], ensure_ascii=False))
-        print(each.sort_values("찾은").head(25).round(2).to_string(index=False), flush=True)
-        W, c = fit_flows(X, has)
-        m = fit_signs(X[row], flow, sign)
-        made[lang] = {"W": W, "b": c, "문턱": bar, "부호": m, "흐름": NAMES}
-    joblib.dump({"말": made, "잰 값": notes}, Path(out) / "sorter.joblib", compress=3)
+        notes[lang] = {"본보기": len(d), "후보 가운데 맞는 비율": round(float(yes.mean()), 3), "맞는지를 맞힌 비율": round(float((guess == true).mean()), 3), "맞다고 한 것 가운데 맞은 비율": round(float((guess & true).sum() / max(guess.sum(), 1)), 3),
+                       "있는 것 가운데 찾은 비율": round(float((guess & true).sum() / max(true.sum(), 1)), 3), "부호 셋을 맞힌 비율": round(float((s == sign[q]).mean()), 3), "강하다 · 약하다 가운데 거꾸로인 비율": round(float((s != sign[q])[sure].mean()), 3)}
+        print(lang, json.dumps(notes[lang], ensure_ascii=False), flush=True)
+        each = pd.DataFrame({"흐름": flow[b], "맞힘": guess == true, "맞는 것": true}).groupby("흐름").agg(["mean", "size"])
+        each.index = [NAMES[k] for k in each.index]
+        print(each["맞힘"].join(each["맞는 것"]["mean"].rename("맞는 비율")).sort_values("mean").head(15).round(2).to_string(), flush=True)
+        made[lang] = {"흐름": fit_yes(X, flow, yes), "부호": logit(crossed(X[yes], flow[yes]), sign[yes], 6)}
+    joblib.dump({"말": made, "잰 값": notes, "이름": NAMES}, Path(out) / "sorter.joblib", compress=3)
 
 
-def split(titles, lang, sorter, size=50000):
-    """제목들 → (줄, 흐름 번호, 확률, 부호 -1~1). 부호는 「강해진다」일 확률에서 「약해진다」일 확률을 뺀 것."""
+def split(titles, lang, sorter, size=20000):
+    """제목들 → (줄, 흐름 번호, 확률, 부호 -1~1). 부호는 「강해진다」일 확률에서 「약해진다」일 확률을 뺀 것. 한 제목에 MOST가지까지."""
     m, out = sorter["말"][lang], []
     for n in range(0, len(titles), size):
-        X = letters(titles[n:n + size])
-        p = chance(X, m["W"], m["b"])
-        p[p < m["문턱"]] = 0
-        low = np.sort(p, 1)[:, -MOST][:, None]
-        row, flow = np.nonzero((p > 0) & (p >= low))
-        if len(row):
-            q = m["부호"].predict_proba(crossed(X[row], flow))
-            c = list(m["부호"].classes_)
-            out.append(pd.DataFrame({"줄": row + n, "흐름": flow.astype("int16"), "확률": p[row, flow].astype("float32"), "부호": (q[:, c.index(1)] - q[:, c.index(-1)]).astype("float32")}))
+        some = titles[n:n + size]
+        pairs = [(i, NUMBER[k]) for i, t in enumerate(some) for k in near(t, lang)]
+        if not pairs:
+            continue
+        row, flow = np.array(pairs).T
+        used, at = np.unique(row, return_inverse=True)
+        X = letters([some[i] for i in used])
+        d = pd.DataFrame({"줄": row + n, "흐름": flow.astype("int16"), "확률": yes_of(X[at], flow, m["흐름"]), "at": at})
+        d = d[d["확률"] >= .5]
+        d = d[d.groupby("줄")["확률"].rank(ascending=False, method="first") <= MOST]
+        if len(d):
+            q, c = m["부호"].predict_proba(crossed(X[d["at"].to_numpy()], d["흐름"].to_numpy())), list(m["부호"].classes_)
+            out.append(d.drop(columns="at").assign(부호=(q[:, c.index(1)] - q[:, c.index(-1)]).astype("float32")))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["줄", "흐름", "확률", "부호"])
 
 
@@ -324,20 +343,23 @@ def sort(titles, out, again=False):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["teach", "links", "learn", "sort"])
+    p.add_argument("what", choices=["teach", "hunt", "links", "learn", "sort"])
     p.add_argument("--titles", type=Path)
     p.add_argument("--about", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--each", type=int, default=300)
     p.add_argument("--plain", type=int, default=12000)
+    p.add_argument("--few", type=int, default=0)
     p.add_argument("--dollars", type=float, default=0)
     p.add_argument("--again", action="store_true", help="이미 나눈 달도 새 분류기로 다시 나눈다")
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     if a.what == "teach":
-        teach(a.titles, a.out, a.each, a.plain, a.dollars)
+        teach(a.titles, a.out, a.each, a.dollars)
+    elif a.what == "hunt":
+        hunt(a.titles, a.out, a.plain, a.dollars)
     elif a.what == "links":
-        links(a.about, a.out, a.dollars)
+        links(a.about, a.out, a.dollars, a.few)
     elif a.what == "learn":
         learn(a.out)
     else:

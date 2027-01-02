@@ -24,10 +24,9 @@ def test_near(title, flow, lang):
 
 
 def test_parse():
-    got = flows_read.parse(["1:1+,2-", "2:x", "3:x예식 비용", "4:100=,20+,5+,6+", "5:30="], 5)
-    assert got == [((0, 1), (1, -1), ""), ((), (), ""), ((), (), "예식 비용"), ((99, 19, 4), (0, 1, 1), ""), ((29,), (0,), "")]
-    assert flows_read.parse(["1:1+"], 5) == [None] * 5  # 많이 빠뜨린 답은 번호가 밀렸을 수 있어 모두 버린다
-    assert flows_read.parse(["1:999+"], 1) == [None]
+    assert flows_read.parse(["1+", "2-", "3x", "4=", "5 : +"], 5) == [1, -1, 9, 0, 1]
+    assert flows_read.parse(["1+"], 5) == [None] * 5  # 많이 빠뜨린 답은 번호가 밀렸을 수 있어 모두 버린다
+    assert flows_read.parse(["1+", "3-"], 2) == [None] * 2  # 없는 번호가 있어도
 
 
 def test_once():
@@ -56,19 +55,17 @@ def test_daily_cut():
 
 def test_learn_and_sort(tmp_path):
     pytest.importorskip("sklearn")
-    r = np.random.default_rng(0)
-    words = {0: "데이터센터 투자", 5: "메모리 가격"}
-    rows = []
-    for n in range(400):
-        k, up = [0, 5, None][n % 3], n % 2
-        rows.append((f"2026-01-{n % 28 + 1:02d} 09:00", f"{words.get(k, '연예인 결혼 소식')} {'급증' if up else '급감'} {r.integers(1000)}호 {n}", "ko", [] if k is None else [k], [] if k is None else [1 if up else -1], ""))
-    d = pd.DataFrame(rows, columns=["때", "제목", "말", "흐름들", "부호들", "빠진"])
-    d.to_parquet(tmp_path / "taught.parquet")
+    r, rows = np.random.default_rng(0), []
+    for n in range(600):
+        k, up, real = ["AI · 데이터센터 투자", "메모리 값"][n % 2], n // 2 % 2, n % 3 > 0
+        word = {"AI · 데이터센터 투자": "데이터센터 투자", "메모리 값": "D램 가격"}[k]
+        rows.append((f"2026-01-{n % 28 + 1:02d} 09:00", f"{word} {'급증' if up else '급감'} {r.integers(1000)}호 {n}" if real else f"{word} 연예인 결혼 소식 {n}", "ko", k, (1 if up else -1) if real else 9))
+    pd.DataFrame(rows, columns=["때", "제목", "말", "흐름", "부호"]).to_parquet(tmp_path / "taught.parquet")
     flows_read.learn(tmp_path)
     t = tmp_path / "titles"
     t.mkdir()
-    pd.DataFrame({"때": ["2026-02-02 09:00"] * 3, "제목": ["데이터센터 투자 급증 소식", "메모리 가격 급감", "연예인 결혼 소식 전해"], "번": 1, "말투": 0.}).to_parquet(t / "ko_202602.parquet")
+    pd.DataFrame({"때": ["2026-02-02 09:00"] * 3, "제목": ["데이터센터 투자 급증", "D램 가격 급감", "데이터센터 투자 연예인 결혼 소식"], "번": 1, "말투": 0.}).to_parquet(t / "ko_202602.parquet")
     flows_read.sort(t, tmp_path)
     got = pd.read_parquet(tmp_path / "flow_ko_202602.parquet").set_index("제목")
-    assert set(got.index) == {"데이터센터 투자 급증 소식", "메모리 가격 급감"}
-    assert got.loc["데이터센터 투자 급증 소식", "부호"] > 0 > got.loc["메모리 가격 급감", "부호"]
+    assert set(got.index) == {"데이터센터 투자 급증", "D램 가격 급감"}
+    assert got.loc["데이터센터 투자 급증", "부호"] > 0 > got.loc["D램 가격 급감", "부호"]
