@@ -21,14 +21,16 @@ TODAY = date(2026, 12, 30)
 
 
 class Predict(unittest.TestCase):
-    def ask(self, see, dew, wind):
+    def ask(self, see, dew, wind, ai=None):
         """시정(m), 이슬점, 바람을 온 나라에 똑같이 준 예보. 10월의 비 안 오는 날."""
         first = pd.Timestamp("2026-10-09")
         days = pd.DatetimeIndex([first + pd.Timedelta(days=a) for a in model.DAYS])
         one = np.array([wind, 0, 286, 60 if see > 5000 else 90, 60, see, 280, 281, dew, 5], "f4")
         x = np.broadcast_to(one[None, None, :, None], (3, 4, 10, len(model.sky.GRID))).copy()
         t = pd.DataFrame({"최저": 7.0, "최고": 21.0, "비": 5.0}, index=pd.MultiIndex.from_product([days, list(model.sky_mix.rain_cells())], names=["날짜", "지점"]))
-        return model.predict(x, t, first)
+        if ai is not None:  # (기온, 비, 이슬점, 바람 둘)
+            ai = np.broadcast_to(np.array(ai, "f4")[None, None, :, None], (3, 3, 5, len(model.sky.GRID)))
+        return model.predict(x, t, first, ai)
 
     def test_follows_forecast(self):
         damp, dry = self.ask(300, 280.8, .8), self.ask(24000, 272, 4)
@@ -36,6 +38,14 @@ class Predict(unittest.TestCase):
         self.assertGreater(damp["안개"].mean(), 15)  # 낀 비율은 보통 6.7%
         self.assertLess(dry["안개"].mean(), 6)
         self.assertTrue(damp["보통"].notna().all())
+
+    def test_ai_forecast_moves_it(self):
+        damp, dry = (self.ask(3000, 279.5, 1.5, (281, 0, dew, wind, 0)) for dew, wind in ((280.9, .5), (272, 5)))
+        self.assertEqual(len(damp), 3 * 97)
+        self.assertGreater(damp["안개"].mean(), dry["안개"].mean() + 5)
+        fit = pd.read_csv(model.FIT_AI, index_col=["며칠 뒤", "칸"])
+        self.assertTrue(fit.loc[(1, model.SMART), "폭"].gt(0).all())
+        self.assertFalse(pd.read_csv(model.FIT)["칸"].str.startswith("AI").any())  # 못 받은 날의 계수에는 없다
 
     def test_index_does_not_take_averages(self):
         self.assertIn(":UGRD:10 m above", model.FIELDS)  # 하늘 높은 곳의 10mb를 집지 않는다

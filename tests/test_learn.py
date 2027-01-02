@@ -40,6 +40,12 @@ class Learn(unittest.TestCase):
         for g in (0, .003, -.1):
             self.assertEqual(learn.replay(scores(np.full(N, g)), "지금")[1]["기록"], [])
 
+    def test_small_but_steady_gain_swaps(self):
+        s = scores(np.zeros(N))
+        for gain, want in ((.004, "새것"), (.0004, "지금")):  # 작아도 날마다 꾸준하면 쌓는다. 있으나 마나 한 차이는 그대로 둔다
+            s["새것"] = s["지금"] * (1 - gain) + np.random.default_rng(1).normal(0, .3, N)
+            self.assertEqual(learn.replay(s, "지금")[1]["지금"], want)
+
     def test_rolls_back_when_worse_after_swap(self):
         g = np.full(N, .1)
         g[80:] = -.15
