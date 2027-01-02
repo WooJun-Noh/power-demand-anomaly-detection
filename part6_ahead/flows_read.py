@@ -26,7 +26,7 @@ import pandas as pd
 
 from .flows import HOME, NAMES, F, near
 
-MODEL, PRICE = "claude-haiku-5-5", (.05, .25)  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것). news_read.py와 같다
+MODELS = {"haiku": ("claude-haiku-5-5", (.05, .25)), "sonnet": ("claude-sonnet-5-6", (1., 5.))}  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것)
 SIZE, MOST = 50, 4
 TABLE = "\n".join(f"- {k}: {v[1]} (영향받는 곳: {v[2]})" for k, v in F.items())
 SIGNS = {"+": 1, "-": -1, "=": 0, "x": 9}  # 9는 그 흐름의 이야기가 아니라는 뜻
@@ -79,15 +79,16 @@ SHAPE = {"type": "json_schema", "schema": {"type": "object", "properties": {"답
 LINKED = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "object", "properties": {"근거": {"type": "string"}, "흐름": {"type": "string", "enum": list(F)}, "세기": {"type": "integer", "enum": [-3, -2, -1, 1, 2, 3]}}, "required": ["근거", "흐름", "세기"], "additionalProperties": False}}}, "required": ["답"], "additionalProperties": False}}
 
 
-def params(system, text, room, shape=SHAPE):
+def params(system, text, room, shape=SHAPE, who="haiku"):
     system = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral", "ttl": "1h"}}]  # 묶음마다 같은 말이라 한 번만 제값을 낸다
-    return {"model": MODEL, "max_tokens": room, "system": system, "thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": shape}}
+    calm = {"thinking": {"type": "disabled"}} if who == "haiku" else {}  # Sonnet 5.6은 생각하기를 끌 수 없다
+    return {"model": MODELS[who][0], "max_tokens": room if calm else room + 4000, "system": system, **calm, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": shape}}
 
 
 def ask(todo, dollars, out_tokens, wait=150):
     """{이름: params} → {이름: 답의 목록}. 들 돈을 먼저 어림해 dollars를 넘으면 보내지 않는다."""
     import anthropic
-    client = anthropic.Anthropic()
+    client, PRICE = anthropic.Anthropic(), dict(MODELS.values())[next(iter(todo.values()))["model"]]
     some = list(todo.values())[:: max(len(todo) // 5, 1)][:5]
     tokens = np.mean([client.messages.count_tokens(**{k: v for k, v in p.items() if k != "max_tokens"}).input_tokens for p in some])
     guess = len(todo) * (tokens * PRICE[0] + out_tokens * PRICE[1]) / 1e6
@@ -154,14 +155,26 @@ def listed(titles):
     return f"제목 {len(titles)}개입니다.\n\n" + "\n".join(f"{n}. {' '.join(t.split())}" for n, t in enumerate(titles, 1))
 
 
-def teach(titles, out, each, dollars):
+def again(out, dollars, who, flows=()):
+    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. 어느 쪽이 맞는지는 again.parquet를 눈으로 읽고 정한다."""
+    d = pd.read_parquet(Path(out) / "answers.parquet")
+    d = d[d["흐름"].isin(flows)] if flows else d
+    parts = {f"a{NAMES.index(k)}-{n}": g.iloc[n:n + SIZE] for k, g in d.groupby("흐름") for n in range(0, len(g), SIZE)}
+    got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900, who=who) for c, g in parts.items()}, dollars, SIZE * 8)
+    new = pd.concat([g.assign(다시=parse(got.get(c), len(g))) for c, g in parts.items()], ignore_index=True).dropna(subset=["다시"]).astype({"다시": "int8"})
+    new.to_parquet(Path(out) / "again.parquet", compression="zstd", index=False)
+    a, b = new["부호"], new["다시"]
+    print("다시 읽은 제목", len(new), "흐름이 맞는지가 같은 비율", round(float(((a == 9) == (b == 9)).mean()), 3), "부호까지 같은 비율", round(float((a == b).mean()), 3))
+
+
+def teach(titles, out, each, dollars, who="haiku"):
     """answers.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
     f = Path(out) / "answers.parquet"
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "흐름", "부호"])
     d = pd.concat([sample(titles, "ko", each, 0, old)[0], sample(titles, "en", each // 2, 0, old)[0]], ignore_index=True)
     d = d.sample(frac=1, random_state=0)
     parts = {f"t{NAMES.index(k)}-{lang}-{n}": g.iloc[n:n + SIZE] for (k, lang), g in d.groupby(["흐름", "말"]) for n in range(0, len(g), SIZE)}
-    got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900) for c, g in parts.items()}, dollars, SIZE * 5)
+    got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900, who=who) for c, g in parts.items()}, dollars, SIZE * (5 if who == "haiku" else 8))
     new = pd.concat([g.assign(부호=parse(got.get(c), len(g))) for c, g in parts.items()], ignore_index=True).dropna(subset=["부호"])
     new = pd.concat([old, new], ignore_index=True)[["때", "제목", "말", "흐름", "부호"]].astype({"부호": "int8"})
     new.to_parquet(f, compression="zstd", index=False)
@@ -430,7 +443,7 @@ def firms(stocks, out, again=False):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["teach", "hunt", "grow", "links", "learn", "sort", "firms"])
+    p.add_argument("what", choices=["teach", "again", "hunt", "grow", "links", "learn", "sort", "firms"])
     p.add_argument("--stocks", type=Path)
     p.add_argument("--titles", type=Path)
     p.add_argument("--about", type=Path)
@@ -438,13 +451,17 @@ def main(argv=None):
     p.add_argument("--each", type=int, default=300)
     p.add_argument("--plain", type=int, default=12000)
     p.add_argument("--more", type=Path, help="grow가 더한 흐름을 쌓는 파일(FLOWS_MORE)")
+    p.add_argument("--who", choices=list(MODELS), default="haiku", help="읽힐 모델")
+    p.add_argument("--flows", nargs="*", default=(), help="again에서 다시 읽힐 흐름")
     p.add_argument("--few", type=int, default=0)
     p.add_argument("--dollars", type=float, default=0)
     p.add_argument("--again", action="store_true", help="이미 나눈 달도 새 분류기로 다시 나눈다")
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     if a.what == "teach":
-        teach(a.titles, a.out, a.each, a.dollars)
+        teach(a.titles, a.out, a.each, a.dollars, a.who)
+    elif a.what == "again":
+        again(a.out, a.dollars, a.who, a.flows)
     elif a.what == "hunt":
         hunt(a.titles, a.out, a.plain, a.dollars)
     elif a.what == "grow":

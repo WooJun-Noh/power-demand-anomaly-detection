@@ -157,6 +157,15 @@ def look(key, words):
             print(w, "|", r.get("ORG_ID"), r.get("TBL_ID"), r.get("TBL_NM"), r.get("STRT_PRD_DE"), r.get("END_PRD_DE"), r.get("REC_TBL_SE"), flush=True)
 
 
+def shelf(key):
+    """한국은행 ECOS의 통계표 이름. 다달이 나오는 것만 번호와 함께 찍는다. 새 지표를 고를 때 쓴다."""
+    from facts.stats import ECOS, fetch
+    rows = fetch(f"{ECOS}/{key}/json/kr/1/2000/StatisticTableList")["StatisticTableList"]["row"]
+    for r in rows:
+        if r.get("SRCH_YN") == "Y" and "M" in (r.get("CYCLE") or "M"):
+            print(r["STAT_CODE"], r["STAT_NAME"], flush=True)
+
+
 def plain(body):
     """보고서 묶음 → 「사업의 내용」의 앞부분."""
     z = zipfile.ZipFile(io.BytesIO(body))
@@ -200,7 +209,7 @@ def about(key, stocks, year, part):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["index", "bank", "about", "home", "look"])
+    p.add_argument("what", choices=["index", "bank", "about", "home", "look", "shelf"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--stocks", type=Path)
     p.add_argument("--year", type=int)
@@ -220,6 +229,8 @@ def main(argv=None):
         bank(os.environ["ECOS_KEY"].strip()).to_parquet(a.out / "bank_months.parquet", compression="zstd", index=False)
     elif a.what == "home":
         home(os.environ["KOSIS_KEY"].strip(), a.words).to_parquet(a.out / (f"home_{list(TOWN).index(a.words[0])}.parquet" if a.words else "home_months.parquet"), compression="zstd", index=False)
+    elif a.what == "shelf":
+        shelf(os.environ["ECOS_KEY"].strip())
     elif a.what == "look":
         look(os.environ["KOSIS_KEY"].strip(), a.words)
     else:

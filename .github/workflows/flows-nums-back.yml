@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["home --words 착공", "home --words 준공", "home --words '매입자 거주지'", "home --words '거래 주체'", "home --words '매입자 나이'"]
+        what: ["shelf", "home --words '거래 주체'"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,4 +35,5 @@ jobs:
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
           git clone -q --depth 1 --branch stocks "https://x-access-token:${GH_TOKEN}@github.com/${STORE}.git" stocks
           python -m part6_ahead.flows_nums ${{ matrix.what }} --stocks stocks --out got
+          mkdir -p got
           [ -z "$(ls got)" ] || gh release upload news-titles got/*.parquet -R "$STORE" --clobber
