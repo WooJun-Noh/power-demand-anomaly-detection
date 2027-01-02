@@ -28,6 +28,11 @@ def when(q, at, most):
     return next(((name, part) for name, pat, part in PARTS if re.search(pat, q)), None)
 
 
+def between(a, b):
+    """「3시부터 6시까지」 → 그사이에 든 세 시간 칸들. 하나도 들지 않으면 첫 시각."""
+    return (f"{a}시부터 {b}시까지", tuple(t for t in range(0, 24, 3) if a <= t <= b)) if any(a <= t <= b for t in range(0, 24, 3)) else ("", a)
+
+
 def _at(rows, h, last):
     """h시의 값들. rows는 그날의 시각 여덟, last는 이튿날 0시(없으면 21시 값)."""
     i, w = divmod(h, 3)
@@ -77,7 +82,7 @@ def reply(data, kind, day, said, where, asked, low, credit):
     if isinstance(part, int):
         cells, label, near = [_at(rows, part, last)], f"{part}시쯤", [min(round(part / 3), 7)]
     else:
-        cells, label, near = [rows[t // 3] for t in part], f"{CALL.get(name, name)}({'~'.join(f'{t}시' for t in part)})", [t // 3 for t in part]
+        cells, label, near = [rows[t // 3] for t in part], name if "부터" in name else f"{CALL.get(name, name)}({'~'.join(f'{t}시' for t in part)})", [t // 3 for t in part]
     pick = [None if None in c else sum(c) / len(c) if kind == "습도" else end(c) for c in zip(*cells)]  # 바람은 그때 가운데 센 쪽, 체감온도는 추운(더운) 쪽
     small = low or cold
     if len(said) > 1:

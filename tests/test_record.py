@@ -71,6 +71,26 @@ class ScoreTest(unittest.TestCase):
         self.assertAlmostEqual(one.at["비", "빗나감"], 0.64)
         self.assertEqual(spots_score.sheet(s)["값"]["최고"]["1"]["빗나감"], 0)
 
+    def test_clock(self):
+        """세 시간마다의 기온과 아침도 채점표에 적고, 화면의 성적에는 넣지 않는다."""
+        import tempfile
+        import spots_map as maps
+        import spots_score
+        import spots_sky as sky
+        days, names = pd.date_range("2024-01-01", "2024-12-31"), maps.SPOTS
+        flat = lambda v: pd.DataFrame(np.full((len(days), len(names)), v, float), index=days, columns=names)  # noqa: E731
+        actual = {maps.MEAN: flat(5), "최저": flat(0), "최고": flat(10), "비": flat(0), sky.MORNING: flat(1)} | {k: flat(5) for k in sky.CLOCK}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "forecast/sky").mkdir(parents=True)
+            at = pd.MultiIndex.from_product([pd.DatetimeIndex(["2024-12-30", "2024-12-31", "2025-01-01"]), names], names=["날짜", "지점"])
+            said = {"최저": 0.0, "최고": 10.0, "비": 0.0, sky.MORNING: 4.0, sky.MORNING + "폭": 2.0} | {k: 5.0 + (i < 4) for i, k in enumerate(sky.CLOCK)} | {k + "폭": 2.0 for k in sky.CLOCK}
+            pd.DataFrame(said, index=at).to_csv(Path(tmp) / "forecast/sky/2024-12-30.csv")
+            s = spots_score.score(Path(tmp), actual)
+        one = s[s["며칠 뒤"] == 1].set_index("값")
+        self.assertEqual([one.at[spots_score.TEMPS, k] for k in ("빗나감", "치우침", "범위 안", "지점 수")], [.5, .5, 100, len(names)])
+        self.assertEqual([one.at[sky.MORNING, k] for k in ("빗나감", "범위 안")], [3, 0])
+        self.assertEqual(set(spots_score.sheet(s)["값"]), {"최저", "최고", "비"})
+
 
 if __name__ == "__main__":
     unittest.main()

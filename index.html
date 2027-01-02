@@ -57,7 +57,7 @@ try {
     <h1 class="sr" id="now">무엇이 궁금하세요?</h1>
     <div id="mine" aria-live="polite"></div>
     <div id="bad"></div>
-    <div class="view" id="view">
+    <div class="view glanced" id="view">
       <div class="head" id="head"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
       <div class="tools"><div class="modes" id="modes" role="group" aria-label="보는 법"></div><p class="town" id="town" hidden></p></div>
       <div class="stage" id="stage"><span class="sk"></span></div>
@@ -77,6 +77,7 @@ try {
 <script src="site/where.js"></script>
 <script src="site/bell.js"></script>
 <script src="site/trend.js"></script>
+<script src="site/glance.js"></script>
 <script src="site/view.js"></script>
 <script src="site/mine.js"></script>
 <script>
@@ -103,6 +104,7 @@ const called = x => typeof x === "string" ? x.replace(/전남광주 (?=[가-힣]
   : Array.isArray(x) ? x.map(called) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, called(v)])) : x;
 let stale = false;  // 연결이 없어 마지막으로 받아 둔 자료를 쓰는 중인지(App.kept)
 let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
+const START = ["예상", "한눈에"];  // 처음 열면 보이는 갈래(우준 1/2)
 const TREE = Ask.ASKS, BIGS = Object.keys(TREE), kept = {};  // kept: 큰 갈래마다 마지막에 본 작은 갈래
 let big = "", small = "", side = 0;  // side: 오른쪽 갈래로 넘기면 새것도 오른쪽에서 들어온다
 let modes = [], mode = 0, lead = null;  // 지금 갈래의 보는 법들, 고른 것, 큰 값으로 올린 카드
@@ -152,6 +154,7 @@ function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
   $("asks").append(more);
   few();
   Ask.prune(all).then(few);
+  if (!got) glanced(where() === START.join("/"));  // 자료가 오기 전부터 그림의 자리를 잡아 둔다
   if (View.lands(where()) && land === undefined) ground();
   if (Trend.waits(where())) flows();
   if (LIVE(where())) renew();
@@ -160,6 +163,8 @@ function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
     if (d.open && !d.done) { d.done = true; Ask.show(d.lastElementChild, d.firstElementChild.textContent, mine, list); }
   }));
 }
+/* 첫 화면(한눈에)인지. 그때는 둘레의 것을 그림 아래로 내린다(home.css) */
+function glanced(on) { const v = $("view"); if (v.classList.contains("glanced") === on) return; v.classList.toggle("glanced", on); if (typeof Finds !== "undefined") Finds.fit(); }
 const pickTopic = (a, b) => { if (a === big && (!b || b === small)) return; go(a, b); hint([where()]); };
 $("tabs").addEventListener("click", e => { if (e.target.tagName === "BUTTON") pickTopic(e.target.textContent); });
 $("subs").addEventListener("click", e => { if (e.target.tagName === "BUTTON") pickTopic(big, e.target.textContent); });
@@ -248,12 +253,12 @@ function spark(l) {
    첫 카드나 고른 보는 법에 맞는 카드 하나는 화면의 큰 값이 되고, 나머지는 deck에 차례로 놓인다 */
 let deck = $("cards"), only = null;  // only: 메뉴에 적을 값만 셀 때 카드를 그리지 않고 여기에 모은다
 const named = c => c.swap ? `<button type="button" class="swap" data-path="${esc(c.swap)}" aria-haspopup="dialog" title="눌러서 바꾸기">${esc(c.name)}<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5"/></svg></button> ${tie(esc(c.title.slice(c.name.length + 2)))}` : `${tie(esc(c.title))}${c.ai ? ", 모델 예상" : ""}`;  // swap: 이름을 누르면 다른 것으로 바꾼다(trend.js)
-function details({ say, notes = [], lines, unit, digits, body = "", to }, drawn) {
+function details({ fold, say, notes = [], lines, unit, digits, body = "", to }, drawn) {
   const text = notes.filter(Boolean);
   if (!say && !text.length && !body && !lines && !to) return null;
   const d = document.createElement("details");
   d.className = "day";
-  d.innerHTML = `<summary>${body.includes("<table") || drawn && lines ? "표로 보기" : "자세히"}</summary><div class="body">${say ? `<p class="say">${tie(esc(say))}</p>` : ""}${text.map(n => `<p class="note">${tie(esc(n))}</p>`).join("")}${body}${to ? jump(to) : ""}${lines ? `<div>${drawn ? hours(lines, digits) : ""}</div>` : ""}</div>`;
+  d.innerHTML = `<summary>${fold || (body.includes("<table") || drawn && lines ? "표로 보기" : "자세히")}</summary><div class="body">${say ? `<p class="say">${tie(esc(say))}</p>` : ""}${text.map(n => `<p class="note">${tie(esc(n))}</p>`).join("")}${body}${to ? jump(to) : ""}${lines ? `<div>${drawn ? hours(lines, digits) : ""}</div>` : ""}</div>`;
   if (lines && !drawn) d.addEventListener("toggle", () => chart(d.lastElementChild.lastElementChild, lines, unit, digits), { once: true });
   return d;
 }
@@ -802,6 +807,18 @@ function firmCards(c) {
   if (big1) card({ title: `${c["배당 해"]}년 몫의 배당, 시가총액이 큰 회사`, big: `${big1[0]} 한 주에 ${num(big1[1])}원`, line: `${big1[2] == null ? "" : `한 해 전에는 ${num(big1[2])}원이었습니다. `}${big1[3] == null ? "" : `지금 주가의 ${num(big1[3], 1)}%입니다.`}`,
     notes: [`시가총액이 큰 차례입니다. 비율은 ${c["배당 해"]}년 배당을 ${day(c.날)} 종가로 나눈 값이고, 앞으로도 그만큼 준다는 뜻도, 사라는 뜻도 아닙니다. ${BY}, 금융위원회 주식시세정보(한국거래소)`], body: table(["회사", "한 주에", "한 해 전", "비율"], c.배당.map(r => [soft(r[0]), r[1] ? `${num(r[1])}원` : "없음", r[2] == null ? "–" : r[2] ? `${num(r[2])}원` : "없음", r[3] == null ? "–" : `${num(r[3], 1)}%`])) });
 }
+/* 독감과 입원. 값은 질문의 답(analyst/ask/flu.py)과 같은 표에서 온다 */
+function fluCards(f) {
+  if (!f) return;
+  const than = (a, b) => b ? Math.abs(a / b - 1) < .02 ? "거의 같습니다" : `${num(Math.abs(a / b - 1) * 100)}% ${a > b ? "많습니다" : "적습니다"}` : "", t = f.결론 || "", y = than(f.값, f["해 전"]);
+  card({ title: `독감이 의심되는 환자, ${f.때}`, big: `1,000명에 ${num(f.값, 1)}명`, line: `${t ? `독감은 ${t}. ` : ""}동네 의원을 찾은 환자 1,000명 가운데 그만큼이 독감으로 의심됐${y ? `고, 한 해 전 같은 때${y === "거의 같습니다" ? "와" : "보다"} ${y}` : "습니다"}.`,
+    notes: [`${f.기준 ? `유행이라고 보는 기준은 ${num(f.기준, 1)}명입니다. ` : ""}${f["많은 주"] ? `이번 겨울에 가장 많았던 주는 ${f["많은 주"][0]}(${num(f["많은 주"][1], 1)}명)입니다. ` : ""}동네 의원 가운데 정해 둔 곳이 알린 수라, 모든 환자를 센 것은 아닙니다. 출처: 질병관리청 감염병포털 표본감시 통계`],
+    body: table(["나이", "1,000명에", "한 해 전"], f.나이.map(r => [r[0], `${num(r[1], 1)}명`, r[2] == null ? "없음" : `${num(r[2], 1)}명`])) });
+  const [flu, ...rest] = f.입원, most = rest.slice().sort((a, b) => b[1] - a[1])[0];
+  card({ title: `호흡기 병으로 입원한 사람, ${f["입원 때"]}`, big: `독감 ${num(flu[1])}명`, line: `${flu[2] ? `한 달 전보다 ${than(flu[1], flu[2])}. `.replace("보다 거의", "과 거의") : ""}${most[0]}로는 ${num(most[1])}명이 입원했습니다.`,
+    notes: ["정해 둔 병원에 입원한 사람만 센 수입니다. 감기는 RSV와 리노바이러스 등 일곱 가지 바이러스를 더한 것이라 RSV가 겹칩니다. 출처: 질병관리청 감염병포털 표본감시 통계"],
+    body: table(["까닭", "입원", "한 달 전", "한 해 전"], f.입원.map(r => [r[0], ...r.slice(1).map(v => v == null ? "없음" : `${num(v)}명`)])) });
+}
 function careCards({ 응급실: e, 범죄: c }) {
   if (e) card({ title: `전국의 응급실, ${day(e.날)}`, big: `${num(e.수)}곳`, line: `가장 가까운 응급실이 10km 넘게 떨어진 동네에 약 ${num(Math.round(e["먼 사람"] / 1e4))}만 명이 삽니다.`,
     notes: ["동마다 가게들이 모인 한가운데에서 지도 위의 곧은 거리로 쟀고, 섬으로 된 군은 거리에서 뺐습니다. 급할 때는 119에 전화하면 갈 수 있는 응급실을 알려 줍니다.", "출처: 국립중앙의료원 전국 응급의료기관 정보, 소상공인시장진흥공단 상가정보, 행정안전부 주민등록 인구"], body: table(["시도", "응급실", "10km 밖에 사는 사람"], e.시도.map(r => [r[0], `${num(r[1])}곳`, r[2] ? `${num(r[2])}명` : "없음"])) });
@@ -856,10 +873,10 @@ const stamped = t => { const d = t.slice(0, 10), now = kst(new Date()); return `
 /* 아래 넷과 airCards의 값은 now 브랜치의 ready.json(analyst/ask/live.py의 board) */
 function crowdCards({ 서울: s }) {
   if (s) {
-    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계), most = (s["사람 많은 곳"] || top).reduce((a, r) => r[2] > a[2] ? r : a), [far, flow] = (s.앞날 || []).map(t => t && { 근거: "서울시", 글: t }), HOW = far || flow ? "앞날은 서울시가 지금 값과 함께 내는 열두 시간의 예상입니다. 얼마나 맞는지는 직접 재지 않았습니다." : "";  // 단계는 평소와 비교한 것이라 사람이 더 많은 곳이 따로 있을 수 있다
+    const top = s["붐비는 곳"], n = Object.fromEntries(s.단계), most = (s["사람 많은 곳"] || top).reduce((a, r) => r[2] > a[2] ? r : a), [far, flow] = (s.앞날 || []).map(t => t && { 근거: "서울시", 글: t }), HOW = far || flow ? "앞날은 서울시가 지금 값과 함께 내는 열두 시간의 예상입니다. 지난 이레의 기록으로 재니 사람 수는 실제와 9% 안팎 달랐습니다." : "";  // 단계는 평소와 비교한 것이라 사람이 더 많은 곳이 따로 있을 수 있다
     const busy = /붐빔/.test(top[0][1]), one = busy ? top[0] : most;  // 이른 아침에는 「보통」인 공원이 맨 위에 온다. 그것을 가장 붐비는 곳이라 하지 않는다
     card({ next: far && far.글.startsWith(one[0]) ? far : null, title: busy ? "서울에서 지금 가장 붐비는 곳" : "서울에서 지금 사람이 가장 많은 곳", big: one[0], line: busy ? `평소와 비교해 「${one[1]}」이고, 약 ${num(one[2])}명이 있습니다. ${most[2] > one[2] ? `사람 수는 ${most[0]}에 더 많습니다(${num(most[2])}명).` : `그다음은 ${top[1][0]}, ${top[2][0]}입니다.`}` : `약 ${num(one[2])}명이 있습니다. 평소보다 붐비는 곳은 지금 없습니다.`,
-      notes: [HOW, `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], (busy ? top : s["사람 많은 곳"] || top).map(r => [r[0], r[1], `${num(r[2])}명`])) });
+      notes: [s["마지막 값"] ? `새 값이 ${stamped(s["마지막 값"])} 뒤로 들어오지 않아, 서울시가 그때 낸 예상으로 적었습니다.` : "", HOW, `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["장소", "단계", "사람"], (busy ? top : s["사람 많은 곳"] || top).map(r => [r[0], r[1], `${num(r[2])}명`])) });
     card({ next: flow, title: `서울 주요 장소 ${s.곳}곳의 지금`, big: `한산한 곳 ${n.여유}곳`, line: n.붐빔 + n["약간 붐빔"] ? `많이 붐비는 곳은 ${n.붐빔}곳, 조금 붐비는 곳은 ${n["약간 붐빔"]}곳입니다.` : "지금 붐비는 곳은 없습니다.",
       notes: ["단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다.", `${stamped(s.때)}의 값입니다. 출처: 서울특별시 실시간 도시데이터(SKT, KT 통신 자료로 추정)`], body: table(["단계", "곳"], s.단계.map(r => [r[0], `${r[1]}곳`])) });
   }
@@ -876,11 +893,13 @@ function airCards(a) {
       notes: [`${+t.발표.slice(8, 10)}일 ${+t.발표.slice(11, 13)}시에 나온 예보이고, 하루 평균의 등급입니다. 출처: 국립환경과학원 대기질 예보(에어코리아)`], body: table(["곳", "초미세먼지", "미세먼지"], t.곳) });
   }
 }
+/* 주는 쪽이 멈춰 어림한 값(snapshots/usual.py)이 섞였으면 그렇다고 적는다. 도서관은 끊기면 모두 어림한다 */
+const rough = (x, all = x.어림) => x.어림 ? `${x.어림 < all ? `${num(all)}곳 가운데 ${num(x.어림)}곳은` : "모두"} 새 값이 들어오지 않아, 마지막 실제 값(가장 새것이 ${stamped(x["마지막 값"])})과 지난 며칠의 같은 시각 값으로 어림했습니다. 어림은 실제와 평균 전체 자리의 ${x["어긋남(%)"]}%쯤 다릅니다.` : "", near = x => x.어림 ? `약 ${num(Math.round(x.빈 / 100) * 100)}` : num(x.빈);
 function rideCards({ 충전기: c, 주차장: p, 자전거: k }) {
   if (c) card({ title: "전국의 빈 전기차 충전기", big: `${num(c.합[0])}대`, line: `${num(c.합[1])}대는 충전 중이고, ${num(c.합[2])}대는 고장이거나 상태를 알 수 없습니다.`,
-    notes: ["누구나 쓸 수 있는 충전기만 셌습니다. 아파트 안과 주민, 직원 전용은 뺐습니다.", `${stamped(c.때)}의 값입니다. 출처: 한국환경공단 전기자동차 충전소 정보`], body: table(["곳", "빈 충전기", "전체"], c.시도.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}대`])) });
-  if (p) card({ title: "전국의 주차장 빈자리", big: `${num(p.빈)}자리`, line: `빈자리 수를 실시간으로 알려 주는 주차장 ${num(p.곳)}곳을 더한 값입니다.`,
-    notes: ["값이 실제로 바뀌는 주차장만 셌습니다. 요금과 운영 시간은 자료에 없습니다.", `${stamped(p.때)}의 값입니다. 출처: 한국교통안전공단 주차정보`], body: table(["곳", "빈자리", "전체"], p.시도.map(r => [r[0], `${num(r[1])}자리`, `${num(r[2])}자리`])) });
+    notes: ["누구나 쓸 수 있는 충전기만 셌습니다. 아파트 안과 주민, 직원 전용은 뺐습니다.", `${stamped(c.때)}의 값입니다.${Date.now() - Date.parse(`${c.때.replace(" ", "T")}+09:00`) > 3 * 36e5 ? " 그 뒤로 새 상태가 들어오지 않아 지금과 다를 수 있습니다." : ""} 출처: 한국환경공단 전기자동차 충전소 정보`], body: table(["곳", "빈 충전기", "전체"], c.시도.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}대`])) });
+  if (p) card({ title: "전국의 주차장 빈자리", big: `${near(p)}자리`, line: p.어림 ? `주차장 ${num(p.곳)}곳을 더한 값입니다. ${p.어림 < p.곳 ? `그 가운데 ${num(p.어림)}곳은` : "모두"} 새 값이 들어오지 않아 어림했습니다.` : `빈자리 수를 실시간으로 알려 주는 주차장 ${num(p.곳)}곳을 더한 값입니다.`,
+    notes: [rough(p, p.곳), "값이 실제로 바뀌는 주차장만 셌습니다. 요금과 운영 시간은 자료에 없습니다.", `${stamped(p.때)}의 값입니다. 출처: 한국교통안전공단 주차정보, 한국공항공사, 인천국제공항공사, 서울특별시, 대구 수성구, 대전광역시, 여수시의 실시간 주차장 정보`], body: table(["곳", "빈자리", "전체"], p.시도.map(r => [r[0], `${num(r[1])}자리`, `${num(r[2])}자리`])) });
   if (k) card({ title: "대여소에 남은 공영자전거", big: `${num(k.합)}대`, line: `남은 수가 요즘 실제로 바뀐 대여소 ${num(k.대여소)}곳을 더한 값입니다.`,
     notes: ["구, 동이나 역 이름을 넣어 「여의도에 자전거 남아 있어?」처럼 물어보세요.", `${stamped(k.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 전국 공영자전거 실시간 정보`], body: table(["곳", "남은 자전거", "대여소"], k.도시.map(r => [r[0], `${num(r[1])}대`, `${num(r[2])}곳`])) });
 }
@@ -889,8 +908,8 @@ function gateCards({ 출국장: g }) {
     notes: ["지금 열려 있는 출국장만 적었습니다. 체크인 줄은 자료에 없습니다.", `${stamped(g.때)}의 값입니다. 출처: 인천국제공항공사 출국장 혼잡도`], body: table(["출국장", "기다리는 시간"], g.곳) });
 }
 function deskCards({ 도서관: b, 민원실: o }) {
-  if (b) card({ title: "도서관 열람실에 남은 자리", big: `${num(b.빈)}자리`, line: `남은 자리를 실시간으로 알려 주는 도서관 ${num(b.곳)}곳의 ${num(b.전체)}자리 가운데 비어 있는 자리입니다.`,
-    notes: ["아래는 남은 자리가 많은 도서관입니다. 여는 시간은 「노원중앙도서관 몇 시까지 해?」처럼 물어보세요.", `${stamped(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
+  if (b) card({ title: "도서관 열람실에 남은 자리", big: `${near(b)}자리`, line: `남은 자리를 실시간으로 알려 주는 도서관 ${num(b.곳)}곳의 ${num(b.전체)}자리 가운데 비어 있는 자리입니다.${b.어림 ? " 지금은 새 값이 들어오지 않아 어림했습니다." : ""}`,
+    notes: [rough(b), "아래는 남은 자리가 많은 도서관입니다. 여는 시간은 「노원중앙도서관 몇 시까지 해?」처럼 물어보세요.", `${stamped(b.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 공공도서관 열람실 실시간 정보`], body: table(["도서관", "남은 자리"], b["많은 곳"].map(r => [`${r[0]} (${r[1].replace(" ", "\u00a0")})`, `${num(r[2])}자리`])) });
   const busy = o ? o.곳.filter(r => r[1]) : [], none = o ? o.곳.filter(r => !r[1]).map(r => r[0]) : [];  // 0명이 줄줄이 이어지지 않게 이름만 모아 적는다
   if (o) card({ title: "민원실에서 기다리는 사람", big: o.곳[0][1] ? `${o.곳[0][0]} ${num(o.곳[0][1])}명` : "없습니다", line: o.곳[0][1] ? `대기 인원을 알려 주는 시청과 구청 ${o.곳.length}곳 가운데 가장 많습니다.` : `대기 인원을 알려 주는 시청과 구청 ${o.곳.length}곳 모두 기다리는 사람이 없습니다.`,
     notes: ["번호표를 뽑고 기다리는 사람 수입니다.", none.length && busy.length ? `${none.join(", ")}에는 지금 기다리는 사람이 없습니다.` : "", `${stamped(o.때)}의 값입니다. 출처: 행정안전부, 한국지역정보개발원 민원실 이용 현황 실시간 정보`], body: table(["곳", "기다리는 사람"], (busy.length ? busy : o.곳).map(r => [r[0], `${num(r[1])}명`])) });
@@ -1004,6 +1023,13 @@ function spareCard(s) {
 
 /* 「예상」: 앞날의 값을 한자리에 모으고, 저마다 지난 예상이 얼마나 빗나갔는지를 함께 적는다. 자세한 것은 그 분야의 갈래에 있다 */
 const avg = (rows, i) => mean(rows.map(r => r[i]));
+/* 「한눈에」의 맞힌 비율을 어떻게 셌는지. 늘 한쪽이라고만 해도 맞는 비율과 나란히 적는다 */
+function glanceCard(g) {
+  const all = [...g.내일, ...g.뒤].filter(r => r.기록), side = k => Math.max(k["오른 몫"], 100 - k["오른 몫"]), when = k => k.달 ? `${num(k.달)}달` : `${num(k.날)}일`;
+  card({ title: "오를지 내릴지를 맞혀 온 비율", fold: "얼마나 맞혀 왔는지 보기",
+    notes: ["빨강은 오름, 파랑은 내림입니다. 늘 한쪽이라고만 할 때보다 10%p 넘게 더 맞혀 온 것에만 색을 칠합니다."],
+    body: `${table(["지표", "맞힘", "늘 한쪽이라면", "센 동안"], all.map(r => [r.이름, `${r.기록.맞힘}%`, `${side(r.기록)}%`, when(r.기록)]))}<p class="note">${tie(esc(`내일의 값은 거의 그대로라고 본 날을 빼고 셌습니다. ${g.내일.filter(r => !/^경유/.test(r.이름)).map(r => `${r.이름.replace("휘발유값", "기름값")}: ${r.셈}`).join(" ")} 석 달 뒤의 값은 지난 달들을 석 달 앞서 되짚어 셌습니다. 환율은 지금 값을 거의 그대로 내놓는 것이 가장 덜 빗나가서, 오를지 내릴지를 말하지 않습니다.`))}</p>` });
+}
 function soonCards(d) {
   const next = (d.앞으로 || []).filter(r => dayGap(r[0]) > 0), r = next[0], round = v => num(Math.round(v / 100) * 100), { 전력 = [], 가격 = [] } = d.기록 || {}, f = d.가격 && d.가격.예측;
   if (r) card({ ai: true, to: "전기/사용량", title: `${dayName(r[0])} 전력 사용`, big: `최대 약 ${round(r[1])}MW`, line: `${r[2]}시쯤입니다. 열에 아홉은 ${round(r[3])}~${round(r[4])}MW 안에 듭니다.`,
@@ -1160,7 +1186,7 @@ const NOW = {
   "동네/출생": life("출생", (v, d) => ["아기는 이만큼 태어납니다", `${v.출생.해}년 ${v.출생.달}월까지의 값입니다. 다른 곳은 「수원시 출산율은?」처럼 물어보세요.`, () => { birthCards(v); if (d["시군구 출생"]) cradleCards(d["시군구 출생"]); if (d.혼인) weddingCards(d.혼인); }]),
   "동네/가게와 일자리": d => d.동네 && ["가게와 일자리는 여기에 많습니다", "전국을 비교한 것입니다. 다른 동네는 「부평구에 카페 몇 곳이야?」처럼 물어보세요.", () => workCards(d.동네, d.생활 && d.생활.대학, d.고용률)],
   "동네/역과 학교": d => d.둘레 && ["역과 학교는 이만큼 가깝습니다", "전국을 비교한 것입니다. 다른 동네는 「연수구 초등학교 몇 개야?」처럼 이름을 넣어 물어보세요.", () => nearCards(d.둘레)],
-  "동네/병원과 안전": d => d.생활 && (d.생활.응급실 || d.생활.범죄) && ["병원과 안전은 이렇습니다", "급할 때는 119에 전화해 주세요. 동네는 「송도에서 가장 가까운 응급실은?」처럼 물어보세요.", () => { careCards(d.생활); crashCard(d.통계 && d.통계.사고, d.통계 && d.통계["사고 수"]); riskCards(d["시군구 사고와 불"], "교통사고"); fireCard(d.통계 && d.통계.화재, d.통계 && d.통계["화재 사망"]); riskCards(d["시군구 사고와 불"], "화재"); quakeCard(d.통계 && d.통계.지진, d.통계 && d.통계["큰 지진"]); }],
+  "동네/병원과 안전": d => d.생활 && (d.생활.응급실 || d.생활.범죄) && ["병원과 안전은 이렇습니다", "급할 때는 119에 전화해 주세요. 동네는 「송도에서 가장 가까운 응급실은?」처럼 물어보세요.", () => { fluCards(d.독감); careCards(d.생활); crashCard(d.통계 && d.통계.사고, d.통계 && d.통계["사고 수"]); riskCards(d["시군구 사고와 불"], "교통사고"); fireCard(d.통계 && d.통계.화재, d.통계 && d.통계["화재 사망"]); riskCards(d["시군구 사고와 불"], "화재"); quakeCard(d.통계 && d.통계.지진, d.통계 && d.통계["큰 지진"]); }],
   "동네/밤과 휴일": d => d["밤과 휴일"] && ["밤과 휴일에는 이만큼 엽니다", "급할 때는 119에 전화해 주세요. 동네는 「부평구에 지금 문 연 약국 있어?」처럼 물어보세요.", () => doorCards(d["밤과 휴일"])],
   "동네/축제와 장날": d => d["축제와 장날"] && ["축제와 장날은 이렇습니다", "다른 때와 곳은 「1월에 강원도 축제 뭐 있어?」처럼 물어보세요. 「강릉 가볼 만한 곳」도 답합니다.", () => { outCards(d["축제와 장날"]); sightCard(d.관광지); }],
   "동네/예산": d => d.예산 && ["구와 시의 예산은 이렇습니다", "다른 곳은 「수원시 예산 얼마야?」처럼 이름을 넣어 물어보세요.", () => purseCards(d.예산)],
@@ -1168,6 +1194,7 @@ const NOW = {
   "지금/차와 자전거": right(["충전기", "주차장", "자전거"], "지금 남은 자리는 이렇습니다", v => `동네는 「${v.주차장 ? "수원에 빈 주차장" : "송도에 빈 충전기"} 있어?」처럼 물어보세요.`, d => rideCards(d)),
   "지금/공항": right(["출국장"], "인천공항은 지금 이렇습니다", v => v.주차장 ? "주차장은 「인천공항 주차장 자리 있어?」처럼 물어보세요." : "공항 주차장의 빈자리는 지금 들어오지 않고 있습니다.", d => gateCards(d)),
   "지금/도서관과 민원실": right(["도서관", "민원실"], "도서관과 민원실은 지금 이렇습니다", "다른 곳은 「성남 도서관에 자리 있어?」처럼 물어보세요.", d => deskCards(d)),
+  "예상/한눈에": d => d.한눈 && d.한눈.내일.length ? ["내일 오를지 내릴지 한눈에 봅니다", "", () => glanceCard(d.한눈)] : NOW["예상/내일과 이번 주"](d),  // 한눈에 볼 자료가 없는 옛 요약이면 내일의 카드라도 보인다
   "예상/모든 지표": d => d.앞날 && ["모든 지표의 앞날입니다", "이름을 누르면 그 지표가 있는 곳으로 갑니다. 틀릴 수 있고, 매매 권유가 아닙니다.", () => everyCards(d.앞날)],
   "예상/내일과 이번 주": d => [`${dayName(kst(Date.now() + 864e5))}은 이럴 것으로 봅니다`, "직접 만든 모델과 기상 예보로 낸 예상입니다. 틀릴 수 있습니다.", () => soonCards(d)],
   "예상/몇 달 뒤": d => (d["집값 예상"] || d["회사 예상"] || d.생활 && d.생활["출생 예상"]) && ["몇 달 뒤는 이럴 것으로 봅니다", "직접 만든 모델의 예상입니다. 오르내리는 방향도 틀릴 수 있습니다.", () => farCards(d["집값 예상"], d.생활 && d.생활["출생 예상"], d["회사 예상"])],
@@ -1196,7 +1223,7 @@ function alone(path) {
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
 function show(again) {
-  const path = where(), wait = path.startsWith("지금/") ? false : bulk === undefined || View.lands(path) && land === undefined || Trend.waits(path);
+  const path = where(), wait = path.startsWith("지금/") || path === "예상/한눈에" && got && got.한눈 ? false : bulk === undefined || View.lands(path) && land === undefined || Trend.waits(path);
   modes = wait || !got ? [] : View.modes(path, { ...got, 지금: live }, bulk, land);
   mode = Math.min(mode, Math.max(0, modes.length - 1));
   own(path);
@@ -1206,6 +1233,7 @@ function show(again) {
     $("modes").innerHTML = modes.length > 1 ? modes.map(m => `<button type="button">${esc(m.n)}</button>`).join("") : "";
   }
   $("modes").hidden = !wait && modes.length < 2;
+  glanced(!!modes.length && modes[mode].k === "glance");
   $("view").classList.toggle("hasmap", !!modes.length && modes[mode].k === "map");  // 큰 값의 폭이 달라지므로 먼저 정한다
   level();
   face(again);
@@ -1314,6 +1342,7 @@ const BRIEF = {
   "경제/환율": d => d.생활 && d.생활.환율 && `${num(d.생활.환율.돈[0][2], 1)}원`,
   "경제/기름값": d => d.생활 && d.생활.기름값 && `${num(d.생활.기름값.전국[0])}원`,
   "동네/인구": d => d.동네 && `${num(Math.round(d.동네.인구 / 1e4))}만 명`,
+  "예상/한눈에": d => { const r = d.한눈 && d.한눈.내일[0]; return r && `${r.이름} ${Glance.word(Glance.here(r, Prefs.home))}`; },
   "예상/내일과 이번 주": d => { const r = (d.앞으로 || []).find(x => dayGap(x[0]) > 0); return r && `${num(Math.round(r[1] / 100) * 100)}MW`; }
 };
 function menu(d) {
@@ -1363,7 +1392,12 @@ $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금
 
 const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slice(1)).split("/"); } catch { } return TREE[a[0]] ? [a[0], TREE[a[0]][a[1]] ? a[1] : undefined] : null; };
 const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a] && TREE[a][b] && [a, b]; };  // 설정에서 고른, 처음 보일 갈래
-addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
+addEventListener("hashchange", () => {  // 「한눈에」에서 지표를 누르면 주소가 쌓인다. 뒤로 가면 처음 화면으로 돌아온다
+  const a = here() || !location.hash && (first() || START);
+  if (!a || a[0] === big && (!a[1] || a[1] === small)) return;
+  pickTopic(...a);
+  if ($("view").getBoundingClientRect().top < 0) (View.wide.matches ? $("view") : $("tabs")).scrollIntoView({ block: "start" });
+});
 const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 const flows = () => Trend.load().then(() => { if (got && Trend.has(where())) show(); });
 Trend.on(to => {  // 순위에서 고르면 그 회사의 그래프로, 거기서 순위로 오간다
@@ -1376,7 +1410,7 @@ Trend.on(to => {  // 순위에서 고르면 그 회사의 그래프로, 거기�
   if (b) b.focus({ preventScroll: true });
 }, x => { const n = $("head").querySelector(".next"); if (n && x) n.outerHTML = next(x, true); });
 const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => { if (!got) return; if (View.lands(where())) show(); if (View.wide.matches && Prefs.home) menu({ ...got, 지금: live }); }); };  // 메뉴의 짧은 값도 지도가 있어야 내 동네 것이 된다
-go(...(here() || first() || ["전기"]));
+go(...(here() || first() || START));
 if ((performance.getEntriesByType("navigation")[0] || {}).type === "back_forward") for (const q of (history.state || {}).asked || []) mine(q, true);
 requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); if (got) level(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다
@@ -1397,7 +1431,7 @@ function load() {
     if (!got || got.갱신 !== d.갱신 || stale !== was || turned) due = true;
     [got, stale] = [d, was];
     if (due && !$("view").querySelector("#cards details[open], #lead details[open]")) { due = false; cards(); }  // 펼쳐 읽는 중이면 다음에 바꾼다
-  }).catch(e => { if (got) return; $("head").innerHTML = '<p class="said">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
+  }).catch(e => { if (got) return; glanced(false); $("head").innerHTML = '<p class="said">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
 }
 load();
 const renewAll = () => { load(); Finds.load(); Ask.renew(); if (LIVE(where())) renew(); };

@@ -3,6 +3,7 @@
 - 입력: 유럽 예보 · 미국 31개 예보 평균(GEFS) · 미국 예보(GFS)의 강수와 기온, 그날 낸 최저 · 최고기온과 비 확률, 지점마다 눈이 쌓이는 잦기
 - 정답: 그날 적설의 최댓값에서 전날 마지막 적설을 뺀 것이 1cm 이상인가(기상청 ASOS 시간자료)
 - 로지스틱 회귀 하나를 모든 지점이 함께 쓴다(며칠 뒤인지에 따라 계수 세 벌). 여기에 전국 예보 지도로 닮은 날을 찾은 값(spots_odds.py)을 반 섞는다. 나무 모델과 신경망도 재 보았고 더 낫지 않았다(README)
+- 쌓인다면 몇 cm일지는 눈이 쌓인 날만 모아 깊이의 로그를 능형 회귀로 배워, 열에 여섯이 들 범위(「얕게」 「깊게」)로 낸다
 - 5cm 넘게 쌓일 확률도 재 보았으나 2026년에 실제보다 높게 말해 쓰지 않는다
 
 data 브랜치 forecast/snow/<만든 날>.csv(고치지 않음) · forecast/snow_scores.csv에 남긴다. 화면은 spots_sky.latest()가 「쌓임」 칸으로 붙인 것을 읽는다.
@@ -27,11 +28,13 @@ import sky_mix  # noqa: E402
 import spots_odds  # noqa: E402
 import spots_sky as sky  # noqa: E402
 
-FIT, PLACES, SCORE = HERE / "snow_fit.csv", HERE / "snow_places.csv", HERE / "snow_score.csv"
+FIT, DEPTH, PLACES, SCORE = (HERE / f"snow_{k}.csv" for k in ("fit", "depth", "places", "score"))
 SEASON = (11, 12, 1, 2, 3)
 DEEP = 1.0  # cm
 INDEX = ["며칠 뒤", "지점", "날짜"]
 KEEP = 333.0  # 계수를 누르는 세기
+FIRM = 1000.0  # 깊이의 계수를 누르는 세기. 2024 · 2025년으로 골랐다
+ENDS = {"얕게": .2, "깊게": .8}  # 쌓인 날의 깊이 가운데 이 자리
 
 
 def cold(x):
@@ -75,6 +78,34 @@ def apply(x, fit):
     return pd.Series(100 / (1 + np.exp(-z)), x.index)
 
 
+def usual_depth(y, places, days):
+    """지점마다 쌓인 날 깊이의 로그 평균. 며칠 앞선 예보마다 되풀이되는 날은 한 번만 세고, 기록이 적은 곳은 전체 평균 쪽으로 당긴다."""
+    t = pd.DataFrame({"y": np.log(y.to_numpy()), "곳": places, "날": days}).drop_duplicates(["곳", "날"])
+    r = t.groupby("곳")["y"].agg(["sum", "count"])
+    return (r["sum"] + 8 * t["y"].mean()) / (r["count"] + 8), t["y"].mean()
+
+
+def learn_depth(x, y):
+    """눈이 쌓인 줄만 받아 묶음마다 깊이(로그)의 계수 한 줄. 얕게 · 깊게는 빗나간 만큼의 자리다."""
+    ahead, rows = x.index.get_level_values("며칠 뒤"), {}
+    for name, members in sky_mix.GROUPS.items():
+        i = ahead.isin(members)
+        v, t = x[i].to_numpy(float), np.log(y[i].to_numpy(float))
+        mid, size = v.mean(axis=0), v.std(axis=0) + 1e-9
+        z = (v - mid) / size
+        w = np.linalg.solve(z.T @ z + FIRM * np.eye(z.shape[1]), z.T @ (t - t.mean())) / size
+        add = t.mean() - mid @ w
+        rows[name] = [add, *w, *np.quantile(t - add - v @ w, list(ENDS.values()))]
+    return pd.DataFrame(rows, index=["더할 값", *x.columns, *ENDS]).T.rename_axis("묶음")
+
+
+def thick(x, fit):
+    """→ 쌓인다면 몇 cm일지의 얕은 쪽과 깊은 쪽."""
+    w = fit.reindex(x.index.get_level_values("며칠 뒤").map(sky_mix.group_of))
+    z = w["더할 값"].to_numpy() + (x.to_numpy() * w[x.columns].to_numpy()).sum(axis=1)
+    return pd.DataFrame({k: np.exp(np.clip(z + w[k].to_numpy(), np.log(DEEP), np.log(60))) for k in ENDS}, x.index)
+
+
 def learn(x, y):
     """며칠 뒤인지의 묶음마다 계수 한 줄."""
     ahead, rows = x.index.get_level_values("며칠 뒤"), {}
@@ -102,10 +133,11 @@ def predict(views, temps, days):
     """temps는 spots_sky.py가 낸 (날짜, 지점) 표."""
     on = pd.MultiIndex.from_tuples([(a, s, d) for s in sky_mix.rain_cells() for a, d in zip(sky.DAYS, days)], names=INDEX)
     t = temps[["최저", "최고", "비"]].reindex(pd.MultiIndex.from_arrays([on.get_level_values(2), on.get_level_values(1)])).set_axis(on)
-    place = pd.read_csv(PLACES, index_col="지점")["잦기"].reindex(on.get_level_values(1)).to_numpy()
-    p = apply(hints(live_parts(views), t, place), pd.read_csv(FIT, index_col="묶음"))
+    place = pd.read_csv(PLACES, index_col="지점").reindex(on.get_level_values(1))
+    x = hints(live_parts(views), t, place["잦기"].to_numpy())
+    p, cm = apply(x, pd.read_csv(FIT, index_col="묶음")), thick(x.assign(깊곳=place["깊이"].to_numpy()), pd.read_csv(DEPTH, index_col="묶음"))
     p = np.minimum(p, t["비"]).where(on.get_level_values(2).month.isin(SEASON)).dropna()  # 비나 눈이 올 확률보다 높을 수는 없다
-    return p.droplevel(0).swaplevel().sort_index().rename_axis(["날짜", "지점"]).rename("쌓임").to_frame()
+    return p.rename("쌓임").to_frame().join(cm).droplevel(0).swaplevel().sort_index().rename_axis(["날짜", "지점"])
 
 
 def with_maps(p, store, day):
@@ -152,14 +184,16 @@ def score(store):
     real = new_snow(depth, ta, rain)
     often = np.exp(pd.read_csv(PLACES, index_col="지점")["잦기"])  # 지점마다 눈이 쌓이는 날의 비율. 예보 없이 이것만 말했을 때와 나란히 적는다
     for f in sorted((store / "forecast" / "snow").glob("20*.csv")):
-        p, made = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])["쌓임"], pd.Timestamp(f.stem)
-        for d, q in p.groupby(level=0):
+        p, made = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"]), pd.Timestamp(f.stem)
+        for d, t in p.groupby(level=0):
+            q = t["쌓임"]
             if d in real.index[1:]:
                 r = real.loc[d].reindex(q.index.get_level_values(1)).to_numpy()
                 ok = ~np.isnan(r)
                 if ok.sum() > 50:
                     y, v = r[ok] >= DEEP, q.to_numpy()[ok]
                     rows.append({"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "지점 수": int(ok.sum()), "쌓인 곳": int(y.sum()), "말한 확률의 합": round(v.sum() / 100, 1), "절반 넘게 말한 곳": int((v >= 50).sum()), "그 가운데 쌓인 곳": int(y[v >= 50].sum()), "확률 점수": round(((v / 100 - y) ** 2).mean(), 4),
+                                 **({"깊이가 말한 사이에 든 곳": int(((r[ok] >= t["얕게"].to_numpy()[ok]) & (r[ok] <= t["깊게"].to_numpy()[ok]))[y].sum())} if "깊게" in t else {}),
                                  "보통 때로 말했다면": round(((often.reindex(q.index.get_level_values(1)).fillna(often.mean()).to_numpy()[ok] - y) ** 2).mean(), 4)})
     return pd.DataFrame(rows)
 
@@ -174,9 +208,9 @@ def run(store, day, only_score=False):
             return print("눈이 쌓이는 철이 아님")
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, index_col=["날짜", "지점"], parse_dates=["날짜"])
         views = {**sky_mix.download(first), sky_mix.PLAIN: sky.look(sky.download([(first, a) for a in sky.DAYS]))}
-        p = with_maps(predict(views, temps, days), store, day).round()
+        p = with_maps(predict(views, temps, days), store, day).round({"쌓임": 0} | dict.fromkeys(ENDS, 1))
         folder.mkdir(parents=True, exist_ok=True)
-        p.astype(int).to_csv(path, encoding="utf-8")
+        p.astype({"쌓임": int}).to_csv(path, encoding="utf-8")
         print(f"눈이 쌓일 확률: {path.name} · {len(p)}줄")
     if folder.exists() and len(s := score(store)):
         old = store / "forecast" / "snow_scores.csv"
@@ -213,11 +247,17 @@ def tune(folder, temps, real_folder):
     t = past(folder, pd.read_csv(temps, parse_dates=["날짜"]).set_index(INDEX), new_snow(depth[use], ta[use], rain[use]))
     parts = {n: {k: t[f"{n}|{k}"] for k in ("찬양", "밤", "저녁양")} for n in (*sky_mix.SOURCES, sky_mix.PLAIN)}
     place, year, y = t.index.get_level_values("지점"), t.index.get_level_values("날짜").year, (t["깊이"] >= DEEP).astype(float)
-    p = []
+    p, cm, fell = [], [], (y == 1).to_numpy()
+
+    def deep_hints(x, on):  # on은 배우는 줄
+        mean, all_ = usual_depth(t["깊이"][on & fell], place[on & fell], t.index.get_level_values("날짜")[on & fell])
+        return x.assign(깊곳=mean.reindex(x.index.get_level_values("지점")).fillna(all_).to_numpy()), mean, all_
     for out in sorted(set(year)):  # 한 해씩 빼고 배워 그해를 맞힌다
         on = year != out
         x = hints(parts, t, usual(y[on], place[on]).reindex(place).to_numpy())
         p.append(np.minimum(apply(x[~on], learn(x[on], y[on])), t["비"][~on]))
+        x = deep_hints(x, on)[0]
+        cm.append(thick(x[~on], learn_depth(x[on & fell], t["깊이"][on & fell])))
     more = spots_odds.past(spots_odds.snow_maps(months=SEASON), piled(depth, ta, rain), spots_odds.SNOW)
     p = spots_odds.blend(pd.concat(p).reindex(t.index), more) / 100
     ahead, middle = t.index.get_level_values(0), (t["최저"] + t["최고"]) / 2
@@ -225,12 +265,18 @@ def tune(folder, temps, real_folder):
     rate = y.groupby(ahead).mean()
     s = pd.DataFrame({"쌓인 비율": rate, "점수": 1 - ((p - y) ** 2).groupby(ahead).mean() / (rate * (1 - rate)), "미리 말함": (p[y == 1] >= .5).groupby(level=0).mean(), "말했을 때 쌓임": y[p >= .5].groupby(level=0).mean(),
                       "단순 규칙: 미리 말함": plain[y == 1].groupby(level=0).mean(), "단순 규칙: 말했을 때 쌓임": y[plain].groupby(level=0).mean(), "수": y.groupby(ahead).size()})
+    cm = pd.concat(cm).reindex(t.index)[fell]
+    for name, hit in (("깊이가 말한 사이", t["깊이"][fell].between(cm["얕게"], cm["깊게"])), ("더 깊음", t["깊이"][fell] > cm["깊게"])):
+        s[f"50% 넘게 말하고 쌓인 날: {name}"] = hit[p[fell] >= .5].groupby(level=0).mean()
     print(s.round(3).to_string())
     print(pd.DataFrame({"말한 확률": p, "실제": y, "수": 1}).groupby([ahead > 3, pd.cut(p, [-1, .05, .1, .2, .3, .4, .5, .6, .7, 1])], observed=True).agg({"말한 확률": "mean", "실제": "mean", "수": "sum"}).round(2).to_string())
     s.round(3).to_csv(SCORE, encoding="utf-8")
     often = usual(y, place)
-    often.rename("잦기").rename_axis("지점").round(4).to_csv(PLACES, encoding="utf-8")
-    learn(hints(parts, t, often.reindex(place).to_numpy()), y).round(5).to_csv(FIT, encoding="utf-8")
+    x = hints(parts, t, often.reindex(place).to_numpy())
+    learn(x, y).round(5).to_csv(FIT, encoding="utf-8")
+    x, mean, all_ = deep_hints(x, np.ones(len(x), bool))
+    learn_depth(x[fell], t["깊이"][fell]).round(5).to_csv(DEPTH, encoding="utf-8")
+    pd.DataFrame({"잦기": often, "깊이": mean.reindex(often.index).fillna(all_)}).rename_axis("지점").round(4).to_csv(PLACES, encoding="utf-8")
 
 
 def main():

@@ -27,7 +27,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-PAST, WIDTH, SCORE = HERE / "dust_past.csv.gz", HERE / "dust_width.csv", HERE / "dust_score.csv"
+PAST, WIDTH, SCORE, WAY = HERE / "dust_past.csv.gz", HERE / "dust_width.csv", HERE / "dust_score.csv", HERE / "dust_way.json"
 CHEM = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/chem/pgrb2ap25/gefs.chem.t06z.a2d_0p25.f{h:03d}.grib2"
 GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5/geavg.t06z.pgrb2a.0p50.f{h:03d}"
 LATS, LONS = np.arange(44, 29.9, -1.0), np.arange(110, 133.1, 1.0)
@@ -300,6 +300,22 @@ def check():
     return d
 
 
+def ways():
+    """내일이 오늘보다 나쁠지 나을지를 얼마나 맞혔나(2025년). 평소 빗나가는 만큼의 넷에 하나보다 덜 달라질 때는 방향을 말하지 않은 것으로 보고 뺀다."""
+    t = load_past()
+    year = t.index.get_level_values("날짜").year
+    p = fit_predict(t[year < 2025], t[year == 2025], 1)
+    seen = t["실제"].groupby(["곳", "날짜"]).first()
+    was = seen.reindex(pd.MultiIndex.from_arrays([p.index.get_level_values("곳"), p.index.get_level_values("날짜") - pd.Timedelta(days=1)])).to_numpy()
+    d = pd.DataFrame({"말": p - was, "답": t["실제"].reindex(p.index) - was}).dropna()
+    miss = (d["말"] - d["답"]).abs().mean()
+    d = d[d["답"] != 0]
+    told = d[d["말"].abs() >= miss / 4]
+    WAY.write_text(json.dumps({"맞힘": round(100 * float((told["말"] * told["답"] > 0).mean())), "오른 몫": round(100 * float((told["답"] > 0).mean())), "말한 몫": round(100 * len(told) / len(d)),
+                               "날": int(d.index.get_level_values("날짜").nunique()), "곳": len(PLACES), "빗나감": round(float(miss), 2)}, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(WAY.read_text(encoding="utf-8"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, help="data 브랜치를 연 폴더")
@@ -310,6 +326,7 @@ def main():
     ap.add_argument("--real", help="확정자료를 둔 폴더")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--tune", action="store_true")
+    ap.add_argument("--ways", action="store_true", help="오를지 내릴지를 얼마나 맞혔나(dust_way.json)")
     args = ap.parse_args()
     if args.grab:
         return grab(*args.grab, args.out)
@@ -317,6 +334,8 @@ def main():
         return build(args.build, args.real)
     if args.tune:
         return tune()
+    if args.ways:
+        return ways()
     if args.check:
         check()
         return
