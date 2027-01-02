@@ -188,7 +188,8 @@ def parking(q, files, now):
     v = sorted(v, key=lambda r: -r[6])
     guessed, note = [len(r) > 7 for r in v], how(v, d, now)
     if not note and d.get("받은 때"):  # 다른 곳은 어림했어도 여기는 모두 실제 값이다
-        t = datetime.fromisoformat(d["받은 때"]).replace(tzinfo=None)
+        each = d.get("시군구마다", {})
+        t = min(datetime.fromisoformat(each.get(r[0], d["받은 때"])).replace(tzinfo=None) for r in v)
         front = late(t, now, 60)
     n, free, total = sum(r[6] > 0 for r in v), sum(r[6] for r in v), sum(r[5] for r in v)
     text, stamp = (f"{none}에는 빈자리를 실시간으로 알려 주는 주차장이 없습니다. " if none else ""), f"({clock(t, now)} 기준)"
