@@ -200,18 +200,22 @@ def _most(question, data, today, m):
     if g is None or g.empty:
         return None
     (k, names), day = said[0], m["d"] == "날"
-    s = g[names].sum(axis=1)
+    s, unit = g[names].sum(axis=1), lambda v: f"{v:,.0f}MW"
+    part = bool(re.search(r"비중|비율|몫|퍼센트|프로|%", question))  # 「제일 많을 때 몇 프로까지 올라갔어」
+    if part:
+        s, unit = (s / g.sum(axis=1) * 100).dropna(), lambda v: f"{v:.1f}%"
     if day:
         n = s.groupby(s.index.normalize()).agg(["mean", "count"])
         s = n["mean"][n["count"] == 24]
     if s.empty:
         return None
     t = s.idxmax() if m["w"] in "많높" else s.idxmin()
-    word = "많았던" if m["w"] in "많높" else "적었던"
-    text = f"{k} 발전량이 가장 {word} {'날은' if day else '때는'} {t:%Y-%m-%d}{'' if day else f' {t.hour}시'}, {'하루 평균 ' if day else ''}{s[t]:,.0f}MW입니다. {span}의 자료에서 찾았습니다."
+    word = ("높았던" if part else "많았던") if m["w"] in "많높" else "낮았던" if part else "적었던"
+    what = "비중" if part else "발전량"
+    text = f"{k} {what}이 가장 {word} {'날은' if day else '때는'} {t:%Y-%m-%d}{'' if day else f' {t.hour}시'}, {'하루 평균 ' if day else ''}{unit(s[t])}입니다. {span}의 자료에서 찾았습니다."
     if k == "태양광":
         text += " 집이나 공장에서 바로 쓰는 태양광은 이 자료에 들어 있지 않습니다."
-    return {"됨": True, "답": text, "읽은 뜻": f"{k} 발전량이 가장 {word} {m['d']}, {span}", "메모": [CREDIT], "줄": [], "그래프": [], "예시": [f"{k} 해마다 비교"]}
+    return {"됨": True, "답": text, "읽은 뜻": f"{k} {what}이 가장 {word} {m['d']}, {span}", "메모": [CREDIT], "줄": [], "그래프": [], "예시": [f"{k} 해마다 비교"]}
 
 
 def _month(question, data, today, m):

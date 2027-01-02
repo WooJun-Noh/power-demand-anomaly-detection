@@ -23,6 +23,8 @@ NEXT = re.compile(rf"(?:다음|다가오는|돌아오는|가장\s*가까운|제�
 LIST = re.compile(rf"{YEAR}(?:공휴일|빨간\s*날|쉬는\s*날|휴일|연휴)\s*(?:은|는|이|가|을)?\s*(?:언제|며칠(?:이나)?|몇\s*일|몇\s*번|목록|날짜|얼마나|총\s*며칠|알려\S*|뭐\S*){END}")
 TODAY = re.compile(rf"(?P<날>오늘|내일|모레|어제|그제|그저께|글피)\s*(?:은|는|이|가)?\s*(?:며칠|몇\s*일|몇\s*월\s*며칠|무슨\s*요일|날짜|공휴일|쉬는\s*날|빨간\s*날){END}")
 DATE = re.compile(rf"(?:(?P<해>20\d\d)년\s*)?(?P<달>\d{{1,2}})월\s*(?P<일>\d{{1,2}})일\s*(?:은|는|이|가|에|도)?\s*(?:무슨\s*요일|공휴일|쉬는\s*날|빨간\s*날|쉬[나는니어]\S*){END}")
+SPARE = re.compile(rf"{YEAR}(?:에\s*)?대체\s*(?:공휴일|휴일)\s*(?:은|는|이|가|을)?\s*(?:언제|며칠(?:이나)?|몇\s*(?:일|번|개)|목록|날짜|알려\S*|있\S*|뭐\S*)?{END}")  # 「올해 대체공휴일 며칠」
+DAY_ONLY = re.compile(rf"(?!.*(?:작년|지난|전기|날씨|[비눈]\s*[와오]|주가|환율))[^?\d]*(?<![월\d])(?<!월 )(?<!\d)(?P<일>\d{{1,2}})일(?:은|이|에|날)?\s*(?:인데|이라서?)?\s*[,.]?\s*(?:(?:그날|이날)(?:은|이)?\s*)?(?:무슨\s*요일|(?P<요>[월화수목금토일])요일|(?P<쉼>공휴일|쉬는\s*날|빨간\s*날|평일|주말)){END}")  # 「카드값 나가는 날이 15일인데 그날 토요일이야?」
 LONG = re.compile(rf"{YEAR}(?:에\s*)?(?:(?:제일|가장|젤)\s*)?(?:긴\s*(?:연휴|휴일)|(?:황금|징검다리)\s*연휴|연휴\s*(?:가|는|이|중에|중)?\s*(?:(?:제일|가장|젤)\s*)?(?:긴|길)\S*)\s*(?:거|건|것|게|때|날)?\s*(?:은|는|이|가)?\s*(?:언제|며칠|뭐|있|알려|몇)?\S*{END}")
 THIS = re.compile(rf"(?:이번|새해|신정|다가오는|다음)\s*연휴\s*(?:은|는|이|가)?\s*(?:{WHEN}|언제\s*(?:까지|끝\S*|시작\S*)|며칠(?:까지|간|동안)?){END}")
 FIRST_WORK = re.compile(rf"(?:새해|내년|신년|올해)?\s*첫\s*(?:출근|평일|근무)(?:하는)?\s*(?:날|일)?\s*(?:은|는|이)?\s*(?:{WHEN}){END}")
@@ -159,6 +161,25 @@ def reply(q, today):
         name = next((n for a, n in calendar(d.year) if a == d), "")
         end = f"공휴일({name})입니다. " if name else f"공휴일이 아닌 {W[d.weekday()]}요일입니다. " if d.weekday() > 4 else "" if re.search(r"무슨", q) else "공휴일이 아닌 평일입니다. "
         return out(f"{said(d)}{'은 ' + end if end else '입니다. '}", "날짜")
+    if (m := SPARE.fullmatch(q)) and not m["달"]:
+        year = year_of(m["해"], today) or today.year
+        rows = [(d, re.sub(r"\s*대체\s*(?:공휴일|휴일)|[()]", "", n).strip()) for d, n in calendar(year) if "대체" in n]
+        rows = [(d, CALL.get(n, n)) for d, n in rows]
+        text = f"{year}년의 대체공휴일은 " + (f"{len(rows)}일입니다. {', '.join(f'{said(d, False)}' + (f' {n}' if n else '') for d, n in rows)}입니다. " if rows else "없습니다. ")
+        near = next((d for d, _ in rows if d > today), None)
+        return out(text + (f"가장 가까운 것은 {said(near, False)}이고, {left(near, today)}" if near else ""), f"{year}년 대체공휴일")
+    if m := DAY_ONLY.fullmatch(q):  # 달을 말하지 않았으면 오늘부터 처음 오는 그날
+        d = next((x for n in range(62) if (x := today + timedelta(days=n)).day == int(m["일"])), None)
+        if d is None:
+            return None
+        red = next((n for a, n in calendar(d.year) if a == d), "")
+        rest = red or d.weekday() > 4
+        text = f"{said(d)}{'입니다. ' if not m['쉼'] and not m['요'] else ''}"
+        if m["요"]:
+            text = f"{d.month}월 {d.day}일은 {W[d.weekday()]}요일{'입니다' if m['요'] == W[d.weekday()] else '이고, ' + m['요'] + '요일이 아닙니다'}. "
+        elif m["쉼"]:
+            text += f"은 {f'공휴일({red})' if red else '공휴일이 아닌 ' + W[d.weekday()] + '요일' if rest else '공휴일이 아닌 평일'}입니다. "
+        return out(text + (f"공휴일({red})입니다. " if red and not m["쉼"] else ""), "날짜")
     if THIS.fullmatch(q) and (near := near_break(today)):  # 「이번 연휴 며칠이야」에 한 해 공휴일 수로 답하던 것
         a, b = near
         why = next((n for x, n in calendar(a.year) + calendar(b.year) if a <= x <= b and not re.search(r"대체|전날|다음날", n)), "공휴일")
@@ -214,7 +235,7 @@ def reply(q, today):
         if a != b:
             spare = [x for x, n in calendar(d.year) if "대체" in n and a <= x <= b + timedelta(days=3)]
             was = "이었습니다. " if b < today else "입니다. "
-            text += f"연휴는 {said(a, False)}부터 {said(b, False)}까지" + (f"이고, {', '.join(said(x, False) for x in spare)}은 대체공휴일{was}" if spare else was)
+            text += f"연휴는 {said(a, False)}부터 {said(b, False)}까지" + (f"이고, {', '.join(said(x, False) for x in spare)}은 대체공휴일{was}" if spare else was.replace("이었", "였"))
         elif spare := [x for x, n in calendar(d.year) if "대체" in n and d < x <= d + timedelta(days=4)]:
             text += f"주말과 겹쳐 {said(spare[0], False)}에 대신 {'쉬었습니다' if d < today else '쉽니다'}. "
         return out(text, f"{d.year}년 {call}")

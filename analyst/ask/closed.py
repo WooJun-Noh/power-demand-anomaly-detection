@@ -11,6 +11,7 @@ import holidays
 
 from . import days
 from .live import eun
+from .sky import ga
 from .sun import when
 from .words import HOLIDAY, holiday
 
@@ -130,6 +131,17 @@ def timetable(q, today):
     return {"됨": False, "답": text, "예시": ["송도에서 가까운 지하철역은?", "강남역 몇 호선이야?", ASKS[0]]}
 
 
+def late(q):
+    """「눈 오면 지하철 늦어?」 「지금 2호선 지연돼?」. 운행 상황은 받지 않으므로 없다고 말하고 볼 곳을 알린다. 전에는 전기 자료가 없다는 엉뚱한 까닭을 댔다."""
+    m = re.search(r"(?<![가-힣])(지하철|전철|(?:시내|마을|고속|시외|광역|심야)?\s*버스|기차|KTX|ktx|SRT|srt|공항\s*철도|비행기|항공편|여객선)", q) or re.search(r"(?<!\d)([1-9])\s*호선", q)
+    if not m or not re.search(r"늦[어나는게을춰]|지연|연착|결항|밀[려리릴]|막[혀히힐]|멈[춰추출]|끊[겨기길]|(?:정상|제대로)\s*(?:운행|다[니녀])|운행\s*(?:중|정보|상황|안)|안\s*다[니녀]", q) or re.search(r"몇\s*(?:개|곳|시)|언제|집값|아파트|전세|월세|동네|전기|전력|요금|많|휴일|연장|마지막", q):
+        return None
+    wet = re.search(r"(?<![가-힣])(비|눈)(?:이|가)?\s*(?:[와오온올]|많)", q)
+    thing = f"{m[1]}호선" if m[1].isdigit() else m[1].upper() if m[1].isascii() else m[1].strip()
+    return {"됨": False, "답": f"{f'{thing}가' if thing.isascii() else ga(thing)} 지금 제때 다니는지는 자료에 없습니다. 운행 상황은 운영하는 곳의 안내나 지도 앱에서 확인해 보세요. " + (f"{wet[1]}{'가' if wet[1] == '비' else '이'} 언제 얼마나 올지는 답할 수 있습니다." if wet else "가까운 지하철역과 오늘 날씨는 답할 수 있습니다."),
+            "예시": [f"내일 {wet[1] if wet else '눈'} 와?", "송도에서 가까운 지하철역은?"]}
+
+
 def edge(q, today):
     """「올해 첫 거래일 언제야」 「작년 마지막 거래일」. 달력으로 셈한다. 그날의 주가나 다른 것을 물었으면 None."""
     m = re.search(r"(?:주식(?:\s*시장)?|증시|국장)?\s*(첫|마지막)\s*(?:거래일|(?:주식\s*(?:시장|장)|증시|국장)(?:\s*(?:여는|열리는|열)\s*날)?|개장일)", q)
@@ -217,7 +229,7 @@ def reply(q, today):
         return r
     if re.fullmatch(BUY, q):
         q = re.sub(r"(주식|국장|증시)\S*(?:\s*(?:시장|거래|장)\S*)?\s+.*", "주식시장 열려?", re.sub(r"(?:오늘|지금)(?:이|은)?\s*(?=.*요일)|주말(?:에|에도|도)?", lambda m: "토요일에 " if "주말" in m[0] else "", q))
-    if r := timetable(q, today):
+    if r := timetable(q, today) or late(q):
         return r
     if (m := re.search(rf"(?<![가-힣])({SHOP})", q)) and re.fullmatch(rf"(?:(?:오늘|내일|모레|주말|[월화수목금토일]요일)(?:에|에는|은)?\s*)?\S*{m[1]}(?:은|는|이|가)?\s*(?:(?:오늘|내일|모레)\s*)?(?:몇\s*시(?:까지|에|부터)?|언제(?:까지|부터)?)\s*(?:해|하나|하니|하냐|하지|열|여[나니는]|문|닫|영업|시작|끝)[^?]*[?.!]*", q):
         d = day_of(q, today) or today

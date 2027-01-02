@@ -398,6 +398,11 @@ def cheaper(q, data, today):
     a, b, by = float(x[mine].mean()), float(x[~mine].mean()), x.groupby(x.index.hour).mean()
     gap = (a / b - 1) * 100
     head = f"{name}의 도매가격(SMP)은 " + ("나머지 시간과 거의 같습니다. " if abs(gap) < 1 else f"나머지 시간보다 평균 {abs(a - b):.1f}원/kWh({abs(gap):.1f}%) {'비쌉니다' if gap > 0 else '쌉니다'}. ")
+    if re.search(r"왜|이유|까닭", q) and abs(gap) >= 1:
+        use = data.demand.dropna().reindex(x.index).dropna()
+        on = (use.index.hour >= lo) & (use.index.hour <= hi)
+        if on.any() and (~on).any() and ((less := float(use[on].mean() / use[~on].mean() - 1) * 100) > 0) == (gap > 0) and abs(less) >= 1:  # 쓰는 양과 값이 같은 쪽일 때만
+            head += f"이때 쓰는 전기도 나머지 시간보다 평균 {abs(less):.1f}% {'많습니다' if less > 0 else '적습니다'}. 도매가격은 그 시간에 돌린 발전기 가운데 가장 비싼 것에 맞춰 정해져, {'많이 쓸수록 비싼 발전기까지 돌리게' if less > 0 else '적게 쓰면 비싼 발전기를 덜 돌리게'} 됩니다. "
     text = (f"{head}평균은 {name}이 {a:.1f}원/kWh, 나머지 시간이 {b:.1f}원/kWh입니다. 하루 가운데 가장 싼 때는 평균 {by.min():.1f}원/kWh인 {by.idxmin()}시이고, 가장 비싼 때는 {by.max():.1f}원/kWh인 {by.idxmax()}시입니다. "
             f"{name}은 {lo}시부터 {hi}시까지로 봤고, {span}의 자료로 계산했습니다. 전기를 사고파는 도매가격이라, 집이나 가게에서 내는 전기요금과는 다릅니다.")
     chart = {"꼴": "선", "제목": "시간대별 평균 도매가격", "단위": "원/kWh", "x": [f"{h}시" for h in by.index], "값": [{"이름": "평균", "y": [round(float(v), 1) for v in by]}]}
