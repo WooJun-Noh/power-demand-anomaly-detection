@@ -6,9 +6,6 @@ name: flows
 on:
   schedule:
     - cron: "40 7,21 * * *"  # 낮 4시 40분, 아침 6시 40분(한국)
-  push:  # 처음 한 번 돌려 보는 동안만
-    branches: [claude/project-thread-ppa02h]
-    paths: [.github/workflows/flows.yml]
   workflow_dispatch:
     inputs:
       weekly: { description: "새 흐름 찾기까지", type: boolean, default: false }
