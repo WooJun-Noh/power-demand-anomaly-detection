@@ -69,6 +69,11 @@ def test_learn_and_sort(tmp_path):
     got = pd.read_parquet(tmp_path / "flow_ko_202602.parquet").set_index("제목")
     assert set(got.index) == {"데이터센터 투자 급증", "D램 가격 급감"}
     assert got.loc["데이터센터 투자 급증", "부호"] > 0 > got.loc["D램 가격 급감", "부호"]
+    pd.DataFrame({"코드": ["000001"], "이름": ["가나전자"]}).to_parquet(t / "price_2026.parquet")
+    pd.DataFrame({"때": ["2026-02-02 16:00"] * 2, "제목": ["가나전자, D램 가격 급감", "없는회사 D램 가격 급감"], "회사": ["가나전자", "없는회사"]}).to_parquet(t / "news_202602.parquet")
+    flows_read.firms(t, tmp_path)
+    got = pd.read_parquet(tmp_path / "firm_202602.parquet")
+    assert got["코드"].tolist() == ["000001"] and f"{got['날'][0]:%Y-%m-%d}" == "2026-02-03" and flows.NAMES[got["흐름"][0]] == "메모리 값"
 
 
 def test_fits():

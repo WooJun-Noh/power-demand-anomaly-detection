@@ -397,9 +397,28 @@ def sort(titles, out, again=False):
         print(f"{f.stem}: 제목 {len(d):,}개 가운데 흐름이 있는 것 {x['줄'].nunique():,}개", flush=True)
 
 
+def firms(stocks, out, again=False):
+    """회사 이름이 나온 기사(news_raw.py)를 같은 분류기로 나눈 표: 날, 코드, 흐름 번호, 부호. 그 회사가 요즘 어떤 흐름과 함께 이야기되는지 본다."""
+    import joblib
+    sorter = joblib.load(Path(out) / "sorter.joblib")
+    names = {int(f.stem[6:]): pd.read_parquet(f, columns=["코드", "이름"]).drop_duplicates(["이름", "코드"]).drop_duplicates("이름").set_index("이름")["코드"] for f in Path(stocks).glob("price_*.parquet")}
+    for f in sorted(Path(stocks).glob("news_*.parquet")):
+        g = Path(out) / f"firm_{f.stem[5:]}.parquet"
+        if g.exists() and not again:
+            continue
+        d = pd.read_parquet(f, columns=["때", "제목", "회사"]).reset_index(drop=True)
+        d["코드"] = d["회사"].map(names[min(max(int(f.stem[5:9]), min(names)), max(names))])
+        x = split(d["제목"].tolist(), "ko", sorter)
+        day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
+        x = x.assign(날=day.to_numpy()[x["줄"]], 코드=d["코드"].to_numpy()[x["줄"]]).dropna(subset=["코드"])
+        x[["날", "코드", "흐름", "부호"]].to_parquet(g, compression="zstd", index=False)
+    print("회사 기사의 달", len(list(Path(out).glob("firm_*.parquet"))), flush=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["teach", "hunt", "grow", "links", "learn", "sort"])
+    p.add_argument("what", choices=["teach", "hunt", "grow", "links", "learn", "sort", "firms"])
+    p.add_argument("--stocks", type=Path)
     p.add_argument("--titles", type=Path)
     p.add_argument("--about", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -421,6 +440,8 @@ def main(argv=None):
         links(a.about, a.out, a.dollars, a.few)
     elif a.what == "learn":
         learn(a.out)
+    elif a.what == "firms":
+        firms(a.stocks, a.out, a.again)
     else:
         sort(a.titles, a.out, a.again)
 

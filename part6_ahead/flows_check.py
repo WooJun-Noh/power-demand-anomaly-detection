@@ -110,7 +110,7 @@ def blocks(stocks, flows, rest):
     push = {f"{lang} {k}": v for lang in ("ko", "en") for k, v in strength(flows, lang, days).items()} | moves(Path(flows), days)
     codes = sorted(rest["코드"].unique())
     at, who = days.get_indexer(rest["날"]), pd.Index(codes).get_indexer(rest["코드"])
-    books, rows = reported(flows, codes), pd.read_parquet(Path(flows) / "firm_rows.parquet")
+    books, rows = reported(flows, codes), pd.concat([pd.read_parquet(f) for f in sorted(Path(flows).glob("firm_*.parquet"))], ignore_index=True)
     have = {"links": np.zeros((len(rest), len(NAMES)), "f4"), "said": np.zeros((len(rest), len(NAMES)), "f4")}
     for i in np.unique(at):
         q = at == i
