@@ -39,7 +39,7 @@ def purse(d):
         each[t] = share[t] / len(BETS)
         each[:t + 1] *= 1 + BETS * d[t]
         money[t] = each[:t + 1].sum() + 1 - share[:t + 1].sum()
-        start[t] = each[:t + 1].sum(axis=1).argmax()
+        start[t] = (each[:t + 1].sum(axis=1) / share[:t + 1]).argmax()  # 나눠 준 몫이 달라 그대로 견주면 늘 맨 앞이 된다
     return money, start
 
 
