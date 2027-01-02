@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["links --who think --dollars 1.5"]
+        what: ["teach --who think --langs en --each 400 --dollars 0.9", "kinds --langs en --plain 60000 --dollars 0.6"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +34,7 @@ jobs:
           mkdir -p in out
           eval "set -- ${{ matrix.what }}"
           case "$1" in links) f=ties;; kinds) f=kinds;; teach|again|learn) f=lessons;; *) f=missing;; esac
-          [ "$1" = again ] || for p in $([ "$1" = links ] && echo "about_*.parquet" || echo "ko_*.parquet en_*.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
+          [ "$1" = again ] || for p in $([ "$1" = links ] && echo "about_*.parquet" || echo "en_*.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
           gh release download news-titles -R "$STORE" -p "$f.parquet" -D out || true
           python -m part6_ahead.flows_read "$@" --titles in --about in --out out
           gh release upload news-titles out/*.parquet -R "$STORE" --clobber

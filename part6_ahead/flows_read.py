@@ -178,11 +178,11 @@ def again(out, dollars, who, flows=()):
     print("다시 읽은 제목", len(new), "흐름이 맞는지가 같은 비율", round(float(((a == 9) == (b == 9)).mean()), 3), "부호까지 같은 비율", round(float((a == b).mean()), 3))
 
 
-def teach(titles, out, each, dollars, who="sonnet"):
+def teach(titles, out, each, dollars, who="sonnet", langs=("ko", "en")):
     """lessons.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
     f = Path(out) / "lessons.parquet"
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "흐름", "부호"])
-    d = pd.concat([sample(titles, "ko", each, 0, old)[0], sample(titles, "en", each // 2, 0, old)[0]], ignore_index=True)
+    d = pd.concat([sample(titles, q, each if q == "ko" else each // 2, 0, old)[0] for q in langs], ignore_index=True)
     d = d.sample(frac=1, random_state=0)
     parts = {f"t{NAMES.index(k)}-{lang}-{n}": g.iloc[n:n + SIZE] for (k, lang), g in d.groupby(["흐름", "말"]) for n in range(0, len(g), SIZE)}
     got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900, who=who) for c, g in parts.items()}, dollars, SIZE * (5 if who == "haiku" else 8))
@@ -192,12 +192,12 @@ def teach(titles, out, each, dollars, who="sonnet"):
     print("본보기", len(new), "그 흐름이 맞는 것", int((new["부호"] != 9).sum()))
 
 
-def kinds(titles, out, n, dollars, who="think"):
+def kinds(titles, out, n, dollars, who="think", langs=("ko", "en")):
     """kinds.parquet: (때, 제목, 말, 종류). 제목이 일어난 일을 전하는지, 전망 · 주장 · 자극인지 가르는 본보기. 반은 흐름에 걸린 제목, 반은 아무 제목."""
     f = Path(out) / "kinds.parquet"
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "종류"])
     got_ = []
-    for lang, want in (("ko", n), ("en", n // 3)):
+    for lang, want in ((q, n if q == "ko" else n // 3) for q in langs):
         files = sorted(Path(titles).glob(f"{lang}_*.parquet"))
         for g in files:
             d = pd.read_parquet(g, columns=["때", "제목"]).drop_duplicates("제목")
@@ -561,18 +561,19 @@ def main(argv=None):
     p.add_argument("--more", type=Path, help="grow가 더한 흐름을 쌓는 파일(FLOWS_MORE)")
     p.add_argument("--who", choices=list(MODELS), default="sonnet", help="읽힐 모델")
     p.add_argument("--flows", nargs="*", default=(), help="again에서 다시 읽힐 흐름")
+    p.add_argument("--langs", nargs="*", default=("ko", "en"), help="teach와 kinds에서 읽힐 말")
     p.add_argument("--few", type=int, default=0)
     p.add_argument("--dollars", type=float, default=0)
     p.add_argument("--again", action="store_true", help="이미 나눈 달도 새 분류기로 다시 나눈다")
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     if a.what == "teach":
-        teach(a.titles, a.out, a.each, a.dollars, a.who)
+        teach(a.titles, a.out, a.each, a.dollars, a.who, a.langs)
     elif a.what == "again":
         again(a.out, a.dollars, a.who, a.flows)
     elif a.what == "kinds":
         if a.plain:
-            kinds(a.titles, a.out, a.plain, a.dollars)
+            kinds(a.titles, a.out, a.plain, a.dollars, langs=a.langs)
         learn_kinds(a.out)
     elif a.what == "hunt":
         hunt(a.titles, a.out, a.plain, a.dollars)
