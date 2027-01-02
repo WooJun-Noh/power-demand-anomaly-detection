@@ -76,11 +76,18 @@ def press(begin, end, out):
         days = [f"{t:%Y-%m-%d}" for t in pd.date_range(max(begin, m.start_time), min(end, m.end_time.normalize()))]
         if len(days) == m.days_in_month and m.end_time < end and old["날"].str.startswith(str(m)).sum() > 300:
             continue
-        try:
-            got = [r for t in days for r in day(t)]
-        except OSError as e:
-            print(f"::warning::{m} 보도자료를 받다가 끊김({type(e).__name__}). 여기까지 남김", flush=True)
-            return
+        got, lost, off = [], [], 0
+        for t in days:
+            try:
+                got, off = got + day(t), 0
+            except OSError as e:
+                off += 1
+                lost.append(t)
+                if off == min(2, len(days)):  # 이틀을 이어 못 받으면 누리집 전체가 끊긴 것으로 본다
+                    print(f"::warning::{m} 보도자료를 받다가 끊김({type(e).__name__}). 여기까지 남김", flush=True)
+                    return
+        if lost:
+            print(f"::warning::{m} 답이 오지 않는 날 {len(lost)}일은 빼고 받음: {' '.join(lost)}", flush=True)
         if len(days) > 20 and len(got) < len(days) * 10:
             raise SystemExit(f"{m} {len(days)}일에 {len(got)}건뿐. 화면의 꼴이 바뀌었는지 볼 것")
         new = pd.DataFrame(got, columns=old.columns).drop_duplicates("번호")
