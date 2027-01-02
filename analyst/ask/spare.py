@@ -121,7 +121,8 @@ def how(v, d, now):
 
 # 전국 자료와 함께 쓰는 자료(snapshots/parking_more.py). r은 parking.json의 한 줄
 PARK_MORE = [("한국공항공사 전국공항 실시간 주차정보", lambda r: "공항" in r[3] and "인천" not in r[3] and "공영" not in r[3]), ("인천국제공항공사 주차 정보", lambda r: "인천국제공항" in r[3]),
-             ("대구광역시 수성구 주차장 정보", lambda r: "대구광역시 수성구" in r[4]), ("여수시 공공주차장 실시간 이용현황", lambda r: " 여수시 " in r[4]), ("대전광역시 실시간 주차장 정보", lambda r: r[0][:2] == "30")]
+             ("대구광역시 수성구 주차장 정보", lambda r: "대구광역시 수성구" in r[4]), ("여수시 공공주차장 실시간 이용현황", lambda r: " 여수시 " in r[4]), ("대전광역시 실시간 주차장 정보", lambda r: r[0][:2] == "30"),
+             ("서울시 시영주차장 실시간 주차대수 정보", lambda r: r[0][:2] == "11" and "공영주차장" in r[3])]
 
 
 def credit(v):

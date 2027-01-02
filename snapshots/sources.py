@@ -216,6 +216,15 @@ def seoul(key, fetch=get):
     return rows, errors
 
 
+def seoul_parking(key, fetch=get):
+    """서울시 공영주차장 122곳이 한 번에 온다. 요금과 운영 시간은 거의 안 바뀌어 버리고 지금 값만 남긴다."""
+    resp = parse(fetch(f"{SEOUL}/{key}/json/GetParkingInfo/1/1000/"))
+    rows = find(resp, "row") or []
+    if not rows:
+        raise RuntimeError(f"서울 API {find(resp, 'RESULT.CODE') or find(resp, 'CODE')}")
+    return [{k: r.get(k) for k in ("PKLT_CD", "PKLT_NM", "ADDR", "PRK_STTS_YN", "TPKCT", "NOW_PRK_VHCL_CNT", "NOW_PRK_VHCL_UPDT_TM")} for r in rows], []
+
+
 # ── 공공데이터포털 ────────────────────────────────────────────────
 
 BIKE_CITIES = ["1100000000", "2671000000", "2900000000", "3000000000", "3611000000", "4415000000",
@@ -367,6 +376,7 @@ SOURCES = [
            simple("B551982/plr_v3/rlt_rdrm_info_v3", {"type": "JSON"}), may_be_empty=True),
     Source("locker", "역 · 관광지 공영 물품보관함 빈 칸", "행정안전부 · 한국지역정보개발원", FREE, D % 15142469, 28,
            simple("B551982/psl_v3/locker_realtime_use_v3", {"type": "JSON"}), may_be_empty=True),
+    Source("seoul_parking", "서울 공영주차장 실시간", "서울특별시", FREE, "https://data.seoul.go.kr/dataList/OA-21709/A/1/datasetView.do", 18, seoul_parking, "SEOUL_KEY", born="2027-01-02"),
     # 아래 다섯은 parking과 같은 것을 지자체와 공항이 따로 준다(parking_more.py). 전국 서버가 멈춰도 이곳들은 실제 값으로 답한다 [우준이 활용신청, 2027-01-02]
     Source("incheon_parking", "인천공항 주차장 실시간", "인천국제공항공사", FREE, D % 15095047, 18,
            simple("B551177/StatusOfParking/getTrackingParking", {"type": "json"}, 100), born="2027-01-02"),

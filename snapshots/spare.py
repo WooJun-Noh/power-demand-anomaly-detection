@@ -128,7 +128,7 @@ def parking(rows, memo, names, dong, near, spot):
             known.append((*spot(e), dong(e)))
     for r in rows:
         free, total = number(r.get("pkfc_Available_ParkingLots_total")), number(r.get("pkfc_ParkingLots_total"))
-        if free is None or not total or free > total or not alive(memo.get(str(r.get("prk_center_id")))):
+        if free is None or not total or free > total or "관광버스전용" in str(r.get("prk_plce_nm")) or not alive(memo.get(str(r.get("prk_center_id")))):
             continue
         addr = tidy(r.get("prk_plce_adres"))
         at = region(addr, names) or region(f"{r.get('prk_plce_adres_sido') or ''} {r.get('prk_plce_adres_sigungu') or ''}", names)
