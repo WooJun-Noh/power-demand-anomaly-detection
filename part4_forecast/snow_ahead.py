@@ -29,6 +29,7 @@ import spots_odds  # noqa: E402
 import spots_sky as sky  # noqa: E402
 
 FIT, DEPTH, PLACES, SCORE = (HERE / f"snow_{k}.csv" for k in ("fit", "depth", "places", "score"))
+OTHERS = ("유럽", "미국 평균")  # GFS와 함께 볼 예보. AI 예보(AIFS)의 강수와 기온을 더하면 낫지 않았다(README). 그날 낸 최저 · 최고기온과 비 확률에는 들어 있다
 SEASON = (11, 12, 1, 2, 3)
 DEEP = 1.0  # cm
 INDEX = ["며칠 뒤", "지점", "날짜"]
@@ -207,7 +208,7 @@ def run(store, day, only_score=False):
         if not days.month.isin(SEASON).any():
             return print("눈이 쌓이는 철이 아님")
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, index_col=["날짜", "지점"], parse_dates=["날짜"])
-        views = {**sky_mix.download(first), sky_mix.PLAIN: sky.look(sky.download([(first, a) for a in sky.DAYS]))}
+        views = {**sky_mix.download(first, OTHERS), sky_mix.PLAIN: sky.look(sky.download([(first, a) for a in sky.DAYS]))}
         p = with_maps(predict(views, temps, days), store, day).round({"쌓임": 0} | dict.fromkeys(ENDS, 1))
         folder.mkdir(parents=True, exist_ok=True)
         p.astype({"쌓임": int}).to_csv(path, encoding="utf-8")
@@ -223,7 +224,7 @@ def run(store, day, only_score=False):
 def past(folder, temps, real):
     """받아 둔 지난 예보들 → (며칠 뒤, 지점, 날짜)마다의 입력 재료 · 기온 · 새로 쌓인 깊이."""
     cells, parts = sky_mix.rain_cells(), {}
-    for n in (*sky_mix.SOURCES, sky_mix.PLAIN):
+    for n in (*OTHERS, sky_mix.PLAIN):
         v, a, d = sky.read_grab(folder) if n == sky_mix.PLAIN else sky_mix.read_grab(folder, n)
         winter = d.month.isin(SEASON) | (d + pd.Timedelta(days=1)).month.isin(SEASON) | (d - pd.Timedelta(days=1)).month.isin(SEASON)
         started = pd.MultiIndex.from_arrays([a[winter], d[winter] - pd.to_timedelta(a[winter], "D")])  # 며칠 뒤 · 예보를 시작한 날
@@ -245,7 +246,7 @@ def tune(folder, temps, real_folder):
     depth, ta, rain = (pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(real_folder).glob(f"asos_*_{k}.csv.gz"))]).rename(columns=names) for k in ("적설", "기온", "강수"))
     use = depth.columns[depth.notna().any()]  # 적설을 재지 않는 지점은 뺀다
     t = past(folder, pd.read_csv(temps, parse_dates=["날짜"]).set_index(INDEX), new_snow(depth[use], ta[use], rain[use]))
-    parts = {n: {k: t[f"{n}|{k}"] for k in ("찬양", "밤", "저녁양")} for n in (*sky_mix.SOURCES, sky_mix.PLAIN)}
+    parts = {n: {k: t[f"{n}|{k}"] for k in ("찬양", "밤", "저녁양")} for n in (*OTHERS, sky_mix.PLAIN)}
     place, year, y = t.index.get_level_values("지점"), t.index.get_level_values("날짜").year, (t["깊이"] >= DEEP).astype(float)
     p, cm, fell = [], [], (y == 1).to_numpy()
 

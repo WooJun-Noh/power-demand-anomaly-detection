@@ -1,12 +1,13 @@
-"""지역별 최저 · 최고기온과 비 확률, 하루 평균기온에 다른 예보 둘을 섞는다. 앞의 둘은 spots_sky.py가, 평균기온은 spots_ahead.py가 부른다.
+"""지역별 최저 · 최고기온과 비 확률, 하루 평균기온에 다른 예보 셋을 섞는다. 앞의 둘은 spots_sky.py가, 평균기온은 spots_ahead.py가 부른다.
 
 - 유럽: 유럽중기예보센터(ECMWF)의 공개 예보. 전날 9시(KST)에 시작한 것. CC BY 4.0이라 화면에 출처를 적는다
 - 미국 평균: 미국 해양대기청이 시작값을 조금씩 바꿔 낸 31개 예보의 평균(GEFS). 전날 15시(KST)에 시작한 것
-기온은 예보마다 지점에 맞춰 고친 뒤 GFS로 낸 값까지 셋을 똑같이 평균한다. 비는 세 예보의 강수를 함께 넣어 확률과 양을 다시 맞춘다.
+- 유럽 AI: 유럽중기예보센터가 물리식 대신 지난 날씨를 배워 내는 AI 모델(AIFS)의 공개 예보. 전날 9시(KST)에 시작한 것, 여섯 시간 간격. CC BY 4.0
+기온은 예보마다 지점에 맞춰 고친 뒤 평균한다. AI 예보의 몫이 반(AI), 나머지 셋(GFS로 낸 값까지)이 똑같이 나눈 반이다. 비는 네 예보의 강수를 함께 넣어 확률과 양을 다시 맞춘다.
 하루 30mm가 넘는 큰비의 확률은 여기서만 낸다(「큰비」 칸).
 여기서 낸 기온과 비 확률에는 예보 지도 전체로 본 값(spots_map.py)을 반 섞는다. 큰비와 비의 양은 섞지 않는다(나빠졌다).
-최저 · 최고기온이 빗나갈 수 있는 폭은 그날 세 예보가 서로 갈린 만큼과 철에 따라 넓히고 좁힌다(mix_spread.csv).
-둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다.
+최저 · 최고기온이 빗나갈 수 있는 폭은 그날 네 예보가 서로 갈린 만큼과 철에 따라 넓히고 좁힌다(mix_spread.csv).
+앞의 둘 가운데 하나라도 못 받으면 섞지 않고 GFS로 낸 값을 그대로 쓴다. AI 예보만 못 받으면 기온은 나머지 셋을 똑같이 평균하고, 비는 AI 예보 자리에 유럽 예보를 넣는다.
 
     python part4_forecast/sky_mix.py --grab 2024-03-01 2026-12-20 --out 폴더            # 지난 예보 받기(모두 50분쯤)
     python part4_forecast/sky_mix.py --tune 폴더 --real store/history                   # 고칠 값과 점수를 다시 구한다.
@@ -17,6 +18,7 @@ import argparse
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -30,10 +32,13 @@ from spots_ahead import GRID, LATS, LONS  # noqa: E402
 TEMPS, RAIN, MM, WIDTH, SCORE, SPREAD = (HERE / f"mix_{k}.csv" for k in ("temps", "rain", "mm", "width", "score", "spread"))
 GEFS = "https://noaa-gefs-pds.s3.amazonaws.com/gefs.{d:%Y%m%d}/06/atmos/pgrb2ap5/geavg.t06z.pgrb2a.0p50.f{h:03d}"
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/oper/{d:%Y%m%d}000000-{h}h-oper-fc"
+SMART = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/aifs-single/0p25/oper/{d:%Y%m%d}000000-{h}h-oper-fc"
+SMART_OLD = ("aifs/0p25/oper", "aifs-single/0p25/experimental/oper")  # 2025년 2월까지의 자리. 처음에는 가우스 격자였고, 앞엣것은 비의 단위가 m이다
 GROUPS = {"1~3": (1, 2, 3), "4~5": (4, 5), "6~7": (6, 7)}  # 며칠 뒤. 유럽 예보는 144시간 뒤부터 6시간 간격이라 엿새 뒤부터는 따로 맞춘다
 KEYS = ("최저", "최고")
 AMOUNT = {"적게": .2, "많게": .8}  # 비가 온 날의 양 가운데 이 자리
 HEAVY, MUCH = "큰비", 30  # 하루 mm
+AI = .5  # 기온에서 AI 예보의 몫
 MEAN = "평균"  # 하루 평균기온. GFS도 여기서 같은 방법으로 맞춘다
 
 
@@ -44,12 +49,26 @@ def read(message):
     import eccodes
     g = eccodes.codes_new_from_message(message)
     try:
+        if eccodes.codes_get(g, "gridType") != "regular_ll":  # 2025년 2월까지의 AI 예보
+            at, share = _near(tuple(eccodes.codes_get_array(g, k).tobytes() for k in ("latitudes", "longitudes")))
+            return (eccodes.codes_get_values(g)[at] * share).sum(axis=1)
         get = lambda k: eccodes.codes_get(g, k)  # noqa: E731
         top, left, step = get("latitudeOfFirstGridPointInDegrees"), get("longitudeOfFirstGridPointInDegrees"), get("iDirectionIncrementInDegrees")
         v = eccodes.codes_get_values(g).reshape(get("Nj"), get("Ni"))
     finally:
         eccodes.codes_release(g)
     return v[np.ix_(np.round((top - LATS) / step).astype(int), np.round((LONS - left) % 360 / step).astype(int))].ravel()
+
+
+@lru_cache(2)
+def _near(at):
+    """고르지 않은 격자에서 GRID마다 가장 가까운 네 점과 그 몫(가까울수록 크다)."""
+    lat, lon = (np.frombuffer(x) for x in at)
+    want = np.array([[float(x) for x in p.split("/")] for p in GRID])
+    far = np.array([np.hypot(lat - a, (lon - b) * np.cos(np.radians(a))) for a, b in want])
+    at = np.argsort(far, axis=1)[:, :4]
+    share = 1 / (np.take_along_axis(far, at, axis=1) + .01) ** 2
+    return at, share / share.sum(axis=1, keepdims=True)
 
 
 def gefs(run, ahead):
@@ -92,7 +111,37 @@ def euro(run, ahead):
     return np.array([*t, np.max(t, axis=0), np.min(t, axis=0), *(np.maximum(b - a, 0) for a, b in zip(fell, fell[1:]))], "f4")
 
 
-SOURCES = {"유럽": euro, "미국 평균": gefs}
+def smart(run, ahead):
+    """gefs()와 같은 모양. 여섯 시간마다의 값 사이는 곧게 잇는다."""
+    import urllib.error
+    import fetch_gfs
+    first, got = 12 + 24 * (ahead - 1), {}
+    for h in range(first, first + 31, 6):
+        for url in (SMART, *(SMART.replace("aifs-single/0p25/oper", x) for x in SMART_OLD)):
+            try:
+                url, lines = url.format(d=run, h=h), fetch_gfs.get(url.format(d=run, h=h) + ".index").decode().splitlines()
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or run >= pd.Timestamp("2025-03-01"):
+                    raise
+        else:
+            raise OSError(f"AI 예보가 없음: {run:%Y-%m-%d}")
+        for m in map(json.loads, lines):
+            if m["param"] in ("2t", "tp") and m.get("levtype") == "sfc":
+                v = read(fetch_gfs.get(url + ".grib2", m["_offset"], m["_offset"] + m["_length"] - 1))
+                got[h, m["param"]] = v * 1000 if m["param"] == "tp" and "/aifs/" in url else v
+    return shape(np.array([got[h, "2t"] for h in range(first, first + 31, 6)]) - 273.15, np.array([got[h, "tp"] for h in range(first, first + 31, 6)]))
+
+
+def shape(t, fell):
+    """밤 9시부터 여섯 시간마다 여섯 번의 기온과 쌓인 비 → (14, 격자)."""
+    at = lambda v, h: v[(h - 12) // 6] * (1 - (h - 12) % 6 / 6) + v[min((h - 12) // 6 + 1, 5)] * ((h - 12) % 6 / 6)  # noqa: E731
+    t, fell = [at(t, h) for h in range(15, 37, 3)], [at(fell, h) for h in range(15, 40, 6)]
+    return np.array([*t, np.max(t, axis=0), np.min(t, axis=0), *(np.maximum(b - a, 0) for a, b in zip(fell, fell[1:]))], "f4")
+
+
+SOURCES = {"유럽": euro, "미국 평균": gefs, "유럽 AI": smart}
+SAVED = {"유럽": "ec", "미국 평균": "ge", "유럽 AI": "ai"}  # 받아 둔 지난 예보의 파일 이름
 PLAIN = "미국"  # GFS
 
 
@@ -101,11 +150,31 @@ def look(x):
     return {"평균": x[:, :8].mean(axis=1), "최고": x[:, 8], "최저": x[:, 9], "비": x[:, 10:]} | sky.by_hour(x[:, :8])
 
 
-def download(run):
-    """run일에 시작한 두 예보의 하루 ~ 이레 뒤. 하나라도 못 받으면 멈춘다."""
+def download(run, names=None):
+    """run일에 시작한 다른 예보들(기본은 셋 모두)의 하루 ~ 이레 뒤. 못 받으면 멈추되, AI 예보만 못 받은 날은 그것 없이 돌려준다."""
     with ThreadPoolExecutor(14) as ex:
-        got = {k: [ex.submit(f, run, a) for a in sky.DAYS] for k, f in SOURCES.items()}
-        return {k: look(np.array([g.result() for g in v])) for k, v in got.items()}
+        got, out = {k: [ex.submit(f, run, a) for a in sky.DAYS] for k, f in SOURCES.items() if k in (names or SOURCES)}, {}
+        for k, v in got.items():
+            try:
+                out[k] = look(np.array([g.result() for g in v]))
+            except Exception as e:  # 파일이 반만 올라온 날의 eccodes 오류까지
+                if k != "유럽 AI":
+                    raise
+                print(f"AI 예보를 받지 못함: {e!r}")
+    return out
+
+
+def filled(more):
+    """AI 예보를 못 받은 날 그 자리에 유럽 예보를 넣은 것. 비의 식은 네 예보가 다 있어야 셈할 수 있다."""
+    return {k: more.get(k, more["유럽"]) for k in SOURCES}
+
+
+def together(each):
+    """{예보: 지점에 맞춰 고친 기온} → 섞은 값. AI 예보가 없으면 똑같이 평균한다."""
+    rest = [v for k, v in each.items() if k != "유럽 AI"]
+    if len(rest) == len(each):
+        return sum(rest) / len(rest)
+    return AI * each["유럽 AI"] + (1 - AI) * sum(rest) / len(rest)
 
 
 # ---------- 섞기 ----------
@@ -118,7 +187,7 @@ def load_fit():
 
 
 def rain_cells():
-    """비를 볼 격자. GFS로 고른 자리를 세 예보에 함께 쓴다."""
+    """비를 볼 격자. GFS로 고른 자리를 모든 예보에 함께 쓴다."""
     c = pd.read_csv(sky.TEMPS, index_col=["값", "지점"])["격자"].loc["비"]
     return {s: [int(x) for x in v.split()] for s, v in c.items()}
 
@@ -138,9 +207,9 @@ def one_source(name, v, key, s, days, temps):
 
 
 def mean_temp(first, more, days, temps):
-    """세 예보로 낸 하루 평균기온(날짜 × 지점). first는 GFS 값, more는 download()의 결과."""
+    """네 예보로 낸 하루 평균기온(날짜 × 지점). first는 GFS 값, more는 download()의 결과."""
     views = {PLAIN: first, **more}
-    return pd.DataFrame({s: np.mean([one_source(n, v, MEAN, s, days, temps) for n, v in views.items()], axis=0) for s in rain_cells()}, index=days)
+    return pd.DataFrame({s: together({n: one_source(n, v, MEAN, s, days, temps) for n, v in views.items()}) for s in rain_cells()}, index=days)
 
 
 def rain_hints(views, key, near, days):
@@ -167,13 +236,13 @@ def mix(plain, first, more, days, fit):
     """plain: spots_sky.predict()가 GFS로 낸 (날짜, 지점) 표, first: 그때 쓴 GFS 값, more: download()의 결과. 모두 하루 ~ 이레 뒤 순서."""
     temps, rain, mm, width = fit
     out = plain.copy()
-    views = [*more.values(), first]
+    views = [*filled(more).values(), first]
     for s, near in rain_cells().items():
         on = pd.MultiIndex.from_product([days, [s]])
         for key in KEYS:
-            each = [plain.loc[on, key].to_numpy(), *(one_source(n, v, key, s, days, temps) for n, v in more.items())]
-            out.loc[on, key] = np.mean(each, axis=0)
-            times = np.exp((spread_hints(np.std(each, axis=0, ddof=1), days) * width.attrs["갈림"].loc[key].reindex(sky.DAYS).to_numpy()).sum(axis=1))
+            each = {PLAIN: plain.loc[on, key].to_numpy()} | {n: one_source(n, v, key, s, days, temps) for n, v in more.items()}
+            out.loc[on, key] = together(each)
+            times = np.exp((spread_hints(np.std([*each.values()], axis=0, ddof=1), days) * width.attrs["갈림"].loc[key].reindex(sky.DAYS).to_numpy()).sum(axis=1))
             out.loc[on, key + "폭"] = width.at[s, key] * width.attrs["배"][key].reindex(sky.DAYS).to_numpy() * times
         for key in ("비", *sky.PARTS):
             w = rain.loc[[(a, key) for a in sky.DAYS]].to_numpy()
@@ -208,14 +277,14 @@ def grab(first, last, step, folder):
     for name, f in SOURCES.items():
         with ThreadPoolExecutor(40) as ex:
             x = np.array(list(ex.map(lambda j: f(*j), [(d, a) for d in runs for a in sky.DAYS])))
-        np.savez_compressed(Path(folder) / f"{'ec' if f is euro else 'ge'}_{first}_{step}.npz", x=x.reshape(len(runs), len(sky.DAYS), 14, len(GRID)), runs=runs.strftime("%Y-%m-%d").to_numpy().astype(str))
+        np.savez_compressed(Path(folder) / f"{SAVED[name]}_{first}_{step}.npz", x=x.reshape(len(runs), len(sky.DAYS), 14, len(GRID)), runs=runs.strftime("%Y-%m-%d").to_numpy().astype(str))
         print(f"{name}: {len(runs)}일", flush=True)
 
 
 def read_grab(folder, name):
     """→ (격자 값, 며칠 뒤, 날짜). 빈 날은 뺀다."""
     x, ahead, days = [], [], []
-    for f in sorted(Path(folder).glob("ec_*.npz" if name == "유럽" else "ge_*.npz")):
+    for f in sorted(Path(folder).glob(f"{SAVED[name]}_*.npz")):
         z = np.load(f)
         x.append(z["x"].reshape(-1, 14, len(GRID)))
         ahead += list(sky.DAYS) * len(z["runs"])
@@ -337,18 +406,26 @@ def real_mean(folder):
     return t.resample("D").mean().where(t.resample("D").count() == 24)
 
 
-def past_mean(folder, real, pool):
+def past_mean(folder, real, pool, names=tuple(SOURCES)):
     """지난 예보로 낸 하루 평균기온. 맞히는 해는 빼고 배운다 → ((며칠 뒤, 날짜) × 지점, 모두로 구한 고칠 값)."""
-    each, rows = [], {}
-    for name in (PLAIN, *SOURCES):
+    each, rows = {}, {}
+    for name in (PLAIN, *names):
         v, a, d = sky.read_grab(folder) if name == PLAIN else read_grab(folder, name)
         got = {}
         for *_, s, g, r in pool.map(fit_temp, [(name, MEAN, s, v, a, d, real[s].reindex(d).to_numpy()) for s in real], chunksize=4):
             got[s] = g
             rows |= r
-        each.append(pd.DataFrame(got))
-    on = each[0].index.intersection(each[1].index).intersection(each[2].index)
-    return sum(e.loc[on] for e in each) / len(each), rows
+        each[name] = pd.DataFrame(got)
+    on = common(each.values())
+    return together({k: e.loc[on] for k, e in each.items()}), rows
+
+
+def common(tables):
+    """모든 표에 있는 줄."""
+    first, *rest = tables
+    for t in rest:
+        first = first.loc[first.index.intersection(t.index)]
+    return first.index
 
 
 def tune(folder, real_folder):
@@ -375,8 +452,8 @@ def tune(folder, real_folder):
                 t[f"GFS {key}"] = t[key]
             for key in KEYS:
                 g = pd.DataFrame(guess[key]).loc[a].reindex(days)
-                each = [t[key].to_numpy()] + [g[name][list(cells)].to_numpy().T.ravel() for name in SOURCES]
-                t[key], t[f"{key} 갈림"] = np.mean(each, axis=0), np.std(each, axis=0, ddof=1)
+                each = {PLAIN: t[key].to_numpy()} | {name: g[name][list(cells)].to_numpy().T.ravel() for name in SOURCES}
+                t[key], t[f"{key} 갈림"] = together(each), np.std([*each.values()], axis=0, ddof=1)
             jobs = [(a, key, np.concatenate([rain_hints(views, key, near, days) for near in cells.values()]), t[f"실제 {key}"].to_numpy(), np.tile(days.year, len(cells))) for key in ("비", *sky.PARTS)]
             for _, key, p, w in pool.map(fit_rain, jobs):
                 t[key], rain[a, key] = p, w
@@ -418,14 +495,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--grab", nargs=2, metavar=("첫날", "마지막_날"), help="지난 예보를 받을 기간(예보를 시작한 날)")
     ap.add_argument("--step", type=int, default=1, help="며칠에 한 번 받을지")
-    ap.add_argument("--out", help="--grab이 쓸 폴더")
+    ap.add_argument("--out", help="--grab이 쓸 폴더, 또는 --tune이 지난날마다의 값을 남길 temps.csv.gz")
     ap.add_argument("--tune", help="--grab으로 받은 폴더")
     ap.add_argument("--real", help="asos_history.py가 받아 둔 폴더")
     args = ap.parse_args()
     if args.grab:
         grab(*args.grab, args.step, args.out)
     elif args.tune:
-        tune(args.tune, args.real)
+        d = tune(args.tune, args.real)
+        if args.out:  # 지난날마다의 값(그해를 빼고 낸 것). 눈 · 바람 · 안개를 다시 맞출 때 --temps로 쓴다
+            d[["최저", "최고", "비"]].round(2).to_csv(args.out, encoding="utf-8")
 
 
 if __name__ == "__main__":

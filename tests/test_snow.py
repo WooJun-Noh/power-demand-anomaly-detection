@@ -26,7 +26,7 @@ class Model(unittest.TestCase):
     def ask(self, mm, temp, days=DAYS):
         names = pd.read_csv(snow_ahead.PLACES)["지점"]
         t = pd.DataFrame({"최저": temp - 3.0, "최고": temp + 3.0, "비": 90.0 if mm else 2.0}, index=pd.MultiIndex.from_product([days, names]))
-        return snow_ahead.predict({n: view(mm, temp) for n in ("유럽", "미국 평균", "미국")}, t, days)
+        return snow_ahead.predict({n: view(mm, temp) for n in (*snow_ahead.OTHERS, "미국")}, t, days)
 
     def test_cold_and_wet_piles(self):
         deep, warm, dry = self.ask(15, -4), self.ask(15, 8), self.ask(0, -4)

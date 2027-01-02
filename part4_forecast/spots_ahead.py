@@ -62,7 +62,7 @@ def fixed(grid, fix):
 def is_mixed(root, day):
     """day에 낸 예상이 다른 예보를 섞은 것인가. main()이 ways.csv에 남긴 방법으로 안다."""
     path = Path(root) / "forecast" / "spots" / "ways.csv"
-    return path.exists() and pd.read_csv(path, index_col="날짜")["방법"].get(day, "").startswith(("세 예보", "예보 지도"))
+    return path.exists() and pd.read_csv(path, index_col="날짜")["방법"].get(day, "").startswith(("세 예보", "예보 지도", "AI 예보"))
 
 
 def latest(root):
@@ -161,18 +161,20 @@ def main():
     learn_ways.begin_temp(ways)
     way = learn.turn(ways, real, 50, day, learn_ways.TEMP_FIRST)
     made = {"그대로": fixed(grid, pd.read_csv(FIX, index_col="지점"))}
-    try:  # 다른 예보 둘을 섞은 것. 못 받은 날은 섞지 않은 방법들만 남긴다
+    try:  # 다른 예보들을 섞은 것. 못 받은 날은 섞지 않은 방법들만 남긴다
         import sky_mix
         import spots_sky
         run = day - pd.Timedelta(days=1)
         first = spots_sky.look(spots_sky.download([(run, a) for a in DAYS]))
         more = sky_mix.download(run)
-        made[learn_ways.MIXED] = sky_mix.mean_temp(first, more, grid.index, sky_mix.load_fit()[0])[list(made["그대로"])]
-        made[learn_ways.MAPS] = with_maps(made[learn_ways.MIXED], args.store, day, first, more)
+        mean = lambda views: sky_mix.mean_temp(first, views, grid.index, fit)[list(made["그대로"])]  # noqa: E731
+        fit = sky_mix.load_fit()[0]
+        made[learn_ways.MIXED] = mean({k: v for k, v in more.items() if k != "유럽 AI"})
+        made[learn_ways.SMART] = with_maps(mean(more), args.store, day, first, more)
     except (OSError, StopIteration, KeyError, ValueError) as e:
         print(f"다른 예보를 섞지 못함: {e!r}")
     if learn_ways.TEMP_BASE.get(way, way) not in made:  # 못 만든 방법 대신 한 단계 앞의 것
-        for new, old in ((learn_ways.MAPS, learn_ways.MIXED), (learn_ways.MIXED, "그대로")):
+        for new, old in ((learn_ways.SMART, learn_ways.MIXED), (learn_ways.MIXED, "그대로")):
             if learn_ways.TEMP_BASE.get(way, way) == new and new not in made:
                 way = old if way == new else next(w for w, b in learn_ways.TEMP_BASE.items() if b == old)
     for w, base in learn_ways.TEMP_BASE.items():

@@ -69,7 +69,7 @@ def fog_maps(store=None, day=None):
 
 def snow_maps(store=None, day=None, months=range(1, 13)):
     """눈이 쌓이는 철의 줄만. 비는 추운 곳에 내리는 만큼만 센다. 바람 · 습도 지도가 없는 날은 그 칸을 평균으로 둔다."""
-    x, ahead, days = spots_map.load(store, day)
+    x, ahead, days = spots_map.load(store, day, smart=False)  # AI 예보를 더하면 그것이 없는 2025년 1 · 2월을 못 배워 나빠졌다
     on = days.month.isin(months)
     x, ahead, days = x[on], ahead[on], days[on]
     flat = lambda t: t.reshape(len(x), -1)  # noqa: E731

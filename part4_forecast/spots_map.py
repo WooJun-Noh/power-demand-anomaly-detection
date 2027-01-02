@@ -1,6 +1,6 @@
 """지점 97곳의 기온 · 체감온도 · 비 확률 · 바람 · 습도를, 전국의 예보 지도를 통째로 보고 맞힌다(커널 회귀).
 
-sky_mix.py와 day_temps.py는 지점마다 가장 비슷한 격자 셋의 예보만 보고 일차식으로 고친다. 이 모델은 세 예보(미국 · 유럽 · 미국 평균)를
+sky_mix.py와 day_temps.py는 지점마다 가장 비슷한 격자 셋의 예보만 보고 일차식으로 고친다. 이 모델은 네 예보(미국 · 유럽 · 미국 평균 · 유럽 AI)를
 전국 36칸의 지도로 보고, 오늘의 지도와 닮은 지난 날들에 그 지점이 실제로 어땠는지를 닮은 만큼 무게를 두고 평균한다. 찬 공기가 어느 쪽에서
 오는지, 비가 어디에 걸쳐 있는지처럼 격자 셋으로는 안 보이는 것을 본다. 배우는 방식이 달라 다르게 틀리므로 앞의 값과 반씩 섞는다(README).
 
@@ -30,6 +30,7 @@ SHARE = .5  # 이 모델의 몫. 나머지는 앞의 값
 ORDER = (sky_mix.PLAIN, *sky_mix.SOURCES)
 FIELDS = ["평균", "폭", "움직임", "비0", "비1", "비2", "비3"]
 SCALE = np.array([10, 10, 10, 100, 100, 100, 100])[:, None]  # 정수로 담을 때 곱하는 값
+EMPTY = -32768  # AI 예보가 없는 날의 그 자리
 CELLS = sorted({c for v in sky_mix.rain_cells().values() for c in v})[::2]
 DAMP_FIELDS = ["습도", "습도", "바람", "바람", "방향", "방향"]  # 하루 평균 · 최저 습도, 가장 센 · 평균 바람, 동서 · 남북
 SPOTS = list(sky_mix.rain_cells())
@@ -53,9 +54,9 @@ WIDE = .1  # 얼마나 닮아야 닮은 것으로 치나
 # ---------- 지도 ----------
 
 def pack(first, more):
-    """spots_sky.look() 모양의 세 예보 → (줄, 예보 셋, 칸 일곱, 격자 36). 정수."""
-    out = []
-    for v in ({sky_mix.PLAIN: first, **more}[n] for n in ORDER):
+    """spots_sky.look() 모양의 네 예보 → (줄, 예보 넷, 칸 일곱, 격자 36). 정수. AI 예보를 못 받은 날은 셋이다."""
+    out, have = [], {sky_mix.PLAIN: first, **more}
+    for v in (have[n] for n in ORDER if n in have):
         out.append(np.stack([v["평균"], v["최고"] - v["최저"], v[sky.CLOCK[-1]] - v[sky.CLOCK[0]], *(np.log1p(v["비"][:, i]) for i in range(4))], axis=1)[:, :, CELLS])
     return np.round(np.stack(out, axis=1) * SCALE).astype("i2")
 
@@ -99,14 +100,21 @@ def damp_of(ahead, days, store=None):
     return np.stack([made.get(r, none)[a - 1] for r, a in zip(runs, ahead)]).astype(float)
 
 
-def load(store=None, day=None):
-    """→ (지도, 며칠 뒤, 날짜). 묶음에 든 것과 day까지 날마다 더해진 것."""
+def load(store=None, day=None, smart=True):
+    """→ (지도, 며칠 뒤, 날짜). 묶음에 든 것과 day까지 날마다 더해진 것. AI 예보가 없는 날은 뺀다. day에 그것을 못 받았거나 smart가 거짓이면 모든 날을 나머지 셋만으로 본다."""
     z = np.load(FILE)
     x, runs = [z["x"]], [pd.DatetimeIndex(z["runs"])]
+    today = Path(store) / "forecast" / "maps" / f"{day:%Y-%m-%d}.npz" if store else None
+    n = len(ORDER) - 1 if not smart else np.load(today)["x"].shape[1] if today and today.exists() else len(ORDER)
+    have = (x[0][:, :, :n] != EMPTY).all(axis=(1, 2, 3, 4))
+    x[0], known, runs[0] = x[0][have][:, :, :n], set(runs[0]), runs[0][have]
     for f in sorted((Path(store) / "forecast" / "maps").glob("20*.npz")) if store else []:
         run = pd.Timestamp(f.stem) - pd.Timedelta(days=1)
-        if run not in runs[0] and pd.Timestamp(f.stem) <= day:
-            x.append(np.load(f)["x"][None])
+        if run not in known and pd.Timestamp(f.stem) <= day:
+            new = np.load(f)["x"][:, :n]
+            if new.shape[1] < n:  # AI 예보가 없는 날. 2027-01-02까지의 것은 묶음에 이미 들어 있다
+                continue
+            x.append(new[None])
             runs.append(pd.DatetimeIndex([run]))
     x, runs = np.concatenate(x), runs[0].append(runs[1:])
     ahead = np.tile(list(sky.DAYS), len(runs))
@@ -114,7 +122,7 @@ def load(store=None, day=None):
 
 
 def base_of(x):
-    """지점마다 가장 가까운 격자의 하루 평균기온(세 예보의 평균). 여기서 얼마나 다른지를 배운다."""
+    """지점마다 가장 가까운 격자의 하루 평균기온(네 예보의 평균). 여기서 얼마나 다른지를 배운다."""
     at = lambda c: np.array(divmod(c, len(LONS)))  # noqa: E731
     near = [int(np.argmin([((at(c) - at(near[0])) ** 2).sum() for c in CELLS])) for near in sky_mix.rain_cells().values()]
     return x[:, :, 0][:, :, near].mean(axis=1)
@@ -164,7 +172,7 @@ def real(store, end=None):
 def _view(x, days, known, weights, damp=None):
     """지도를 배울 날들의 흔들림으로 맞추고 묶음마다의 무게를 곱해 한 줄로 편다."""
     parts = [] if damp is None else [(k, damp[:, i, j]) for i in range(2) for j, k in enumerate(DAMP_FIELDS)]
-    for i in range(len(ORDER)):
+    for i in range(x.shape[1]):
         wet = x[:, i, 3:]
         maps = {"평균": x[:, i, 0], "폭": x[:, i, 1], "움직임": x[:, i, 2], "비": np.log1p(np.expm1(wet).sum(axis=1)), "때": wet.reshape(len(x), -1)}
         parts += [(k, v) for k, v in maps.items() if weights[k]]
@@ -247,12 +255,15 @@ def past(store, sets):
 
 
 def build(folder):
-    """받아 둔 지난 예보들 → spots_map.npz. 세 예보와 이레가 모두 있는 날만."""
+    """받아 둔 지난 예보들 → spots_map.npz. 이레가 모두 있는 날만. AI 예보만 없는 날은 그 자리를 EMPTY로 둔다."""
     views = {n: sky.read_grab(folder) if n == sky_mix.PLAIN else sky_mix.read_grab(folder, n) for n in ORDER}
     place = {n: {(a, d - pd.Timedelta(days=int(a))): i for i, (a, d) in enumerate(zip(aa, dd))} for n, (_, aa, dd) in views.items()}
-    runs = sorted({r for _, r in place[ORDER[1]] if all((a, r) in p for p in place.values() for a in sky.DAYS)})
-    pick = {n: {k: v[[place[n][a, r] for r in runs for a in sky.DAYS]] for k, v in views[n][0].items()} for n in ORDER}
+    whole = lambda r, names: all((a, r) in place[n] for n in names for a in sky.DAYS)  # noqa: E731
+    runs = sorted({r for _, r in place[ORDER[1]] if whole(r, ORDER[:-1])})
+    lack = np.repeat([not whole(r, ORDER[-1:]) for r in runs], len(sky.DAYS))
+    pick = {n: {k: v[[place[n].get((a, r), 0) for r in runs for a in sky.DAYS]] for k, v in views[n][0].items()} for n in ORDER}
     x = pack(pick[ORDER[0]], {n: pick[n] for n in ORDER[1:]})
+    x[lack, -1] = EMPTY
     np.savez_compressed(FILE, x=x.reshape(len(runs), len(sky.DAYS), *x.shape[1:]), runs=np.array([f"{r:%Y-%m-%d}" for r in runs]))
     print(f"지도 {len(runs)}일, {FILE.stat().st_size / 1e6:.1f}MB")
     z = np.load(Path(folder) / "wind.npz")

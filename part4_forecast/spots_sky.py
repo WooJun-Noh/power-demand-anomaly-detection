@@ -351,13 +351,13 @@ def main():
     run = day - pd.Timedelta(days=1)
     first, days = look(download([(run, a) for a in DAYS])), pd.DatetimeIndex([run + pd.Timedelta(days=a) for a in DAYS])
     t = predict(first, list(DAYS), days, load_fit())
-    try:  # 다른 예보 둘을 섞는다. 못 받은 날은 이 예보만으로 낸 값을 쓴다
+    try:  # 다른 예보들을 섞는다. 못 받은 날은 이 예보만으로 낸 값을 쓴다
         import sky_mix
         import day_temps
         import rain_hours
         more = sky_mix.download(run)
         t = day_temps.add(sky_mix.mix(t, first, more, days, sky_mix.load_fit()), first, more, days)
-        print("유럽 예보와 미국 평균 예보를 섞음")
+        print("섞은 다른 예보: " + " · ".join(more))
         t = rain_hours.tidy(with_maps(rain_hours.add(t, first, more, days), args.store, day, first, more))
     except (OSError, StopIteration, KeyError) as e:
         print(f"다른 예보를 섞지 못함: {e!r}")

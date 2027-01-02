@@ -31,7 +31,7 @@ WARM = 21  # 「최근 오차만큼 고치기」가 첫날부터 볼 지난 오�
 PATH = Path(__file__).with_name("learn_demand.csv")
 PRICE_FIRST, PRICE_END = pd.Timestamp("2026-09-02"), pd.Timestamp("2026-12-30")  # 120일
 PRICE_PATH = Path(__file__).with_name("learn_price.csv")
-TEMP_FIRST, TEMP_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2026-12-31")
+TEMP_FIRST, TEMP_END = pd.Timestamp("2026-09-01"), pd.Timestamp("2027-01-01")
 TEMP_PATH = Path(__file__).with_name("learn_temp.csv")
 
 
@@ -81,17 +81,17 @@ def prices(root: Path, big: Path) -> None:
 
 
 def temps(root: Path, folder: str) -> None:
-    """하루 뒤의 지점별 기온. 「그대로」는 2025년, 「세 예보 섞기」와 「예보 지도…」는 2024 · 2025년으로 구한 고칠 값을 써서 2026년의 실제 값은 보지 않는다."""
+    """하루 뒤의 지점별 기온. 「그대로」는 2025년, 「세 예보 섞기」와 「AI 예보…」는 2024 · 2025년으로 구한 고칠 값을 써서 2026년의 실제 값은 보지 않는다."""
     import sky_mix
     import spots_ahead
     import spots_map
     import spots_sky
     with ProcessPoolExecutor(os.cpu_count()) as pool:
-        mixed = sky_mix.past_mean(folder, sky_mix.real_mean(root / "history"), pool)[0].loc[1]
+        mixed, smart = (sky_mix.past_mean(folder, sky_mix.real_mean(root / "history"), pool, names)[0].loc[1] for names in (("유럽", "미국 평균"), tuple(sky_mix.SOURCES)))
     maps = spots_map.past(root, ["기온"])[spots_map.MEAN].loc[1]
     v, ahead, days = spots_sky.read_grab(folder)
     grid = pd.DataFrame(v["평균"][ahead == 1], index=days[ahead == 1], columns=spots_ahead.GRID)
-    base = {"그대로": spots_ahead.fixed(grid, pd.read_csv(spots_ahead.FIX, index_col="지점")), learn_ways.MIXED: mixed, learn_ways.MAPS: (mixed + maps.reindex(mixed.index)[mixed.columns].fillna(mixed)) / 2}
+    base = {"그대로": spots_ahead.fixed(grid, pd.read_csv(spots_ahead.FIX, index_col="지점")), learn_ways.MIXED: mixed, learn_ways.SMART: (smart + maps.reindex(smart.index)[smart.columns].fillna(smart)) / 2}
     real = sky_mix.real_mean(root / "history")
     late = spots_ahead.actual(root).unstack()
     real = pd.concat([real, late[late.index > real.index[-1]]])
