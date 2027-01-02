@@ -1,5 +1,5 @@
 # 기사 제목을 날마다 이어 받아 흐름(part6_ahead/flows.py)마다 나누고, 회사 · 시군구와 이은 표와 그 흐름을 재는 지수를 비공개 저장소(STORE)의 flows 브랜치에 쌓는다. 다른 예측도 여기서 가져다 쓴다.
-# 제목은 릴리스 news-titles에 둔다. 어느 흐름에도 들지 않는 제목도 버리지 않는다. 기록에는 개수만 찍는다.
+# 제목은 릴리스 news-titles에 둔다(차면 news-titles-2, part6_ahead/shelf.sh). 어느 흐름에도 들지 않는 제목도 버리지 않는다. 기록에는 개수만 찍는다.
 # 일요일에는 안 걸린 제목에서 새 흐름을 찾아 목록에 더하고(hunt · grow), 새 흐름의 본보기를 읽혀 분류기를 다시 배운다. 한 번에 1달러를 넘으면 보내지 않는다.
 name: flows
 
@@ -50,12 +50,12 @@ jobs:
             again git clone -q --depth 1 --branch flows "$U" flows
           else  # 처음 한 번: 릴리스에 둔 본보기와 분류기로 채우고 지난 달을 모두 나눈다
             git init -q flows && git -C flows remote add origin "$U"
-            for p in lessons.parquet sorter.joblib kinds.parquet kinds.joblib ties.parquet index_days.parquet; do gh release download news-titles -R "$STORE" -p "$p" -D flows; done
+            for p in lessons.parquet sorter.joblib kinds.parquet kinds.joblib ties.parquet index_days.parquet; do bash part6_ahead/shelf.sh take "$p" flows; done
             echo first=true >> "$GITHUB_ENV"
           fi
           again git clone -q --depth 1 --branch stocks "$U" stocks
           mkdir -p titles
-          for m in $(TZ=Asia/Seoul date -d '3 days ago' +%Y%m) $(TZ=Asia/Seoul date +%Y%m); do for l in ko en; do [ -f "titles/${l}_$m.parquet" ] || gh release download news-titles -R "$STORE" -p "${l}_$m.parquet" -D titles || echo "$l $m 은 새로 만듦"; done; done
+          for m in $(TZ=Asia/Seoul date -d '3 days ago' +%Y%m) $(TZ=Asia/Seoul date +%Y%m); do for l in ko en; do [ -f "titles/${l}_$m.parquet" ] || bash part6_ahead/shelf.sh take "${l}_$m.parquet" titles || { [ $? = 1 ] && echo "$l $m 은 새로 만듦"; }; done; done
 
       - name: 지난 사흘의 제목 이어 받기
         run: |
@@ -63,14 +63,14 @@ jobs:
           python -m part6_ahead.flows_raw --out titles --lang ko --begin "$a" --end "$b" & k=$!
           python -m part6_ahead.flows_raw --out titles --lang en --begin "$a" --end "$b" & e=$!
           wait $k; wait $e
-          again gh release upload news-titles titles/*.parquet -R "$STORE" --clobber
+          again bash part6_ahead/shelf.sh put titles/*.parquet
 
       - name: 본문까지 읽어도 되는 글 이어 받기(정부 보도자료, 미국 연준, 유럽중앙은행)
         run: |
           mkdir -p texts
-          for p in "press_$(TZ=Asia/Seoul date -d '3 days ago' +%Y)" "press_$(TZ=Asia/Seoul date +%Y)" fed ecb; do [ -f "texts/$p.parquet" ] || gh release download news-titles -R "$STORE" -p "$p.parquet" -D texts || echo "$p 는 새로 만듦"; done
+          for p in "press_$(TZ=Asia/Seoul date -d '3 days ago' +%Y)" "press_$(TZ=Asia/Seoul date +%Y)" fed ecb; do [ -f "texts/$p.parquet" ] || bash part6_ahead/shelf.sh take "$p.parquet" texts || { [ $? = 1 ] && echo "$p 는 새로 만듦"; }; done
           for w in press fed ecb; do python -m part6_ahead.texts $w --begin "$(TZ=Asia/Seoul date -d '3 days ago' +%F)" --out texts || echo "::warning::$w 를 받지 못함. 다음에 다시 받는다"; done
-          again gh release upload news-titles texts/*.parquet -R "$STORE" --clobber
+          again bash part6_ahead/shelf.sh put texts/*.parquet
 
       - name: 새 흐름 찾고 다시 배우기(일요일)
         if: inputs.weekly || github.event.schedule && github.event_name == 'schedule'
@@ -92,12 +92,12 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           AGAIN: ${{ inputs.again }}
         run: |
-          if [ "$AGAIN" = true ] || [ "$first" = true ]; then again gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -D titles --skip-existing; again gh release download news-titles -R "$STORE" -p 'press_*.parquet' -D texts --skip-existing; fi
-          [ "$(ls flows | grep -c '^days_en_')" -ge 87 ] || again gh release download news-titles -R "$STORE" -p 'days_en_*.parquet' -D flows --skip-existing  # 영어는 한 달이 40만 개라 지난 달은 따로 나눠 둔 것을 쓴다
+          if [ "$AGAIN" = true ] || [ "$first" = true ]; then again bash part6_ahead/shelf.sh take 'ko_*.parquet' titles; again bash part6_ahead/shelf.sh take 'press_*.parquet' texts; fi
+          [ "$(ls flows | grep -c '^days_en_')" -ge 87 ] || again bash part6_ahead/shelf.sh take 'days_en_*.parquet' flows  # 영어는 한 달이 40만 개라 지난 달은 따로 나눠 둔 것을 쓴다
           python -m part6_ahead.texts lines --texts texts --out lines
           for f in lines/*.parquet; do m=$(basename "$f" .parquet); if [ "$AGAIN" = true ] || [ "$first" = true ] || [ "${m#*_}" -ge "$(TZ=Asia/Seoul date -d '3 days ago' +%Y%m)" ]; then mv "$f" titles/; fi; done
           python -m part6_ahead.flows_read sort --titles titles --out flows --again
-          mkdir -p each && mv flows/flow_*.parquet flows/kind_*.parquet each/ && again gh release upload news-titles each/*.parquet -R "$STORE" --clobber
+          mkdir -p each && mv flows/flow_*.parquet flows/kind_*.parquet each/ && again bash part6_ahead/shelf.sh put each/*.parquet
           for f in titles/ko_*.parquet; do m=$(basename "$f" .parquet); rm -f "flows/firm_${m#ko_}.parquet" "flows/words_${m#ko_}.parquet"; done
           python -m part6_ahead.flows_read firms --stocks stocks --out flows
           python -m part6_ahead.words count --titles titles --out flows

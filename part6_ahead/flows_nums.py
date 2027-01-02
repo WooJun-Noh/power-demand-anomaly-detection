@@ -15,10 +15,12 @@ import argparse
 import io
 import os
 import re
+import signal
 import sys
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
 
@@ -126,11 +128,30 @@ def narrow(rows):
     return "/" + "/".join(codes) if len(codes) > 1 else ""
 
 
+@contextmanager
+def hold(seconds):
+    """이 안의 일이 seconds를 넘기면 TimeoutError로 끊는다."""
+    def ring(*_):
+        raise TimeoutError(f"{seconds}초")
+    old = signal.signal(signal.SIGALRM, ring)
+    signal.setitimer(signal.ITIMER_REAL, seconds, seconds)  # 안에서 다시 하는 부름도 끊게 되풀이한다
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
 def early(key, out, minutes=100, pause=1.5):
-    """EARLY의 표를 하나씩 받아 저마다 파일로 둔다(early_번호.parquet). 받다가 끊겨도 받은 표는 남고, 이미 있는 표는 건너뛴다. 3분에 300번을 넘기지 않게 쉰다."""
+    """EARLY의 표를 하나씩 받아 저마다 파일로 둔다(early_번호.parquet). 받다가 끊겨도 받은 표는 남고, 이미 있는 표는 건너뛴다. 3분에 300번을 넘기지 않게 쉰다.
+    urlopen의 timeout은 조금씩이라도 오는 답을 끊지 않으므로 한 번의 부름을 통째로 잰다(hold)."""
     from facts.stats import ECOS, fetch
     stop = time.time() + minutes * 60
-    ask = lambda url: (time.sleep(pause), fetch(url, wait=120))[1]
+
+    def ask(url):
+        time.sleep(pause)
+        with hold(90):
+            return fetch(url, tries=3, wait=60)
     for name, code in EARLY.items():
         f = out / f"early_{code}.parquet"
         if f.exists():
@@ -140,14 +161,19 @@ def early(key, out, minutes=100, pause=1.5):
             break
         url, span, began = f"{ECOS}/{key}/json/kr", f"{code}/M/200001/{now_kst():%Y%m}", time.time()
         try:
-            total = int(ask(f"{url}/1/1/{span}")["StatisticSearch"]["list_total_count"])
+            try:
+                total = int(ask(f"{url}/1/1/{span}")["StatisticSearch"]["list_total_count"])
+            except OSError:  # 줄이 너무 많으면 세는 것만으로도 답이 오지 않는다
+                total = MOST + 1
             full, item = total, ""
             if total > MOST:
                 item = narrow(ask(f"{url.replace('StatisticSearch', 'StatisticItemList')}/1/3000/{code}")["StatisticItemList"]["row"])
                 total = int(ask(f"{url}/1/1/{span}{item}")["StatisticSearch"]["list_total_count"])
             got = []
             while len(got) < total:
-                rows = ask(f"{url}/{len(got) + 1}/{len(got) + 3000}/{span}{item}")["StatisticSearch"]["row"]
+                rows = ask(f"{url}/{len(got) + 1}/{len(got) + 3000}/{span}{item}")["StatisticSearch"].get("row") or []
+                if not rows:  # 알려 준 수보다 실제로 주는 줄이 적은 표가 있다. 그대로 두면 끝없이 되묻는다
+                    break
                 got += rows
         except (OSError, ValueError, KeyError) as e:  # 한 표가 안 되면 넘어가고 다음에 다시 받는다
             print(f"::warning::{name} 못 받음 {type(e).__name__}", flush=True)

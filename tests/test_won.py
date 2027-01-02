@@ -62,6 +62,13 @@ class Won(unittest.TestCase):
         got = early.official(self.tmp, {"모두": ("T", "^총지수$", ""), "옷": ("T", "^옷", ""), "없는 표": ("X", "", "")})
         assert list(got) == ["모두"] and got["모두"].tolist() == [1, 1] and str(got.index[1]) == "2024-02"
 
+    def test_gain_finds_a_leader_and_not_noise(self):
+        """석 달 먼저 움직이는 지표가 있으면 모은 신호가 오차를 줄이고, 그 지표의 때를 어긋나게 하면 줄이지 못한다."""
+        at, rng = pd.period_range("2000-01", "2026-12", freq="M"), np.random.default_rng(0)
+        lead = np.convolve(rng.normal(size=len(at) + 11), np.ones(12) / 12, "valid").cumsum() / 20
+        d = pd.DataFrame({"앞": np.exp(lead), "뒤": np.exp(np.r_[np.zeros(6), lead[:-6]] + rng.normal(0, .002, len(at)))}, index=at)
+        assert early.gain(d).loc["뒤", 1.] < .8 < early.gain(d, slide=77).loc["뒤", 1.]
+
     def test_small_news_first(self):
         """적게 다뤄진 기사가 한 주 먼저 느는 꼴을 지어내면 그쪽으로 기운다."""
         tmp_path = self.tmp
