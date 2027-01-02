@@ -86,7 +86,9 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           AGAIN: ${{ inputs.again }}
         run: |
-          if [ "$AGAIN" = true ] || [ "$first" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -p 'en_*.parquet' -D titles --skip-existing; fi
+          if [ "$AGAIN" = true ] || [ "$first" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -p 'en_*.parquet' -D titles --skip-existing; gh release download news-titles -R "$STORE" -p 'press_*.parquet' -D texts --skip-existing; fi
+          python -m part6_ahead.texts lines --texts texts --out lines
+          for f in lines/*.parquet; do m=$(basename "$f" .parquet); if [ "$AGAIN" = true ] || [ "$first" = true ] || [ "${m#*_}" -ge "$(TZ=Asia/Seoul date -d '3 days ago' +%Y%m)" ]; then mv "$f" titles/; fi; done
           python -m part6_ahead.flows_read sort --titles titles --out flows --again
           mkdir -p each && mv flows/flow_*.parquet flows/kind_*.parquet each/ && gh release upload news-titles each/*.parquet -R "$STORE" --clobber
           for f in titles/ko_*.parquet; do m=$(basename "$f" .parquet); rm -f "flows/firm_${m#ko_}.parquet" "flows/words_${m#ko_}.parquet"; done

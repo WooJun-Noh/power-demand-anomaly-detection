@@ -30,4 +30,4 @@ def test_lines(tmp_path):
     pd.DataFrame([["1", "2024-03-05", "기획재정부", "물가 대책 발표", "정부는 배추 값이 크게 올랐다고 밝혔다. 짧다. 비축한 배추를 이달 안에 시장에 더 풀기로 했다."]], columns=["번호", "날", "부처", "제목", "글"]).to_parquet(tmp_path / "press_2024.parquet")
     texts.lines(tmp_path, tmp_path / "o")
     d = pd.read_parquet(tmp_path / "o/pr_202403.parquet")
-    assert d["때"].unique().tolist() == ["2024-03-05 23:00"] and len(d) == 3 and d["제목"][0] == "물가 대책 발표"
+    assert d["때"].unique().tolist() == ["2024-03-05 23:00"] and len(d) == 3 and d["글"].nunique() == 1 and d["제목"][0] == "물가 대책 발표"

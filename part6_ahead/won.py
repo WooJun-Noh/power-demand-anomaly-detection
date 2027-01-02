@@ -144,7 +144,7 @@ def news(flows, outside):
     won = won[won.index >= "2019-10-01"]
     y, out = won.shift(-DAYS) - won, []
     when = (won.index >= NEWS_BEGIN) & (won.index <= NEWS_END) & y.notna().to_numpy()
-    for lang in ("ko", "en"):
+    for lang in ("ko", "en", "pr", "cb"):
         if not list(Path(flows).glob(f"days_{lang}_*.parquet")):
             continue
         for part in ("", "사실", "드문", "일"):

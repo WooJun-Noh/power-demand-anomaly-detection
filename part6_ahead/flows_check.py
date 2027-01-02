@@ -106,7 +106,7 @@ def moves(folder, days):
 def blocks(stocks, flows, rest):
     """신호를 만드는 재료. rest의 줄마다 {달린 정도 이름: 줄 × 흐름}과 {세진 정도 이름: 줄 × 흐름}."""
     days = pd.DatetimeIndex(sorted({d for f in sorted(Path(stocks).glob("price_*.parquet")) for d in pd.read_parquet(f, columns=["날"])["날"].unique()}))
-    langs = [q for q in ("ko", "en") if list(Path(flows).glob(f"days_{q}_*.parquet"))]
+    langs = [q for q in ("ko", "en", "pr", "cb") if list(Path(flows).glob(f"days_{q}_*.parquet"))]
     push = {f"{lang} {part}{k}": v for lang in langs for part in ("", *PARTS) for k, v in strength(flows, lang, days, part).items()} | moves(Path(flows), days)
     codes = sorted(rest["코드"].unique())
     at, who = days.get_indexer(rest["날"]), pd.Index(codes).get_indexer(rest["코드"])

@@ -146,7 +146,7 @@ def sentences(text):
 
 
 def lines(folder, out):
-    """받은 글을 기사 제목과 같은 꼴(때, 제목, 번, 말투)로 바꿔 달마다 둔다: pr_연월(정부 보도자료), cb_연월(연준과 유럽중앙은행). 제목에 본문의 문장들을 잇는다.
+    """받은 글을 기사 제목과 같은 꼴(글, 때, 제목, 번, 말투)로 바꿔 달마다 둔다: pr_연월(정부 보도자료), cb_연월(연준과 유럽중앙은행). 제목에 본문의 문장들을 잇고, 어느 글의 문장인지(글)를 남긴다.
 
     보도자료는 날만 있으므로 그날 밤에 나온 것으로 두어 다음 날부터 쓰이게 한다."""
     out, n = Path(out), 0
@@ -158,7 +158,7 @@ def lines(folder, out):
         if name == "pr":
             d["때"] = d["날"] + " 23:00"
         d["제목"] = [[t, *sentences(x or "")] for t, x in zip(d["제목"], d["글"], strict=True)]
-        d = d[["때", "제목"]].explode("제목").dropna().assign(번=1, 말투=0.)
+        d = d[["때", "제목"]].rename_axis("글").reset_index().explode("제목").dropna().assign(번=1, 말투=0.)
         for m, g in d.groupby(d["때"].str[:7].str.replace("-", "")):
             g.reset_index(drop=True).to_parquet(out / f"{name}_{m}.parquet", compression="zstd", index=False)
             n += 1

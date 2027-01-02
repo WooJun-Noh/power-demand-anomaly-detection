@@ -493,19 +493,26 @@ def towns(d, x):
     return x.assign(흐름=[NAMES[k] for k in x["흐름"]])[["날", "시군구", "흐름", "부호", "번"]].reset_index(drop=True)
 
 
+SAME = {"pr": "ko", "cb": "en"}  # 본문을 문장으로 가른 것(texts.py lines)은 그 말의 기사로 배운 분류기로 나눈다
+
+
 def one(f, out, sorter):
     """한 달의 제목을 나눠 표로 둔다. 종류(kind_)는 흐름에 안 걸린 것까지 모든 제목에 단다."""
     d = pd.read_parquet(f).reset_index(drop=True)
-    x = split(d["제목"].tolist(), f.name[:2], sorter)
+    lang = SAME.get(f.name[:2], f.name[:2])
+    x = split(d["제목"].tolist(), lang, sorter)
     line = np.unique(x["줄"])
-    x[["겹침", "바로"]] = pd.DataFrame(spread(d["제목"].iloc[line].tolist(), d["때"].iloc[line]), index=line).reindex(x["줄"]).to_numpy()
+    if "글" in d:  # 한 글의 여러 문장이 같은 흐름을 말해도 한 번으로 센다
+        x["겹침"], x["바로"] = x.groupby([d["글"].to_numpy()[x["줄"]], "흐름"])["줄"].transform("size") - 1, 0
+    else:
+        x[["겹침", "바로"]] = pd.DataFrame(spread(d["제목"].iloc[line].tolist(), d["때"].iloc[line]), index=line).reindex(x["줄"]).to_numpy()
     x["종류"], x["사실"] = np.int8(-1), False
-    if model := (sorter.get("종류") or {}).get(f.name[:2]):
+    if model := (sorter.get("종류") or {}).get(lang):
         kind, fact = kind_of(d["제목"].tolist(), model)
         d[["때", "제목"]].assign(종류=kind, 사실=fact).to_parquet(out / f"kind_{f.name}", compression="zstd", compression_level=12, index=False)
         x["종류"], x["사실"] = kind[x["줄"]], fact[x["줄"]] >= FACT
     x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(out / f"flow_{f.name}", compression="zstd", compression_level=12, index=False)
-    if f.name[:2] == "ko":
+    if lang == "ko":
         towns(d, x).to_parquet(out / f"towns_{f.name}", compression="zstd", index=False)
     daily(d, x).to_parquet(out / f"days_{f.name}", compression="zstd", index=False)
     return f"{f.stem}: 제목 {len(d):,}개 가운데 흐름이 있는 것 {x['줄'].nunique():,}개"
@@ -517,7 +524,7 @@ def sort(titles, out, again=False, jobs=4):
     sorter = joblib.load(out / "sorter.joblib")
     if (out / "kinds.joblib").exists():
         sorter["종류"] = joblib.load(out / "kinds.joblib")
-    files = [f for f in sorted(Path(titles).glob("??_*.parquet")) if f.name[:2] in sorter["말"] and (again or not (out / f"flow_{f.name}").exists())]
+    files = [f for f in sorted(Path(titles).glob("??_*.parquet")) if SAME.get(f.name[:2], f.name[:2]) in sorter["말"] and (again or not (out / f"flow_{f.name}").exists())]
     for s in joblib.Parallel(jobs, return_as="generator")(joblib.delayed(one)(f, out, sorter) for f in files):
         print(s, flush=True)
 
