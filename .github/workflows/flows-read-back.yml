@@ -1,5 +1,5 @@
 # 지난 기사의 본보기와 사업보고서를 Claude에게 읽히고(돈이 든다) 분류기를 배운다(part6_ahead/flows_read.py). 다 읽히면 지운다. 기록에는 개수와 든 돈만 찍는다.
-# 할 일은 DO에 적는다: teach(본보기 읽히기와 배우기), links(회사와 흐름 잇기), sort(모두 나누기)
+# 할 일은 what에 적는다: teach(본보기 읽히기와 배우기), links(회사와 흐름 잇기), sort(모두 나누기)
 name: flows-read-back
 
 on:

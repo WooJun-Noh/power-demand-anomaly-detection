@@ -97,6 +97,8 @@ def ask(todo, dollars, out_tokens, wait=150):
 def sample(folder, lang, each, plain, old, seed=0):
     """흐름마다 each개씩의 후보와, 아무 흐름에도 안 걸린 plain개. 달마다 고르게 뽑고 이미 읽힌 제목은 뺀다."""
     files, r, got = sorted(Path(folder).glob(f"{lang}_*.parquet")), np.random.default_rng(seed), []
+    if not files:
+        return pd.DataFrame(columns=["때", "제목", "말"])
     had = pd.Series(old["흐름들"].map(list).tolist() if len(old) else [], dtype=object).explode().value_counts() if len(old) else {}
     want = {k: max(each - int(had.get(n, 0)), 0) for n, k in enumerate(NAMES)}
     for f in files:
