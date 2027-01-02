@@ -1,0 +1,39 @@
+# 지난 기사의 본보기와 사업보고서를 Claude에게 읽히고(돈이 든다) 분류기를 배운다(part6_ahead/flows_read.py). 다 읽히면 지운다. 기록에는 개수와 든 돈만 찍는다.
+# 할 일은 DO에 적는다: teach(본보기 읽히기와 배우기), links(회사와 흐름 잇기), sort(모두 나누기)
+name: flows-read-back
+
+on:
+  push:
+    branches: [claude/project-thread-ppa02h]
+    paths: [.github/workflows/flows-read-back.yml]
+
+permissions:
+  contents: read
+
+env:
+  STORE: ${{ github.repository_owner }}/business-data
+  GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ["teach --each 40 --plain 1500 --dollars 0.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas numpy pyarrow scikit-learn joblib anthropic holidays
+      - run: |
+          [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
+          mkdir -p in out
+          set -- ${{ matrix.what }}
+          for p in $([ "$1" = links ] && echo "about_*.parquet links.parquet" || echo "ko_*.parquet en_*.parquet taught.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
+          mv in/links.parquet in/taught.parquet out/ 2> /dev/null || true
+          python -m part6_ahead.flows_read "$@" --titles in --about in --out out
+          gh release upload news-titles out/*.parquet -R "$STORE" --clobber

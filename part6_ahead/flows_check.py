@@ -1,0 +1,177 @@
+"""회사 이름이 나오지 않는 흐름의 기사와 수치가 주가 모델이 못 맞힌 나머지를 설명하는지 잰다. 고르는 기간만 쓰고, 시험 기간은 --end를 넘겨야만 본다.
+
+    python -W ignore -m part6_ahead.flows_check left --stocks 폴더 --out left.parquet                     # 지금 모델이 미리 냈을 예상(몇 분 걸린다)
+    python -W ignore -m part6_ahead.flows_check firms --stocks 폴더 --flows 폴더 --left left.parquet
+
+회사 c의 신호는 「c가 흐름 k에 얼마나 달렸나 × k가 요즘 평소보다 얼마나 세졌나」를 모든 흐름에 걸쳐 더한 것이다.
+- 달린 정도: 사업보고서를 읽어 매긴 것(links), 그 회사의 지난 기사에 그 흐름이 함께 나온 몫(said)
+- 세진 정도: 그 흐름의 기사가 「강해진다」고 전하는 쪽으로 기운 정도(tone), 모든 기사 가운데 그런 기사의 몫(push). 평소(250일)와 견줘 그 흐름이 보통 흔들리는 크기로 나눈다
+부호와 크기를 정해 두고 더한 것과, 지난 자료로 흐름마다의 무게를 배워 더한 것(learned)을 따로 본다.
+"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import price as P
+from .flows import NAMES
+
+BEGIN, END, SPLIT = "2021-07-01", "2024-12-31", "2023-07-01"  # 고르는 기간. SPLIT 앞뒤에서 같은 쪽이어야 믿는다
+WINDOWS = (5, 21)
+
+
+def left(stocks, end=END):
+    """날 × 회사마다 지금 모델이 미리 냈을 예상(p)과 실제(z). 석 달마다 그때까지의 것으로 다시 배운다."""
+    p = P.Panel(stocks)
+    last = min(p.days.searchsorted(pd.Timestamp(end), "right") - 1, len(p.days) - 1)
+    t, out = P.lessons(p, last), []
+    at = sorted(i for i in t["i"].unique() if p.days[i] >= pd.Timestamp(BEGIN))
+    for h in P.AHEAD:
+        for n in range(0, len(at), 13):
+            m, x = P.Price(t[t["i"] + h <= at[n]], h), t[t["i"].isin(at[n:n + 13])]
+            guess = m.tree.predict(x[m.REST]) + np.where(x["n21"] > P.NONE["n21"], (x[P.NEWS].to_numpy("f8") - m.mean) @ m.w, 0)
+            out.append(pd.DataFrame({"날": p.days[x["i"]], "코드": x.index, "h": h, "z": x[f"z{h}"].to_numpy(), "p": guess * P.PART, "크기": x["size"].to_numpy()}))
+    return pd.concat(out, ignore_index=True)
+
+
+def strength(folder, lang, days):
+    """{이름: 날 × 흐름}. 주말의 기사는 다음 거래일의 것으로 센다."""
+    d = pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob(f"days_{lang}_*.parquet"))], ignore_index=True)
+    d["자리"] = days.searchsorted(pd.to_datetime(d["날"]))
+    d = d[d["자리"] < len(days)]
+    flat = lambda c: d.pivot_table(index="자리", columns="흐름", values=c, aggfunc="sum").reindex(index=range(len(days)), columns=[*NAMES, "전체"]).fillna(0)
+    n, s = flat("수"), (flat("강") - flat("약"))[NAMES]
+    whole, n, out = n["전체"], n[NAMES], {}
+    first = int(d["자리"].min())
+    for w in WINDOWS:
+        on = lambda v, k: v.rolling(k, min_periods=min(k, 60)).sum()
+        tone = on(s, w) / (on(n, w) + 5)
+        push = on(s, w).div(on(whole, w) + 1, axis=0)
+        for name, v, usual in (("tone", tone, on(s, 250) / (on(n, 250) + 5)), ("push", push, on(s, 250).div(on(whole, 250) + 1, axis=0))):
+            gap = v - usual
+            z = gap / gap.rolling(500, min_periods=120).std()
+            z.iloc[:first + 120] = np.nan
+            out[f"{name}{w}"] = z.clip(-4, 4).fillna(0).astype("float32")
+    return out
+
+
+def reported(folder, codes):
+    """{해: 회사 × 흐름}. 그해 보고서를 낸 이듬해 4월부터 쓴다. 더 앞의 것은 가장 이른 보고서로 대신한다."""
+    d = pd.read_parquet(Path(folder) / "links.parquet")
+    return {y: unit(g.pivot_table(index="코드", columns="흐름", values="세기").reindex(index=codes, columns=NAMES).fillna(0)) for y, g in d.groupby("해")}
+
+
+def unit(w):
+    return w.div(np.sqrt((w ** 2).sum(axis=1)).replace(0, np.nan), axis=0).fillna(0)
+
+
+def said(rows, days, codes, at):
+    """그 회사의 지난 기사에 흐름마다 함께 나온 몫에서 모든 회사의 몫을 뺀 것. rows는 (날, 코드, 흐름 번호)."""
+    d = rows[(rows["날"] < days[at]) & (rows["날"] > days[at] - pd.Timedelta(days=730))]
+    n = d.groupby(["코드", "흐름"]).size().unstack(fill_value=0).reindex(index=codes, columns=range(len(NAMES)), fill_value=0)
+    share = (n + 0.) .div(n.sum(axis=1) + 10, axis=0)
+    share.columns = NAMES
+    return unit((share - share[n.sum(axis=1) > 20].mean()).clip(lower=0))
+
+
+def rank_ic(s, y, day):
+    """날마다의 차례 상관. 신호가 없는 회사는 빼고 잰다."""
+    d = pd.DataFrame({"s": s, "y": y, "d": day})
+    d = d[(d["s"] != 0) & d["y"].notna()]
+    d[["s", "y"]] = d.groupby("d")[["s", "y"]].rank()
+    return d.groupby("d")[["s", "y"]].apply(lambda g: g["s"].corr(g["y"]) if len(g) > 100 else np.nan).dropna()
+
+
+def sure(ic, lag):
+    """평균과, 기간이 겹치는 것을 감안한 t값."""
+    v = ic.to_numpy() - ic.mean()
+    n = len(v)
+    if n < 20:
+        return ic.mean(), 0.
+    var = (v @ v + 2 * sum((1 - k / (lag + 1)) * (v[k:] @ v[:-k]) for k in range(1, lag + 1))) / n
+    return ic.mean(), ic.mean() / np.sqrt(max(var, 1e-12) / n)
+
+
+def moves(folder, days):
+    """흐름을 재는 지수가 보통 흔들리는 크기에 견줘 얼마나 움직였나."""
+    from .flows_nums import gauges
+    g, out = gauges(folder / "index_days.parquet", folder / "etf.parquet", days).reindex(columns=NAMES), {}
+    for w in WINDOWS:
+        v = g - g.shift(w)
+        out[f"move{w}"] = (v / v.rolling(500, min_periods=120).std()).clip(-4, 4).fillna(0).astype("float32")
+    return out
+
+
+def blocks(stocks, flows, rest):
+    """신호를 만드는 재료. rest의 줄마다 {달린 정도 이름: 줄 × 흐름}과 {세진 정도 이름: 줄 × 흐름}."""
+    days = pd.DatetimeIndex(sorted({d for f in sorted(Path(stocks).glob("price_*.parquet")) for d in pd.read_parquet(f, columns=["날"])["날"].unique()}))
+    push = {f"{lang} {k}": v for lang in ("ko", "en") for k, v in strength(flows, lang, days).items()} | moves(Path(flows), days)
+    codes = sorted(rest["코드"].unique())
+    at, who = days.get_indexer(rest["날"]), pd.Index(codes).get_indexer(rest["코드"])
+    books, rows = reported(flows, codes), pd.read_parquet(Path(flows) / "firm_rows.parquet")
+    have = {"links": np.zeros((len(rest), len(NAMES)), "f4"), "said": np.zeros((len(rest), len(NAMES)), "f4")}
+    for i in np.unique(at):
+        q = at == i
+        year = days[i].year - (1 if days[i].month >= 4 else 2)
+        have["links"][q] = books[max([y for y in books if y <= year] or [min(books)])].to_numpy("f4")[who[q]]
+        have["said"][q] = said(rows, days, codes, i).to_numpy("f4")[who[q]]
+    return have, {k: v.to_numpy()[at] for k, v in push.items()}
+
+
+def learned(X, y, day, h, every=12, calm=.3):
+    """흐름마다의 무게를 지난 자료로만 배워 더한 신호. every번의 날마다 다시 배운다."""
+    days, out = np.unique(day), np.zeros(len(y))
+    for n in range(24, len(days), every):
+        old = (day <= days[n - 1 - (h - 1) // P.STEP - 1]) & np.isfinite(y)
+        A, b = X[old], np.clip(y[old], -2, 2)
+        w = np.linalg.solve(A.T @ A + calm * len(A) * np.eye(X.shape[1]) * (A ** 2).mean() * 10, A.T @ b)
+        new = (day >= days[n]) & (day <= days[min(n + every, len(days)) - 1])
+        out[new] = X[new] @ w
+    return out
+
+
+def firms(stocks, flows, rest, end=END):
+    d = pd.read_parquet(rest)
+    d = d[(d["날"] >= BEGIN) & (d["날"] <= end)]
+    one = d[d["h"] == P.AHEAD[0]].reset_index(drop=True)
+    have, push = blocks(stocks, flows, one)
+    sums = {f"{a} × {b}": (have[a] * push[b]).sum(axis=1) for a in have for b in push}
+    for a in have:
+        for k in ("tone5", "tone21", "push5", "push21"):
+            sums[f"{a} × 두 말 {k}"] = sums[f"{a} × ko {k}"] + sums[f"{a} × en {k}"]
+    out = []
+    for h in P.AHEAD:
+        g = one[["날", "코드"]].merge(d[d["h"] == h], on=["날", "코드"], how="left")
+        y = g["z"] - g["p"]
+        y -= y.groupby(g["날"]).transform("median")
+        more = {f"배운 {a} × {b}": learned(have[a] * push[b], y.to_numpy(), one["날"].to_numpy(), h) for a in have for b in ("ko push21", "ko tone21", "en push21", "move21", "move5")}
+        for name, s in {**sums, **more}.items():
+            ic = rank_ic(s, y.to_numpy(), one["날"].to_numpy())
+            lag = h // P.STEP
+            (m, t), (_, t1), (_, t2) = sure(ic, lag), sure(ic[ic.index < SPLIT], lag), sure(ic[ic.index >= SPLIT], lag)
+            out.append({"신호": name, "h": h, "상관": m, "t": t, "앞 t": t1, "뒤 t": t2, "번": len(ic)})
+    return pd.DataFrame(out)
+
+
+def main(argv=None):
+    a = argparse.ArgumentParser()
+    a.add_argument("what", choices=["left", "firms"])
+    a.add_argument("--stocks", type=Path, required=True)
+    a.add_argument("--flows", type=Path)
+    a.add_argument("--left", type=Path)
+    a.add_argument("--out", type=Path)
+    a.add_argument("--end", default=END)
+    a = a.parse_args(argv)
+    if a.what == "left":
+        left(a.stocks, a.end).to_parquet(a.out, index=False)
+    else:
+        t = firms(a.stocks, a.flows, a.left, a.end)
+        t = t.reindex(t["t"].abs().sort_values(ascending=False).index)
+        print(f"신호와 기간 {len(t)}가지. 아무 힘이 없어도 |t|가 2를 넘는 것이 {len(t) * .046:.0f}개쯤 나온다. 넘은 것 {(t['t'].abs() > 2).sum()}개, 3을 넘은 것 {(t['t'].abs() > 3).sum()}개")
+        print(t.head(25).round(3).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
