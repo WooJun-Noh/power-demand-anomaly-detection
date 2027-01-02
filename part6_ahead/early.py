@@ -182,6 +182,33 @@ def luck(d, what, times=20, seed=0):
     return Parallel(-1)(delayed(what)(d, slide=int(k)) for k in np.random.default_rng(seed).integers(30, 150, times))
 
 
+def small_first(folder, lang="ko", weeks=1):
+    """적게 다뤄진 기사가 먼저 늘고 널리 다뤄진 기사가 뒤따르는가, 아니면 거꾸로인가. 흐름마다 주마다의 수를 로그로 바꾸고, 다음 주의 한쪽을 이번 주의 두 쪽으로 어림했을 때 다른 쪽의 몫을 낸다.
+
+    → 흐름마다 (적은 것 → 널리, 그 t, 널리 → 적은 것, 그 t). 전체 기사 수의 움직임과 해마다의 철은 빼고 본다."""
+    d = pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob(f"days_{lang}_*.parquet"))], ignore_index=True)
+    d["주"] = pd.to_datetime(d["날"]).dt.to_period("W-SUN").dt.start_time
+    d["널리"] = d["수"] - d["드문수"]
+    flat = {k: d.pivot_table(index="주", columns="흐름", values=k, aggfunc="sum").asfreq("7D") for k in ("수", "드문수", "널리")}
+    whole = flat["수"]["전체"]
+    good = whole > whole.median() * .3
+    out = {}
+    for k in flat["수"].columns.drop("전체"):
+        a, b = (np.log1p(flat[c][k].fillna(0)) - np.log(whole) for c in ("드문수", "널리"))
+        if flat["수"][k].mean() < 20:
+            continue
+        a, b = (v.where(good) - v.where(good).rolling(53, center=True, min_periods=26).mean() for v in (a, b))
+        row = []
+        for x, y in ((a, b), (b, a)):
+            t = pd.DataFrame({"x": x / x.std(), "y": y / y.std(), "뒤": (y / y.std()).shift(-weeks)}).dropna()
+            X = np.c_[np.ones(len(t)), t["x"], t["y"]]
+            w, *_ = np.linalg.lstsq(X, t["뒤"], rcond=None)
+            e = t["뒤"] - X @ w
+            row += [w[1], w[1] / np.sqrt(e.var() * np.linalg.inv(X.T @ X)[1, 1])]
+        out[k] = row
+    return pd.DataFrame(out, index=["적은 것 → 널리", "t", "널리 → 적은 것", "t "]).T
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("what", choices=["pairs", "merged"])
