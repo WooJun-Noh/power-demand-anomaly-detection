@@ -21,7 +21,7 @@ from .fuel_hours import reply as fuel_hours_reply
 from .margin import reply as margin_reply
 from .homes_ahead import reply as homes_ahead_reply
 from .left import lead
-from . import firm_ahead, firm_news, follow, heed, lines_ahead, price_week, record, season, together
+from . import firm_ahead, firm_news, follow, heed, lines_ahead, price_week, record, season, together, zones
 from .live import Files, Missing, reply as live_reply
 from .match import reply as match_reply
 from .money import reply as money_reply, side_rank
@@ -264,6 +264,8 @@ def _old_names(x):
 
 
 def _topic(question, data, today, now):
+    if r := zones.reply(question, data):
+        return finish(r, question)
     if r := record.reply(question, data):
         return finish(r, question)
     if r := firm_ahead.reply(question, data) or firm_news.reply(question, data):
