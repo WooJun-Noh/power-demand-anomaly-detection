@@ -1,4 +1,4 @@
-"""지점 97곳의 기온과 비 예상이 얼마나 맞았는지 날마다 채점한다. 예상은 spots_ahead.py(평균기온)와 spots_sky.py(최저 · 최고기온, 비가 올 확률)가 낸 것을 고치지 않고 읽는다.
+"""지점 97곳의 기온(하루 · 아침 · 세 시간마다)과 비 예상이 얼마나 맞았는지 날마다 채점한다. 예상은 spots_ahead.py(평균기온)와 spots_sky.py(최저 · 최고기온, 비가 올 확률)가 낸 것을 고치지 않고 읽는다.
 
 아무것도 배우지 않고 짐작한 것과 나란히 적는다. 기온은 「만든 날의 전날 값 그대로」와 「그맘때 값」, 비는 「그맘때 비가 오던 비율을 그대로 말하기」다.
 data 브랜치 forecast/spots_scores.csv에 며칠 뒤 · 값마다 하루 한 줄, 답과 화면이 읽는 최근 30일은 ask/spots_score.json에 남긴다.
@@ -19,9 +19,11 @@ sys.path.insert(0, str(HERE))
 import rain_hours  # noqa: E402
 import spots_far  # noqa: E402
 import spots_map as maps  # noqa: E402
+import spots_sky as sky  # noqa: E402
 
 SCORES, SHEET, RECENT, ENOUGH = "forecast/spots_scores.csv", "ask/spots_score.json", 30, 50
-HOURLY = "비 세 시간"  # 채점표에만 두고 화면의 성적에는 넣지 않는다
+HOURLY, TEMPS = "비 세 시간", "기온 세 시간"
+QUIET = (HOURLY, TEMPS, sky.MORNING)  # 채점표에만 두고 화면의 성적에는 넣지 않는다
 WARM = {"평균": None, "최저": "최저폭", "최고": "최고폭"}  # 값 → 함께 말한 폭이 든 칸
 
 
@@ -29,8 +31,8 @@ def made_on(store, stem):
     """그날 만든 예상. (날짜, 지점) 줄에 평균 · 최저 · 최고 · 폭 · 비."""
     parts = []
     if (f := store / "forecast" / "sky" / f"{stem}.csv").exists():
-        sky = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])
-        parts.append(sky[[c for c in ("최저", "최고", "최저폭", "최고폭", "비") if c in sky]])
+        t = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])
+        parts.append(t[[c for c in ("최저", "최고", "최저폭", "최고폭", "비") if c in t]])
     if (f := store / "forecast" / "spots" / f"{stem}.csv").exists():
         parts.append(pd.read_csv(f, index_col="날짜", parse_dates=True).stack().rename_axis(["날짜", "지점"]).rename("평균").to_frame())
     return pd.concat(parts, axis=1) if parts else pd.DataFrame()
@@ -58,6 +60,25 @@ def hourly(store, stem, actual, made, days):
     return out
 
 
+def clock(store, stem, actual, made, days):
+    """세 시간마다의 기온과 아침 최저(day_temps.py). 기온은 하루 여덟 칸을 모아 한 줄로 적는다."""
+    f = store / "forecast" / "sky" / f"{stem}.csv"
+    if not f.exists() or sky.MORNING not in (t := pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"])):
+        return []
+    out = []
+    for name, keys in ((TEMPS, sky.CLOCK), (sky.MORNING, [sky.MORNING])):
+        then = {k: usual(actual, k, made, days) for k in keys}
+        for d in days:
+            g = pd.concat([pd.DataFrame({"말": t.loc[d, k], "실제": actual[k].loc[d], "그맘때": then[k].loc[d], "폭": t.loc[d].get(k + "폭")}) for k in keys])
+            g = g.dropna(subset=["말", "실제"])
+            if len(g) < ENOUGH * len(keys):
+                continue
+            e = g["말"] - g["실제"]
+            row = {"날짜": f"{d:%Y-%m-%d}", "며칠 뒤": (d - made).days, "값": name, "지점 수": len(g) // len(keys), "빗나감": e.abs().mean(), "치우침": e.mean(), "그맘때라면": (g["그맘때"] - g["실제"]).abs().mean(), "2도 안": (e.abs() <= 2).mean() * 100}
+            out.append(row | ({"범위 안": (e.abs() <= g["폭"]).mean() * 100} if g["폭"].notna().all() else {}))
+    return out
+
+
 def score(store, actual):
     rows, real = [], {k: actual[{"평균": maps.MEAN}.get(k, k)] for k in (*WARM, "비")}
     last = real["평균"].dropna(how="all").index.max()
@@ -66,7 +87,7 @@ def score(store, actual):
         if made > last or (p := made_on(store, stem)).empty:
             continue
         days = pd.DatetimeIndex(sorted(d for d in p.index.get_level_values(0).unique() if d <= last))
-        rows += hourly(store, stem, actual, made, days)
+        rows += hourly(store, stem, actual, made, days) + clock(store, stem, actual, made, days)
         for k in [c for c in real if c in p]:
             then = usual(actual, {"평균": maps.MEAN}.get(k, k), made, days)
             said, was = p[k].unstack(), real[k]
@@ -93,7 +114,7 @@ def score(store, actual):
 def sheet(s):
     """최근 30일의 하루 뒤 · 사흘 뒤 · 엿새 뒤 성적과 날마다의 하루 뒤 성적."""
     one = lambda v, n=1: None if pd.isna(v) else round(float(v), n)  # noqa: E731
-    s = s[(s["값"] != HOURLY) & (s["날짜"] > f"{pd.Timestamp(s['날짜'].max()) - pd.Timedelta(days=RECENT):%Y-%m-%d}")]
+    s = s[~s["값"].isin(QUIET) & (s["날짜"] > f"{pd.Timestamp(s['날짜'].max()) - pd.Timedelta(days=RECENT):%Y-%m-%d}")]
     out = {"처음": s["날짜"].min(), "끝": s["날짜"].max(), "값": {}, "날": []}
     for (k, a), g in s[s["며칠 뒤"].isin([1, 3, 5])].groupby(["값", "며칠 뒤"]):
         w = g["지점 수"]
