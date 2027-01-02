@@ -1,0 +1,182 @@
+"""snapshots/usual.py — 주는 쪽이 멈췄을 때의 어림. 지어낸 값으로 시험."""
+import json
+import math
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from analyst.ask import live
+from guard import health
+from snapshots import now as n
+from snapshots import spare, store, usual
+from snapshots.sources import SOURCES
+
+MON = datetime(2026, 12, 14, tzinfo=n.KST)
+NAMES = {"41110": ["수원시", {"인계동": 9}, ["팔달구"]]}
+
+
+def free(at):
+    """낮에 차고 밤에 비는 주차장. 쉬는 날에는 늘 반쯤 빈다."""
+    return 50 if usual.rest(at.date()) else round(50 + 40 * math.cos(at.hour / 24 * 2 * math.pi))
+
+
+def lot(k, v, total=100, name=None):
+    return {"prk_center_id": k, "prk_plce_nm": name or k, "prk_plce_adres": "경기 수원시 팔달구 인계동 1", "pkfc_ParkingLots_total": str(total), "pkfc_Available_ParkingLots_total": str(v), "prk_plce_entrc_la": "37.26", "prk_plce_entrc_lo": "127.03"}
+
+
+def days(d, *more):
+    return [(t, [lot("가", free(t)), *more]) for t in (MON + timedelta(minutes=30 * i) for i in range(48 * d))]
+
+
+class Guess(unittest.TestCase):
+    def test_follows_the_clock_not_the_last_value(self):
+        e = usual.learn({}, "parking", days(4))["곳"]["가"]  # 월~목. 마지막 값은 목요일 밤 11시 반의 89
+        for h in (3, 12, 20):
+            at = MON + timedelta(days=4, hours=h)
+            v, low, high = usual.guess(e, at)
+            self.assertLessEqual(abs(v - free(at)), 8, h)
+            self.assertTrue(low <= free(at) <= high)
+
+    def test_near_the_last_value_when_it_just_stopped(self):
+        book = usual.learn({}, "parking", days(4))
+        at = MON + timedelta(days=4, hours=11, minutes=30)
+        usual.learn(book, "parking", [(at, [lot("가", 60)])])  # 평소에는 거의 차는데 오늘은 비었다
+        e = book["곳"]["가"]
+        self.assertGreater(usual.guess(e, at + timedelta(hours=2))[0], usual.guess(e, at + timedelta(hours=24))[0] + 15)
+
+    def test_never_moved_is_not_learned(self):
+        book = usual.learn({}, "parking", days(2, lot("늘 0", 0), lot("넘침", 120)))
+        self.assertIsNone(usual.guess(book["곳"]["늘 0"], MON + timedelta(days=2)))
+        self.assertNotIn("넘침", book["곳"])
+
+    def test_score_against_what_came_later(self):
+        book = usual.learn({}, "parking", days(4))
+        self.assertEqual(book["성적"], {})
+        at = MON + timedelta(days=4, hours=12)
+        usual.learn(book, "parking", [(at, [lot("가", 30)])])
+        self.assertEqual(list(book["성적"]), ["24"])
+        count, off, inside = book["성적"]["24"]
+        self.assertEqual(count, 1)
+        self.assertAlmostEqual(off, .2, delta=.06)
+        self.assertEqual(usual.missed(book, "parking"), usual.TRIED["parking"])  # 몇 번 안 되면 미리 재 둔 값
+
+    def test_old_reading_room_values_are_not_learned(self):
+        r = {"stdgCd": "1", "pblibId": "2", "rdrmId": "3", "rmndSeatCnt": "4", "tseatCnt": "9", "totDt": "20261108000000"}
+        self.assertEqual(usual.library(r, MON), ("1/2/3", None, 9))
+        self.assertEqual(usual.library(r | {"totDt": f"{MON:%Y%m%d%H%M%S}"}, MON)[1], 4)
+
+
+class Outage(unittest.TestCase):
+    """쌓기 → 배우기 → 내기 → 답하기를 이어서."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.out = Path(tmp.name) / "live", Path(tmp.name) / "now"
+        n.write(self.out / "ev" / "places.json", NAMES)
+
+    def put(self, name, at, *rows):
+        return store.write(self.root, next(s for s in SOURCES if s.name == name), at, list(rows))
+
+    def build(self, at):
+        usual.update(self.root, now=at)
+        spare.build(self.root, self.out, at, NAMES, n.recent, n.write, n.load, n.dong, n.near, n.spot)
+        return n.load(self.out / "parking.json")
+
+    def say(self, q, at):
+        f = live.Files()
+        for p in ("ev/places.json", "parking.json"):
+            f.put(p, (self.out / p).read_text() if (self.out / p).exists() else None)
+        return live.reply(q, f, at.replace(tzinfo=None))
+
+    def fill(self, *more):
+        for at, rows in days(2, *more):
+            self.put("parking", at, *rows, lot("나", free(at) // 2))
+        return MON + timedelta(days=2)
+
+    def test_half_then_nothing_then_too_long(self):
+        end = self.fill()
+        self.assertEqual([len(r) for r in self.build(end)["곳"]], [7, 7])
+        raw = sorted((self.root / "live").rglob("*.gz"))
+        self.put("parking", end + timedelta(hours=6), lot("가", 40))  # 한 곳만 들어온다
+        got = self.build(end + timedelta(hours=6, minutes=10))
+        self.assertEqual([len(r) for r in got["곳"]], [7, 8])
+        self.assertEqual(got["곳"][1][7][2:], ["2026-12-15T23:30", 44])
+        text = self.say("수원에 빈 주차장 있어?", end + timedelta(hours=6, minutes=12))
+        self.assertIn("2곳 가운데 1곳은 새 값이 들어오지 않아, 마지막 실제 값(어제 오후 11시 30분)", text["답"])
+        self.assertIn("평균 전체 자리의 10%쯤 달랐습니다", text["답"])
+        self.assertTrue(any("실제" in x for x in text["줄"]) and any("어림(어제 오후 11시 30분에는 44)" in x for x in text["줄"]))
+
+        late = end + timedelta(hours=20)
+        self.assertEqual([len(r) for r in self.build(late)["곳"]], [8, 8])
+        one = self.say("가 주차장 수원 인계동 자리 있어?", late)["답"]
+        self.assertIn("어림합니다", one)
+        bad = health.now_values(self.out, late)[2]
+        self.assertIn("주차장(값이 안 와 2곳 가운데 2곳을 어림)", bad)
+        self.assertEqual(len(sorted((self.root / "live").rglob("*.gz"))), len(raw) + 1)  # 어림을 원자료에 쌓지 않는다
+
+        gone = end + timedelta(days=3, hours=7)
+        self.assertIsNone(self.build(gone))
+        self.assertIn("지금은 알 수 없습니다", self.say("수원에 빈 주차장 있어?", gone)["답"])
+
+    def test_one_lot_says_the_range_and_the_last_value(self):
+        for at, rows in days(2):
+            self.put("parking", at, *rows)
+        at = MON + timedelta(days=2, hours=12)
+        self.build(at)
+        text = self.say("수원에 빈 주차장 있어?", at)["답"]
+        self.assertRegex(text, r"「가」에는 지금 100자리 가운데 약 \d+자리가 비어 있을 것으로 어림합니다\(\d+~\d+자리, 낮 12시 기준\)\. 새 값이 들어오지 않아, 어제 오후 11시 30분의 실제 값\(89자리\)")
+
+    def test_airport_lots_come_from_the_airport(self):
+        end = self.fill(lot("공", 500, 2000, "김포국제공항 국내선 제1주차장"))
+        self.put("parking", end - timedelta(minutes=20), lot("공", 480, 2000, "김포국제공항 국내선 제1주차장"))
+        self.build(end)
+        for i in range(4):
+            self.put("airport_parking", end + timedelta(hours=5, minutes=20 * i), {"aprKor": "김포국제공항", "parkingAirportCodeName": "국내선 제1주차장", "parkingFullSpace": 2000, "parkingIstay": 1700 + i}, {"aprKor": "무안국제공항", "parkingAirportCodeName": "여객주차장", "parkingFullSpace": 2467, "parkingIstay": 0})
+        got = {r[3]: r for r in self.build(end + timedelta(hours=6, minutes=10))["곳"]}
+        self.assertEqual(got["김포국제공항 국내선 제1주차장"][5:], [2000, 297])
+        self.assertEqual(len(got["가"]), 8)
+        self.assertIn("한국공항공사", self.say("수원에 빈 주차장 있어?", end + timedelta(hours=6, minutes=12))["메모"][0])
+        memo = n.load(self.out / spare.MEMO)["parking"]["값"]["공"]
+        self.build(end + timedelta(hours=6, minutes=30))
+        self.assertEqual(n.load(self.out / spare.MEMO)["parking"]["값"]["공"], memo)  # 같은 회차를 두 번 세지 않는다
+
+    def test_first_run_learns_from_past_day_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for at, rows in days(2):
+                self.put("parking", at, *rows)
+            for _, day, folder in store.past_days(self.root, "2026-12-16"):
+                store.bundle(folder, Path(tmp) / f"parking_{day}.jsonl.gz")
+                for f in folder.iterdir():
+                    f.unlink()
+            past = lambda name, day: [f] if (f := Path(tmp) / f"{name}_{day}.jsonl.gz").exists() else []  # noqa: E731
+            at = MON + timedelta(days=2, hours=1)
+            self.assertEqual(usual.update(self.root, past, at)["parking"], 96)
+            self.assertEqual(usual.update(self.root, past, at)["parking"], 0)
+            self.assertIn("꼴", usual.load(self.root, "parking")["곳"]["가"])
+
+
+class Seoul(unittest.TestCase):
+    NOW = datetime(2026, 12, 14, 18, 10)
+    ROW = ["강남역", "보통", 40000, 42000, "2026-12-14 12:00", [["2026-12-14 15:00", "약간 붐빔", 60000, 62000], ["2026-12-14 18:00", "붐빔", 80000, 82000], ["2026-12-14 21:00", "보통", 50000, 52000]]]
+
+    def test_their_own_forecast_fills_in(self):
+        got = live.today({"곳": [self.ROW]}, self.NOW)["강남역"]
+        self.assertEqual((got[1], got[3], got[4], len(got[5]), got[6]), ("붐빔", 82000, "2026-12-14 18:00", 1, "2026-12-14 12:00"))
+        f = live.Files()
+        f.put("seoul.json", json.dumps({"곳": [self.ROW]}))
+        text = live.crowd("지금 강남역 붐벼?", f, self.NOW)["답"]
+        self.assertTrue(text.startswith("새 값이 낮 12시 뒤로 들어오지 않아, 서울시가 그때 낸 예상으로 답합니다."), text)
+        self.assertIn("많이 붐빕니다(오후 6시 기준)", text)
+        self.assertEqual(live.today({"곳": [self.ROW]}, self.NOW + timedelta(hours=5)), {})
+
+    def test_kept_for_half_a_day(self):
+        at = self.NOW.replace(tzinfo=n.KST)
+        self.assertEqual(n.kept([], {"곳": [self.ROW]}, at), [self.ROW])
+        self.assertEqual(n.kept([["강남역", "여유"]], {"곳": [self.ROW]}, at), [["강남역", "여유"]])
+        self.assertEqual(n.kept([], {"곳": [self.ROW]}, at + timedelta(hours=7)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
