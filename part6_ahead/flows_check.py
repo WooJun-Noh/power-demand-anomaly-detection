@@ -106,7 +106,8 @@ def moves(folder, days):
 def blocks(stocks, flows, rest):
     """신호를 만드는 재료. rest의 줄마다 {달린 정도 이름: 줄 × 흐름}과 {세진 정도 이름: 줄 × 흐름}."""
     days = pd.DatetimeIndex(sorted({d for f in sorted(Path(stocks).glob("price_*.parquet")) for d in pd.read_parquet(f, columns=["날"])["날"].unique()}))
-    push = {f"{lang} {part}{k}": v for lang in ("ko", "en") for part in ("", *PARTS) for k, v in strength(flows, lang, days, part).items()} | moves(Path(flows), days)
+    langs = [q for q in ("ko", "en") if list(Path(flows).glob(f"days_{q}_*.parquet"))]
+    push = {f"{lang} {part}{k}": v for lang in langs for part in ("", *PARTS) for k, v in strength(flows, lang, days, part).items()} | moves(Path(flows), days)
     codes = sorted(rest["코드"].unique())
     at, who = days.get_indexer(rest["날"]), pd.Index(codes).get_indexer(rest["코드"])
     books, rows = reported(flows, codes), pd.concat([pd.read_parquet(f) for f in sorted(Path(flows).glob("firm_*.parquet"))], ignore_index=True)
@@ -137,7 +138,7 @@ def firms(stocks, flows, rest, end=END):
     one = d[d["h"] == P.AHEAD[0]].reset_index(drop=True)
     have, push = blocks(stocks, flows, one)
     sums = {f"{a} × {b}": (have[a] * push[b]).sum(axis=1) for a in have for b in push}
-    for a in have:
+    for a in have if "en push21" in push else ():
         for k in [f"{part}{v}{w}" for part in ("", *PARTS) for v in ("tone", "push") for w in WINDOWS]:
             sums[f"{a} × 두 말 {k}"] = sums[f"{a} × ko {k}"] + sums[f"{a} × en {k}"]
     out = []
@@ -145,7 +146,7 @@ def firms(stocks, flows, rest, end=END):
         g = one[["날", "코드"]].merge(d[d["h"] == h], on=["날", "코드"], how="left")
         y = g["z"] - g["p"]
         y -= y.groupby(g["날"]).transform("median")
-        more = {f"배운 {a} × {b}": learned(have[a] * push[b], y.to_numpy(), one["날"].to_numpy(), h) for a in have for b in ("ko push21", "ko 사실push21", "ko 드문push21", "ko tone21", "en push21", "move21", "move5")}
+        more = {f"배운 {a} × {b}": learned(have[a] * push[b], y.to_numpy(), one["날"].to_numpy(), h) for a in have for b in ("ko push21", "ko 사실push21", "ko 드문push21", "ko tone21", "en push21", "move21", "move5") if b in push}
         for name, s in {**sums, **more}.items():
             ic = rank_ic(s, y.to_numpy(), one["날"].to_numpy())
             lag = h // P.STEP

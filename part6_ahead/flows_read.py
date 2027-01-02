@@ -522,21 +522,23 @@ def sort(titles, out, again=False, jobs=4):
         print(s, flush=True)
 
 
-def firms(stocks, out, again=False):
+def firm(f, g, sorter, names):
+    """한 달의 회사 기사."""
+    d = pd.read_parquet(f, columns=["때", "제목", "회사"]).reset_index(drop=True)
+    d["코드"] = d["회사"].map(names[min(max(int(f.stem[5:9]), min(names)), max(names))])
+    x = split(d["제목"].tolist(), "ko", sorter)
+    day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
+    x = x.assign(날=day.to_numpy()[x["줄"]], 코드=d["코드"].to_numpy()[x["줄"]]).dropna(subset=["코드"])
+    x[["날", "코드", "흐름", "부호"]].to_parquet(g, compression="zstd", index=False)
+
+
+def firms(stocks, out, again=False, jobs=4):
     """회사 이름이 나온 기사(news_raw.py)를 같은 분류기로 나눈 표: 날, 코드, 흐름 번호, 부호. 그 회사가 요즘 어떤 흐름과 함께 이야기되는지 본다."""
     import joblib
     sorter = joblib.load(Path(out) / "sorter.joblib")
     names = {int(f.stem[6:]): pd.read_parquet(f, columns=["코드", "이름"]).drop_duplicates(["이름", "코드"]).drop_duplicates("이름").set_index("이름")["코드"] for f in Path(stocks).glob("price_*.parquet")}
-    for f in sorted(Path(stocks).glob("news_*.parquet")):
-        g = Path(out) / f"firm_{f.stem[5:]}.parquet"
-        if g.exists() and not again:
-            continue
-        d = pd.read_parquet(f, columns=["때", "제목", "회사"]).reset_index(drop=True)
-        d["코드"] = d["회사"].map(names[min(max(int(f.stem[5:9]), min(names)), max(names))])
-        x = split(d["제목"].tolist(), "ko", sorter)
-        day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
-        x = x.assign(날=day.to_numpy()[x["줄"]], 코드=d["코드"].to_numpy()[x["줄"]]).dropna(subset=["코드"])
-        x[["날", "코드", "흐름", "부호"]].to_parquet(g, compression="zstd", index=False)
+    todo = [(f, Path(out) / f"firm_{f.stem[5:]}.parquet") for f in sorted(Path(stocks).glob("news_*.parquet"))]
+    joblib.Parallel(jobs)(joblib.delayed(firm)(f, g, sorter, names) for f, g in todo if again or not g.exists())
     print("회사 기사의 달", len(list(Path(out).glob("firm_*.parquet"))), flush=True)
 
 
