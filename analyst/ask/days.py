@@ -176,7 +176,7 @@ def reply(q, today):
         rest = red or d.weekday() > 4
         text = f"{said(d)}{'입니다. ' if not m['쉼'] and not m['요'] else ''}"
         if m["요"]:
-            text = f"{d.month}월 {d.day}일은 {W[d.weekday()]}요일{'입니다' if m['요'] == W[d.weekday()] else f'이고, {m[chr(50836)]}요일이 아닙니다'}. "
+            text = f"{d.month}월 {d.day}일은 {W[d.weekday()]}요일{'입니다' if m['요'] == W[d.weekday()] else '이고, ' + m['요'] + '요일이 아닙니다'}. "
         elif m["쉼"]:
             text += f"은 {f'공휴일({red})' if red else '공휴일이 아닌 ' + W[d.weekday()] + '요일' if rest else '공휴일이 아닌 평일'}입니다. "
         return out(text + (f"공휴일({red})입니다. " if red and not m["쉼"] else ""), "날짜")
