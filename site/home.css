@@ -8,6 +8,7 @@
 .fields button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 .fields .run { position: absolute; left: 0; top: 5px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--bg); }
 .subs { display: flex; flex-wrap: wrap; gap: 0 18px; min-height: 58px; padding: 8px var(--side) 4px; }  /* 옆으로 밀지 않고 다음 줄로 넘긴다. 밀게 하면 끝의 이름이 잘려 보인다 */
+.subs:empty { min-height: 100px; }  /* 처음 열리는 「예상」의 이름들은 휴대폰에서 두 줄이다 */
 .subs button { flex: none; font-size: 1.1875rem; font-weight: 600; letter-spacing: -.01em; min-height: 44px; color: color-mix(in srgb, var(--sub) 84%, var(--bg)); white-space: nowrap; }
 .subs button[aria-pressed="true"], .subs button:hover { color: var(--ink); }
 .side { display: none; }

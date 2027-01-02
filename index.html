@@ -57,7 +57,7 @@ try {
     <h1 class="sr" id="now">무엇이 궁금하세요?</h1>
     <div id="mine" aria-live="polite"></div>
     <div id="bad"></div>
-    <div class="view" id="view">
+    <div class="view glanced" id="view">
       <div class="head" id="head"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
       <div class="tools"><div class="modes" id="modes" role="group" aria-label="보는 법"></div><p class="town" id="town" hidden></p></div>
       <div class="stage" id="stage"><span class="sk"></span></div>
@@ -104,6 +104,7 @@ const called = x => typeof x === "string" ? x.replace(/전남광주 (?=[가-힣]
   : Array.isArray(x) ? x.map(called) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, called(v)])) : x;
 let stale = false;  // 연결이 없어 마지막으로 받아 둔 자료를 쓰는 중인지(App.kept)
 let live = null;  // 지금 값(Ask.now)의 「지금」. 40분이 지난 것은 오지 않는다
+const START = ["예상", "한눈에"];  // 처음 열면 보이는 갈래(우준 1/2)
 const TREE = Ask.ASKS, BIGS = Object.keys(TREE), kept = {};  // kept: 큰 갈래마다 마지막에 본 작은 갈래
 let big = "", small = "", side = 0;  // side: 오른쪽 갈래로 넘기면 새것도 오른쪽에서 들어온다
 let modes = [], mode = 0, lead = null;  // 지금 갈래의 보는 법들, 고른 것, 큰 값으로 올린 카드
@@ -153,6 +154,7 @@ function go(topic, sub = kept[topic] || Object.keys(TREE[topic])[0]) {
   $("asks").append(more);
   few();
   Ask.prune(all).then(few);
+  if (!got) $("view").classList.toggle("glanced", where() === START.join("/"));  // 자료가 오기 전부터 그림의 자리를 잡아 둔다
   if (View.lands(where()) && land === undefined) ground();
   if (Trend.waits(where())) flows();
   if (LIVE(where())) renew();
@@ -1374,7 +1376,6 @@ $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금
 
 const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slice(1)).split("/"); } catch { } return TREE[a[0]] ? [a[0], TREE[a[0]][a[1]] ? a[1] : undefined] : null; };
 const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a] && TREE[a][b] && [a, b]; };  // 설정에서 고른, 처음 보일 갈래
-const START = ["예상", "한눈에"];
 addEventListener("hashchange", () => {  // 「한눈에」에서 지표를 누르면 주소가 쌓인다. 뒤로 가면 처음 화면으로 돌아온다
   const a = here() || !location.hash && (first() || START);
   if (!a || a[0] === big && (!a[1] || a[1] === small)) return;
@@ -1414,7 +1415,7 @@ function load() {
     if (!got || got.갱신 !== d.갱신 || stale !== was || turned) due = true;
     [got, stale] = [d, was];
     if (due && !$("view").querySelector("#cards details[open], #lead details[open]")) { due = false; cards(); }  // 펼쳐 읽는 중이면 다음에 바꾼다
-  }).catch(e => { if (got) return; $("head").innerHTML = '<p class="said">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
+  }).catch(e => { if (got) return; $("view").classList.remove("glanced"); $("head").innerHTML = '<p class="said">오늘 자료를 불러오지 못했습니다.</p>'; $("modes").hidden = true; $("stage").className = "stage none"; $("stage").textContent = ""; $("status").textContent = `잠시 뒤에 새로 고쳐 보세요(${e.message}). 질문하기와 다른 화면은 그대로 쓸 수 있습니다.`; });
 }
 load();
 const renewAll = () => { load(); Finds.load(); Ask.renew(); if (LIVE(where())) renew(); };

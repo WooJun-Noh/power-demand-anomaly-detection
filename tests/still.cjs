@@ -11,6 +11,8 @@ const kit = () => {
   const glyphs = root => { const o = [], at = root.getBoundingClientRect(), r = document.createRange(), t = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n; (n = t.nextNode());) if (seen(n.parentElement) && !n.parentElement.closest("script, style, .tip")) for (let i = 0; i < n.data.length; i++) { r.setStart(n, i); r.setEnd(n, i + 1); const q = r.getBoundingClientRect(); if (q.width) o.push([n.data[i], q.left - at.left, q.top - at.top]); } return o; };
   /* 도는 움직임을 끝나기 바로 앞에 세워 재고, 끝낸 뒤에 다시 잰다. 둘이 다르면 그만큼 튄 것이다 */
   window.__jolt = async root => {
+    root.getBoundingClientRect();
+    await document.fonts.ready;  // 처음 나온 글자의 글꼴 조각이 재는 사이에 오면 그 글자만 폭이 바뀐다. 움직임이 튄 것이 아니다
     const run = document.getAnimations().filter(a => a.effect.getComputedTiming().endTime < 1e5);
     for (const a of run) { a.pause(); a.currentTime = a.effect.getComputedTiming().endTime - .01; }
     const was = glyphs(root);
