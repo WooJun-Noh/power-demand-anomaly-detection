@@ -7,8 +7,6 @@ import re
 
 import pandas as pd
 
-from .live import eun
-
 LEAST, EARLY = 3, 14  # 이보다 적은 날은 말하지 않는다 · 이보다 적으면 이르다고 밝힌다
 MADE = r"예측|예보|예상|모델|인공\s*지능|AI"
 SURE = r"오차|정확|맞|빗나|틀|적중|믿을|신뢰|성적"
@@ -91,6 +89,7 @@ def began(q, data):
     """「예측이 언제부터 맞기 시작했어?」. 기준과 판정은 part6_ahead/since.py가 날마다 잰 것을 그대로 옮긴다."""
     if not re.search(BEGAN, q) or not re.search(MADE + "|" + ELSE, q) or data.live is None:
         return None
+    from .live import eun  # live가 이 파일을 먼저 부르므로 여기서 가져온다
     got = (data.live.get(SINCE) or {}).get("갈래")
     if not got:
         return None

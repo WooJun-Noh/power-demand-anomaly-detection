@@ -17,26 +17,22 @@ env:
   PYTHONUNBUFFERED: "1"
 
 jobs:
-  read:
+  sort:
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        what: ["teach --who think --langs en --each 400 --dollars 0.9", "kinds --langs en --plain 60000 --dollars 0.6"]
+        what: ["2019*", "20200*", "20201*", "20210*", "20211*", "20220*", "20221*", "20230*", "20231*", "20240*", "20241*", "20250*", "20251*", "20260*", "20261*"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q pandas numpy pyarrow scikit-learn joblib anthropic holidays
+      - run: pip install -q pandas numpy pyarrow "scikit-learn" joblib anthropic holidays
       - run: |
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
           mkdir -p in out
-          eval "set -- ${{ matrix.what }}"
-          case "$1" in links) f=ties;; kinds) f=kinds;; teach|again|learn) f=lessons;; *) f=missing;; esac
-          [ "$1" = again ] || for p in $([ "$1" = links ] && echo "about_*.parquet" || echo "en_*.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
-          gh release download news-titles -R "$STORE" -p "$f.parquet" -D out || true
-          python -m part6_ahead.flows_read "$@" --titles in --about in --out out
-          gh release upload news-titles out/*.parquet -R "$STORE" --clobber
-          [ "$1" != teach ] || { python -m part6_ahead.flows_read learn --out out; gh release upload news-titles out/sorter.joblib -R "$STORE" --clobber; }
-          [ "$1" != kinds ] || gh release upload news-titles out/kinds.joblib -R "$STORE" --clobber
+          gh release download news-titles -R "$STORE" -p 'en_${{ matrix.what }}.parquet' -D in
+          gh release download news-titles -R "$STORE" -p sorter.joblib -p kinds.joblib -D out
+          python -W ignore -m part6_ahead.flows_read sort --titles in --out out
+          gh release upload news-titles out/days_en_*.parquet out/flow_en_*.parquet out/kind_en_*.parquet -R "$STORE" --clobber

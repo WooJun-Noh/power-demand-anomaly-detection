@@ -455,10 +455,14 @@ def spread(titles, when, least=.3, soon=3):
     t = pd.to_datetime(pd.Series(list(when)))
     hour, out = (t - t.dt.normalize()).dt.total_seconds().to_numpy() / 3600, np.zeros((len(titles), 2), "int16")
     for at in t.groupby(t.dt.date).indices.values():
-        X = letters([titles[i] for i in at])
-        S = (X @ X.T).tocoo()
-        q = (S.data >= least) & (S.row != S.col)
-        r, c = S.row[q], S.col[q]
+        X, r, c = letters([titles[i] for i in at]), [], []
+        T = X.T.tocsr()
+        for n in range(0, len(at), 500):  # 영어는 하루에 만 개가 넘어 통째로 곱하면 메모리가 모자란다
+            S = (X[n:n + 500] @ T).tocoo()
+            q = (S.data >= least) & (S.row + n != S.col)
+            r.append(S.row[q] + n)
+            c.append(S.col[q])
+        r, c = np.concatenate(r), np.concatenate(c)
         out[at, 0] = np.bincount(r, minlength=len(at))
         out[at, 1] = np.bincount(r[np.abs(hour[at][r] - hour[at][c]) <= soon], minlength=len(at))
     return out
