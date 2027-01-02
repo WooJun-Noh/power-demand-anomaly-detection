@@ -3,6 +3,7 @@
 전날 밤에 이미 나와 있는 예보 셋의 햇빛을 전국 108곳(위도 · 경도 0.5도 간격)에서 받아 섞는다.
 - 미국 GFS와 미국 GEFS(31개 예보의 평균): 전날 15시(KST)에 시작한 것
 - 유럽 ECMWF(중기예보센터): 전날 9시(KST)에 시작한 것(2024-03부터 있다. CC BY 4.0이라 화면에 출처를 적는다)
+- 유럽중기예보센터의 AI 날씨 모델(AIFS): 전날 9시(KST)에 시작한 것(2025-03부터 있다). 여섯 시간의 합뿐이라 그 안의 모양은 위의 셋을 따른다. 몫은 반(2027-01-03 예측부터)
 어느 곳의 햇빛이 발전량과 함께 움직이는지로 태양광이 많은 곳을 자료에서 찾고(FIT), 나무 모델과 신경망이 햇빛을 발전량으로 바꾸는 법을 배운다.
 그 둘의 평균에, 조건이 닮은 지난 날들로 하루를 한꺼번에 맞히는 모델(alike.py의 셈)을 반 섞는다(2027-01-01 예측부터).
 설비가 해마다 늘므로 발전량은 최근 60일에 많이 나온 날의 크기로 나눠서 배운다. 실제 발전량은 그제까지만 쓴다.
@@ -40,6 +41,8 @@ SUNS = ["많은 곳", *(f"곳{i}{j}" for i, j in PARTS), "도시"]  # 도시는 
 SLOTS = (3, 6, 9, 12, 15, 18)  # 세 시간 묶음이 시작하는 시각
 DEWS = [f"이슬점_{h:02d}" for h in range(0, 24, 3)]
 COLUMNS = [f"{n}_{h:02d}" for n in SUNS for h in SLOTS] + DEWS + ["기온", "예보 수"]
+SMART = [f"AI {c}" for c in COLUMNS[:len(SLOTS) * (len(SUNS) - 1)]]  # AI 예보까지 섞은 햇빛. 태양광 예측만 쓰고, 수요와 발전원 예측은 앞의 세 예보로 배운 칸을 그대로 쓴다
+AI = .5  # AI 예보의 몫
 SCALE = 500  # 햇빛(W/m²)을 1 안팎으로
 LATEST = 2  # 예측할 날의 이틀 전까지의 발전량을 쓴다(전날 밤에 만들므로)
 WAYS = ["모델", "나무", "신경망", "햇빛 비례", "최근 이레 평균"]
@@ -84,16 +87,19 @@ def split(f):
                      f[..., 4, :], 2 * f[..., 5, :] - f[..., 4, :]], -2).clip(0)
 
 
+def piled(url):
+    """유럽중기예보센터의 파일 하나에서 시작부터 쌓인 햇빛."""
+    import fetch_gfs
+    m = next(m for m in map(json.loads, fetch_gfs.get(url + ".index").decode().splitlines()) if m["param"] == "ssrd")
+    return cells(fetch_gfs.get(url + ".grib2", m["_offset"], m["_offset"] + m["_length"] - 1))
+
+
 def european(url, more=0):
     """유럽 예보는 시작부터 쌓인 양(J/m²)이라 세 시간마다의 차이를 평균으로 바꾼다. 3~6시는 0으로 둔다."""
-    import fetch_gfs
-
     def field(h):
         if h > 144 and h % 6:  # 144시간 뒤부터는 여섯 시간 간격이라 그 사이는 앞뒤의 가운데로 둔다
             return (field(h - 3) + field(h + 3)) / 2
-        u = url.format(h=h)
-        m = next(m for m in map(json.loads, fetch_gfs.get(u + ".index").decode().splitlines()) if m["param"] == "ssrd")
-        return cells(fetch_gfs.get(u + ".grib2", m["_offset"], m["_offset"] + m["_length"] - 1))
+        return piled(url.format(h=h))
     with ThreadPoolExecutor(6) as ex:
         return climb(np.array(list(ex.map(field, [h + more for h in (21, 24, 27, 30, 33, 36)]))))
 
@@ -102,19 +108,40 @@ def climb(f):
     return np.concatenate([0 * f[..., :1, :], np.diff(f, axis=-2) / 10800], -2).clip(0)
 
 
+def smart(run, more=0):
+    """AI 예보의 여섯 시간(3 · 9 · 15시부터) 평균 햇빛(3, 곳)."""
+    import sky_mix
+    url = sky_mix.SMART.replace("{h}", "{{h}}").format(d=run)
+    with ThreadPoolExecutor(4) as ex:
+        return calm(np.array(list(ex.map(lambda h: piled(url.format(h=h + more)), (18, 24, 30, 36)))))
+
+
+def calm(f):
+    return (np.diff(f, axis=-2) / 21600).clip(0)
+
+
+def lean(mean, ai, times):
+    """세 예보의 평균(…, 6, 곳)에 AI 예보(…, 3, 곳)를 섞는다. AI 예보가 빈 날은 그대로 둔다."""
+    six = (mean[..., ::2, :] + mean[..., 1::2, :]) / 2
+    rate = (ai * np.asarray(times)[:, None] / np.maximum(six, 1)).clip(0, 3)  # 세 예보의 몇 배로 보나
+    return mean * (1 + AI * (np.repeat(np.where(np.isnan(rate), 1, rate), 2, axis=-2) - 1))
+
+
 def load_fit():
-    """(곳마다의 무게, 유럽 햇빛에 곱할 값 여섯)"""
+    """(곳마다의 무게, 유럽 햇빛에 곱할 값 여섯, AI 예보의 햇빛에 곱할 값 셋)"""
     t = pd.read_csv(FIT)
-    return t["무게"].to_numpy(), t["유럽 배율"].dropna().to_numpy()
+    return tuple(t[c].dropna().to_numpy() for c in ("무게", "유럽 배율", "AI 배율"))
 
 
-def narrow(gfs, others, fit):
+def narrow(gfs, others, fit, ai=None):
     """예보들(…, 6, 곳)을 섞어 SUNS × SLOTS로 줄인다. 없는 예보는 빼고 평균한다."""
     import warnings
-    weight, _ = fit
+    weight = fit[0]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         mean = np.nanmean([gfs, *others], axis=0)
+    if ai is not None:
+        mean = lean(mean, ai, fit[2])
     lat, lon = np.repeat(np.arange(12) // 4, 9), np.tile(np.arange(9) // 5, 12)
     return np.stack([mean @ weight, *(mean[..., (lat == i) & (lon == j)].mean(-1) / SCALE for i, j in PARTS), gfs[..., city_cells()].mean(-1) / SCALE], -2)
 
@@ -147,21 +174,31 @@ def one_day(day) -> dict:
             others.append(get())
         except bad as e:
             print(f"{day:%Y-%m-%d} {name} 예보 없이 만듦: {e!r}", file=sys.stderr)
-    return {"날짜": f"{day:%Y-%m-%d}"} | dict(zip(COLUMNS, [*narrow(gfs, others, fit).ravel().round(3), *np.round(rest, 2), 1 + len(others)]))
+    out = {"날짜": f"{day:%Y-%m-%d}"} | dict(zip(COLUMNS, [*narrow(gfs, others, fit).ravel().round(3), *np.round(rest, 2), 1 + len(others)]))
+    try:
+        return out | dict(zip(SMART, narrow(gfs, others, fit, smart(run)).ravel().round(3)))
+    except bad as e:
+        print(f"{day:%Y-%m-%d} AI 예보 없이 만듦: {e!r}", file=sys.stderr)
+        return out | dict.fromkeys(SMART, np.nan)
 
 
 def far_sun(run, a, fit):
     """run에 시작한 세 예보로 본 a일 뒤의 햇빛(SUNS × SLOTS)."""
+    return narrow(*three(run, a, fit), fit)
+
+
+def three(run, a, fit):
+    """run에 시작한 세 예보의 a일 뒤: (GFS, [미국 평균, 유럽])."""
     import fetch_gfs
     import sky_mix
     more = 24 * (a - 1)
-    return narrow(american(fetch_gfs.URL.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
-                  [american(sky_mix.GEFS.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
-                   european(sky_mix.EURO.replace("{h}", "{{h}}").format(d=run), more) * fit[1][:, None]], fit)
+    return (american(fetch_gfs.URL.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
+            [american(sky_mix.GEFS.replace("{h:03d}", "{{h:03d}}").format(d=run), more),
+             european(sky_mix.EURO.replace("{h}", "{{h}}").format(d=run), more) * fit[1][:, None]])
 
 
 def far_days(run) -> pd.DataFrame:
-    """run에 시작한 예보로 본 FAR일 뒤들과 그 하루 뒤(며칠 뒤 수요가 이레 뒤까지 쓴다). load_weather()와 같은 칸이고, 하나라도 못 받으면 빈 표."""
+    """run에 시작한 예보로 본 FAR일 뒤들과 그 하루 뒤(며칠 뒤 수요가 이레 뒤까지 쓴다). load_weather()와 같은 칸이고, 하나라도 못 받으면 빈 표. AI 예보만 못 받은 날은 그 칸만 빈다."""
     import eccodes
 
     import fetch_gfs
@@ -170,18 +207,31 @@ def far_days(run) -> pd.DataFrame:
     try:
         dew, temp = sun_hints.later(run, days), fetch_gfs.later(run, days)
         for a in days:
-            sun = far_sun(run, a, fit)
-            rows[run + pd.Timedelta(days=a)] = [*sun.ravel(), *(dew[a][c] for c in DEWS), np.mean([v for k, v in temp[a].items() if k.startswith("기온")]), 3]
+            got = three(run, a, fit)
+            try:
+                ai = narrow(*got, fit, smart(run, 24 * (a - 1))).ravel()[:len(SMART)]
+            except (OSError, StopIteration, ValueError, eccodes.CodesInternalError) as e:
+                print(f"{a}일 뒤 AI 예보 없이 만듦: {e!r}", file=sys.stderr)
+                ai = [np.nan] * len(SMART)
+            rows[run + pd.Timedelta(days=a)] = [*narrow(*got, fit).ravel(), *(dew[a][c] for c in DEWS), np.mean([v for k, v in temp[a].items() if k.startswith("기온")]), 3, *ai]
     except (OSError, StopIteration, IndexError, ValueError, KeyError, TypeError, eccodes.CodesInternalError) as e:
         print(f"며칠 뒤 예보를 못 받음: {e!r}", file=sys.stderr)
-        return pd.DataFrame(columns=COLUMNS)
-    return pd.DataFrame.from_dict(rows, orient="index", columns=COLUMNS)
+        return pd.DataFrame(columns=COLUMNS + SMART)
+    return pd.DataFrame.from_dict(rows, orient="index", columns=COLUMNS + SMART)
 
 
 def load_weather(new: Path | None = None) -> pd.DataFrame:
     files = [WEATHER] + ([new] if new is not None and Path(new).exists() else [])
-    t = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in files])
-    return t[~t.index.duplicated(keep="last")].sort_index().asfreq("D")
+    t = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in files]).reindex(columns=COLUMNS + SMART)
+    return t.groupby(level=0).last().asfreq("D")  # 겹치는 날은 뒤의 것. AI 예보의 칸이 없던 때의 줄은 그 칸만 앞의 것을 쓴다
+
+
+def with_ai(weather):
+    """햇빛 칸을 AI 예보까지 섞은 것으로 바꾼 표. 그것이 없는 날은 세 예보로 낸 것 그대로다."""
+    t = weather[COLUMNS].copy()
+    base = COLUMNS[:len(SMART)]
+    t[base] = weather[SMART].set_axis(base, axis=1).fillna(t[base])
+    return t
 
 
 # ---------- 실제 발전량 ----------
@@ -487,23 +537,23 @@ def run(store: Path, day: pd.Timestamp, now, only_score=False) -> None:
         weather = load_weather(live)
         if day > weather.index[-1]:
             import fetch_gfs
-            fetch_gfs.main(max(weather.index[-1] + pd.Timedelta(days=1), day - pd.Timedelta(days=30)), day, live, one_day, COLUMNS)
+            fetch_gfs.main(max(weather.index[-1] + pd.Timedelta(days=1), day - pd.Timedelta(days=30)), day, live, one_day, COLUMNS + SMART)
             weather = load_weather(live)
         if day in weather.index and weather.loc[day, "예보 수"] < 3 and now < day:  # 아직 전날 밤이면 늦게 나오는 예보를 다음 회차에 다시 받는다
             print(f"{day:%Y-%m-%d} 예보가 아직 {int(weather.loc[day, '예보 수'])}개뿐이라 다음 회차에 함")
             pd.read_csv(live, index_col="날짜").drop(index=f"{day:%Y-%m-%d}", errors="ignore").to_csv(live)
             return
-        guess = predict(make_table(real[real.index < day - pd.Timedelta(days=LATEST - 1)], weather, day), day)
+        guess = predict(make_table(real[real.index < day - pd.Timedelta(days=LATEST - 1)], with_ai(weather), day), day)
         if guess.empty:
             print(f"{day:%Y-%m-%d} 예측 못 함: 예보나 최근 발전량이 아직 없음")
         else:
             whole(guess).assign(**{"예보 수": int(weather.loc[day, "예보 수"]), "만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(path, encoding="utf-8-sig")
-            print(f"예측함: {path.name} · 하루 {guess['모델'].sum():,.0f}MWh · 예보 {int(weather.loc[day, '예보 수'])}개")
+            print(f"예측함: {path.name} · 하루 {guess['모델'].sum():,.0f}MWh · 예보 {int(weather.loc[day, '예보 수'])}개 · AI 예보 {'있음' if weather.loc[day, SMART].notna().all() else '없음'}")
             later = far_days(day - pd.Timedelta(days=1))
             if len(later):
                 later.to_csv(out / "far_weather.csv", index_label="날짜")  # 자정 뒤 수요와 발전원 예측이 내일부터의 햇빛으로 쓴다
-                near = load_weather(live)
-                parts = [whole(predict_far(real, near, later, d, a)).assign(**{"며칠 뒤": a}) for a, d in zip(FAR, later.index)]
+                near, sun = with_ai(load_weather(live)), with_ai(later)
+                parts = [whole(predict_far(real, near, sun, d, a)).assign(**{"며칠 뒤": a}) for a, d in zip(FAR, later.index)]
                 (out / "far").mkdir(exist_ok=True)
                 pd.concat(parts).assign(**{"만든 시각": f"{now:%Y-%m-%d %H:%M}"}).to_csv(out / "far" / path.name, index_label="시각", encoding="utf-8-sig")
     s, far = score(out, real), far_score(out, real)
@@ -522,8 +572,15 @@ def raw(folder: Path, name):
     return pd.DatetimeIndex(np.concatenate([p["days"] for p in parts])), x.reshape(len(x), 6, -1).astype(float)
 
 
+def raw_ai(folder: Path, days, ahead=1):
+    """받아 둔 AI 예보(ai_all.npz, 시작하고 18 ~ 180시간 뒤까지 여섯 시간마다 쌓인 햇빛) → (날, 3, 곳). 없는 날은 빈 값."""
+    z = np.load(folder / "ai_all.npz")
+    at, i = pd.DatetimeIndex(z["runs"]).get_indexer(days - pd.Timedelta(days=ahead)), 4 * (ahead - 1)
+    return np.where((at >= 0)[:, None, None], calm(z["x"][:, i:i + 4].astype(float))[np.maximum(at, 0)], np.nan)
+
+
 def tune(folder: Path, until="2025-07-01") -> None:
-    """받아 둔 지난 예보(sun = GFS, ge = GEFS, ec = ECMWF의 원래 값)로 FIT과 WEATHER를 만든다. until 뒤의 발전량은 쓰지 않는다."""
+    """받아 둔 지난 예보(sun = GFS, ge = GEFS, ec = ECMWF의 원래 값, ai_all = AI 예보)로 FIT과 WEATHER를 만든다. until 뒤의 발전량은 쓰지 않는다."""
     from scipy.optimize import nnls
 
     import sun_hints
@@ -539,6 +596,10 @@ def tune(folder: Path, until="2025-07-01") -> None:
     ratio[0] = 1
     others[1] = others[1] * ratio[None, :, None]
     mean = np.nanmean([gfs, *others], axis=0)
+    ai = raw_ai(folder, days)
+    known = ~np.isnan(ai).any((1, 2))
+    early = known & (days < until)
+    times = ((mean[:, ::2] + mean[:, 1::2]) / 2)[early].mean((0, 2)) / ai[early].mean((0, 2))
     real = load_real()
     index, up = real.index, height(real.index)
     big = real.groupby(index.normalize()).max().rolling(60, min_periods=30).quantile(.9).shift(LATEST).reindex(index.normalize()).to_numpy()
@@ -548,11 +609,12 @@ def tune(folder: Path, until="2025-07-01") -> None:
     x = mean[row[use], slot[use]] * shape[use, None] / SCALE
     keep = np.eye(x.shape[1]) * .3 * np.sqrt(use.sum() * .02)  # 비슷하게 움직이는 곳끼리 무게가 한쪽으로 쏠리지 않게 누른다
     weight = nnls(np.vstack([x, keep]), np.r_[(real.to_numpy() / big)[use], np.zeros(x.shape[1])])[0] / SCALE
-    pd.DataFrame({"위도": [a for a, _ in CELLS], "경도": [o for _, o in CELLS], "무게": weight.round(8), "유럽 배율": pd.Series(ratio.round(4)).reindex(range(len(CELLS)))}).to_csv(FIT, index=False)
+    pd.DataFrame({"위도": [a for a, _ in CELLS], "경도": [o for _, o in CELLS], "무게": weight.round(8), "유럽 배율": pd.Series(ratio.round(4)).reindex(range(len(CELLS))), "AI 배율": pd.Series(times.round(4)).reindex(range(len(CELLS)))}).to_csv(FIT, index=False)
     sun = narrow(gfs, others, load_fit()).reshape(len(days), -1).round(3)
     temp = pd.concat([pd.read_csv(p, index_col="날짜", parse_dates=True) for p in train.history("gfs")]).filter(like="기온_").mean(axis=1)
     t = pd.DataFrame(sun, days.rename("날짜"), COLUMNS[:48]).join(sun_hints.load()[DEWS]).assign(기온=temp.round(2), **{"예보 수": 2 + have})
-    t.dropna().to_csv(WEATHER)
+    both = narrow(gfs, others, load_fit(), ai).reshape(len(days), -1)[:, :len(SMART)].round(3)
+    t.join(pd.DataFrame(np.where(known[:, None], both, np.nan), t.index, SMART)).dropna(subset=COLUMNS).to_csv(WEATHER)
 
 
 def _job(job):
@@ -565,7 +627,7 @@ def _job(job):
 def check() -> None:
     """두 달마다 그 앞 자료로만 다시 배워 잰다. 범위(WIDTH)는 고르는 기간으로 정하고 뒤 기간에서 맞는지 본다."""
     real = load_real()
-    table = make_table(real, load_weather())
+    table = make_table(real, with_ai(load_weather()))
     edges = pd.date_range("2024-07-01", "2027-01-01", freq="2MS")
     with ProcessPoolExecutor(os.cpu_count()) as ex:
         guess = pd.concat(ex.map(_job, [(table, a, b) for a, b in zip(edges, edges[1:])]))
@@ -586,8 +648,9 @@ def check() -> None:
         r, each = real.reindex(g.index), hour_limits(g, learn_hours(learn, real))
         loss = each["위"] - each["아래"] + 20 * ((each["아래"] - r).clip(lower=0) + (r - each["위"]).clip(lower=0))
         print(f"시각마다의 범위, 다른 기간으로 배워 {name}에: 점수 {loss.mean():.0f}, 든 비율 {r.between(each['아래'], each['위']).mean():.1%}")
-    learn_hours(guess, real).round(4).to_csv(HOURS)
-    learn_band(totals(guess, real)).round(4).to_csv(BAND, index=False)
+    late = guess["2025-07-01":]  # 매일 쓸 범위는 AI 예보까지 본 기간으로만 정한다. 그 앞을 넣으면 지금보다 넓다
+    learn_hours(late, real).round(4).to_csv(HOURS)
+    learn_band(totals(late, real)).round(4).to_csv(BAND, index=False)
     d = (miss[BASE] - miss["모델"]).to_numpy()
     import train
     print(f"{BASE}보다 줄어든 오차 {d.mean():.0f}MW, 95% 범위", [round(float(v)) for v in train.gain_range(d)])
@@ -606,6 +669,8 @@ def past_far(folder: Path, ahead: int) -> tuple:
         x["ec"][:, i] = np.where(np.isnan(x["ec"][:, i]), (x["ec"][:, i - 1] + x["ec"][:, i + 1]) / 2, x["ec"][:, i])
     far = near.reindex(near.index.union(days)).copy()
     far.loc[days, COLUMNS[:48]] = narrow(split(x["sun"]), [split(x["ge"]), climb(x["ec"]) * fit[1][:, None]], fit).reshape(len(days), -1)
+    far.loc[days, SMART] = narrow(split(x["sun"]), [split(x["ge"]), climb(x["ec"]) * fit[1][:, None]], fit, raw_ai(folder, days, ahead)).reshape(len(days), -1)[:, :len(SMART)]
+    far.loc[days[np.isnan(raw_ai(folder, days, ahead)).any(axis=(1, 2))], SMART] = np.nan
     return far, days
 
 
@@ -616,7 +681,7 @@ def _far_job(job):
     folder, ahead, first, end = job
     with threadpool_limits(1):
         real, near, (far, days) = load_real(), load_weather(), past_far(folder, ahead)
-        learn, ask = (make_table(real, w, None, ahead + LATEST - 1) for w in (near, far))
+        learn, ask = (make_table(real, w, None, ahead + LATEST - 1) for w in map(with_ai, (near, far)))
         ask = ask[(ask.index >= first) & (ask.index < end) & ask.index.normalize().isin(days)]
         return predict(pd.concat([learn[learn.index < first], ask]), first, end)[["모델", BASE, "네 주"]].assign(**{"며칠 뒤": ahead})
 
@@ -632,7 +697,8 @@ def check_far(folder: Path) -> None:
         first, off = miss.index < "2025-07-01", outside(totals(g, real), band)
         early = off.index < "2025-07-01"
         inside = (off[~early] <= off[early].quantile(INSIDE)).mean() * 100
-        rows[ahead] = {"폭의 배": off.quantile(INSIDE), "빗나감": share["모델"].abs().mean(), "네 주 빗나감": share["네 주"].abs().mean(), "날 수": len(miss)}
+        late = share[~first].abs()  # 매일 쓸 범위와 답에 적을 수는 AI 예보까지 본 기간의 것으로
+        rows[ahead] = {"폭의 배": off[~early].quantile(INSIDE), "빗나감": late["모델"].mean(), "네 주 빗나감": late["네 주"].mean(), "날 수": len(late)}
         print(f"{ahead}일 뒤 {len(miss)}일(MW) 앞 · 뒤 기간", miss[first].mean().round().to_dict(), miss[~first].mean().round().to_dict(), f"앞 기간의 폭에 뒤 기간이 든 비율 {inside:.0f}%")
     pd.DataFrame(rows).T.reindex(FAR).interpolate().round(3).to_csv(FAR_WIDTH, index_label="며칠 뒤")
 

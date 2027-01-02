@@ -95,6 +95,20 @@ class Predict(unittest.TestCase):
         self.assertEqual(solar.split(f)[:, 0].tolist(), [10, 70, 100, 200, 80, 20])
         self.assertEqual(solar.climb(np.array([0, 1, 3, 3, 4, 4.])[:, None] * 10800)[:, 0].tolist(), [0, 1, 2, 0, 1, 0])
 
+    def test_the_ai_forecast_takes_half(self):
+        """AI 예보는 여섯 시간의 합만 바꾸고 그 안의 모양은 남긴다. 그것이 빈 날은 세 예보로 낸 것 그대로다."""
+        mean = np.array([100, 300, 400, 400, 200, 0.])[:, None]
+        got = solar.lean(mean, np.array([[400.], [np.nan], [50]]), [1, 1, 1])[:, 0]
+        self.assertEqual(got.tolist(), [150, 450, 400, 400, 150, 0])
+        self.assertEqual(solar.calm(np.array([0, 2, 5, 5.])[:, None] * 21600)[:, 0].tolist(), [2, 3, 0])
+        w = self.weather.tail(3).copy()
+        w.loc[w.index[0], solar.SMART] = np.nan
+        t, n = solar.with_ai(w), len(solar.SMART)
+        self.assertEqual(list(t), solar.COLUMNS)
+        self.assertTrue((t.iloc[0] == w.iloc[0][solar.COLUMNS]).all())
+        self.assertEqual(t.iloc[1, :n].tolist(), w.iloc[1][solar.SMART].tolist())
+        self.assertTrue((t.iloc[1, n:] == w.iloc[1][solar.COLUMNS[n:]]).all())
+
 
 class Answer(unittest.TestCase):
     def setUp(self):
