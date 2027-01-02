@@ -45,12 +45,13 @@ def test_where(title, codes):
 def test_daily_cut():
     """장이 끝난 뒤의 기사는 다음 날 것으로 센다."""
     d = pd.DataFrame({"때": ["2026-01-02 15:29", "2026-01-02 15:31"], "제목": ["가", "나"], "번": [1, 2], "말투": [1., -1.]})
-    x = pd.DataFrame({"줄": [0, 1], "흐름": [0, 0], "확률": [.9, .9], "부호": [.5, -.5], "겹침": [0, 3], "사실": [False, True]})
+    x = pd.DataFrame({"줄": [0, 1], "흐름": [0, 0], "확률": [.9, .9], "부호": [.5, -.5], "겹침": [0, 3], "바로": [0, 2], "사실": [False, True]})
     got = flows_read.daily(d, x)
     one = got[got["흐름"] == flows.NAMES[0]].set_index("날")
     assert one.loc["2026-01-02", ["수", "강", "약"]].tolist() == [1, .5, 0]
     assert one.loc["2026-01-03", ["수", "강", "약"]].tolist() == [1, 0, .5]
-    assert one["사실수"].tolist() == [0, 1] and one["사실약"].tolist() == [0, .5]
+    assert one["사실수"].tolist() == [0, .25] and one["사실약"].tolist() == [0, .125]  # 넷이 함께 다룬 일은 저마다 넷에 하나
+    assert one["일수"].tolist() == [1, .25] and one["빨리"].tolist() == [0, .5]
     assert one["드문수"].tolist() == [1, 0] and one["드문약"].tolist() == [0, 0]  # 널리 다뤄진 것은 드문 것에 안 센다
     assert got[got["흐름"] == "전체"]["수"].sum() == 2
 
@@ -153,4 +154,5 @@ def test_bank_keeps_what_came(monkeypatch):
 
 def test_spread():
     t = ["포스코퓨처엠, 광양에 연산 4만5000톤 전구체 공장 준공", "포스코퓨처엠 연산 4.5만t 광양 전구체 공장 준공", "국제 유가 사흘째 하락", "포스코퓨처엠 광양 전구체 공장 준공"]
-    assert flows_read.spread(t, ["1", "1", "1", "2"]).tolist() == [1, 1, 0, 0]
+    assert flows_read.spread(t, ["2026-01-01 09:00", "2026-01-01 15:00", "2026-01-01 09:00", "2026-01-02 09:00"]).tolist() == [[1, 0], [1, 0], [0, 0], [0, 0]]
+    assert flows_read.spread(t, ["2026-01-01 09:00", "2026-01-01 11:00", "2026-01-01 09:00", "2026-01-02 09:00"])[0].tolist() == [1, 1]

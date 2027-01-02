@@ -449,25 +449,31 @@ def split(titles, lang, sorter, size=20000):
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["줄", "흐름", "확률", "부호"])
 
 
-def spread(titles, day, least=.3):
-    """제목마다 같은 날 비슷한 제목(글자 조각의 겹침이 least 이상)이 몇 개 더 있나. 0이면 혼자 다뤄진 기사, 여럿이면 널리 알려진 기사다."""
-    out = np.zeros(len(titles), "int16")
-    for at in pd.Series(range(len(titles))).groupby(np.asarray(day)).indices.values():
+def spread(titles, when, least=.3, soon=3):
+    """제목마다 (같은 날 비슷한 제목이 몇 개 더 있나, 그 가운데 앞뒤 soon시간 안에 난 것). 비슷하다는 것은 글자 조각이 least 넘게 겹치는 것.
+    0이면 혼자 다뤄진 기사, 여럿이면 여러 곳이 함께 다룬 일이다. 제목 하나를 1/(1+비슷한 것)로 세면 같은 일을 여럿이 다뤄도 한 번이 된다."""
+    t = pd.to_datetime(pd.Series(list(when)))
+    hour, out = (t - t.dt.normalize()).dt.total_seconds().to_numpy() / 3600, np.zeros((len(titles), 2), "int16")
+    for at in t.groupby(t.dt.date).indices.values():
         X = letters([titles[i] for i in at])
-        S = (X @ X.T).tocsr()
-        S.data = (S.data >= least).astype(np.float32)
-        out[at] = np.asarray(S.sum(axis=1)).ravel().astype(int) - 1
+        S = (X @ X.T).tocoo()
+        q = (S.data >= least) & (S.row != S.col)
+        r, c = S.row[q], S.col[q]
+        out[at, 0] = np.bincount(r, minlength=len(at))
+        out[at, 1] = np.bincount(r[np.abs(hour[at][r] - hour[at][c]) <= soon], minlength=len(at))
     return out
 
 
-PARTS = [f"{a}{b}" for a in ("드문", "사실") for b in ("수", "강", "약")]
+PARTS = [f"{a}{b}" for a in ("일", "드문", "사실") for b in ("수", "강", "약")] + ["빨리"]
 
 
 def daily(d, x):
-    """날 × 흐름의 표. 드문 것은 그날 비슷한 기사가 없던 것만, 사실은 일어난 일을 전하는 꼴의 제목만(자극 · 주장 · 전망을 뺀 것) 센 값이다(종류 분류기가 없으면 0). 오후 세 시 반이 지난 기사는 다음 날의 것으로 센다(그날 종가로 예측할 때 알 수 있던 것만 남게)."""
+    """날 × 흐름의 표. 일은 여럿이 함께 다룬 일을 한 번으로 센 것, 빨리는 세 시간 안에 함께 다룬 기사의 수를 일마다 더한 것이다. 드문 것은 그날 비슷한 기사가 없던 것만, 사실은 일어난 일을 전하는 꼴의 제목만(자극 · 주장 · 전망을 뺀 것) 센 값이다(종류 분류기가 없으면 0). 오후 세 시 반이 지난 기사는 다음 날의 것으로 센다(그날 종가로 예측할 때 알 수 있던 것만 남게)."""
     day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
     x = x.assign(날=day.to_numpy()[x["줄"]], 번=d["번"].to_numpy()[x["줄"]], 말투=d["말투"].to_numpy()[x["줄"]], 강=x["부호"].clip(lower=0), 약=-x["부호"].clip(upper=0))
-    for name, q in (("드문", x["겹침"] == 0), ("사실", x["사실"])):
+    once_ = 1 / (1 + x["겹침"])
+    x["빨리"] = x["바로"] * once_
+    for name, q in (("일", once_), ("드문", x["겹침"] == 0), ("사실", x["사실"] * once_)):
         x = x.assign(**{f"{name}수": q, f"{name}강": x["강"] * q, f"{name}약": x["약"] * q})
     out = x.groupby(["날", "흐름"]).agg(수=("줄", "size"), 번=("번", "sum"), 강=("강", "sum"), 약=("약", "sum"), 말투=("말투", "mean"), **{c: (c, "sum") for c in PARTS}).reset_index()
     whole = pd.DataFrame({"날": day, "번": d["번"], "말투": d["말투"]}).groupby("날").agg(수=("번", "size"), 번=("번", "sum"), 말투=("말투", "mean")).reset_index()
@@ -491,7 +497,7 @@ def one(f, out, sorter):
     d = pd.read_parquet(f).reset_index(drop=True)
     x = split(d["제목"].tolist(), f.name[:2], sorter)
     line = np.unique(x["줄"])
-    x["겹침"] = pd.Series(spread(d["제목"].iloc[line].tolist(), d["때"].iloc[line].str[:10]), index=line).reindex(x["줄"]).to_numpy()
+    x[["겹침", "바로"]] = pd.DataFrame(spread(d["제목"].iloc[line].tolist(), d["때"].iloc[line]), index=line).reindex(x["줄"]).to_numpy()
     x["종류"], x["사실"] = np.int8(-1), False
     if model := (sorter.get("종류") or {}).get(f.name[:2]):
         kind, fact = kind_of(d["제목"].tolist(), model)
