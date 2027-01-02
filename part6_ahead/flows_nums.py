@@ -91,14 +91,19 @@ def bank(key, tables=None, begin="201501"):
     for name, (table, cycle) in (tables or TABLES).items():
         start, total = 1, 1
         while start <= total:
-            d = fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/{begin}/{now_kst():%Y%m}")
+            try:
+                d = fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 2999}/{table}/{cycle}/{begin}/{now_kst():%Y%m}", wait=60)
+            except (OSError, ValueError) as e:  # 한 표가 안 된다고 이미 받은 것까지 버리지 않는다. 덜 받은 표는 쓰지 않는다
+                print(f"::warning::{name} 못 받음 {type(e).__name__}", flush=True)
+                out = [r for r in out if r[0] != name]
+                break
             if "StatisticSearch" not in d:
                 print(name, "못 받음", d.get("RESULT"), flush=True)
                 break
             rows, total = d["StatisticSearch"]["row"], int(d["StatisticSearch"]["list_total_count"])
             out += [(name, (r["ITEM_NAME1"] or "").strip(), " / ".join((r.get(f"ITEM_NAME{n}") or "").strip() for n in (2, 3) if r.get(f"ITEM_NAME{n}")), r["TIME"], float(r["DATA_VALUE"])) for r in rows if r["DATA_VALUE"] not in (None, "", "-")]
             start += len(rows)
-            time.sleep(3)
+            time.sleep(1.5)
         print(name, "줄", total, flush=True)
     return pd.DataFrame(out, columns=["표", "항목", "기준", "달", "값"])
 
