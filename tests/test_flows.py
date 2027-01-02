@@ -45,11 +45,12 @@ def test_where(title, codes):
 def test_daily_cut():
     """장이 끝난 뒤의 기사는 다음 날 것으로 센다."""
     d = pd.DataFrame({"때": ["2026-01-02 15:29", "2026-01-02 15:31"], "제목": ["가", "나"], "번": [1, 2], "말투": [1., -1.]})
-    x = pd.DataFrame({"줄": [0, 1], "흐름": [0, 0], "확률": [.9, .9], "부호": [.5, -.5], "겹침": [0, 3]})
+    x = pd.DataFrame({"줄": [0, 1], "흐름": [0, 0], "확률": [.9, .9], "부호": [.5, -.5], "겹침": [0, 3], "사실": [False, True]})
     got = flows_read.daily(d, x)
     one = got[got["흐름"] == flows.NAMES[0]].set_index("날")
     assert one.loc["2026-01-02", ["수", "강", "약"]].tolist() == [1, .5, 0]
     assert one.loc["2026-01-03", ["수", "강", "약"]].tolist() == [1, 0, .5]
+    assert one["사실수"].tolist() == [0, 1] and one["사실약"].tolist() == [0, .5]
     assert one["드문수"].tolist() == [1, 0] and one["드문약"].tolist() == [0, 0]  # 널리 다뤄진 것은 드문 것에 안 센다
     assert got[got["흐름"] == "전체"]["수"].sum() == 2
 
@@ -66,7 +67,10 @@ def test_learn_and_sort(tmp_path):
     t = tmp_path / "titles"
     t.mkdir()
     pd.DataFrame({"때": ["2026-02-02 09:00"] * 3, "제목": ["데이터센터 투자 급증", "D램 가격 급감", "데이터센터 투자 연예인 결혼 소식"], "번": 1, "말투": 0.}).to_parquet(t / "ko_202602.parquet")
+    pd.DataFrame([(f"2026-01-01 {n}", f"당국, 지난달 {n}호 발표" if n % 2 else f"지금 안 사면 늦는다 충격 {n}", "ko", 0 if n % 2 else 3) for n in range(200)], columns=["때", "제목", "말", "종류"]).to_parquet(tmp_path / "kinds.parquet")
+    flows_read.learn_kinds(tmp_path)
     flows_read.sort(t, tmp_path)
+    assert len(pd.read_parquet(tmp_path / "kind_ko_202602.parquet")) == 3  # 흐름에 안 걸린 제목에도 종류를 단다
     got = pd.read_parquet(tmp_path / "flow_ko_202602.parquet").set_index("제목")
     assert set(got.index) == {"데이터센터 투자 급증", "D램 가격 급감"}
     assert got.loc["데이터센터 투자 급증", "부호"] > 0 > got.loc["D램 가격 급감", "부호"]

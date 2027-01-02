@@ -60,6 +60,17 @@ HUNT = f"""기사 제목들을 읽고, 여러 회사의 주가나 집값에 영�
 - 대부분의 묶음에는 하나도 없습니다. 없으면 빈 목록으로 답하십시오.
 
 보기: 「결혼식장 부족에 예식 비용 급등」이 3번이면 ["3:결혼과 예식 비용"]"""
+KINDS = ["사실", "전망", "주장", "자극", "그 밖"]
+KIND = """기사 제목마다 그 제목이 무엇을 전하는지 다섯 가지로 나누십시오. 맞는 말인지가 아니라 어떤 꼴의 글인지를 봅니다.
+
+1 사실: 이미 일어난 일, 정부 · 기관 · 회사가 정했거나 발표한 것, 잰 수치를 전함. 말투가 밋밋하지 않아도 무슨 일이 일어났는지 또렷하면 사실입니다.
+2 전망: 앞으로 어떻게 될지에 대한 예상, 가능성, 분석, 목표주가, 「~할 듯」 「~하나」 「~올까」.
+3 주장: 정치인 · 단체 · 업계 · 글쓴이가 요구하거나 비판하거나 편드는 말. 사설과 칼럼, 누가 그렇게 말했다는 것이 전부인 제목.
+4 자극: 무슨 일인지 알려 주지 않고 겁 · 욕심 · 화 · 궁금증을 부추기거나, 한 사람의 일이나 작은 일을 세상이 다 그런 것처럼 부풀린 것. 「충격」 「난리 났다」 「지금 안 사면」 같은 것.
+5 그 밖: 홍보, 행사, 사람 소식, 생활 정보, 운동 경기, 연예.
+
+둘에 걸치면 제목에서 더 큰 몫을 차지하는 쪽으로 답합니다. 일어난 일을 자극적인 말로 전한 것은, 일이 또렷하면 1이고 일이 가려져 있으면 4입니다.
+번호를 빠뜨리지 말고 제목 하나에 「번호:답」 하나씩 적으십시오. 보기: ["1:1", "2:3", "3:5"]"""
 LINK = f"""상장회사가 사업보고서에 적은 사업 내용을 읽고, 아래 흐름 가운데 그 회사의 벌이를 실제로 움직일 만한 것을 고르십시오. 이름 뒤의 말은 그 흐름이 「강해진다」는 것의 뜻입니다.
 
 {TABLE}
@@ -179,6 +190,57 @@ def teach(titles, out, each, dollars, who="sonnet"):
     new = pd.concat([old, new], ignore_index=True)[["때", "제목", "말", "흐름", "부호"]].astype({"부호": "int8"})
     new.to_parquet(f, compression="zstd", index=False)
     print("본보기", len(new), "그 흐름이 맞는 것", int((new["부호"] != 9).sum()))
+
+
+def kinds(titles, out, n, dollars, who="think"):
+    """kinds.parquet: (때, 제목, 말, 종류). 제목이 일어난 일을 전하는지, 전망 · 주장 · 자극인지 가르는 본보기. 반은 흐름에 걸린 제목, 반은 아무 제목."""
+    f = Path(out) / "kinds.parquet"
+    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "종류"])
+    got_ = []
+    for lang, want in (("ko", n), ("en", n // 3)):
+        files = sorted(Path(titles).glob(f"{lang}_*.parquet"))
+        for g in files:
+            d = pd.read_parquet(g, columns=["때", "제목"]).drop_duplicates("제목")
+            d = d[~d["제목"].isin(old["제목"])].sample(frac=1, random_state=len(old))
+            each = want // len(files) // 2 + 1
+            some = d.head(each * 12)
+            got_ += [x.assign(말=lang) for x in (some[[bool(near(t, lang)) for t in some["제목"]]].head(each), d.tail(each))]
+    d = pd.concat(got_, ignore_index=True).drop_duplicates("제목").sample(frac=1, random_state=0)
+    parts = {f"k-{lang}-{i}": g.iloc[i:i + SIZE] for lang, g in d.groupby("말") for i in range(0, len(g), SIZE)}
+    got = ask({c: params(KIND, listed(g["제목"]), 900, who=who) for c, g in parts.items()}, dollars, SIZE * 8)
+    rows = []
+    for c, g in parts.items():
+        at = {int(m[1]): int(m[2]) - 1 for a in got.get(c) or [] if (m := re.fullmatch(r"\s*(\d+)\s*[:.]\s*([1-5])\s*", a))}
+        if len(at) >= len(g) * .9 and max(at) <= len(g):
+            rows.append(g.assign(종류=[at.get(i) for i in range(1, len(g) + 1)]))
+    new = pd.concat([old, *rows], ignore_index=True).dropna(subset=["종류"]).astype({"종류": "int8"})
+    new.to_parquet(f, compression="zstd", index=False)
+    print("종류를 읽은 제목", len(new), {KINDS[k]: round(v, 3) for k, v in new["종류"].value_counts(normalize=True).items()})
+
+
+def learn_kinds(out):
+    """종류를 가르는 분류기. 다섯에 하나를 떼어 두고 잰다."""
+    import joblib
+    taught, made = pd.read_parquet(Path(out) / "kinds.parquet"), {}
+    for lang, d in taught.groupby("말"):
+        X, y, part = letters(d["제목"]), d["종류"].to_numpy(), pd.util.hash_pandas_object(d["제목"], index=False).to_numpy() % 5
+        m = logit(X[part > 0], y[part > 0], 4)
+        p, true = m.predict_proba(X[part == 0]), y[part == 0]
+        g, fact = m.classes_[p.argmax(1)], p[:, list(m.classes_).index(0)] >= .5
+        note = {"본보기": len(d), "다섯을 맞힌 비율": round(float((g == true).mean()), 3), "사실이라고 한 것 가운데 사실": round(float((true[fact] == 0).mean()), 3), "사실 가운데 찾은 것": round(float(fact[true == 0].mean()), 3), "자극인데 사실이라고 한 것": round(float(fact[true == 3].mean()), 3)}
+        print(lang, json.dumps(note, ensure_ascii=False), flush=True)
+        made[lang] = {"분류기": logit(X, y, 4), "잰 값": note}
+    joblib.dump(made, Path(out) / "kinds.joblib", compress=3)
+
+
+def kind_of(titles, model):
+    """(종류 번호, 사실일 확률)."""
+    m, kind, fact = model["분류기"], [], []
+    for n in range(0, len(titles), 20000):
+        p = m.predict_proba(letters(titles[n:n + 20000]))
+        kind.append(m.classes_[p.argmax(1)])
+        fact.append(p[:, list(m.classes_).index(0)])
+    return np.concatenate(kind).astype("int8"), np.concatenate(fact).astype("float32")
 
 
 def hunt(titles, out, plain, dollars, size=80):
@@ -398,16 +460,19 @@ def spread(titles, day, least=.3):
     return out
 
 
+PARTS = [f"{a}{b}" for a in ("드문", "사실") for b in ("수", "강", "약")]
+
+
 def daily(d, x):
-    """날 × 흐름의 표. 드문 것은 그날 비슷한 기사가 없던 것만 센 값이다. 오후 세 시 반이 지난 기사는 다음 날의 것으로 센다(그날 종가로 예측할 때 알 수 있던 것만 남게)."""
+    """날 × 흐름의 표. 드문 것은 그날 비슷한 기사가 없던 것만, 사실은 일어난 일을 전하는 꼴의 제목만(자극 · 주장 · 전망을 뺀 것) 센 값이다(종류 분류기가 없으면 0). 오후 세 시 반이 지난 기사는 다음 날의 것으로 센다(그날 종가로 예측할 때 알 수 있던 것만 남게)."""
     day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
     x = x.assign(날=day.to_numpy()[x["줄"]], 번=d["번"].to_numpy()[x["줄"]], 말투=d["말투"].to_numpy()[x["줄"]], 강=x["부호"].clip(lower=0), 약=-x["부호"].clip(upper=0))
-    q = x["겹침"] == 0
-    x = x.assign(홀로=q, 홀로강=x["강"] * q, 홀로약=x["약"] * q)
-    out = x.groupby(["날", "흐름"]).agg(수=("줄", "size"), 번=("번", "sum"), 강=("강", "sum"), 약=("약", "sum"), 말투=("말투", "mean"), 드문수=("홀로", "sum"), 드문강=("홀로강", "sum"), 드문약=("홀로약", "sum")).reset_index()
+    for name, q in (("드문", x["겹침"] == 0), ("사실", x["사실"])):
+        x = x.assign(**{f"{name}수": q, f"{name}강": x["강"] * q, f"{name}약": x["약"] * q})
+    out = x.groupby(["날", "흐름"]).agg(수=("줄", "size"), 번=("번", "sum"), 강=("강", "sum"), 약=("약", "sum"), 말투=("말투", "mean"), **{c: (c, "sum") for c in PARTS}).reset_index()
     whole = pd.DataFrame({"날": day, "번": d["번"], "말투": d["말투"]}).groupby("날").agg(수=("번", "size"), 번=("번", "sum"), 말투=("말투", "mean")).reset_index()
     out["흐름"] = [NAMES[k] for k in out["흐름"]]
-    return pd.concat([out, whole.assign(흐름="전체", 강=0., 약=0., 드문수=0, 드문강=0., 드문약=0.)], ignore_index=True)[["날", "흐름", "수", "번", "강", "약", "말투", "드문수", "드문강", "드문약"]]
+    return pd.concat([out, whole.assign(흐름="전체", 강=0., 약=0., **dict.fromkeys(PARTS, 0.))], ignore_index=True)[["날", "흐름", "수", "번", "강", "약", "말투", *PARTS]]
 
 
 def towns(d, x):
@@ -422,11 +487,16 @@ def towns(d, x):
 
 
 def one(f, out, sorter):
-    """한 달의 제목을 나눠 세 표로 둔다."""
+    """한 달의 제목을 나눠 표로 둔다. 종류(kind_)는 흐름에 안 걸린 것까지 모든 제목에 단다."""
     d = pd.read_parquet(f).reset_index(drop=True)
     x = split(d["제목"].tolist(), f.name[:2], sorter)
     line = np.unique(x["줄"])
     x["겹침"] = pd.Series(spread(d["제목"].iloc[line].tolist(), d["때"].iloc[line].str[:10]), index=line).reindex(x["줄"]).to_numpy()
+    x["종류"], x["사실"] = np.int8(-1), False
+    if model := (sorter.get("종류") or {}).get(f.name[:2]):
+        kind, fact = kind_of(d["제목"].tolist(), model)
+        d[["때", "제목"]].assign(종류=kind, 사실=fact).to_parquet(out / f"kind_{f.name}", compression="zstd", compression_level=12, index=False)
+        x["종류"], x["사실"] = kind[x["줄"]], fact[x["줄"]] >= .5
     x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(out / f"flow_{f.name}", compression="zstd", compression_level=12, index=False)
     if f.name[:2] == "ko":
         towns(d, x).to_parquet(out / f"towns_{f.name}", compression="zstd", index=False)
@@ -438,6 +508,8 @@ def sort(titles, out, again=False, jobs=4):
     import joblib
     out = Path(out)
     sorter = joblib.load(out / "sorter.joblib")
+    if (out / "kinds.joblib").exists():
+        sorter["종류"] = joblib.load(out / "kinds.joblib")
     files = [f for f in sorted(Path(titles).glob("??_*.parquet")) if f.name[:2] in sorter["말"] and (again or not (out / f"flow_{f.name}").exists())]
     for s in joblib.Parallel(jobs, return_as="generator")(joblib.delayed(one)(f, out, sorter) for f in files):
         print(s, flush=True)
@@ -463,7 +535,7 @@ def firms(stocks, out, again=False):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["teach", "again", "hunt", "grow", "links", "learn", "sort", "firms"])
+    p.add_argument("what", choices=["teach", "kinds", "again", "hunt", "grow", "links", "learn", "sort", "firms"])
     p.add_argument("--stocks", type=Path)
     p.add_argument("--titles", type=Path)
     p.add_argument("--about", type=Path)
@@ -482,6 +554,10 @@ def main(argv=None):
         teach(a.titles, a.out, a.each, a.dollars, a.who)
     elif a.what == "again":
         again(a.out, a.dollars, a.who, a.flows)
+    elif a.what == "kinds":
+        if a.plain:
+            kinds(a.titles, a.out, a.plain, a.dollars)
+        learn_kinds(a.out)
     elif a.what == "hunt":
         hunt(a.titles, a.out, a.plain, a.dollars)
     elif a.what == "grow":

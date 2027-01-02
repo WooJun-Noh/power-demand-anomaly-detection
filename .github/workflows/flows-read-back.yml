@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["teach --who think --each 500 --dollars 2.5", "links --who think --dollars 6"]
+        what: ["kinds --plain 12000 --dollars 0.6"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,9 +33,10 @@ jobs:
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
           mkdir -p in out
           eval "set -- ${{ matrix.what }}"
-          case "$1" in links) f=ties;; teach|again|learn) f=lessons;; *) f=missing;; esac
+          case "$1" in links) f=ties;; kinds) f=kinds;; teach|again|learn) f=lessons;; *) f=missing;; esac
           [ "$1" = again ] || for p in $([ "$1" = links ] && echo "about_*.parquet" || echo "ko_*.parquet en_*.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
           gh release download news-titles -R "$STORE" -p "$f.parquet" -D out || true
           python -m part6_ahead.flows_read "$@" --titles in --about in --out out
           gh release upload news-titles out/*.parquet -R "$STORE" --clobber
           [ "$1" != teach ] || { python -m part6_ahead.flows_read learn --out out; gh release upload news-titles out/sorter.joblib -R "$STORE" --clobber; }
+          [ "$1" != kinds ] || gh release upload news-titles out/kinds.joblib -R "$STORE" --clobber
