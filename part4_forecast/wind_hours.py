@@ -7,7 +7,7 @@
 
 따로 돌리지 않고 wind_damp.py가 부른다. data 브랜치 forecast/wind/hours/<만든 날>.csv(고치지 않음) · forecast/wind_hour_scores.csv, 화면이 읽는 ask/wind_hours.json에 남긴다.
 
-    python part4_forecast/wind_hours.py --tune wind_all.npz --store store    # 고칠 값과 점수를 다시 구한다(2분쯤). 앞의 것은 wind_damp.py --grab으로 받은 지난 예보
+    python part4_forecast/wind_hours.py --tune wind_all.npz --ai aifs_raw.npz --store store    # 고칠 값과 점수를 다시 구한다(2분쯤). 앞의 것은 wind_damp.py --grab으로 받은 지난 예보
 """
 
 import argparse
@@ -43,7 +43,7 @@ def hints(x, runs, a):
     near = np.array(list(sky_mix.rain_cells().values()))
     before, after = (lambda v: np.concatenate([v[:, :1], v[:, :-1]], axis=1)), (lambda v: np.concatenate([v[:, 1:], v[:, -1:]], axis=1))
     whole = lambda v: np.broadcast_to(v.mean(axis=1, keepdims=True), v.shape)  # noqa: E731
-    for v in (x["미국"][:, a - 1], x["평균"][:, a - 1]):
+    for v in (x[k][:, a - 1] for k in ("미국", "평균", wind_damp.SMART) if k in x):
         speed, damp, east, north = (g[:, :, near].mean(axis=3) for g in (np.hypot(v[:, :, 0], v[:, :, 1]), v[:, :, 2], v[:, :, 0], v[:, :, 1]))
         for g in (speed, damp):
             out += [g, before(g), after(g), whole(g)]
@@ -70,10 +70,11 @@ def mix(line, maps):
 def predict(x, run, maps):
     """run에 시작한 예보 → (날짜, 지점) × 「바람 0시」 「바람 0시 폭」 …. maps는 spots_map.forecast()의 결과이거나 None."""
     z, out = np.load(FIT), {}
+    fit = z["고침 AI" if wind_damp.SMART in x else "고침"]  # AI 예보를 못 받은 날은 그것 없이 배운 것
     for a in sky.DAYS:
         h, day = hints(x, pd.DatetimeIndex([run]), a), run + pd.Timedelta(days=a)
         for k, kind in enumerate(KINDS):
-            w = z["고침"][k, GROUP[a]]
+            w = fit[k, GROUP[a]]
             line = w[..., 0] + (h * w[None, :, :, 1:]).sum(axis=-1)
             names = [f"{kind} {t}시" for t in AT]
             other = np.full(line.shape, np.nan) if maps is None else maps.loc[day].reindex(SPOTS)[names].to_numpy(float).T[None]
@@ -196,9 +197,14 @@ def learn_width(kind, p, gap, e, days, years, out=None):
     return usual, base, np.array(w)
 
 
-def tune(file, store):
+def tune(file, ai, store):
     z = np.load(file)
     x, runs = {"미국": z["gfs"], "평균": z["gefs"]}, pd.DatetimeIndex(z["runs"])
+    plain = runs, {a: hints(x, runs, a) for a in sky.DAYS}
+    r = np.load(ai)
+    runs = runs.intersection(pd.DatetimeIndex(r["runs"]))
+    i, j = plain[0].get_indexer(runs), pd.DatetimeIndex(r["runs"]).get_indexer(runs)
+    x = {k: v[i] for k, v in x.items()} | {wind_damp.SMART: wind_damp.three_hours(*(r["x"][j][:, :, c] for c in (0, 2, 3, 4)))}
     days = {a: runs + pd.Timedelta(days=a) for a in sky.DAYS}
     years, h = {a: np.asarray(d.year) for a, d in days.items()}, {a: hints(x, runs, a) for a in sky.DAYS}
     real = spots_map.real(store)
@@ -239,7 +245,10 @@ def tune(file, store):
     print(s.to_string())
     s.to_csv(SCORE, encoding="utf-8")
     usual, base, w = (np.array(v) for v in zip(*widths))
-    np.savez_compressed(FIT, **{"고침": learn(h, y, years).astype("f4"), "평소": usual.astype("f4"), "폭": base.astype("f4"), "그날": w.astype("f4")})
+    fit = learn(h, y, years)
+    runs, h = plain
+    y, years = {k: {a: seen(f"{k} ", runs + pd.Timedelta(days=a)) for a in sky.DAYS} for k in KINDS}, {a: np.asarray((runs + pd.Timedelta(days=a)).year) for a in sky.DAYS}
+    np.savez_compressed(FIT, **{"고침 AI": fit.astype("f4"), "고침": learn(h, y, years).astype("f4"), "평소": usual.astype("f4"), "폭": base.astype("f4"), "그날": w.astype("f4")})
 
 
 def usual_of(y, days):
@@ -259,6 +268,7 @@ def score_row(e, other):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tune", required=True, help="wind_damp.py --grab으로 받은 지난 예보 파일")
+    ap.add_argument("--ai", required=True, help="받아 둔 AI 예보(aifs_raw.npz)")
     ap.add_argument("--store", required=True, help="data 브랜치를 연 폴더")
     args = ap.parse_args()
-    tune(args.tune, args.store)
+    tune(args.tune, args.ai, args.store)

@@ -1,6 +1,7 @@
 """지점 97곳의 바람 · 습도 · 체감온도를 오늘부터 엿새 뒤까지. 매일 자정 뒤, 최저 · 최고기온 예상(spots_sky.py) 다음에 돌린다.
 
 - 입력: 미국 해양대기청의 GFS와 31개 예보 평균(GEFS)의 땅 위 바람 · 습도. 전날 15시(KST)에 시작한 것. 그리고 그날 낸 최저 · 최고기온과 비 확률
+- 2027-01-03부터 유럽 기상센터의 AI 날씨 모델(AIFS)의 바람 · 습도도 본다. 못 받은 날은 그것 없이 배운 계수(wind_fit.csv)로 낸다
 - 지점마다, 며칠 뒤인지의 묶음마다 일차식 하나로 실제 관측에 맞춘다. 나무 모델과 신경망도 재 보았고 더 낫지 않았다(README)
 - 바람은 매시 정각에 잰 10분 평균이다. 순간풍속(돌풍)이 아니다
 - 체감온도는 기상청 식으로 시간마다 셈한 것이다. 10~4월은 바람으로 셈한 하루 최저, 5~9월은 습도로 셈한 하루 최고
@@ -11,7 +12,7 @@ data 브랜치 forecast/wind/<만든 날>.csv(고치지 않음) · forecast/wind
     python part4_forecast/wind_damp.py --store store --score                       # 어제 실제 값이 들어온 뒤 채점
     python part4_forecast/wind_damp.py --grab 2024-01-01 2026-12-20 --out 폴더     # 지난 예보 받기(사흘에 하루씩, 12분쯤)
     python part4_forecast/wind_damp.py --tune 폴더 --real store/history            # 고칠 값과 점수를 다시 구한다(2분쯤)
-                                                                                   # 폴더에는 sky_mix.tune()이 돌려주는 표도 temps.csv.gz로 있어야 한다
+                                                                                   # 폴더에는 sky_mix.tune()이 돌려주는 표도 temps.csv.gz로, 받아 둔 AI 예보가 aifs_raw.npz로 있어야 한다
 """
 
 import argparse
@@ -30,7 +31,8 @@ import sky_mix  # noqa: E402
 import spots_sky as sky  # noqa: E402
 from spots_ahead import GRID  # noqa: E402
 
-FIT, SCORE = HERE / "wind_fit.csv", HERE / "wind_score.csv"
+FIT, FIT_AI, SCORE = HERE / "wind_fit.csv", HERE / "wind_fit_ai.csv", HERE / "wind_score.csv"
+SMART = "AI"
 WIDTH, SPREAD = HERE / "wind_width.csv", HERE / "wind_spread.csv"  # 지점마다의 폭과 평소 값, 그날의 폭을 정하는 계수(며칠 뒤마다)
 FIELDS = (":UGRD:10 m above", ":VGRD:10 m above", ":RH:2 m above")  # 「above」까지 맞춰야 한다. 「10 m」만 보면 하늘 높은 곳의 10mb를 집는다
 HOURS = range(9, 31, 3)  # 그날 0시부터 세 시간마다
@@ -86,6 +88,40 @@ def download(runs, workers=16):
         return np.array(out, "f4")
     with ThreadPoolExecutor(workers) as ex:
         return {n: np.array(list(ex.map(one, [(n, d, a, h) for d in runs for a in sky.DAYS for h in HOURS]))).reshape(len(runs), len(sky.DAYS), len(HOURS), len(FIELDS), len(GRID)) for n in urls}
+
+
+def smart(runs, workers=16):
+    """→ 유럽의 AI 예보로 만든 download()와 같은 모양(시작한 날, 며칠 뒤, 시각, 칸, 격자). 전날 9시(KST)에 시작한 것."""
+    import fetch_gfs
+    fields = ("2t", "2d", "10u", "10v")
+
+    def one(job):
+        url = sky_mix.SMART.format(d=job[0], h=job[1])
+        line = {m["param"]: m for m in map(json.loads, fetch_gfs.get(url + ".index").decode().splitlines()) if m.get("levtype") == "sfc"}
+        return np.array([sky_mix.read(fetch_gfs.get(url + ".grib2", line[k]["_offset"], line[k]["_offset"] + line[k]["_length"] - 1)) for k in fields], "f4")
+    steps = range(12, 24 * len(sky.DAYS) + 19, 6)
+    with ThreadPoolExecutor(workers) as ex:
+        x = np.array(list(ex.map(one, [(d, h) for d in runs for h in steps]))).reshape(len(runs), len(steps), len(fields), len(GRID))
+    return three_hours(*np.moveaxis(x, 2, 0))
+
+
+def try_smart(run):
+    """{SMART: AI 예보}. 못 받았으면 빈 것."""
+    try:
+        return {SMART: smart([run])}
+    except (OSError, RuntimeError, KeyError, ValueError) as e:
+        print(f"AI 예보 없이 만듦: {e!r}", file=sys.stderr)
+        return {}
+
+
+def three_hours(t, dew, east, north):
+    """12시간 뒤부터 여섯 시간마다의 기온 · 이슬점(K) · 바람(시작한 날, 때, 격자) → (시작한 날, 며칠 뒤, 그날 0시부터 세 시간마다, FIELDS, 격자). 사이는 곧게 잇는다."""
+    wet = lambda c: np.exp(17.625 * c / (243.04 + c))  # noqa: E731
+    x, out = np.stack([east, north, (100 * wet(dew - 273.15) / wet(t - 273.15)).clip(0, 100)], 2), []
+    for a in range(len(sky.DAYS)):
+        v = x[:, 4 * a:4 * a + 6]
+        out.append(np.stack([v[:, i // 2] if i % 2 == 0 else (v[:, i // 2] + v[:, i // 2 + 1]) / 2 for i in range(1, 9)], 1))  # 15시간 뒤가 그날 0시
+    return np.stack(out, 1)
 
 
 def hints(x, runs, temps):
@@ -251,14 +287,15 @@ def run(store, day, only_score=False):
         first = day - pd.Timedelta(days=1)
         temps = temps.assign(**{"며칠 뒤": (temps["날짜"] - first).dt.days}).set_index(["며칠 뒤", "지점", "날짜"])
         x = download([first])
-        t = hints(x, pd.DatetimeIndex([first]), temps)
-        p = with_maps(apply(t, load_fit()).droplevel(0).swaplevel().sort_index().rename_axis(INDEX), store, day, x)
+        ai = x | try_smart(first)
+        t = hints(ai, pd.DatetimeIndex([first]), temps)
+        p = with_maps(apply(t, load_fit(FIT_AI if SMART in ai else FIT)).droplevel(0).swaplevel().sort_index().rename_axis(INDEX), store, day, x)
         t = t.droplevel(0).swaplevel().reindex(p.index).assign(**{"며칠 뒤": (p.index.get_level_values("날짜") - first).days}).set_index("며칠 뒤", append=True)
         p = p.join(widths(p, t))
         folder.mkdir(parents=True, exist_ok=True)
         p.round(1).to_csv(path, encoding="utf-8")
-        hours(store, day, x)
-        print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄")
+        hours(store, day, ai)
+        print(f"바람 · 습도 · 체감온도 예상: {path.name} · {len(p)}줄 · AI 예보 {'있음' if SMART in ai else '없음'}")
     files = sorted(folder.glob("20*.csv")) if folder.exists() else []
     if not files:
         return
@@ -284,7 +321,8 @@ def hours(store, day, x=None):
     """하루 안의 세 시간마다(wind_hours.py). 이것이 없어도 하루의 값은 그대로 쓴다."""
     import wind_hours
     if not wind_hours.path_of(store, day).exists():
-        wind_hours.run(store, day, download([day - pd.Timedelta(days=1)]) if x is None else x)
+        first = day - pd.Timedelta(days=1)
+        wind_hours.run(store, day, download([first]) | try_smart(first) if x is None else x)
 
 
 def with_maps(p, store, day, x):
@@ -298,8 +336,8 @@ def with_maps(p, store, day, x):
     return p if got is None else tidy(spots_map.blend(p, got))
 
 
-def load_fit():
-    return pd.read_csv(FIT, index_col=["값", "묶음", "지점"]).sort_index()
+def load_fit(path=FIT):
+    return pd.read_csv(path, index_col=["값", "묶음", "지점"]).sort_index()
 
 
 # ---------- 다시 구하기 ----------
@@ -319,15 +357,24 @@ def learn(t, y, use):
     return pd.DataFrame(rows).T.rename_axis(["값", "묶음", "지점"]).sort_index()
 
 
+def answers(real, t):
+    """t와 같은 차례의 실제 값."""
+    at = pd.MultiIndex.from_arrays([t.index.get_level_values("날짜"), t.index.get_level_values("지점")])
+    return pd.DataFrame({k: v.stack().reindex(at).to_numpy() for k, v in real.items()}, index=t.index)
+
+
 def tune(folder, real_folder):
     names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
     hourly = [pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(real_folder).glob(f"asos_*_{k}.csv.gz"))]).rename(columns=names) for k in ("기온", "바람", "습도")]
     real = daily(*hourly)
     z = np.load(Path(folder) / "wind.npz")
     temps = pd.read_csv(Path(folder) / "temps.csv.gz", parse_dates=["날짜"]).set_index(["며칠 뒤", "지점", "날짜"])
-    t = hints({"미국": z["gfs"], "평균": z["gefs"]}, pd.DatetimeIndex(z["runs"]), temps)
+    base = hints({"미국": z["gfs"], "평균": z["gefs"]}, pd.DatetimeIndex(z["runs"]), temps)
+    r = np.load(Path(folder) / "aifs_raw.npz")  # 2024-03부터 날마다(마흔 날은 없음). 칸은 기온 · 비 · 이슬점 · 바람 둘
+    ai = hints({SMART: three_hours(*(r["x"][:, :, i] for i in (0, 2, 3, 4)))}, pd.DatetimeIndex(r["runs"]), temps)
+    t = base.join(ai[[c for c in ai if c not in base]], how="inner")
     ahead, place, days = (t.index.get_level_values(i) for i in range(3))
-    y = pd.DataFrame({k: v.stack().reindex(pd.MultiIndex.from_arrays([days, place])).to_numpy() for k, v in real.items()}, index=t.index)
+    y = answers(real, t)
     p, usual = [], []
     for year in sorted(set(days.year)):  # 한 해씩 빼고 배워 그해를 맞힌다
         out = days.year == year
@@ -342,7 +389,9 @@ def tune(folder, real_folder):
     print(s.round(2).to_string())
     keep_width(pd.concat(p).reindex(t.index), y, t)
     s.round(3).to_csv(SCORE, encoding="utf-8")
-    learn(t, y, np.ones(len(t), bool)).map(lambda v: float(f"{v:.4g}")).to_csv(FIT, encoding="utf-8")
+    learn(t, y, np.ones(len(t), bool)).map(lambda v: float(f"{v:.4g}")).to_csv(FIT_AI, encoding="utf-8")
+    y = answers(real, base)
+    learn(base, y, np.ones(len(base), bool)).map(lambda v: float(f"{v:.4g}")).to_csv(FIT, encoding="utf-8")
 
 
 def grab(first, last, out):
