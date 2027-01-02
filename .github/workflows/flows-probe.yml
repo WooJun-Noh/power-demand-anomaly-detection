@@ -1,0 +1,50 @@
+# 본문까지 읽어도 되는 자료(정부 보도자료, 한국은행과 해외 중앙은행 발표문)의 화면 꼴과 빅카인즈의 이용 조건을 한 번 본다. 모두 누구나 여는 공개 화면이다. 우준이 2027-01-02에 허락함. 다 보면 지운다
+name: flows-probe
+
+on:
+  push:
+    branches: [claude/project-thread-ppa02h]
+    paths: [.github/workflows/flows-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cat > p.py <<'P'
+          import re, html, urllib.request
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r:
+                      return r.status, r.read().decode("utf-8", "replace")
+              except Exception as e:
+                  return type(e).__name__ + " " + str(e)[:80], ""
+          def text(b):
+              b = re.sub(r"(?is)<(script|style).*?</\1>", " ", b)
+              return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", b)).split())
+          LIST = "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=1&startDate=2020-02-03&endDate=2020-02-03"
+          U = ["https://www.bigkinds.or.kr/robots.txt", "https://www.bigkinds.or.kr/", "https://www.korea.kr/robots.txt", LIST, "https://www.federalreserve.gov/json/ne-press.json", "https://www.federalreserve.gov/json/ne-speeches.json", "https://www.bok.or.kr/robots.txt", "https://www.ecb.europa.eu/rss/press.html", "https://www.boj.or.jp/en/rss/whatsnew.xml"]
+          got = {u: get(u) for u in U}
+          for u, (s, b) in got.items():
+              print("=====", u, s, len(b))
+              print((b if "robots" in u or "json" in u else text(b))[:800])
+          for a in re.findall(r'<a[^>]*>[^<]*(?:약관|저작권|이용안내)[^<]*</a>', got["https://www.bigkinds.or.kr/"][1]):
+              print("빅카인즈", a)
+              if m := re.search(r'href="(/[^"]+)"', a):
+                  s, t = get("https://www.bigkinds.or.kr" + m[1])
+                  print("-----", m[1], s); print(text(t)[:6000])
+          b = got[LIST][1]
+          n = re.findall(r"pressReleaseView\.do\?newsId=(\d+)", b)
+          print("보도자료 번호", len(set(n)), n[:3])
+          if n:
+              i = b.find("newsId=" + n[0]); print(b[max(i - 500, 0):i + 900])
+              v = get("https://www.korea.kr/briefing/pressReleaseView.do?newsId=" + n[0])[1]
+              for w in ("공공누리", "kogl", "view_cont", "article_body", "iframe", "download.do"):
+                  for m in list(re.finditer(w, v))[:2]: print("##", w, v[max(m.start() - 200, 0):m.start() + 300].replace("\n", " "))
+              print(text(v)[:2000])
+          P
+          python3 p.py
