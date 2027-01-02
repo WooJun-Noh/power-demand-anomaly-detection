@@ -3662,6 +3662,55 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(" ".join(turn("가습기 틀어야 돼 서울").split()), "집 안의 습도는 자료에 없어 바깥 습도로 답합니다. 습도 서울")
         self.assertEqual(" ".join(turn("가습기 틀어야 돼? 오늘 서울 건조해?").split()), "집 안의 습도는 자료에 없어 바깥 습도로 답합니다. 오늘 서울 건조해?")
 
+    def test_errand_and_job_before_the_weather(self):
+        """「교회 가는 길 추워?」가 여는 교회를, 「온천 가는데 아산」이 부산 온천동을 찾던 것."""
+        for q, want in (("내일 새벽기도 가는 길 추울까", "추울까"), ("온천 가는데 아산 길 미끄러울까", "아산 길 미끄러울까"), ("치킨집 사장인데 이번 주말 비 오나 의정부", "이번 주말 비 오나 의정부"),
+                        ("소한인데 얼마나 추워 서울", "얼마나 추워 서울")):
+            got = words.wordy(q)
+            self.assertTrue(got.endswith(want), (q, got))
+            self.assertIsNone(re.search("교회|기도|온천|사장|소한", got), got)
+        self.assertEqual(words.wordy("소한 언제야"), "소한 언제야")
+
+    def test_turned_questions_of_january(self):
+        turn = lambda q: " ".join(next((f"{t[2]}{re.sub(t[0], t[1], q, count=1)}" for t in aside.TURN if re.search(t[0], q)), q).split())  # noqa: E731
+        self.assertEqual(turn("아파트 거래 많아졌나 수원 영통"), "아파트 거래량 늘었어 수원 영통")
+        self.assertEqual(turn("산책하기 좋은 동네 서울"), "산책하기 좋은지는 자료에 없어 공원이 많은 동네로 답합니다. 공원 많은 동네 서울")
+        self.assertEqual(turn("공원 많은 동네 산책하기 좋은 서울"), "산책하기 좋은지는 자료에 없어 공원이 많은 동네로 답합니다. 공원 많은 동네 서울")
+        self.assertEqual(turn("밤에 집 전기 쓰면 싸?"), "집 전기요금 밤에 싸?")
+        self.assertTrue(turn("경매로 살 만한 아파트 인천").startswith("경매에 나온 집과 낙찰된 값은 자료에 없어"))
+        self.assertTrue(turn("원자력 비중 역대 최고 언제야").endswith("원자력 가장 많았던 날 언제야"))
+        for q in ("주식 거래 많아졌어?", "경매 절차 어떻게 돼 아파트", "원자력 비중 얼마야", "산책하기 좋은 날 언제야"):
+            self.assertEqual(turn(q), q)
+
+    def test_holidays_on_chosen_weekdays(self):
+        say = lambda q: days.reply(q, date(2027, 1, 2))["답"]  # noqa: E731
+        self.assertIn("2월 8일(월)", say("올해 금요일이나 월요일에 쉬는 공휴일 언제야"))
+        self.assertNotIn("(수)", say("올해 금요일이나 월요일에 쉬는 공휴일 언제야"))
+
+    def test_first_days_of_a_month_use_the_usual_month(self):
+        """1월 2일의 「1월 제주 추워?」에 1월 1일 하루로 답하던 것."""
+        asked = []
+        def ask(q):
+            asked.append(q)
+            text = "1월 제주의 하루 평균기온은 보통 6.4°C입니다." if "평년" in q else "앞으로 두 주는 춥습니다."
+            return {"됨": True, "답": text, "한줄": text, "본문": []}
+        got = aside.young_sky("1월 제주 추워?", date(2027, 1, 2), ask)
+        self.assertEqual((asked, got["본문"]), (["1월 제주 평년 기온", "앞으로 2주 제주 날씨 어때?"], ["앞으로 두 주는 춥습니다."]))
+        self.assertTrue(aside.young_sky("1월 날씨 제주", date(2027, 1, 2), ask))
+        self.assertEqual(asked[2], "1월 제주 평년 기온")
+        for q, d in (("1월 제주 추워?", 20), ("작년 1월 제주 추웠어?", 2), ("2월 제주 추워?", 2), ("1월 5일 제주 추워?", 2), ("1월 들어 기온", 2), ("1월 둘째 주 날씨 어때", 2)):
+            self.assertIsNone(aside.young_sky(q, date(2027, 1, d), ask), q)
+
+    def test_month_habit_counts_years(self):
+        """「코스피 1월에 보통 올라?」에 지난해 1월 하나만 답하던 것."""
+        s = {"2023-12": 100, "2024-01": 110, "2024-12": 100, "2025-01": 120, "2025-12": 100, "2026-01": 95}
+        x = {"날": "2026-12-29", "종가": 100, "달마다": s}
+        got = money.month_habit("코스피", x, "코스피 1월에 보통 올라?", date(2027, 1, 2))["답"]
+        self.assertIn("코스피는 1월에 오른 해가 더 많았습니다. 2024년부터 2026년까지 3번의 1월 가운데 2번 올랐고, 평균은 8.3%입니다.", got)
+        self.assertIn("가장 좋았던 해는 2025년(+20.0%), 가장 나빴던 해는 2026년(-5.0%)", got)
+        for q in ("코스피 작년 1월에 보통 얼마였어", "코스피 1월에 올랐어?", "코스피 3월에 보통 올라?"):
+            self.assertIsNone(money.month_habit("코스피", x, q, date(2027, 1, 2)), q)
+
     def test_sunrise_before_an_hour(self):
         """「해 7시 전에 떠?」에 답하지 못하던 것."""
         say = lambda q: sun.reply(q, date(2027, 1, 2))["답"]  # noqa: E731

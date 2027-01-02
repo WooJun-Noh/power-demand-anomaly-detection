@@ -94,6 +94,17 @@ class PageTest(unittest.TestCase):
         self.assertEqual(out.split("\n")[:5], ["글 1", "글 2", "글 4", "b.py HTTP 503 4", "b.py HTTP 404 1"])
 
     @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_my_town_never_borrows_another_place_s_future(self):
+        """내 동네를 의정부로 고르면 집값에 서울의 예상이, 태어난 아기에 전국의 29만 명이 붙어 있던 것."""
+        code = re.search(r"const soon = c => \{.*?\n\};", (ROOT / "index.html").read_text(encoding="utf-8"), re.S)[0]
+        run = """const rows = { 집: [{ 이름: "서울 아파트값", 카드: "아파트 한 채 값$" }, { 이름: "경기 아파트값" }], 아기: [{ 이름: "태어난 아기", 카드: "태어난 아기" }] };
+let at; const where = () => at, later = p => ({ 줄: rows[p] }), Prefs = { home: null };
+for (const [home, tab, title] of [[null, "집", "서울 아파트 한 채 값"], [{ side: "경기", name: "의정부시" }, "집", "경기 아파트 한 채 값"], [{ side: "부산", name: "해운대구" }, "집", "부산 아파트 한 채 값"], [{ side: "경기", name: "의정부시" }, "아기", "의정부시에서 태어난 아기"]]) {
+  Prefs.home = home; at = tab; console.log((soon({ title }) || { 이름: "없음" }).이름); }"""
+        out = subprocess.run(["node", "-e", f"{code}\n{run}"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
+        self.assertEqual(out.split("\n")[:4], ["서울 아파트값", "경기 아파트값", "없음", "없음"])
+
+    @unittest.skipUnless(shutil.which("node"), "node 없음")
     def test_opening_questions_are_ready_and_short(self):
         """첫 장면의 질문은 넣으면 바로 답이 나오고, 휴대폰에서 로고 사이에 들어갈 만큼 짧아야 한다."""
         words = json.loads(re.sub(r",\s*\]$", "]", re.search(r"const WORDS = (\[.*?\n  \]);", (ROOT / "site" / "intro.js").read_text(encoding="utf-8"), re.S)[1]))

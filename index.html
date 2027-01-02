@@ -85,7 +85,7 @@ try {
 const URL_TODAY = "https://raw.githubusercontent.com/WooJun-Noh/power-demand-anomaly-detection/data/dashboard/today.json";
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const tie = s => soft(s).replace(/\)(?=[가-힣])/g, ")\u2060").replace(/µg\/m³/g, "µg\u2060/\u2060m³").replace(/\((?=[일월화수목금토]\))/g, "\u2060(").replace(/(\d월|[\d만억천조]) (?=\d+일|원)/g, "$1\u00a0");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
+const tie = s => soft(s).replace(/\)(?=[가-힣])/g, ")\u2060").replace(/µg\/m³/g, "µg\u2060/\u2060m³").replace(/%(?=[가-힣])/g, "%\u2060").replace(/\((?=[일월화수목금토]\))/g, "\u2060(").replace(/(\d월|[\d만억천조]) (?=\d+일|원)/g, "$1\u00a0");  // 「29일(화)에」가 괄호 앞뒤에서 줄이 갈라지지 않게
 const soft = s => s.replace(/(대학교|대학|재단|법인|센터|바깥|북쪽|남쪽|동쪽|서쪽)(?=[가-힣]{4,})/g, "$1\u200b").replace(/(?<=[가-힣]{4})(의료재단|부속병원|의료원|병원)/g, "\u200b$1").replace(/(?<=[가-힣]{3}|\d{2})(소아청소년과)/g, "\u200b$1").replace(/\)(?=\d)/g, ")\u200b");  // 띄어 쓰지 않은 긴 이름은 뜻이 나뉘는 데서 줄을 바꾼다
 const num = (v, d = 0) => v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(0(\.0+)?)$/, "$1");  // 「-0.0」은 0.0으로 적는다
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
@@ -268,7 +268,14 @@ function details({ fold, say, notes = [], lines, unit, digits, body = "", to }, 
 const KIN = { 모델: "직접 만든 모델의 예상치", 흐름: "모델이 아니라 지난 흐름을 이어 본 값", 범위: "모델이 아니라 지난 움직임으로 본 범위", 계산: "이미 태어난 아기 수로 계산한 값", 서울시: "서울시가 낸 예상" };
 const DOTS = '<svg viewBox="0 0 26 8" aria-hidden="true"><path d="M2 4H25" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 5.6"/></svg>';
 const later = path => got && got.앞날 && got.앞날[path] || { 줄: [] };
-const soon = c => c.ai || /시군구/.test(c.title) ? null : c.next || later(where()).줄.find(x => x.카드 && new RegExp(x.카드).test(c.title));
+// 내 동네의 카드에는 그 시도를 말한 앞날만 붙인다. 의정부의 집값에 서울의 예상이, 아기 2,159명에 전국의 29만 명이 붙어 있었다
+const soon = c => {
+  if (c.ai || /시군구/.test(c.title)) return null;
+  if (c.next) return c.next;
+  const all = later(where()).줄, h = Prefs.home, x = all.find(x => x.카드 && new RegExp(x.카드).test(c.title));
+  if (!x || !h || !c.title.startsWith(h.side) && !c.title.startsWith(h.name) || x.이름.startsWith(h.side)) return x;
+  return /아파트 한 채 값$/.test(c.title) ? all.find(x => x.이름 === `${h.side} 아파트값`) : null;
+};
 const next = (x, seen) => {
   if (!x) return "";
   const pic = !seen && View.trail(x), when = x.끝말 || x.끝, what = (x.말 || x.짧게 || x.앞 || "").replace("%쯤", "%\u2060쯤"), kin = `${KIN[x.근거]}${x.못함 ? ", 아직 「그대로」보다 못 맞힘" : ""}`;
@@ -402,6 +409,7 @@ const ended = v => Math.abs(v) < .05 ? "거의 그대로입니다" : `${num(Math
 const sign = v => v == null ? "–" : `${v > 0 ? "+" : ""}${num(v, 1)}%`;
 const ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? "이" : "가");
 const day = d => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
+const old = d => `${d.slice(0, 4) === TODAY.slice(0, 4) || -dayGap(d) < 120 ? "" : `${d.slice(0, 4)}년 `}${day(d)}`;  // 1월에 「1월 29일」이라고만 하면 지난해 일인지 알 수 없다
 const wd = d => "일월화수목금토"[new Date(d + "T00:00Z").getUTCDay()], short = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${wd(d)})`;
 const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${/^\d+\/\d+\(.\)$|^[\d,.억만조 ]+원$/.test(c) ? ' class="date"' : ""}>${tie(esc(c)).replace(/(일|:\d\d|\(.\))~/g, "$1~\u200b")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
@@ -486,9 +494,9 @@ function rentCard(rows) {
     notes: [ROOM], body: table([unit, "오피스텔(만 원)", "빌라(만 원)"], rows.map(won2)) });
 }
 function homeOf(h) {
-  const gu = h.구 || [], dong = h.동 || [], unit = gu.some(g => /[시군]$/.test(g[0])) ? "시군구" : "구";
+  const last = h["마지막 거래"] && +h["마지막 거래"].slice(5, 7), gu = h.구 || [], dong = h.동 || [], unit = gu.some(g => /[시군]$/.test(g[0])) ? "시군구" : "구";
   if (h["1년(%)"] != null) card({ title: `${homeAt} 아파트값`, big: `1년 사이 ${ended(h["1년(%)"])}`, line: h["3달(%)"] == null ? "" : `석 달 전보다는 ${ended(h["3달(%)"])}.`,
-    notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, h["전세 1년(%)"] == null ? "" : `전세는 1년 사이 ${ended(h["전세 1년(%)"])}.`, "같은 단지, 같은 면적끼리 비교한 값입니다. 출처: 국토교통부 실거래가"], mini: h.흐름 && { 값: h.흐름 } });
+    notes: [h["5년(%)"] == null ? "" : `5년 전보다는 ${ended(h["5년(%)"])}.`, h["전세 1년(%)"] == null ? "" : `전세는 1년 사이 ${ended(h["전세 1년(%)"])}.`, `${last ? `${last}월까지 석 달과 그 전의 같은 석 달에 모두 팔린 집을 ` : ""}같은 단지, 같은 면적끼리 비교한 값입니다.${last ? ` ${last}월 거래는 신고가 더 들어오면 바뀔 수 있습니다.` : ""} 출처: 국토교통부 실거래가`], mini: h.흐름 && { 값: h.흐름 } });
   if (gu.length) card({ title: `${homeAt}에서 1년 사이 가장 많이 오른 ${unit}`, big: `${gu[0][0]} ${sign(gu[0][1])}`, line: `가장 ${gu[gu.length - 1][1] < 0 ? "많이 내린" : "적게 오른"} ${unit}는 ${gu[gu.length - 1][0]}(${sign(gu[gu.length - 1][1])})입니다.`,
     body: table([unit, "집값 1년", "전세 1년", "전세금/집값"], gu.map(g => [g[0], sign(g[1]), sign(g[2]), g[3] == null ? "–" : `${num(g[3])}%`])) });
   if (dong.length) card({ title: `${homeAt}에서 1년 사이 가장 많이 오른 동`, big: `${dong[0][0]} ${sign(dong[0][1])}`, line: "거래가 적은 동은 몇 건만으로도 값이 크게 달라집니다.",
@@ -608,7 +616,7 @@ function loanCards(r) {
   const [all, home, , , rent, credit] = r.대출, [save, plan] = r.예금, [b, was] = r.기준, bond = r.시장[0], man = v => `${num(Math.round(v / 1e4))}만 원`, short = k => k.replace(" 주택담보대출", "").replace("정기예금", "정기예금(1년)").replace(/^적금/, "정기적금");
   card({ title: `은행 대출 금리, ${r.때}`, big: `평균 ${p2(all[1])}`, line: `주택담보대출은 ${p2(home[1])}, 전세자금대출은 ${p2(rent[1])}, 신용대출은 ${p2(credit[1])}입니다.`, mini: { 값: r["대출 선"].흐름 },
     notes: [`${gap(all[1], all[3], "한 해 전")} 은행이 그달에 새로 빌려준 돈의 평균이라, 실제로 받는 금리는 은행과 신용, 담보에 따라 다릅니다. 고정형과 변동형은 주택담보대출을 나눈 것입니다. ${BY}`], body: table(["대출", "금리", "한 해 전"], r.대출.map(x => [short(x[0]), p2(x[1]), p2(x[3])])) });
-  card({ title: "한국은행 기준금리", big: p2(b[1]), line: `${day(b[0])}에 ${p2(was[1])}에서 ${b[2] > 0 ? "올랐습니다" : "내렸습니다"}. 은행의 예금과 대출 금리가 이것을 따라 움직입니다.`, mini: { 값: r["기준 선"].흐름 },
+  card({ title: "한국은행 기준금리", big: p2(b[1]), line: `${old(b[0])}에 ${p2(was[1])}에서 ${b[2] > 0 ? "올랐습니다" : "내렸습니다"}. 은행의 예금과 대출 금리가 이것을 따라 움직입니다.`, mini: { 값: r["기준 선"].흐름 },
     notes: [`선은 ${r["기준 선"].첫}부터 달마다 마지막 날의 값입니다. ${BY}`], body: table(["바뀐 날", "기준금리", "바뀐 폭"], r.기준.map(x => [x[0].replaceAll("-", "."), p2(x[1]), x[2] == null ? "–" : `${x[2] > 0 ? "+" : "-"}${num(Math.abs(x[2]), 2)}%p`])) });
   card({ title: "1억 원을 주택담보대출로 빌리면", big: `한 달 이자 ${man(r.이자[0][1])}`, line: `30년 동안 원금까지 다달이 같은 돈으로 갚으면 한 달에 ${man(r.이자[0][2])}입니다.`,
     notes: [`${r.때} 은행 평균 금리(${p2(home[1])})가 끝까지 그대로일 때의 계산입니다. ${BY}`], body: table(["빌린 돈", "이자만", "30년 원리금"], r.이자.map(x => [`${x[0]}억 원`, man(x[1]), man(x[2])])) });
@@ -726,7 +734,7 @@ function groceryCards(g) {
 /* 금 한 돈. 값은 질문의 답(analyst/ask/gold.py)과 같다 */
 function goldCards(g) {
   const w = v => `${num(v)}원`, year = g.전.find(r => r[0] === "1년 전"), did = (a, b) => { const v = Math.round((a / b - 1) * 1e3) / 10; return v ? `${num(Math.abs(v), 1)}% ${v > 0 ? "올랐습니다" : "내렸습니다"}` : "그대로입니다"; }, BY = "출처: 금융위원회 일반상품시세정보(한국거래소 금시장)";
-  card({ title: `금 한 돈(3.75g), ${day(g.날)}`, big: w(g.값), line: `${year && year[1] ? `1년 전보다 ${did(g.값, year[1])}. ` : ""}${g.첫.slice(0, 4)}년 뒤로 가장 비쌌던 날은 ${day(g.최고[0])}(${w(g.최고[1])})입니다.`,
+  card({ title: `금 한 돈(3.75g), ${day(g.날)}`, big: w(g.값), line: `${year && year[1] ? `1년 전보다 ${did(g.값, year[1])}. ` : ""}${g.첫.slice(0, 4)}년 뒤로 가장 비쌌던 날은 ${old(g.최고[0])}(${w(g.최고[1])})입니다.`,
     notes: [`거래소에서 사고파는 값입니다. 금은방에서 살 때는 부가세 10%와 세공비가 붙어 이보다 비쌉니다. 앞으로 오를지는 알 수 없습니다. ${BY}`], body: table(["때", "한 돈", "지금은 그때보다"], g.전.filter(r => r[1]).map(r => [r[0], w(r[1]), sign(Math.round((g.값 / r[1] - 1) * 1e3) / 10)])) });
   card({ title: "금 1g", big: w(Math.round(g.값 / 3.75)), line: `열 돈(37.5g)이면 ${w(g.값 * 10)}입니다.`, notes: [`${BY}`] });
 }
@@ -1002,8 +1010,9 @@ function pastCards(w, year) {
     notes: [gap == null ? "" : `작년 같은 날(${num(w.작년, 1)}°C)${Math.abs(gap) < .5 ? "과 비슷했습니다." : `보다 ${num(Math.abs(gap), 1)}°C ${gap > 0 ? "높았습니다" : "낮았습니다"}.`}`, "전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)"] });
   if (w.날.length > 1) card({ title: "최근 날씨", big: `${ga(dayName(cold[0]))} 가장 추움`, line: `평균기온 ${num(cold[1], 1)}°C. 최근 두 주 가운데 자료가 있는 ${w.날.length}일을 비교했습니다.`,
     notes: ["하루 자료가 다 들어오지 않은 날은 뺐습니다."], body: table(["날", "평균기온", "햇빛"], [...w.날].reverse().map(r => [short(r[0]), `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}시간`])) });
-  if (year) card({ title: `${year.해}년 평균기온`, big: `${num(year.평균, 1)}°C`, line: `${year.작년 == null ? "" : `${year.해 - 1}년 같은 때까지(${num(year.작년, 1)}°C)${Math.abs(year.평균 - year.작년) < .05 ? "와 같습니다. " : `보다 ${num(Math.abs(year.평균 - year.작년), 1)}°C ${year.평균 > year.작년 ? "높습니다. " : "낮습니다. "}`}`}가장 추웠던 날은 ${day(year.추운[0])}, 가장 더웠던 날은 ${day(year.더운[0])}입니다.`,
-    notes: [`하루 평균기온으로 ${day(year.추운[0])}은 ${num(year.추운[1], 1)}°C, ${day(year.더운[0])}은 ${num(year.더운[1], 1)}°C였습니다. ${day(year.날)}까지의 값이고 전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)`], mini: year.달.length > 2 && { 값: year.달.map(r => r[1]) },
+  const few = year && +year.날.slice(5, 7) === 1 && +year.날.slice(8, 10) < 10, warm = d => +d.slice(5, 7) > 4 && +d.slice(5, 7) < 10 ? "더웠던" : "따뜻했던";  // 새해 첫 며칠은 가장 추운 날을 꼽을 만큼 쌓이지 않았다
+  if (year) card({ title: `${year.해}년 평균기온`, big: `${num(year.평균, 1)}°C`, line: `${year.작년 == null ? "" : `${year.해 - 1}년 같은 때까지(${num(year.작년, 1)}°C)${Math.abs(year.평균 - year.작년) < .05 ? "와 같습니다. " : `보다 ${num(Math.abs(year.평균 - year.작년), 1)}°C ${year.평균 > year.작년 ? "높습니다. " : "낮습니다. "}`}`}${few ? `아직 ${+year.날.slice(8, 10) === 1 ? "1월 1일 하루" : `1월 1일부터 ${+year.날.slice(8, 10)}일까지`}의 값입니다.` : `가장 추웠던 날은 ${day(year.추운[0])}, 가장 ${warm(year.더운[0])} 날은 ${day(year.더운[0])}입니다.`}`,
+    notes: [`${few ? "" : `하루 평균기온으로 ${day(year.추운[0])}은 ${num(year.추운[1], 1)}°C, ${day(year.더운[0])}은 ${num(year.더운[1], 1)}°C였습니다. `}${day(year.날)}까지의 값이고 전국 97개 지점 평균입니다. 출처: 기상청 종관기상관측(ASOS)`], mini: year.달.length > 2 && { 값: year.달.map(r => r[1]) },
     body: table(["달", `${year.해}년`, `${year.해 - 1}년`], year.달.map(r => [`${r[0]}월`, `${num(r[1], 1)}°C`, r[2] == null ? "–" : `${num(r[2], 1)}°C`])) });
 }
 function dayCard(n) {
@@ -1093,7 +1102,7 @@ function recordCards(d) {
   }
   if (p.length) {
     const a = avg(p, 3), w = avg(p.filter(r => r[4] != null), 4);
-    card({ title: `전기 도매가격 예측, 최근 ${p.length}일`, big: `평균 ${num(a, 1)}원 빗나감`, line: `지난주 같은 시각의 값을 그대로 썼다면 ${num(w, 1)}원 빗나갔습니다. ${a < w ? "그보다 잘 맞혔습니다." : "아직 그보다 못합니다."}`,
+    card({ title: `전기 도매가격 예측, 최근 ${p.length}일`, big: `평균 ${num(a, 1)}원 빗나감`, line: `지난주 같은 시각의 값을 그대로 썼다면 ${num(w, 1)}원 빗나갔습니다. ${num(a, 1) === num(w, 1) ? "그것과 같습니다." : a < w ? "그보다 잘 맞혔습니다." : "아직 그보다 못합니다."}`,
       notes: ["1kWh의 값이고, 한 시간마다 빗나간 크기의 평균입니다. 출처: 직접 만든 모델, 한국전력거래소"], to: "전기/도매가격", body: table(["날", "예상 평균", "실제 평균", "빗나감"], [...p].reverse().map(r => [short(r[0]), `${num(r[1], 1)}원`, `${num(r[2], 1)}원`, `${num(r[3], 1)}원`])) });
   }
   const sky = (d.기록 || {}).날씨, t = sky && sky.값 && sky.값.평균 && sky.값.평균["1"], r = t && sky.값.비 && sky.값.비["1"];
@@ -1269,7 +1278,7 @@ function own(path) {
 }
 /* 큰 값을 적는 법. 숫자는 어느 갈래에서나 같은 크기(home.css의 .big)로 크게, 숫자에 붙은 이름과 단위는 작게 적는다. 「강남역」처럼 셀 것이 없는 이름은 그대로 크게 둔다.
    값이 길다고 그 갈래만 글자를 줄이지 않는다. 한 줄에 안 들어가면 띄어 쓴 데서 줄을 바꾼다(우준 12/31 「탭마다 글자 크기가 다르게 뜨는 경우가 있어서 좀 난잡하게」) */
-const COUNT = /^([-−+]?\d[\d,.]*(?:~[-−]?\d[\d,.]*)?)((?:[kMG]Wh?|°C|%p?쯤?|명|대|호|km|자리|[곳군]데?|분|시간?|건|개|가지|번|배|일|년|월|달러|리터|[천만억조]*(?:\u00a0?원)?|µg.*m³),?)$/;
+const COUNT = /^([-−+]?\d[\d,.]*(?:~[-−]?\d[\d,.]*)?)((?:[kMG]Wh?|°C|%p?\u2060?쯤?|명|대|호|km|자리|[곳군]데?|분|시간?|건|개|가지|번|배|일|년|월|달러|리터|[천만억조]*(?:\u00a0?원)?|µg.*m³),?)$/;
 function figure(t) {
   const words = tie(t).split(" "), n = words.map(w => COUNT.exec(w));
   if (!n.some(Boolean)) return esc(tie(t));

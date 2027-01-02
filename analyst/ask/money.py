@@ -1749,6 +1749,30 @@ def pandemic(q, m):
     return _out(text, f"2020년의 {name}", [], [_line(f"{name} 달 끝 값", "", {name: {k: v for k, v in s.items() if k < "2021-07"}})], "주식")
 
 
+def month_habit(name, x, q, today):
+    """「코스피 1월에 보통 올라?」. 그달의 변화를 해마다 세어 말한다. 해를 말했거나 세 해가 안 되면 None."""
+    ms = re.findall(r"(?<![\d년])(?<!년 )(1[0-2]|[1-9])\s*월", q)
+    if len(ms) != 1 or not re.search(r"보통|대체로|대개|원래|해마다|매년|자주|주로|늘\s|항상|효과|편이", q) or re.search(r"작년|지난|올해|재작년|\d\s*년|보다", q):
+        return None
+    n = int(ms[0])
+    s = (x["달마다"] if x.get("옛 값은 평균") else (x.get(OLD) or {}) | x["달마다"])
+    before = lambda y: f"{y}-{n - 1:02d}" if n > 1 else f"{y - 1}-12"  # noqa: E731
+    got = {y: (s[b] / s[before(y)] - 1) * 100 for b in sorted(s) if int(b[5:]) == n and b < f"{today:%Y-%m}" and before(y := int(b[:4])) in s}
+    if len(got) < 3:
+        return None
+    up, down = [y for y, v in got.items() if v > 0], [y for y, v in got.items() if v <= 0]
+    ga, first, last = "은" if name == "코스닥" else "는", min(got), max(got)
+    mean = sum(got.values()) / len(got)
+    word = "오른 해가 더 많았습니다" if len(up) > len(down) else "내린 해가 더 많았습니다" if len(up) < len(down) else "오른 해와 내린 해가 같았습니다"
+    text = f"{name}{ga} {n}월에 {word}. {first}년부터 {last}년까지 {len(got)}번의 {n}월 가운데 {len(up)}번 올랐고, 평균은 {mean:+.1f}%입니다. ".replace("+", "")
+    hi, lo = max(got, key=got.get), min(got, key=got.get)
+    text += f"가장 좋았던 해는 {hi}년({got[hi]:+.1f}%), 가장 나빴던 해는 {lo}년({got[lo]:+.1f}%)입니다. "
+    text += f"{len(got)}번뿐이라 올해도 그럴 것이라고 볼 근거는 되지 못합니다. 달의 마지막 날 종가끼리 견주었습니다."
+    if f"{last}-{n:02d}" == x["날"][:7] and int(x["날"][8:]) < 30:
+        text += f" {last}년 {n}월은 {int(x['날'][8:])}일까지의 값입니다."
+    return _out(text, f"해마다 {n}월의 {name}", _table(["해", f"{n}월 변화"], [(f"{y}년", f"{v:+.1f}%") for y, v in sorted(got.items(), reverse=True)]), [_bar(f"해마다 {n}월 {name} 변화", "%", [(f"{y}년", round(v, 1)) for y, v in got.items()])], "주식")
+
+
 def back_then(name, x, q, today):
     """「코스피 작년에 얼마나 올랐어?」 「코스피 작년 3월에 떨어졌어?」. 지난 해나 달의 변화를 달 끝 값으로 계산한다. 자료가 없거나 올해 전체를 물었으면 None."""
     from .closed import no_trade
@@ -1847,7 +1871,8 @@ def stock(q, m, today=None):
     q = re.sub(r"(?<![가-힣])(?:작년|지난해)\s*(?:연?말|마지막\s*날|12월\s*말)\s*(?:보다|대비|이랑|과|와|하고|에\s*비해서?|부터)는?", "올해 들어", q)  # 지난 한 해의 변화가 아니라 그 뒤의 변화를 물은 것이다
     from .left import THEN, lead, money_left
     a = _stock(q, m, today)
-    left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])
+    left = [w for w in money_left(q, [], stock=True) if not (a["됨"] and a["읽은 뜻"].startswith("해마다 ") and re.fullmatch(r"\d+\s*월|효과|편", w))
+            and not (a["됨"] and w in ("올해", "금년", "연초") and "올해 들어" in a["답"])
             and not (a["됨"] and "때 찾기" in a["읽은 뜻"] and re.match(r"처음|\d|돌파|찍|도달|포인트|깨|무너|아래|밑|이상|위", w))
             and not (a["됨"] and w in ("올해", "금년") and re.search(r"^코스[피닥][이가] 올해", a["답"]))
             and not (a["됨"] and re.fullmatch(r"(?:지난|저번|이번)\s*주", w) and "그 앞 주" in a["답"])
@@ -2009,7 +2034,7 @@ def _stock(q, m, today=None):
     x = m["지수"][name]
     if not ("코스피" in q and "코스닥" in q) and (a := crossed(name, x, q)):
         return a
-    if not ("코스피" in q and "코스닥" in q) and (a := how_often(name, x, q, today or now_kst().date()) or big_day(name, x, q, today or now_kst().date()) or back_then(name, x, q, today or now_kst().date())):
+    if not ("코스피" in q and "코스닥" in q) and (a := month_habit(name, x, q, today or now_kst().date()) or how_often(name, x, q, today or now_kst().date()) or big_day(name, x, q, today or now_kst().date()) or back_then(name, x, q, today or now_kst().date())):
         return a
     if "코스피" in q and "코스닥" in q and (a := both_then(m, q, today or now_kst().date())):
         return a
