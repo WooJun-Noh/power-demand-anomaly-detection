@@ -1,5 +1,9 @@
 """석 달 뒤 환율 시험(part6_ahead/won.py), 지표와 기사의 흐름(flows_lines.py), 적게 다뤄진 기사가 먼저인지(early.small_first)."""
 
+import tempfile
+import unittest
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -17,42 +21,51 @@ def days(tmp, rows):
     d.to_parquet(tmp / "days_ko_all.parquet")
 
 
-def test_walk_knows_only_the_past():
-    """석 달 뒤가 아직 나오지 않은 달은 배우지 않는다. 답을 바꿔도 그보다 앞선 예측은 그대로다."""
-    r = np.random.default_rng(0)
-    month = pd.period_range("2000-01", periods=160, freq="M")
-    fx = pd.DataFrame({c: r.normal(0, .02, 160).cumsum() for c in ("한국", "일본", "영국")}, month)
-    d = won.table(fx, {"금리": pd.DataFrame(r.normal(size=(160, 3)), month, fx.columns)})
-    cols = [*won.OWN, "금리"]
-    a = won.walk(d, cols, first="2008-01", last="2012-12")
-    fx2 = fx.copy()
-    fx2.loc["2011-01":] += 1
-    b = won.walk(won.table(fx2, {"금리": d.pivot(index="달", columns="나라", values="금리")}), cols, first="2008-01", last="2012-12")
-    early_ = a["달"] < "2011-01"
-    assert early_.sum() > 30 and np.allclose(a["낸 값"][early_], b["낸 값"][early_])
+class Won(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+
+    def test_walk_knows_only_the_past(self):
+        """석 달 뒤가 아직 나오지 않은 달은 배우지 않는다. 답을 바꿔도 그보다 앞선 예측은 그대로다."""
+        r = np.random.default_rng(0)
+        month = pd.period_range("2000-01", periods=160, freq="M")
+        fx = pd.DataFrame({c: r.normal(0, .02, 160).cumsum() for c in ("한국", "일본", "영국")}, month)
+        d = won.table(fx, {"금리": pd.DataFrame(r.normal(size=(160, 3)), month, fx.columns)})
+        cols = [*won.OWN, "금리"]
+        a = won.walk(d, cols, first="2008-01", last="2012-12")
+        fx2 = fx.copy()
+        fx2.loc["2011-01":] += 1
+        b = won.walk(won.table(fx2, {"금리": d.pivot(index="달", columns="나라", values="금리")}), cols, first="2008-01", last="2012-12")
+        early_ = a["달"] < "2011-01"
+        assert early_.sum() > 30 and np.allclose(a["낸 값"][early_], b["낸 값"][early_])
+
+    def test_sides_are_real_flows(self):
+        assert not {f for v in flows_lines.SIDES.values() for f in v} - set(NAMES) and not set(won.PUSH) - set(NAMES)
+
+    def test_news_of_the_month_meets_what_was_left(self):
+        """기사가 센 달에 나머지가 크도록 지어내면 상관이 높고, 달을 돌리면 사라진다."""
+        tmp_path = self.tmp
+        r = np.random.default_rng(1)
+        month = pd.period_range("2019-10", "2024-12", freq="M")
+        hot = r.normal(size=len(month))
+        days(tmp_path, [{"날": f"{m}-10", "흐름": k, "수": n, "강": s} for m, h in zip(month, hot) for k, n, s in (("전체", 1000, 0), ("국제 유가", 50, 30 + 8 * h))])
+        left = {"휘발유값": {1: pd.Series(hot, month)}}
+        news = flows_lines.monthly(tmp_path)
+        assert flows_lines.match({"모두": news["모두"]}, left)["상관"][0] > .8
+        assert abs(flows_lines.match({"모두": news["모두"]}, left, 17)["상관"][0]) < .4
+
+    def test_small_news_first(self):
+        """적게 다뤄진 기사가 한 주 먼저 느는 꼴을 지어내면 그쪽으로 기운다."""
+        tmp_path = self.tmp
+        r = np.random.default_rng(2)
+        week, a = pd.date_range("2020-01-06", periods=200, freq="7D"), r.poisson(60, 200)
+        b = np.r_[60, a[:-1]] + r.poisson(5, 200)
+        days(tmp_path, [{"날": w, "흐름": k, "수": n, "드문수": q} for w, x, y in zip(week, a, b) for k, n, q in (("전체", 5000, 0), ("환율", x + y, x))])
+        t = early.small_first(tmp_path).loc["환율"]
+        assert t["적은 것 → 널리"] > .5 and abs(t["널리 → 적은 것"]) < .25
 
 
-def test_sides_are_real_flows():
-    assert not {f for v in flows_lines.SIDES.values() for f in v} - set(NAMES) and not set(won.PUSH) - set(NAMES)
-
-
-def test_news_of_the_month_meets_what_was_left(tmp_path):
-    """기사가 센 달에 나머지가 크도록 지어내면 상관이 높고, 달을 돌리면 사라진다."""
-    r = np.random.default_rng(1)
-    month = pd.period_range("2019-10", "2024-12", freq="M")
-    hot = r.normal(size=len(month))
-    days(tmp_path, [{"날": f"{m}-10", "흐름": k, "수": n, "강": s} for m, h in zip(month, hot) for k, n, s in (("전체", 1000, 0), ("국제 유가", 50, 30 + 8 * h))])
-    left = {"휘발유값": {1: pd.Series(hot, month)}}
-    news = flows_lines.monthly(tmp_path)
-    assert flows_lines.match({"모두": news["모두"]}, left)["상관"][0] > .8
-    assert abs(flows_lines.match({"모두": news["모두"]}, left, 17)["상관"][0]) < .4
-
-
-def test_small_news_first(tmp_path):
-    """적게 다뤄진 기사가 한 주 먼저 느는 꼴을 지어내면 그쪽으로 기운다."""
-    r = np.random.default_rng(2)
-    week, a = pd.date_range("2020-01-06", periods=200, freq="7D"), r.poisson(60, 200)
-    b = np.r_[60, a[:-1]] + r.poisson(5, 200)
-    days(tmp_path, [{"날": w, "흐름": k, "수": n, "드문수": q} for w, x, y in zip(week, a, b) for k, n, q in (("전체", 5000, 0), ("환율", x + y, x))])
-    t = early.small_first(tmp_path).loc["환율"]
-    assert t["적은 것 → 널리"] > .5 and abs(t["널리 → 적은 것"]) < .25
+if __name__ == "__main__":
+    unittest.main()
