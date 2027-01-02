@@ -11,6 +11,8 @@ const kit = () => {
   const glyphs = root => { const o = [], at = root.getBoundingClientRect(), r = document.createRange(), t = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n; (n = t.nextNode());) if (seen(n.parentElement) && !n.parentElement.closest("script, style, .tip")) for (let i = 0; i < n.data.length; i++) { r.setStart(n, i); r.setEnd(n, i + 1); const q = r.getBoundingClientRect(); if (q.width) o.push([n.data[i], q.left - at.left, q.top - at.top]); } return o; };
   /* 도는 움직임을 끝나기 바로 앞에 세워 재고, 끝낸 뒤에 다시 잰다. 둘이 다르면 그만큼 튄 것이다 */
   window.__jolt = async root => {
+    root.getBoundingClientRect();
+    await document.fonts.ready;  // 처음 나온 글자의 글꼴 조각이 재는 사이에 오면 그 글자만 폭이 바뀐다. 움직임이 튄 것이 아니다
     const run = document.getAnimations().filter(a => a.effect.getComputedTiming().endTime < 1e5);
     for (const a of run) { a.pause(); a.currentTime = a.effect.getComputedTiming().endTime - .01; }
     const was = glyphs(root);
@@ -46,7 +48,7 @@ const kit = () => {
           const j = await __jolt(document.querySelector("main")), H = $("head"), px = {}, V = H.querySelector(".big");
           for (const [role, sel] of [["큰 값", ".head .big"], ["큰 값의 단위", ".head .big small"], ["제목", ".head .t"], ["설명", ".head .d"], ["보는 법", ".modes button"], ["내 동네", ".tools .town"], ["상태", ".status"], ["단위", ".stage .unit"], ["그래프의 글자", ".stage .chart text:not(.nm)"], ["막대의 이름", ".bars div > span"], ["막대의 값", ".bars b"], ["순위의 이름", ".rank li b"], ["카드 제목", ".fact h3"], ["카드 값", ".fact .v"], ["카드 설명", ".fact .l"], ["질문", ".q > summary"]])
             for (const e of document.querySelectorAll(`#view ${sel}`)) if (e.checkVisibility()) { const m = e.ownerSVGElement && e.getScreenCTM(); (px[role] ||= new Set()).add(+(parseFloat(getComputedStyle(e).fontSize) * (m ? m.a : 1)).toFixed(1)); }
-          out.push({ name, text: V ? V.textContent : "", ...j, px: Object.fromEntries(Object.entries(px).map(([r, s]) => [r, [...s]])), lines: V ? Math.round(V.offsetHeight / parseFloat(getComputedStyle(V).lineHeight)) : 0, head: y(H), big: V && y(V), tools: y($("modes").parentElement), modes: $("modes").hidden ? null : y($("modes")), stage: y($("stage")), tall: H.offsetHeight });
+          out.push({ name, text: V ? V.textContent : "", ...j, px: Object.fromEntries(Object.entries(px).map(([r, s]) => [r, [...s]])), lines: V ? Math.round(V.offsetHeight / parseFloat(getComputedStyle(V).lineHeight)) : 0, head: y(H.checkVisibility() ? H : $("stage")), big: V && y(V), tools: y($("modes").parentElement), modes: $("modes").hidden ? null : y($("modes")), stage: y($("stage")), tall: H.offsetHeight });
         };
         pickTopic(a, k); for (let i = 0; i < 150 && LIVE(`${a}/${k}`) && !live; i++) await __nap(20);  // 지금 값이 오기 전에는 앞 갈래의 화면이 남아 있다
         await __nap(20); await one(`${a}/${k}`);

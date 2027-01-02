@@ -114,12 +114,13 @@ def load_spots(root):
                 items = st["items"] if "items" in st else [i for pg in st["pages"] for i in _items(pg)]
                 for it in items:
                     rows.append({"stn": str(it.get("stnId", st["stnId"])),
-                                     "tm": pd.to_datetime(it["tm"]),
+                                     "tm": it["tm"],
                                      "ss": _num(it.get("ss")), "ta": _num(it.get("ta")),
                                      "rn": _num(it.get("rn")), "dsnw": _num(it.get("dsnw"))})
     if not rows:
         return pd.DataFrame(columns=SPOT, dtype=float, index=pd.MultiIndex.from_arrays([pd.DatetimeIndex([]), []], names=["일시", "stn"]))
     a = pd.DataFrame(rows).drop_duplicates(["stn", "tm"], keep="last")
+    a["tm"] = pd.to_datetime(a["tm"])
     a["일시"] = a["tm"].dt.normalize()
     per = a.groupby(["일시", "stn"]).agg(일조=("ss", lambda v: v.sum(min_count=1)), 기온=("ta", "mean"), 끝=("tm", "max"),
                                          최저=("ta", "min"), 최고=("ta", "max"), 강수=("rn", "sum"), 눈=("dsnw", "max"))  # 비가 없는 시간은 빈 칸으로 온다
