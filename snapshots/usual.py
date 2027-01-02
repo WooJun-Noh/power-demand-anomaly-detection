@@ -17,13 +17,12 @@ import gzip
 import itertools
 import json
 import math
-import re
 import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import store
+from . import parking_more, store
 
 KST = timezone(timedelta(hours=9))
 FADE = 12  # 시간. 마지막 값의 힘이 이만큼 지나면 1/e로 준다. 3~48시간을 견주어 고름
@@ -158,34 +157,10 @@ def told(path):
     return [(datetime.fromisoformat(t), [r for _, r in v]) for t, v in itertools.groupby(store.read(path), key=lambda x: x[0])]
 
 
-# ── 같은 주차장을 재는 다른 자료 ─────────────────────────────────────
-
-def flat(text):
-    return re.sub(r"\s", "", str(text or ""))
-
-
-def airports(rounds, spots):
-    """한국공항공사의 공항 주차장 회차를 교통안전공단 자료의 꼴로 바꾼다. 이름이 같은 21곳의 값이 전체 자리의 0.3%까지 같았다(3,021번 비교, 2026-12-26~30).
-    이름을 모르는 곳은 넘어간다. 무안과 양양은 값이 멈춰 있는데, 교통안전공단 자료에 없어 저절로 빠진다."""
-    by = {flat(e["줄"].get("prk_plce_nm")): e["줄"] for e in spots.values() if "줄" in e and "공항" in e["줄"].get("prk_plce_nm", "")}
-    out = []
-    for at, rows in rounds:
-        got = []
-        for r in rows:
-            row, full, stay = by.get(flat(r.get("aprKor")) + flat(r.get("parkingAirportCodeName"))), number(r.get("parkingFullSpace")), number(r.get("parkingIstay"))
-            if row and full and stay is not None and number(row.get("pkfc_ParkingLots_total")) == full:
-                got.append(row | {"pkfc_Available_ParkingLots_total": max(full - stay, 0)})
-        if got:
-            out.append((at, got))
-    return out
-
-
 def rounds_of(name, files, book):
-    """원천의 회차 파일들을 시각 순서로. 주차장은 공항공사 회차를 섞는다. files는 원천 이름을 주면 파일 경로들을 주는 함수."""
-    out = [x for f in files(name) for x in told(f)]
-    if name == "parking":
-        out += airports([x for f in files("airport_parking") for x in told(f)], book.get("곳", {}))
-    return sorted(out, key=lambda x: x[0])
+    """원천의 회차 파일들을 시각 순서로. 주차장은 지자체와 공항이 따로 주는 회차를 섞는다. files는 원천 이름을 주면 파일 경로들을 주는 함수."""
+    rounds = lambda source: [x for f in files(source) for x in told(f)]  # noqa: E731
+    return parking_more.merged(rounds(name), rounds, book.get("곳", {})) if name == "parking" else sorted(rounds(name), key=lambda x: x[0])
 
 
 def update(root, past=lambda name, day: [], now=None):
