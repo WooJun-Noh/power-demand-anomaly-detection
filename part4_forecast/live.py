@@ -76,6 +76,8 @@ def rows(x: pd.Series, gfs: pd.DataFrame, day: pd.Timestamp) -> tuple:
                 wide = sun_hints.wide_hints(table.index, gfs)
                 if wide[day:].notna().all(axis=None):
                     table = table.join(wide)
+                    if set(sun_hints.SMART_COLUMNS) <= set(gfs):
+                        table = table.join(sun_hints.smart_hints(table.index, gfs))
     today = table.loc[day:]
     missing = [c for c in today.columns if c != "수요" and today[c].isna().any()]
     if missing:

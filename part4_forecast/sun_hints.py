@@ -33,6 +33,8 @@ WIDE_COLUMNS = [f"{n}_{h:02d}" for n in (RICH, *PARTS) for h in range(3, 21, 3)]
 WIDE = ["많은 곳 이은", "많은 곳 시각", "많은 곳 이은 - 어제", "많은 곳 이은 - 지난주", "많은 곳 하루 - 어제", *(f"{n} 이은" for n in PARTS)]
 # 여름 휴가철. 달력만 보면 되지만, 수요가 줄어드는 때가 해마다 두세 주뿐이라 모델이 혼자 알아채지 못했다(README의 「여름 휴가철」)
 VACATION = ["휴가철", "휴가철 앞뒤", "휴가 한가운데", "지난주 휴가철"]
+SMART = [f"AI {c}" for c in WIDE]  # 같은 힌트를 AI 날씨 모델의 햇빛까지 섞은 것(solar.SMART)으로 셈한 것. 그 예보가 없는 날은 위와 같은 값
+SMART_COLUMNS = [f"AI {c}" for c in WIDE_COLUMNS]
 WIDE += VACATION
 WIDE_OLD = Path(__file__).resolve().parents[1] / "analyst" / "history" / "solar_weather_2022.csv"
 SULTRY = 68  # 불쾌지수가 이보다 높은 만큼을 냉방 힌트로 준다
@@ -94,10 +96,11 @@ def load(new: Path | None = None) -> pd.DataFrame:
 
 
 def load_wide(new: Path | None = None) -> pd.DataFrame:
-    """전국의 햇빛: 2022년 것 · 태양광 예측이 배우는 것(solar.WEATHER) · 매일 받은 것(new)을 이은 표. WIDE_COLUMNS만."""
+    """전국의 햇빛: 2022년 것 · 태양광 예측이 배우는 것(solar.WEATHER) · 매일 받은 것(new)을 이은 표. WIDE_COLUMNS와, AI 예보까지 섞은 SMART_COLUMNS(그것이 없는 날은 WIDE_COLUMNS와 같은 값)."""
     import solar
     t = pd.concat([pd.read_csv(WIDE_OLD, index_col="날짜", parse_dates=True), solar.load_weather(new)])
-    return t[~t.index.duplicated(keep="last")].sort_index()[WIDE_COLUMNS]
+    t = t[~t.index.duplicated(keep="last")].sort_index()
+    return t[WIDE_COLUMNS].join(t[SMART_COLUMNS].fillna(t[WIDE_COLUMNS].set_axis(SMART_COLUMNS, axis=1)))
 
 
 def _steps(sun: pd.DataFrame) -> tuple:
@@ -132,6 +135,11 @@ def wide_hints(index: pd.DatetimeIndex, wide: pd.DataFrame, near: pd.DataFrame |
     out = {"많은 곳 이은": smooth, "많은 곳 시각": step, "많은 곳 이은 - 어제": smooth - past(old, ahead), "많은 곳 이은 - 지난주": smooth - past(old, 7)}
     out = {k: _hourly(t, index) for k, t in out.items()} | {"많은 곳 하루 - 어제": (noon - past(old_noon, ahead)).reindex(index.normalize()).to_numpy()}
     return pd.DataFrame(out | {f"{n} 이은": _hourly(parts(wide, n)[1], index) for n in PARTS}, index=index).join(vacation(index))[WIDE]
+
+
+def smart_hints(index: pd.DatetimeIndex, wide: pd.DataFrame) -> pd.DataFrame:
+    """시각마다의 SMART. wide에는 SMART_COLUMNS가 있어야 한다."""
+    return wide_hints(index, wide[SMART_COLUMNS].set_axis(WIDE_COLUMNS, axis=1)).drop(columns=VACATION).add_prefix("AI ")
 
 
 def _shapes(gfs: pd.DataFrame) -> dict:
