@@ -243,6 +243,8 @@ def thick(d, stations=None):
 
 def piled(d, said, when, where, question):
     """눈이 1cm 넘게 새로 쌓일 확률 → (답, 그래프). d는 (날짜, 지점)마다 한 줄. 값이 없으면 None."""
+    if "쌓임" in d and "비" in d:
+        d = d.assign(쌓임=d["쌓임"].where(~(d["쌓임"] > d["비"]), d["비"]))  # 두 모델이 따로 내어 쌓일 확률이 올 확률보다 높게 나오는 날이 있다
     if "쌓임" not in d or (v := d["쌓임"].dropna()).empty:
         return None
     n = v.index.get_level_values(0).nunique()

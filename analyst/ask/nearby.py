@@ -75,7 +75,7 @@ def find(q, data):
     for word in re.findall(r"[가-힣]+\d?[가-힣]*", re.sub(r"(?:우산(?!동)|장마)\S*", " ", rest)) if town is not None else []:  # 광주에 우산동, 창녕에 장마면이 있다
         name = next((word[:n] for n in range(len(word), 1, -1) if word[:n] in town.at and re.fullmatch(JOSA, word[n:])), "")
         got = town.at.get(name, [])
-        if not got or short(name) in have or any(c[0] == "시도" for c in got):
+        if not got or short(name) in have or f"{name}도" in have and word.startswith(f"{name}도") or any(c[0] == "시도" for c in got):
             continue
         got = [c for c in got if c[0] == "시군구"] or got
         near = {city(town, c[1], have) for c in got}
@@ -117,7 +117,7 @@ def sight(q, data, ask):
 def reply(q, data, ask):
     if not len(getattr(data, "spots", ())) or not re.search(SKY, q) or re.search(OTHER, q) or re.search(GO, q):
         return None
-    asked, q = q, re.sub(r"(?<![가-힣])울릉(?!도)군?", "울릉도", _side(q))
+    asked, q = q, re.sub(r"(?<![가-힣])(울릉|백령|흑산)(?!도)[군읍면]?", r"\1도", _side(q))
     got, lost = find(q, data)
     if lost == "고성":
         return {"됨": False, "답": "고성은 강원과 경남에 있어 어느 곳인지 알 수 없습니다. 도 이름을 함께 적어 주세요.", "예시": ["내일 강원 고성 추워?", "내일 경남 고성 추워?"]}
