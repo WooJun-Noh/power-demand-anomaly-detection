@@ -22,3 +22,12 @@ def test_day_stops(monkeypatch):
     monkeypatch.setattr(texts, "get", get)
     monkeypatch.setattr(texts.time, "sleep", lambda s: None)
     assert len(texts.day("2020-02-03")) == 40 and len(asked) == 3
+
+
+def test_lines(tmp_path):
+    """본문은 문장으로 갈라 제목과 나란히 두고, 날만 있는 글은 그날 밤의 것으로 둔다."""
+    import pandas as pd
+    pd.DataFrame([["1", "2024-03-05", "기획재정부", "물가 대책 발표", "정부는 배추 값이 크게 올랐다고 밝혔다. 짧다. 비축한 배추를 이달 안에 시장에 더 풀기로 했다."]], columns=["번호", "날", "부처", "제목", "글"]).to_parquet(tmp_path / "press_2024.parquet")
+    texts.lines(tmp_path, tmp_path / "o")
+    d = pd.read_parquet(tmp_path / "o/pr_202403.parquet")
+    assert d["때"].unique().tolist() == ["2024-03-05 23:00"] and len(d) == 3 and d["제목"][0] == "물가 대책 발표"

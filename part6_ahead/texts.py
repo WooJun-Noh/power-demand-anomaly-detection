@@ -3,6 +3,7 @@
     python -m part6_ahead.texts press --begin 2020-01-01 --end 2020-12-31 --out 폴더   # press_2020.parquet: 정부 보도자료
     python -m part6_ahead.texts fed --begin 2019-10-01 --out 폴더                      # fed.parquet: 미국 연준의 발표와 연설
     python -m part6_ahead.texts ecb --begin 2019-10-01 --out 폴더                      # ecb.parquet: 유럽중앙은행의 금리 결정문과 회의 기록
+    python -m part6_ahead.texts lines --texts 폴더 --out 제목 폴더                     # pr_ · cb_: 본문을 문장으로 갈라 기사 제목과 같은 꼴로 바꾼 것
 
 - 정부 보도자료: 대한민국 정책브리핑(korea.kr). 글만 공공누리 제1유형(출처표시)이라 사진과 그림은 받지 않는다. 목록 화면에 실린 글까지만 받고 붙임 파일은 열지 않는다. 날만 있고 시각이 없어 다음 날부터 안 것으로 본다.
 - 미국 연준: 따로 적힌 것이 아니면 누구나 쓸 수 있고 출처를 밝힌다(federalreserve.gov/disclaimer.htm). 본문은 정책 발표(Monetary Policy)와 연설만 받는다.
@@ -139,15 +140,43 @@ def ecb(begin, out):
     print("유럽중앙은행의 글", len(d), "길이(가운데)", int(d["글"].str.len().median()), flush=True)
 
 
+def sentences(text):
+    """본문을 문장으로 가른다. 제목으로 배운 분류기(flows_read.py)에 넣으려고 너무 짧거나 긴 것은 뺀다."""
+    return [v for v in (w.strip(" -○□ㅇ▶◈*") for w in re.split(r"(?<=[.!?])\s+|\s[○□ㅇ▶◈■]\s?", text)) if 15 <= len(v) <= 300]
+
+
+def lines(folder, out):
+    """받은 글을 기사 제목과 같은 꼴(때, 제목, 번, 말투)로 바꿔 달마다 둔다: pr_연월(정부 보도자료), cb_연월(연준과 유럽중앙은행). 제목에 본문의 문장들을 잇는다.
+
+    보도자료는 날만 있으므로 그날 밤에 나온 것으로 두어 다음 날부터 쓰이게 한다."""
+    out, n = Path(out), 0
+    out.mkdir(parents=True, exist_ok=True)
+    for name, files in (("pr", sorted(Path(folder).glob("press_*.parquet"))), ("cb", [f for f in (Path(folder) / "fed.parquet", Path(folder) / "ecb.parquet") if f.exists()])):
+        if not files:
+            continue
+        d = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+        if name == "pr":
+            d["때"] = d["날"] + " 23:00"
+        d["제목"] = [[t, *sentences(x or "")] for t, x in zip(d["제목"], d["글"], strict=True)]
+        d = d[["때", "제목"]].explode("제목").dropna().assign(번=1, 말투=0.)
+        for m, g in d.groupby(d["때"].str[:7].str.replace("-", "")):
+            g.reset_index(drop=True).to_parquet(out / f"{name}_{m}.parquet", compression="zstd", index=False)
+            n += 1
+    print("글을 문장으로 가른 달", n, flush=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["press", "fed", "ecb"])
-    p.add_argument("--begin", required=True)
+    p.add_argument("what", choices=["press", "fed", "ecb", "lines"])
+    p.add_argument("--begin", default="2019-10-01")
+    p.add_argument("--texts", type=Path, help="lines가 읽을 폴더")
     p.add_argument("--end")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
-    if a.what == "press":
+    if a.what == "lines":
+        lines(a.texts, a.out)
+    elif a.what == "press":
         press(a.begin, a.end or a.begin, a.out)
     else:
         {"fed": fed, "ecb": ecb}[a.what](a.begin, a.out)
