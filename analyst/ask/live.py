@@ -62,6 +62,11 @@ def late(t, now, unit=45):
     return f"새 값이 늦게 들어오고 있어 {m}분 전 값으로 답합니다. " if m > unit else ""
 
 
+def since(t, now):
+    """마지막으로 받은 때. 이틀 넘게 지났으면 날짜로."""
+    return clock(t, now) if (now.date() - t.date()).days < 2 else f"{t.month}월 {t.day}일 {clock(t)}"
+
+
 def _ok(text, read, credit, lines=(), charts=(), asks=()):
     return {"됨": True, "답": text, "읽은 뜻": read, "메모": [f"출처: {credit}"], "줄": list(lines), "그래프": list(charts), "예시": list(asks)}
 
@@ -140,6 +145,26 @@ def men(a, b):
 NOTE = "단계는 그곳의 평소 사람 수와 비교한 것이라, 사람이 많아도 「여유」일 수 있습니다."
 
 
+def today(data, now):
+    """서울 장소들의 지금 값. {이름: 줄}. 두 시간 넘게 새 값이 없는 곳은 서울시가 그때 함께 낸 예상에서 지금 시각의 것을 쓰고, 줄 끝에 마지막 값의 때를 붙인다.
+    일곱 날의 값으로 재니(2026-12-26~2027-01-01) 열두 시간 뒤까지 사람 수는 9% 안팎 어긋났고 단계는 68%가 맞았다. 마지막 값을 그대로 쓰면 여섯 시간 뒤에 40%가 어긋난다."""
+    out = {}
+    for p in (data or {}).get("곳", []):
+        t = datetime.strptime(p[4], "%Y-%m-%d %H:%M")
+        if now - t <= timedelta(hours=2):
+            out[p[0]] = p
+        elif near := [x for x in hours(p) if abs(x[0] - now) <= timedelta(minutes=40)]:
+            at, level, a, b = min(near, key=lambda x: abs(x[0] - now))
+            out[p[0]] = [p[0], level, a, b, f"{at:%Y-%m-%d %H:%M}", [x for x in p[5] if datetime.strptime(x[0], "%Y-%m-%d %H:%M") > at], p[4]]
+    return out
+
+
+def foretold(rows, now):
+    """예상으로 답할 때 맨 앞에 붙이는 말."""
+    old = min((p[6] for p in rows if len(p) > 6), default=None)
+    return f"새 값이 {since(datetime.strptime(old, '%Y-%m-%d %H:%M'), now)} 뒤로 들어오지 않아, 서울시가 그때 낸 예상으로 답합니다. 사람 수는 실제와 보통 10% 안팎으로 다릅니다. " if old else ""
+
+
 def hours(p):
     return [(datetime.strptime(t, "%Y-%m-%d %H:%M"), lv, a, b) for t, lv, a, b in p[5]]
 
@@ -175,7 +200,7 @@ def crowd(q, files, now):
         return None  # 「서울에서 한적한 구」는 명소가 지금 붐비는지가 아니라 사는 사람이 적은 곳을 묻는다. town.py가 답한다
     data = files.get("seoul.json") if files else None
     now = now.replace(tzinfo=None)
-    rows = {p[0]: p for p in (data or {}).get("곳", []) if now - datetime.strptime(p[4], "%Y-%m-%d %H:%M") < timedelta(hours=3)}
+    rows = today(data, now)
     said, rest = places(q, list(rows))
     if now.weekday() > 4:  # 주말에 「주말인데 안 붐비는 데」를 물으면 오늘이다
         rest = re.sub(r"(?<!다음 )(?<!다음)(?<!다다음 주 )(?:이번\s*)?(?:(?:새해\s*)?첫\s*)?주말(?:인데|이라|에는|에|엔)?(?!\s*(?:마다|보통|평소))", " ", rest)
@@ -202,10 +227,10 @@ def crowd(q, files, now):
         a, b = two[0], two[1]
         text = (f"지금은 {_ga(a[0])} 더 붐빕니다." if a[1] != b[1] else f"지금은 둘 다 {IS[a[1]]}." if len(two) == 2 else f"지금은 {_ga(a[0])} 가장 붐비는 편입니다.") + " "
         text += " ".join(f"{eun(p[0])} 「{p[1]}」 단계이고, {men(p[2], p[3])}쯤 있습니다." for p in two) + f" {clock(datetime.strptime(a[4], '%Y-%m-%d %H:%M'), now)} 기준입니다. {NOTE}"
-        return _ok(lead(left) + text, "지금 붐비는 정도 비교", SEOUL, _table(["장소", "단계", "사람"], [(p[0], p[1], men(p[2], p[3])) for p in two]), [_bar("지금 있는 사람 어림", "명", [(p[0], mid(p)) for p in two])], LIVE_ASKS)
+        return _ok(lead(left) + foretold(two, now) + text, "지금 붐비는 정도 비교", SEOUL, _table(["장소", "단계", "사람"], [(p[0], p[1], men(p[2], p[3])) for p in two]), [_bar("지금 있는 사람 어림", "명", [(p[0], mid(p)) for p in two])], LIVE_ASKS)
     p, others = rows[said[0][0]], [rows[n] for n in said[0][1:3]]
     t, ahead = datetime.strptime(p[4], "%Y-%m-%d %H:%M"), hours(p)
-    front = lead(left) + late(t, now, 60)
+    front = lead(left) + (foretold([p], now) or late(t, now, 60))
     top, low = (max(ahead, key=lambda x: x[3]), min(ahead, key=lambda x: x[3])) if ahead else (None, None)
     here = f"사람은 {men(p[2], p[3])}쯤 있고, 단계는 「{p[1]}」입니다."
     if want and ahead:
@@ -229,7 +254,7 @@ def crowd(q, files, now):
 def crowd_rank(q, rows, now, want, front):
     """「지금 제일 붐비는 곳은?」"""
     kind = next(((name, key) for pat, name, key in SORT if re.search(pat, re.sub(rf"{BUSY}", " ", q))), None)
-    v = [p for p in rows.values() if not kind or (p[0].split("(")[0].endswith("역") if kind[1] == "역" else kind[1] in p[0])]
+    v = [p[:6] for p in rows.values() if not kind or (p[0].split("(")[0].endswith("역") if kind[1] == "역" else kind[1] in p[0])]
     if want:  # 말한 시각의 예상으로 바꿔 줄 세운다
         v = [[p[0], *min(hours(p), key=lambda x: abs(x[0] - want))[1:], p[4]] for p in v if p[5]]
     calm = bool(re.search(CALM, q))
@@ -253,7 +278,7 @@ def crowd_rank(q, rows, now, want, front):
     text += f" 「{'여유' if calm else '붐빔'}」 단계인 곳은 모두 {n}곳입니다." if n else " 「붐빔」 단계인 곳은 없습니다." if not calm else ""
     text += f" 같은 단계에서는 사람이 {'적은' if calm else '많은'} 곳을 앞에 뒀습니다. {NOTE}"
     lines = _table(["장소", "단계", "사람"], [(p[0], p[1], men(p[2], p[3])) for p in v[:20]])
-    return _ok(front + late(t, now, 60) + text, f"{where} 줄 세우기", SEOUL, lines, [_bar("있는 사람 어림", "명", [(p[0].split("(")[0], mid(p)) for p in v[:8]]) | {"말": [p[1] for p in v[:8]]}], LIVE_ASKS)
+    return _ok(front + (foretold(rows.values(), now) or late(t, now, 60)) + text, f"{where} 줄 세우기", SEOUL, lines, [_bar("있는 사람 어림", "명", [(p[0].split("(")[0], mid(p)) for p in v[:8]]) | {"말": [p[1] for p in v[:8]]}], LIVE_ASKS)
 
 
 # ── 전기차 충전기 ─────────────────────────────────────────────────
@@ -267,6 +292,16 @@ LANDMARK = {"홍대입구역": ("11440", "서교동"), "홍대입구": ("11440",
 CENTER = "한국환경공단 전기자동차 충전소 정보"
 KEPT = "아파트 안과 주민, 직원 전용은 뺐습니다."
 GO = "가는 동안 다른 차가 먼저 쓸 수 있습니다."
+
+
+KEEP = timedelta(hours=12)  # 새 상태가 안 와도 이만큼은 마지막 상태로 대략 답한다
+
+
+def still(t, now):
+    """새 상태가 세 시간 넘게 안 왔을 때 맨 앞에 붙이는 말. 엿새의 기록으로 재니(2026-12-26~31) 빈 충전기가 있던 충전소의 95%(세 시간 뒤), 91%(열두 시간 뒤)에 여전히 있었다."""
+    if now - t <= timedelta(hours=3):
+        return late(t, now)
+    return f"충전기의 새 상태가 {since(t, now)} 뒤로 들어오지 않아, 그때의 상태로 대략 답합니다. 지난 기록으로 보면 이만큼 지나도 빈 충전기가 있던 충전소 열 곳 가운데 아홉 곳에는 여전히 빈 것이 있었습니다. "
 
 
 def open_now(text, now):
@@ -409,7 +444,7 @@ def across(q, files, now):
     if not good:
         return got[0]
     head = [re.split(r"(?<=[다요]\.) ", r["답"][r["답"].index(next(s for s in re.split(r"(?<=[다요]\.) ", r["답"]) if "기준)" in s)):])[0] for r in good]
-    old = re.match(r"새 값이 늦게[^.]*\. ", good[0]["답"])
+    old = re.match(r"새 값이 늦게[^.]*\. |충전기의 새 상태가[^.]*\. [^.]*\. ", good[0]["답"])
     return good[0] | {"답": (old[0] if old else "") + f"{eun(name)} {', '.join(WIDE[name])}에 걸쳐 있어 나누어 답합니다. {' '.join(head)} {KEPT} {GO}", "읽은 뜻": f"{name}의 빈 충전기", "줄": [x for r in good for x in [*r["줄"], ""]][:-1], "그래프": []}
 
 
@@ -428,7 +463,7 @@ def charge(q, files, now):
     st, names = (files.get("ev/state.json"), files.get("ev/places.json")) if files else (None, None)
     now = now.replace(tzinfo=None)
     t = datetime.fromisoformat(st["때"]).replace(tzinfo=None) if st else None
-    if not st or not names or now - t > timedelta(hours=3):
+    if not st or not names or now - t > KEEP:
         return _no("지금 값을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
     side, at, spots, rest, lost = find(q, names)
     fast = 1 if re.search(r"(?<!초)급속|고속\s*충전|빨리|빠른", q) else 100 if "초급속" in q else -1 if "완속" in q else 0
@@ -445,7 +480,7 @@ def charge(q, files, now):
         if left:
             return _no(f"「{left[0]}」{eun(left[0])[len(left[0]):]} 찾지 못했습니다. 시, 구, 동 이름으로 물어보세요. 예: 「{LIVE_ASKS[2]}」")
     full = lambda zs, g="": f"{SIDO.get(zs[:2], '')} {names[zs][0]} {g}".strip().replace("세종 세종시", "세종시")  # noqa: E731
-    front, tell = late(t, now), ""
+    front, tell = still(t, now), ""
     if spots:
         by = {}
         for zs, d, n in spots:
@@ -573,7 +608,7 @@ def _flow(flow, now):
 def board(files, now):
     """첫 화면 「지금」 탭의 재료. 받지 못한 것은 뺀다."""
     out, now = {}, now.replace(tzinfo=None)
-    rows = [p for p in (files.get("seoul.json") or {}).get("곳", []) if now - datetime.strptime(p[4], "%Y-%m-%d %H:%M") < timedelta(hours=3)]
+    rows = list(today(files.get("seoul.json"), now).values())
     if rows:
         ahead = {}
         for p in rows:
@@ -585,9 +620,11 @@ def board(files, now):
                      "붐비는 곳": [[p[0], p[1], mid(p)] for p in top],
                      "사람 많은 곳": [[p[0], p[1], mid(p)] for p in sorted(rows, key=mid, reverse=True)[:8]],  # 단계는 평소와 견준 것이라 붐비는 곳과 다르다
                      "흐름": [["", busy(p[1] for p in rows)]] + [[t, busy(v)] for t, v in sorted(ahead.items()) if len(v) > .9 * len(rows)]}
+        if old := min((p[6] for p in rows if len(p) > 6), default=None):
+            out["서울"]["마지막 값"] = old
         out["서울"]["앞날"] = [_later(top[0] if top[0][1] in LEVEL[2:] else max(rows, key=mid), now), _flow(out["서울"]["흐름"], now)]
     st, names = files.get("ev/state.json"), files.get("ev/places.json")
-    if st and names and now - datetime.fromisoformat(st["때"]).replace(tzinfo=None) < timedelta(hours=3):
+    if st and names and now - datetime.fromisoformat(st["때"]).replace(tzinfo=None) < KEEP:
         by = {}
         for z, s in st["상태"].items():
             v = by.setdefault(SIDO.get(z[:2], "그 밖"), [0, 0, 0])

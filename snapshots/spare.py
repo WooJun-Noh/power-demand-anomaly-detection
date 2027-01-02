@@ -6,6 +6,7 @@
 - 민원실: 한 시간 안의 값만 낸다.
 - 출국장: 닫은 곳에도 6분쯤의 값이 적혀 온다. 운영 시간을 함께 내어 답하는 쪽이 연 곳만 쓴다.
 - 자전거: 값이 이레 안에 바뀐 대여소만 낸다. 0대로 멈춘 곳이 대전에만 197곳이다. 도시 하나가 통째로 멈추면 그 도시를 뺀다.
+주차장과 열람실은 주는 쪽이 멈추면 usual.py가 배워 둔 평소 모양으로 어림해 낸다. 어림한 줄에는 맨 뒤에 [적게 잡으면, 많게 잡으면, 마지막 실제 값의 때, 그 값]이 붙는다 [우준 2027-01-02].
 바뀌는 곳인지는 spare_memo.json.gz에 이어 적는다. 쌓아 둔 회차는 하루가 지나면 옮겨 가서, 자정 뒤에는 그것만으로 알 수 없다.
 """
 
@@ -15,6 +16,8 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from . import usual
 
 MOVES = 3  # 주차장 값이 이만큼은 바뀌어야 살아 있는 것으로 본다
 QUIET = timedelta(hours=24)  # 이보다 오래 그대로면 멈춘 것으로 본다
@@ -53,23 +56,34 @@ def region(text, names):
 # ── 주차장 ──────────────────────────────────────────────────────
 
 def watch(memo, rounds):
-    """회차마다 값이 바뀌었는지 이어 적는다. memo: {번호: [지난 값, 바뀐 때, 바뀐 횟수, 크게 튄 횟수]}. 하루 넘게 그대로면 처음부터 다시 센다."""
+    """회차마다 값이 바뀌었는지 이어 적는다. memo: {번호: [지난 값, 바뀐 때, 바뀐 횟수, 크게 튄 횟수, 마지막으로 받은 때]}. 하루 넘게 그대로면 처음부터 다시 센다.
+    값이 안 온 동안은 그대로인지 알 수 없으므로 세지 않는다. 두 시간 넘게 안 왔으면 그만큼 바뀐 때를 미룬다."""
     for at, rows in rounds:
         for r in rows:
             k, free, total = str(r.get("prk_center_id")), number(r.get("pkfc_Available_ParkingLots_total")), number(r.get("pkfc_ParkingLots_total"))
             if free is None or not total:
                 continue
-            old = memo.get(k)
-            if not old or old[2] and at - datetime.fromisoformat(old[1]) > QUIET:
-                memo[k] = [free, at.isoformat(timespec="minutes"), 0, 0]
+            old, when = memo.get(k), at.isoformat(timespec="minutes")
+            moved = old and datetime.fromisoformat(old[1])
+            if old and (gone := at - datetime.fromisoformat(old[4])) > timedelta(hours=2):
+                moved += gone
+            if not old or old[2] and at - moved > QUIET:
+                memo[k] = [free, when, 0, 0, when]
             elif old[0] != free:
-                memo[k] = [free, at.isoformat(timespec="minutes"), old[2] + 1, old[3] + (abs(free - old[0]) > max(.4 * total, 10))]
+                memo[k] = [free, when, old[2] + 1, old[3] + (abs(free - old[0]) > max(.4 * total, 10)), when]
+            else:
+                memo[k] = [free, moved.isoformat(timespec="minutes"), old[2], old[3], when]
     return memo
 
 
-def alive(m, now):
-    """값이 살아 있나. 두 값 사이를 오가기만 하는 곳(센서가 끊겼다 붙었다 하는 곳)은 뺀다."""
-    return bool(m) and m[2] >= MOVES and m[3] * 5 < m[2] and now - datetime.fromisoformat(m[1]) <= QUIET
+def alive(m):
+    """값이 살아 있나. 두 값 사이를 오가기만 하는 곳(센서가 끊겼다 붙었다 하는 곳)은 뺀다. 값이 안 온 동안은 마지막으로 받은 때로 본다."""
+    return bool(m) and m[2] >= MOVES and m[3] * 5 < m[2] and still(m) <= QUIET
+
+
+def still(m):
+    """받은 값으로 보아 얼마나 그대로였나."""
+    return datetime.fromisoformat(m[4]) - datetime.fromisoformat(m[1])
 
 
 def joined(rounds, memo, now):
@@ -86,8 +100,26 @@ def joined(rounds, memo, now):
     return None, []
 
 
-def parking(rows, memo, names, now, dong, near, spot):
-    """[[시군구 코드, 구, 동, 이름, 주소, 전체, 빈자리], …]"""
+def filled(book, now, free):
+    """(값의 때들, 행들). 곳마다 한 시간 반 안에 받은 값은 그대로 두고, 더 오래된 곳은 지금 값을 어림한다. free는 남은 수를 적는 칸의 이름.
+    「때」는 어림이 섞였으면 지금이고 아니면 가장 오래된 값의 때, 「받은 때」는 그대로 쓴 값 가운데 가장 오래된 것이다."""
+    rows, when = [], []
+    for e in book["곳"].values():
+        gone = now - datetime.fromisoformat(e["때"])
+        if "줄" not in e or gone > usual.LONG:
+            continue
+        if gone <= usual.REAL:
+            when.append(datetime.fromisoformat(e["때"]))
+            rows.append(e["줄"] | {free: e["값"]})
+        elif g := usual.guess(e, now):
+            rows.append(e["줄"] | {free: g[0], "어림": [g[1], g[2], e["때"][:16], e["값"]]})
+    say = lambda t: t.isoformat(timespec="seconds")  # noqa: E731
+    old = {"받은 때": say(min(when))} if when else {}
+    return {"때": say(now) if any("어림" in r for r in rows) or not when else old["받은 때"]} | old, rows
+
+
+def parking(rows, memo, names, dong, near, spot):
+    """[[시군구 코드, 구, 동, 이름, 주소, 전체, 빈자리], …]. 어림한 곳은 뒤에 「어림」이 붙는다."""
     as_ev = lambda r: {"addr": r.get("prk_plce_adres"), "lat": r.get("prk_plce_entrc_la"), "lng": r.get("prk_plce_entrc_lo")}  # noqa: E731
     known, out, blank = [], [], []
     for r in rows:
@@ -96,14 +128,14 @@ def parking(rows, memo, names, now, dong, near, spot):
             known.append((*spot(e), dong(e)))
     for r in rows:
         free, total = number(r.get("pkfc_Available_ParkingLots_total")), number(r.get("pkfc_ParkingLots_total"))
-        if free is None or not total or free > total or not alive(memo.get(str(r.get("prk_center_id"))), now):
+        if free is None or not total or free > total or not alive(memo.get(str(r.get("prk_center_id")))):
             continue
         addr = tidy(r.get("prk_plce_adres"))
         at = region(addr, names) or region(f"{r.get('prk_plce_adres_sido') or ''} {r.get('prk_plce_adres_sigungu') or ''}", names)
         if not at:
             continue
         e = as_ev(r)
-        out.append([at[0], at[1], dong(e), tidy(r.get("prk_plce_nm")), addr, total, max(free, 0)])
+        out.append([at[0], at[1], dong(e), tidy(r.get("prk_plce_nm")), addr, total, max(free, 0), *([r["어림"]] if r.get("어림") else [])])
         if not out[-1][2] and spot(e):
             blank.append((out[-1], spot(e)))
     for (row, _), d in zip(blank, near([p for _, p in blank], known)):
@@ -134,10 +166,12 @@ def used(memo, rounds):
 
 
 def library(rows, memo, names, now):
-    """[[시군구 코드, 도서관, 열람실, 전체, 남은 자리], …]"""
+    """[[시군구 코드, 도서관, 열람실, 전체, 남은 자리], …]. 어림한 곳은 뒤에 「어림」이 붙는다."""
     out, seen, bare = [], set(), now.replace(tzinfo=None)
     for r in rows:
         total, busy, free, t = number(r.get("tseatCnt")), number(r.get("useSeatCnt")), number(r.get("rmndSeatCnt")), told(r)
+        if r.get("어림"):
+            busy, t = (total or 0) - (free or 0), bare
         at = region(r.get("lclgvNm"), names)
         last = memo.get(room(r))
         if not total or busy is None or free is None or not 0 <= free <= total or not at or not t or bare - t > timedelta(minutes=90) or not last or now - datetime.fromisoformat(last) > USED:
@@ -147,7 +181,7 @@ def library(rows, memo, names, now):
         if busy and same in seen:  # 한 방의 값을 「일반석」 「장애인석」에 똑같이 적어 보내는 곳이 있다. 더하면 두 번 센다
             continue
         seen.add(same)
-        out.append([at[0], name, tidy(r.get("rdrmNm")) or "열람실", total, free])
+        out.append([at[0], name, tidy(r.get("rdrmNm")) or "열람실", total, free, *([r["어림"]] if r.get("어림") else [])])
     return sorted(out)
 
 
@@ -252,27 +286,41 @@ def bikes(rows, memo, names, at, near, spot):
 
 FILES = {"parking": "parking.json", "library_seat": "library.json", "office_queue": "office.json", "departure_queue": "airport.json", "bike": "bike.json"}
 MEMO = "spare_memo.json.gz"
+FREE = {"parking": "pkfc_Available_ParkingLots_total", "library_seat": "rmndSeatCnt"}
 
 
 def build(root, out, now, names, recent, write, load, dong, near, spot):
-    """파일들을 새로 쓴다. 두 시간 안에 받은 것이 없으면 파일을 지워 지난 값을 남기지 않는다. 낸 줄 수를 돌려준다."""
+    """파일들을 새로 쓴다. 두 시간 안에 받은 것이 없으면 파일을 지워 지난 값을 남기지 않는다. 낸 줄 수를 돌려준다.
+    주차장과 열람실은 끊겨도 사흘까지는 어림한 값을 낸다. 배워 둔 모양(usual/)이 없으면 예전처럼 온전한 회차만 쓴다."""
     memo, done = load(out / MEMO) or {}, {}
     for name, file in FILES.items():
         m = memo.setdefault(name, {"때": "", "값": {}})
         since = datetime.fromisoformat(m["때"]) if m["때"] else now - timedelta(days=2)
         rounds = recent(root, name, min(since, now - timedelta(hours=2)))
         fresh = [x for x in rounds if x[0] > since]
+        book = usual.load(root, name) if name in usual.READ else None
         if name == "parking":
+            if m["때"]:  # 마지막으로 받은 때를 적지 않던 기록(2027-01-02 앞)
+                m["값"] = {k: v if len(v) > 4 else [*v, m["때"][:16] + m["때"][19:]] for k, v in m["값"].items()}
+            fresh = sorted(fresh + (usual.airports(recent(root, "airport_parking", since), book["곳"]) if book else []), key=lambda x: x[0])
             watch(m["값"], fresh)
-            m["값"] = {k: v for k, v in m["값"].items() if v[2] == 0 or now - datetime.fromisoformat(v[1]) <= QUIET * 2}
+            m["값"] = {k: v for k, v in m["값"].items() if v[2] == 0 or still(v) <= QUIET * 2}
         elif name == "library_seat":
             used(m["값"], fresh)
             m["값"] = {k: t for k, t in m["값"].items() if now - datetime.fromisoformat(t) <= USED}
         elif name == "bike":
             ridden(m["값"], fresh)
         if fresh:
-            m["때"] = fresh[-1][0].isoformat(timespec="seconds")
-        if not names or not rounds or now - rounds[-1][0] > timedelta(hours=2):
+            m["때"] = max(x[0] for x in fresh).isoformat(timespec="seconds")
+        stopped = not rounds or now - rounds[-1][0] > timedelta(hours=2)
+        if names and book and (name == "parking" or stopped):
+            times, rows = filled(book, now, FREE[name])
+            got = parking(rows, m["값"], names, dong, near, spot) if name == "parking" else library(rows, m["값"], names, now)
+            if got:
+                write(out / file, {**times, "곳": got, "어긋남(%)": usual.missed(book, name)})
+                done[name] = len(got)
+                continue
+        if not names or stopped:
             (out / file).unlink(missing_ok=True)
             done[name] = 0
             continue
@@ -281,7 +329,7 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
             (out / file).unlink(missing_ok=True)
             done[name] = 0
             continue
-        got = {"parking": lambda: parking(rows, m["값"], names, now, dong, near, spot), "library_seat": lambda: library(rows, m["값"], names, now), "office_queue": lambda: office(rows, names, now),
+        got = {"parking": lambda: parking(rows, m["값"], names, dong, near, spot), "library_seat": lambda: library(rows, m["값"], names, now), "office_queue": lambda: office(rows, names, now),
                "departure_queue": lambda: gates(rounds, now), "bike": lambda: bikes(rows, m["값"], names, at, near, spot)}[name]()
         write(out / file, {"때": at.isoformat(timespec="seconds"), **(got if isinstance(got, dict) else {"곳": got})})
         done[name] = len(got["창구"] if isinstance(got, dict) else got)

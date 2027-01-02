@@ -168,8 +168,9 @@ class Spare(unittest.TestCase):
             f.unlink()
         self.put("parking", T + timedelta(hours=10), self.lot("산 곳", 45))
         self.assertEqual(len(self.build(T + timedelta(hours=10, minutes=5))["parking"]["곳"]), 1)
-        self.put("parking", T + timedelta(hours=30), self.lot("산 곳", 45))
-        self.assertEqual(self.build(T + timedelta(hours=30, minutes=5))["parking"]["곳"], [])
+        for h in range(12, 37, 2):  # 안 온 열 시간은 그대로였는지 알 수 없어 세지 않는다
+            self.put("parking", T + timedelta(hours=h), self.lot("산 곳", 45))
+        self.assertEqual(self.build(T + timedelta(hours=36, minutes=5))["parking"]["곳"], [])
 
     def test_parking_joins_half_rounds(self):
         """서버가 느린 날은 한 회차에 일부만 온다. 앞 회차로 채워 다 모이면 내고, 모자라면 내지 않는다"""
