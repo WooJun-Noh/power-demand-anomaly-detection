@@ -1,0 +1,52 @@
+# 한국은행 표 가운데 못 받은 것이 왜 멈추는지 본다. 알아내면 지운다. 항목의 이름과 개수만 찍는다
+name: flows-early-look
+
+on:
+  push:
+    branches: [claude/project-thread-ppa02h]
+    paths: [.github/workflows/flows-early-look.yml]
+
+permissions:
+  contents: read
+
+env:
+  ECOS_KEY: ${{ secrets.ECOS_KEY }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          cat > look.py <<'P'
+          import json, os, signal, time, urllib.request
+          K = os.environ["ECOS_KEY"]
+          B = "https://ecos.bok.or.kr/api"
+          def ring(*a): raise TimeoutError("60초")
+          signal.signal(signal.SIGALRM, ring)
+          def ask(kind, tail):
+              time.sleep(1.5); t = time.time(); signal.alarm(60)
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(f"{B}/{kind}/{K}/json/kr/{tail}", headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+                      d = json.loads(r.read())
+                  return d.get(kind) or d, round(time.time() - t, 1)
+              except Exception as e:
+                  return {"err": type(e).__name__}, round(time.time() - t, 1)
+              finally:
+                  signal.alarm(0)
+          for c in "901Y018 601Y002 901Y020 901Y104 901Y103 901Y037 901Y105 901Y074 901Y062 901Y063 901Y089 901Y027 901Y083 901Y084 901Y099 901Y019 902Y003 902Y002 902Y023 403Y005 151Y002 151Y005 141Y005 901Y126 121Y007".split():
+              d, t = ask("StatisticItemList", f"1/1000/{c}")
+              m = [r for r in d.get("row", []) if r["CYCLE"] == "M"]
+              g = {}
+              for r in m: g.setdefault(r["GRP_CODE"] + ":" + (r["GRP_NAME"] or ""), []).append(f'{r["ITEM_CODE"]} {(r["ITEM_NAME"] or "").strip()} {r["START_TIME"]}~{r["END_TIME"]}')
+              s, u = ask("StatisticSearch", f"1/1/{c}/M/200001/202612")
+              print("표", c, "항목 답", t, "초", d.get("list_total_count"), "달마다", len(m), "| 자료 답", u, "초", s.get("list_total_count") or s)
+              for k, v in g.items(): print("   ", k, len(v), " / ".join(v[:45]))
+          for a, b in ((1, 3000), (1, 500), (501, 1000)):
+              d, t = ask("StatisticSearch", f"{a}/{b}/901Y018/M/200001/202612"); print("기계수주", a, b, len(d.get("row", [])), d.get("list_total_count"), t, {k: v for k, v in d.items() if k != "row"})
+          P
+          python look.py
