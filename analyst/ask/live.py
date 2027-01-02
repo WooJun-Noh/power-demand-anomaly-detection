@@ -40,6 +40,11 @@ class Files:
             raise Missing(path)
         return self.got[path]
 
+    def want(self, paths):
+        """해마다 나뉜 파일처럼 여럿을 쓸 때 먼저 불러, 아직 없는 것을 한꺼번에 받게 한다. 하나씩 받으면 해가 쌓일수록 화면이 받는 횟수의 끝(site/worker.js)에 걸린다."""
+        if miss := [p for p in paths if p not in self.got]:
+            raise Missing(*miss)
+
     def renew(self):
         """질문이 새로 오면 충전소 목록(판이 바뀌면 경로도 바뀐다)과 지난 해의 지역 날씨만 남기고 다시 받는다."""
         self.got = {k: v for k, v in self.got.items() if k.startswith(("ev/list/", "ask/", "dashboard/", "analyst/")) and v is not None}

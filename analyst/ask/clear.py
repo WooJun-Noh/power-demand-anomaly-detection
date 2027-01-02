@@ -47,8 +47,13 @@ def call(v, past=False):
     return "맑" if v >= SUNNY else "흐리" if v < DARK else "구름이 끼었다 갰다 하"
 
 
-def verdict(fair, dark):
-    """맑을 확률과 흐릴 확률 → 한마디."""
+BOTH = "낮에 볕이 나는 시간이 길겠지만, 비나 눈이 오는 때도 있을 수 있습니다."
+
+
+def verdict(fair, dark, wet=None):
+    """맑을 확률과 흐릴 확률 → 한마디. 볕은 낮만 보고 비나 눈은 밤까지 보므로, 둘 다 높으면 맑다고만 하지 않는다(「맑을 것으로 예상합니다. 눈이 올 확률은 55%입니다」)."""
+    if wet is not None and wet >= 50 and fair >= 40 and fair >= dark:
+        return BOTH
     if fair >= 60:
         return "맑을 것으로 예상합니다."
     if dark >= 60:
@@ -182,7 +187,7 @@ def reply(question, data, today):
         return out(f"{day} {un(name)} {call(s, True)}. 볕이 난 시간은 {sunlit:.1f}시간으로, 해가 떠 있던 {sun.span(light(day, lat) * 60)}의 {s:.0f}%입니다." + (" 지점들을 평균한 값입니다." if len(stations) > 1 else ""))
     f, g = (_mean(x, at, stations, day) for x in (fair, dark))
     wet = _wet(data, day, stations)
-    head = f"{day} {un(name)} {verdict(f, g)}"
+    head = f"{day} {un(name)} {verdict(f, g, wet)}"
     if nice and wet is not None and wet >= 50:
         head = f"{day} {un(name)} 날씨가 좋지 않을 것으로 예상합니다."
     return out(f"{head} 맑을 확률은 {sky.odds(f)}, 흐릴 확률은 {sky.odds(g)}입니다. 볕은 {hours(sunlit)} 날 것으로 봅니다(해가 떠 있는 시간 {sun.span(light(day, lat) * 60)})." + rain(day, stations))
@@ -210,7 +215,9 @@ def glance(data, day, stations=None):
         return ""
     at = {s: i for i, s in enumerate(d["지점"])}
     f, g = (_mean(_values(d, "예상", k, [str(day)], at), at, stations or list(at), str(day)) for k in ("맑음", "흐림"))
-    return "" if f is None else f" 하늘은 {verdict(f, g)}"
+    wet = _wet(data, str(day), stations or list(at))
+    said = "" if f is None else verdict(f, g, wet)
+    return said and (f" {said}" if said == BOTH else f" 하늘은 {said}")
 
 
 def sunrise(question, r, data, today):

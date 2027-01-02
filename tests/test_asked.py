@@ -3605,5 +3605,80 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIsNone(money.how_often("코스피", x, "코스피 작년에 며칠 올랐어", today))
 
 
+    def test_part_of_a_city_is_not_compared_with_it(self):
+        """「부산 서면 카페 많아?」에 「부산에 카페가 더 많습니다」라고 하던 것, 「홍대 카페」를 모르던 것."""
+        t = Places()
+        full_ = lambda q: landmark.turn(q, t)[0]  # noqa: E731
+        self.assertEqual(full_("부산 서면 카페 많아?"), "부산 부산진구 부전동 카페 많아?")
+        self.assertEqual(full_("서울 홍대 카페 많아?"), "서울 마포구 서교동 카페 많아?")
+        self.assertEqual(full_("경기 수원 수원역 근처 카페 몇 개"), "경기 수원시 팔달구 매산동 카페 몇 개")
+        self.assertEqual(full_("경주 여행 가는데 황리단길 카페 몇 개야"), "경북 경주시 황남동 카페 몇 개야")
+        self.assertEqual(full_("부산이랑 서면 카페 비교"), "부산이랑 부산 부산진구 부전동 카페 비교")
+        self.assertEqual(full_("전주 한옥마을 카페 몇 개"), "전북 전주시 완산구 풍남동 카페 몇 개")
+        for q in ("홍대 아파트 얼마", "한옥마을 카페 몇 개", "안목 있는 카페"):  # 집값은 money.NICK이 걸친 동까지 밝힌다. 어느 도시인지 모르는 이름은 바꾸지 않는다
+            self.assertIsNone(landmark.turn(q, t), q)
+        for k, (side, gu, dong) in landmark.HERE.items():
+            self.assertRegex(gu, r"^(?:[가-힣]+시(?: [가-힣]+구)?|[가-힣]+구)$", k)
+            self.assertIn(side, set(town.SIDO) | {"광주", "전남"}, k)
+            self.assertTrue(dong.endswith("동"), k)
+
+    def test_station_and_address_names(self):
+        """「서현역 카페 몇 개」를 모르고, 「수원 율전동 카페」에 이름이 같은 다른 도시의 동을 답하던 것."""
+        t = Places()
+        ask = lambda q: {"됨": "가0나동" in q or "나동" not in q, "답": q, "알림": ""}  # noqa: E731
+        rows = next(c[1] for c in t.at["가0나동"])
+        with mock.patch.object(landmark.around, "attach", return_value=True), mock.patch.object(landmark.around, "stop", return_value=rows):
+            d = SimpleNamespace(town=t, live=object(), money={})
+            self.assertIn("가나역이 있는 경기 수원시 가0나동으로 답합니다.", landmark.reply("가나역 근처 카페 몇 개", d, ask)["답"])
+            for q in ("가나역 아파트 얼마", "가나역이랑 다라역 카페 비교", "지금 가나역 카페 붐벼?"):
+                self.assertIsNone(landmark.reply(q, d, ask), q)
+        nation = {"경기": {"동": [{"구": "수원시", "동": "율전동"}]}, "충남": {"동": [{"구": "천안시", "동": "봉명동"}]}, "충북": {"동": [{"구": "청주 흥덕구", "동": "봉명동"}]}}
+        d = SimpleNamespace(town=t, live=None, money={"nation": nation})
+        for q in ("수원 율전동 카페 몇 개", "율전동 카페 몇 개"):
+            self.assertEqual(landmark.reply(q, d, ask)["답"], "율전동은 주소에만 쓰는 이름이라 따로 센 값이 없어, 그 동이 있는 경기 수원시로 답합니다. 경기 수원시 카페 몇 개", q)
+        for q in ("봉명동 카페 몇 개", "전주 율전동 카페 몇 개", "율전동 아파트 얼마"):  # 여러 곳이거나, 적은 도시에 없거나, 집값을 물은 것
+            self.assertIsNone(landmark.reply(q, d, ask), q)
+
+    def test_not_this_but_that(self):
+        """「휘발유 말고 경유」 「네이버 말고 카카오 주가」에 둘을 비교하던 것, 「두바이유」의 「이유」를 까닭으로 읽던 것."""
+        for q, a in (("휘발유 말고 경유 얼마야", "경유 얼마야"), ("두바이유 말고 그냥 동네 경유값 얼마야 김해", "경유값 얼마야 김해"), ("네이버 말고 카카오 주가", "카카오 주가"), ("삼성전자 말고 SK하이닉스 시총", "SK하이닉스 시총"), ("택시 기사인데 경유 말고 LPG 얼마야", "LPG 얼마야")):
+            self.assertEqual(words.wordy(q), a)
+        for q in ("LPG 얼마야", "김해 등유 가격"):  # 주유소 값이 있는데 「몇 원인지는 자료에 없어」라고 하던 것
+            self.assertIsNone(prices.reply(q, SimpleNamespace(live=SimpleNamespace(get=self.fail)), date(2027, 1, 2)), q)
+        for q in ("삼성전자 말고 제일 많이 오른 주식", "서울 말고 부산 집값", "삼성전자 말고 배당 많은 회사"):
+            self.assertEqual(words.wordy(q), q)
+
+    def test_shorter_loan(self):
+        """「30년 4.2%인데 20년으로 줄이면」에 30년만 답하던 것."""
+        self.assertEqual(words.wordy("대출 3억 30년 4.2%인데 20년으로 줄이면 한 달에 얼마야"), "대출 3억 4.2% 30년에서 20년으로 바꾸면 한 달에 얼마야")
+        self.assertIn("30년에서 20년으로 바꾸면", words.wordy("3억 30년 4%인데 기간을 20년으로 줄이면?"))
+        for q in ("인구 10년 전보다 5년으로 줄이면", "3억 30년 갚으면 한 달에 얼마"):
+            self.assertEqual(words.wordy(q), q)
+
+    def test_own_story_first(self):
+        self.assertEqual(words.wordy("치과 개원하려는데 세종에 치과 몇 개나 있어"), "세종에 치과 몇 개나 있어")
+        self.assertEqual(words.wordy("보일러 얼까봐 그러는데 이번 주 제일 추운 날 언제야"), "보일러 얼까봐 이번 주 제일 추운 날 언제야")
+        turn = lambda q: next(f"{t[2]}{re.sub(t[0], t[1], q, count=1)}" for t in aside.TURN if re.search(t[0], q))  # noqa: E731
+        self.assertEqual(" ".join(turn("가습기 틀어야 돼 서울").split()), "집 안의 습도는 자료에 없어 바깥 습도로 답합니다. 습도 서울")
+        self.assertEqual(" ".join(turn("가습기 틀어야 돼? 오늘 서울 건조해?").split()), "집 안의 습도는 자료에 없어 바깥 습도로 답합니다. 오늘 서울 건조해?")
+
+    def test_sunrise_before_an_hour(self):
+        """「해 7시 전에 떠?」에 답하지 못하던 것."""
+        say = lambda q: sun.reply(q, date(2027, 1, 2))["답"]  # noqa: E731
+        self.assertTrue(say("내일 부산 해 7시 전에 떠?").startswith("오전 7시보다 32분 늦게 뜹니다. "))
+        self.assertTrue(say("내일 서울 해 6시 전에 져?").startswith("오후 6시보다 34분 먼저 집니다. "))
+        self.assertTrue(say("내일 강릉 일출 7시 반 이후야?").startswith("오전 7시 30분보다 10분 늦게 뜹니다. "))
+        self.assertIsNone(sun.before("내일 부산 일출 시각", date(2027, 1, 2), None, None))
+
+
+    def test_all_years_at_once(self):
+        """지난 날씨가 열세 해 치가 되자 하나씩 받다가 화면의 끝(열두 번)에 걸려 「서울 영하 10도 아래로 떨어진 날 있어?」가 멈추던 것."""
+        now = pd.DataFrame({"기온": [1.0]}, pd.MultiIndex.from_tuples([(pd.Timestamp("2026-11-01"), "서울")]))
+        d = SimpleNamespace(live=live.Files(), spots=now, spot_years=list(range(2014, 2027)))
+        with self.assertRaises(live.Missing) as got:
+            spots.during(d, date(2014, 1, 1), date(2027, 1, 1))
+        self.assertEqual(got.exception.args, tuple(f"ask/spots_{y}.json" for y in range(2014, 2027)))
+
+
 if __name__ == "__main__":
     unittest.main()
