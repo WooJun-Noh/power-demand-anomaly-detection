@@ -109,12 +109,16 @@ def ecb(begin, out):
     """(때, 종류, 제목, 누가, 길, 글). 시각이 없어 그날 밤 11시(한국)로 둔다. 결정문은 프랑크푸르트 낮 2시 반쯤 나온다."""
     f = Path(out) / "ecb.parquet"
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "종류", "제목", "누가", "길", "글"])
-    site, rows = "https://www.ecb.europa.eu", []
-    for kind, path in (("금리 결정문", "press_conference/monetary-policy-statement"), ("회의 기록", "accounts")):
+    site, rows, kinds = "https://www.ecb.europa.eu", {}, {"is": "기자회견", "mp": "결정 요지", "mg": "회의 기록"}
+    named = re.compile(r"/ecb\.(is|mp|mg)(\d{2})(\d{2})(\d{2})[~.]")  # 글의 날짜는 주소에 들어 있다. 목록의 한 날짜 아래에는 앞선 글과 방송도 함께 걸려 있어 목록의 날짜를 쓰면 틀린다
+    old = old[[bool(m) and f"20{m[2]}-{m[3]}-{m[4]}" == t[:10] for m, t in ((named.search(a), b) for a, b in zip(old["길"], old["때"]))]].drop_duplicates("길")
+    for path in ("press_conference/monetary-policy-statement", "accounts"):
         for y in range(pd.Timestamp(begin).year, pd.Timestamp.now().year + 1):
-            for t, link, title in re.findall(r'(?s)<dt isoDate="([\d-]+)">.*?<div class="title"><a href="([^"]+\.en\.html)"[^>]*>(.*?)</a>', get(f"{site}/press/{path}/{y}/html/index_include.en.html")):
-                if t >= begin and link not in set(old["길"]):
-                    rows.append((f"{t} 23:00", kind, plain(title), "", link))
+            for link, title in re.findall(r'(?s)<a href="([^"]+\.en\.html)"[^>]*>(.*?)</a>', get(f"{site}/press/{path}/{y}/html/index_include.en.html")):
+                m = named.search(link)
+                if m and (t := f"20{m[2]}-{m[3]}-{m[4]}") >= begin and link not in set(old["길"]):
+                    rows.setdefault(link, (f"{t} 23:00", kinds[m[1]], plain(title), "", link))
+    rows = list(rows.values())
 
     def body(r):
         v = get(site + r[4])
