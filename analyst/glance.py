@@ -19,6 +19,7 @@ from .ask import past, spots
 
 SURE = 10  # %p
 HUSH = 4  # 반으로 두면 말하지 않는 날만 늘고 맞힌 비율은 거의 같았다(2026-09~12)
+BAND = 2.06  # 열에 아홉이 드는 폭의 반 ÷ 평균 빗나감(정규분포)
 WEEK = 7  # 그림에 실을 지난 날 수
 LATER = [("경제/주가지수", "코스피"), ("경제/주가지수", "코스닥"), ("경제/미국 증시", "나스닥 100"), ("경제/미국 증시", "S&P 500"), ("경제/환율", "1달러"), ("경제/금", "금 한 돈"), ("경제/금리", "은행 대출 금리"), ("집값/매매", "서울 아파트값")]
 PART4 = Path(__file__).parent.parent / "part4_forecast"
@@ -137,7 +138,8 @@ def power(root, d, now):
     day = whole(used, "max")
     guess = pd.Series({k: v.max() for k, v in learned(root, "수요").items()}, dtype=float)
     score = tally(guess, before(day).reindex(guess.index), day.reindex(guess.index))
-    return score and row("전력 사용", "전기/사용량", "MW", 0, score, one(now, day, max([*so_far, *left]), then[1], (then[4] - then[3]) / 2, score["빗나감"], 0), "하루의 최대를 그날 0시에 낸 예상으로 셌습니다.")
+    wide = (then[4] - then[3]) / 2  # 채점은 그날 0시에 낸 것이라 하루 앞보다 덜 빗나간다. 내일을 말할 때는 내일의 폭으로 거른다(171MW 차이에 「오름」이라 하던 것)
+    return score and row("전력 사용", "전기/사용량", "MW", 0, score, one(now, day, max([*so_far, *left]), then[1], wide, max(score["빗나감"], wide / BAND), 0), "하루의 최대를 그날 0시에 낸 예상으로 셌습니다.")
 
 
 def price(root, d, now):

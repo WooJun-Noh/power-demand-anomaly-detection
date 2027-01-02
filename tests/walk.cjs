@@ -38,10 +38,10 @@ const log = (...a) => console.log(...a);
   for (const t of tabs) {
     await p.click(`#tabs button:text-is("${t}")`);
     await p.waitForTimeout(400);
-    for (const k of await p.$$eval("#subs button", a => a.map(x => x.textContent))) {
+    for (const k of await p.$$eval("#subs button", a => a.filter(x => x.offsetHeight).map(x => x.textContent))) {  // 「한눈에」의 단추는 그 화면에서 숨는다
       await p.click(`#subs button:text-is("${k}")`);
       await p.waitForTimeout(700);
-      for (const s of await p.$$("#asks details:not([hidden]) > summary, #lead details > summary, #cards .fact:not([hidden]) details.day > summary")) { await s.click(); await p.waitForTimeout(250); }
+      for (const s of await p.$$("#asks details:not([hidden]) > summary, #lead details > summary, #cards .fact:not([hidden]) details.day > summary")) if (await s.isVisible()) { await s.click(); await p.waitForTimeout(250); }
       await p.waitForTimeout(500);
       await wide(`${t} ${k}`);
       await p.screenshot({ path: `${out}/탭_${t}_${k}.png`, fullPage: true, scale: "css" });

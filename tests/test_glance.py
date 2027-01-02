@@ -5,6 +5,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -36,6 +37,17 @@ class TestGlance(unittest.TestCase):
     def test_small_move_is_the_same(self):
         row = lambda then: glance.one(DAY, {}, 100, then, 5, 8, 1)["말"]  # noqa: E731
         self.assertEqual([row(v) for v in (101.9, 98.1, 103, 97)], [0, 0, 1, -1])
+
+    def test_power_is_hushed_by_tomorrow_s_width(self):
+        """171MW 차이에 「오름」이라 하던 것. 채점은 그날 0시의 예상이라 덜 빗나가므로, 내일의 폭이 더 넓으면 그것으로 거른다"""
+        i = pd.date_range("2026-10-01", "2027-01-02 15:00", freq="h")
+        used = pd.Series(70000. + 2000 * (i.dayofyear.to_numpy() % 2), i)
+        guess = used.resample("D").max() + 100
+        def say(top, wide):
+            d = {"앞으로": [["2027-01-03", top, 0, top - wide, top + wide]], "고친 예측": [["16", 71000]]}
+            with mock.patch.object(glance.stage, "used", return_value=used), mock.patch.object(glance, "learned", return_value={k: pd.Series([v]) for k, v in guess.items()}):
+                return glance.power(ROOT, d, DAY)["말"]
+        self.assertEqual([say(max(71000, used.iloc[-1]) + gap, wide) for gap, wide in ((171, 3000), (171, 100), (2500, 3000))], [0, 1, 1])
 
     def test_oil_looks_only_back(self):
         """그날의 값을 보고 그날을 맞히지 않는다"""

@@ -213,10 +213,10 @@ def long(line, a, b, today, want, first="count"):
     got = line.count(a, b, 0, *want[:2])
     n = many(line, a, b, 0, want)
     days = sorted({d for v in got.values() for d in v})
-    text = f"{when} {name}에서 초미세먼지가 「{want[2]}」인 날은 " + ("없었습니다." if not days else (f"{n}({dates(days, today)})" if len(got) == 1 and 1 < len(days) <= 7 and want[0] else f"{dates(days, today)} 하루" if len(got) == len(days) == 1 else n) + "입니다.")
+    text = f"{when} {name}에서 초미세먼지가 「{want[2]}」인 날은 " + ("없었습니다." if not days else (f"{n}({dates(days, today)})" if len(got) == 1 and 1 < len(days) <= 7 and (want[0] or (b - a).days < 14) else f"{dates(days, today)} 하루" if len(got) == len(days) == 1 else n) + "입니다.")
     if line.has(1, a, b):
         ten = line.count(a, b, 1, *want[:2])
-        text += " 알갱이가 더 큰 미세먼지" + (f"가 「{want[2]}」인 날은 {many(line, a, b, 1, want)}입니다." if any(ten.values()) else "도 없었습니다." if not days else f"는 「{want[2]}」인 날이 없었습니다.")
+        text += " 알갱이가 더 큰 미세먼지" + (f"가 「{want[2]}」인 날은 {many(line, a, b, 1, want)}{f'({dates(big, today)})' if len(ten) == 1 and 1 < len(big := sorted({d for v in ten.values() for d in v})) <= 7 and (b - a).days < 14 else ''}입니다." if any(ten.values()) else "도 없었습니다." if not days else f"는 「{want[2]}」인 날이 없었습니다.")
     if want[0] < 2 and first == "count":
         return text
     low = first == "best"

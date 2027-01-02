@@ -32,6 +32,29 @@ COUNT = {3: "사흘을", 4: "나흘을", 5: "닷새를", 6: "엿새를", 7: "이
 CALL = {"설날": "설날", "추석": "추석", "기독탄신일": "크리스마스", "부처님오신날": "부처님 오신 날", "신정연휴": "새해 첫날"}
 
 
+def on_days(q, today):
+    """「올해 금요일이나 월요일에 쉬는 공휴일 언제야」. 그 요일에 드는 공휴일만 고른다."""
+    want = sorted({W.index(x) for x in re.findall(r"([월화수목금토일])요일", q)})
+    if not want or not re.search(r"공휴일|빨간\s*날|쉬는\s*날|휴일", q) or not re.search(r"올해|금년|내년|작년|지난해|20\d\d\s*년|언제|며칠|몇\s*번|있|알려|목록|인\s*날", q):
+        return None
+    rest = re.sub(r"(?:20\d\d\s*년|올해|금년|내년|작년|지난해|[월화수목금토일]요일|공휴일|빨간\s*날|쉬는(?:\s*날)?|휴일|겹치는|걸리는|걸린|끼는|낀|붙은|언제|며칠|몇\s*(?:번|일|개)|알려|목록|있|이나|또는|이랑|하고|날)(?:에는|에|인|이|은|는|을|의|과|와|이?야|이?지|어|나|니|줘|요|이나|이에요|예요)*", " ", q)
+    if re.sub(r"[\s?.!,~]", "", rest):
+        return None
+    year = year_of(next(iter(re.findall(r"올해|금년|내년|작년|지난해|20\d\d\s*년", q)), None), today) or today.year
+    rows = [r for r in calendar(year) if r[0].weekday() in want]
+    name = "이나 ".join(f"{W[i]}요일" for i in want)
+    if not rows:
+        return out(f"{year}년에는 {name}인 공휴일이 없습니다. ", f"{year}년 {name} 공휴일")
+    days = sorted({r[0] for r in rows})
+    near = [r for r in rows if r[0] >= today]
+    told = lambda rs: ", ".join(f"{said(a, False)} {b}" for a, b in rs)  # noqa: E731
+    text = f"{year}년에 {name}인 공휴일은 {'하루뿐' if len(days) == 1 else f'모두 {len(days)}일'}입니다. "
+    text += f"{'앞으로 남은 것은 ' if len(near) < len(rows) else ''}{told(near)}입니다. " if near else f"{told(rows)}이고, {'이미' if len(days) == 1 else '모두'} 지났습니다. "
+    if near and set(want) <= {0, 4}:
+        text += "주말과 이어서 쉴 수 있습니다. "
+    return out(text, f"{year}년 {name} 공휴일", _table(["날", "공휴일"], [(said(a, False), b) for a, b in rows]))
+
+
 def said(d, year=True):
     return f"{f'{d.year}년 ' if year else ''}{d.month}월 {d.day}일({W[d.weekday()]})"
 
@@ -164,6 +187,11 @@ def reply(q, today):
         year, w = year_of(m["해"], today), re.search(r"(이번|이|다음)\s*달|(?<!\d)(1[0-2]|[1-9])\s*월", q)
         month = None if not w else int(w[2]) if w[2] else (today.month - 1 + (w[1] == "다음")) % 12 + 1
         return leave(year or today.year + (month < today.month if month else today.month == 12), today, month)
+    if m := re.fullmatch(rf"(?P<주>이번|다음)\s*주\s*(?P<요>[월화수목금토일])요일(?:은|는|이|에|도)?\s*(?:공휴일|쉬는\s*날|빨간\s*날|쉬[나는니어]\S*){END}", q.strip()):
+        d = today + timedelta(days=W.index(m["요"]) - today.weekday() + 7 * (m["주"] == "다음"))
+        return reply(f"{d.year}년 {d.month}월 {d.day}일 쉬는 날이야?", today)
+    if r := on_days(q, today):
+        return r
     if NEXT.fullmatch(q):
         rows = [(d, n) for y in (today.year, today.year + 1) for d, n in calendar(y) if d > today]
         week = [r for r in rows if r[0].weekday() < 5]
