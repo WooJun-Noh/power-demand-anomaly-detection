@@ -68,7 +68,7 @@ def moves(s):
     """하루에 가장 많이 오른 날과 내린 날. [날, 변화(%), 그날 종가]."""
     r = s.pct_change().dropna()
     one = lambda t: [str(t.date()), round(float(r[t]) * 100, 2), round(float(s[t]), 2)]  # noqa: E731
-    years = {str(y): {"가장 오른 날": one(g.idxmax()), "가장 내린 날": one(g.idxmin())} for y, g in r.groupby(r.index.year)}
+    years = {str(y): {"가장 오른 날": one(g.idxmax()), "가장 내린 날": one(g.idxmin()), "오른 날수": int((g > 0).sum()), "내린 날수": int((g < 0).sum())} for y, g in r.groupby(r.index.year)}
     return {"가장 오른 날": one(r.idxmax()), "가장 내린 날": one(r.idxmin()), "해마다": years}
 
 
