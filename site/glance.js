@@ -1,5 +1,5 @@
 "use strict";
-/* 첫 화면의 「한눈에」. 지표마다 한 줄이고, 모든 줄이 같은 시간의 축을 나누어 쓴다. 지난 값의 가는 선이 「오늘」의 세로줄까지 오고, 거기서 내일로 굵은 선이 꺾인다.
+/* 첫 화면의 「한눈에」. 내일의 네 줄만 먼저 보이고, 나머지는 누르면 나온다. 모든 줄이 같은 시간의 축을 나누어 쓴다. 지난 값의 가는 선이 「오늘」의 세로줄까지 오고, 거기서 내일로 굵은 선이 꺾인다.
    값과 오를지 내릴지는 analyst/glance.py가 정한다. 색(오름 빨강, 내림 파랑)은 방향을 맞혀 온 기록이 있는 것(믿음 「또렷」)에만 칠한다. 나머지는 회색이고, 방향을 모르는 것은 범위만 펼친다 */
 const Glance = (() => {
 const NEAR = { 경기: "서울", 강원: "서울", 세종: "대전", 충북: "대전", 충남: "대전", 전북: "광주", 전남: "광주", 경북: "대구", 경남: "부산" };  // 기온을 여덟 도시만 내므로 가까운 곳의 것을 이름과 함께 보인다
@@ -37,28 +37,37 @@ function picture(r, w, h) {
   const go = r.믿음 === "모름" ? "" : `<path class="go" pathLength="1" d="M${p(x0)} ${p(Y(now))}L${p(x1)} ${p(Y(to[0]))}"/><circle class="end" cx="${p(x1)}" cy="${p(Y(to[0]))}" r="5"/>`;
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="ax" d="M${p(x0)} 0V${h}"/><path class="fan" d="M${fan.map(a => `${p(a[0])} ${p(Y(a[2]))}`).join("L")}L${[...fan].reverse().map(a => `${p(a[0])} ${p(Y(a[1]))}`).join("L")}Z"/><path class="was" d="${d}"/>${go}<circle class="now" cx="${p(x0)}" cy="${p(Y(now))}" r="3.5"/></svg>`;
 }
+/* 한 줄에는 이름, 그림, 오를지 내릴지와 그 값만 둔다(우준 1/2 「한눈에 첫 페이지 너무 난잡해」). 지금 값은 읽어 주는 말에, 맞힌 비율은 아래의 접은 표에 있다 */
 function line(r) {
-  const far = !!r.그림, k = r.기록, way = word(r), name = r.어디 ? `${r.이름}, ${r.어디}` : r.이름, was = far ? r.지금때 ? `${r.지금때.replace(/\(.*/, "")} ${r.지금}` : `지금 ${r.지금}` : `${r.앞때} ${say(r.오늘, r)}`;
-  const then = far ? r.믿음 === "모름" ? r.지금 : r.앞.replace(/쯤$/, "") : say(r.내일, r), hit = k ? `${k.맞힘}% 맞힘` : "기록이 적음";
-  const read = `${name}. ${far ? "석 달쯤 뒤" : r.뒷때} ${r.믿음 === "모름" ? "오를지 내릴지 모름" : way}. ${far ? `지금 ${r.지금}, ${r.끝} ${r.앞}` : `${r.앞때} ${num(r.오늘, r.자리)}${r.단위}, ${r.뒷때} ${num(r.내일, r.자리)}${r.단위}`}. ${k ? `지난 예상은 방향을 ${k.맞힘}% 맞혔습니다.` : ""}`;
-  return `<li><a href="#${esc(r.길)}" class="${tone(r)}" aria-label="${esc(read)}"><span class="nm">${esc(name)}</span><b>${way}</b><small class="hit">${hit}</small><i></i><span class="to">${then}</span><small class="old">${far && r.믿음 === "모름" ? "지금 값" : was}</small></a></li>`;
+  const far = !!r.그림, k = r.기록, way = word(r), name = r.어디 ? `${r.어디} ${r.이름}` : r.이름, then = far ? `${r.지금때 ? "석 달 " : ""}${r.앞.replace(/쯤$/, "")}` : say(r.내일, r);
+  const read = `${name}. ${far ? "석 달쯤 뒤" : r.뒷때} ${way}. ${far ? `${r.지금때 || "지금"} ${r.지금}, ${r.끝} ${r.앞}` : `${r.앞때} ${num(r.오늘, r.자리)}${r.단위}, ${r.뒷때} ${num(r.내일, r.자리)}${r.단위}`}. ${k ? `지난 예상은 방향을 ${k.맞힘}% 맞혔습니다.` : "맞혀 온 기록이 적습니다."}`;
+  return `<li><a href="#${esc(r.길)}" class="${tone(r)}" aria-label="${esc(read)}"><span class="nm">${esc(name)}</span><i></i><b>${way}</b><span class="to">${then}</span></a></li>`;
 }
-const NOTE = "빨강은 오름, 파랑은 내림입니다. 회색은 거의 그대로이거나, 방향을 맞혀 온 기록이 모자라 색을 칠하지 않은 것입니다. 예상이라 틀릴 수 있고, 매매 권유가 아닙니다.";
-const board = (title, axis, rows, note) => rows.length ? `<section class="gl"><h2>${title}</h2><p class="axis" aria-hidden="true"><span>${axis[0]}</span><span>${axis[1]}</span><span>${axis[2]}</span></p><ul>${rows.map(line).join("")}</ul>${note ? `<p class="note">${note}</p>` : ""}</section>` : "";
+const FIRST = ["낮 기온", "초미세먼지", "휘발유값", "전력 사용"];  // 열자마자 보일 것. 나머지(경유값, 전기 도매가격)는 그 분야의 갈래와 아래의 표에 있다
+const board = (now, rows) => `<p class="axis" aria-hidden="true"><span>${now}</span></p><ul>${rows.map(line).join("")}</ul>`;
+let open = false;  // 석 달 뒤를 펼쳐 두었는지. 새 값이 와서 다시 그려도 그대로 둔다
 function draw(el, m) {
   const gap = Math.round((Date.parse(after(m.of.오늘)) - Date.parse(new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date()))) / 864e5), when = ["오늘", "내일"][gap] || "";  // 날이 바뀌고 새 자료가 오기 전에는 그 「내일」이 오늘이다
-  const g = m.of, home = Prefs.home, was = when === "내일" ? "오늘" : "전날", then = when || "그날", near = g.내일.map(r => ({ ...here(r, home), 앞때: was, 뒷때: then })), all = [...near, ...g.뒤];
-  el.innerHTML = `<div class="glance">${board(`${when && `${when}, `}${day(after(g.오늘))}`, ["지난 이레", was, then], near, NOTE)}${board("석 달쯤 뒤", ["지난 한 해", "지금", "뒤"], g.뒤)}</div>`;
-  const box = [...el.querySelectorAll(".gl i")], size = box.map(i => [i.clientWidth, i.clientHeight]);
-  box.forEach((i, n) => { i.innerHTML = picture(all[n], ...size[n]); });
-  if (el.classList.contains("still") || !Motion.on()) return;
-  /* 처음 열 때 한 번, 오늘에서 내일로 선이 꺾이며 나온다 */
-  box.forEach((i, n) => {
-    const a = i.querySelector(".go"), b = i.querySelector(".end"), wait = 180 + 60 * (n % near.length), how = { duration: 420, delay: wait, easing: "cubic-bezier(.2, .75, .25, 1)", fill: "backwards" };
-    if (!a) return;
-    a.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], how);
-    b.animate([{ opacity: 0 }, { opacity: 1 }], { ...how, duration: 160, delay: wait + 300 });
-  });
+  const g = m.of, was = when === "내일" ? "오늘" : "전날", date = day(after(g.오늘)), some = g.내일.filter(r => FIRST.includes(r.이름)), near = (some.length ? some : g.내일).map(r => ({ ...here(r, Prefs.home), 앞때: was, 뒷때: when || "그날" }));
+  const far = g.뒤.filter(r => r.믿음 !== "모름"), dim = g.뒤.filter(r => r.믿음 === "모름").map(r => r.이름.replace(/ 100$| 500$| 한 돈$/, "").replace("1달러", "달러"));
+  el.innerHTML = `<div class="glance"><section class="gl"><h2>${when ? `${when}, ${date.split(" ").pop()}` : date}</h2>${board(was, near)}<p class="note">예상이라 틀릴 수 있고, 매매 권유가 아닙니다.</p></section>${g.뒤.length ? `<details class="gl"${open ? " open" : ""}><summary>주가, 금리, 집값은 석 달 뒤로 보기</summary>${far.length ? board("지금", far) : ""}<p class="note">${far.some(r => r.믿음 === "조금") ? "회색은 맞혀 온 기록이 모자라 믿기 어려운 것입니다. " : ""}${dim.length ? `${esc(dim.join(", "))}${last(dim[dim.length - 1]) ? "은" : "는"} 오를지 내릴지 알 수 없습니다.` : ""}</p></details>` : ""}</div>`;
+  const paint = (box, rows, still) => {
+    const all = [...box.querySelectorAll("i")], size = all.map(i => [i.clientWidth, i.clientHeight]);
+    all.forEach((i, n) => { i.innerHTML = picture(rows[n], ...size[n]); });
+    if (still || !Motion.on()) return;
+    /* 처음 보일 때 한 번, 오늘에서 내일로 선이 꺾이며 나온다 */
+    all.forEach((i, n) => {
+      const a = i.querySelector(".go"), b = i.querySelector(".end"), wait = 180 + 60 * n, how = { duration: 420, delay: wait, easing: "cubic-bezier(.2, .75, .25, 1)", fill: "backwards" };
+      if (!a) return;
+      a.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], how);
+      b.animate([{ opacity: 0 }, { opacity: 1 }], { ...how, duration: 160, delay: wait + 300 });
+    });
+  };
+  paint(el.querySelector("section"), near, el.classList.contains("still"));
+  const more = el.querySelector("details");
+  if (!more) return;
+  if (open) paint(more, far, true);
+  more.addEventListener("toggle", () => { if (more.open === open) return; open = more.open; if (open) paint(more, far); });  // 접혀 있는 동안은 폭을 잴 수 없어 펼칠 때 그린다
 }
 return { head, draw, here, word };
 })();
