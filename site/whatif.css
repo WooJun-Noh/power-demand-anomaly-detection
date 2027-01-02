@@ -48,11 +48,11 @@
 @media (min-width: 1000px) {
   .doc { padding-top: 30px; }
   .quick { position: absolute; left: calc(var(--side) - var(--menu)); width: 14rem; margin: 0; top: 4px; } .quick div { display: block; } .quick button { display: block; text-decoration: none; line-height: 1.4; padding: 10px 0; } .quick button:hover { text-decoration: underline; } .quick h2 { margin-bottom: 4px; }
-  .strip { padding-left: var(--menu); justify-content: flex-start; }
+  .strip { padding-left: calc(max(0px, (100% - var(--frame)) / 2) + var(--menu)); justify-content: flex-start; }
 }
 /* 두 단은 글자 크기까지 따져 자리가 넉넉할 때만 */
 #tool { position: relative; container-type: inline-size; } .doc { overflow-x: visible; }
 @container (min-width: 44rem) {
-  .cols { grid-template-columns: minmax(0, 11fr) minmax(0, 14fr); grid-template-rows: auto auto 1fr; gap: 40px 3rem; margin-top: 26px; max-width: 1080px; } .conds { grid-row: 1 / 4; grid-column: 1; } .pay { grid-column: 2; grid-row: 1; } .curve { grid-column: 2; } .life { grid-column: 2; }
+  .cols { grid-template-columns: minmax(0, 11fr) minmax(0, 14fr); grid-template-rows: auto auto 1fr; gap: 40px 3rem; margin-top: 26px; } .conds { grid-row: 1 / 4; grid-column: 1; } .pay { grid-column: 2; grid-row: 1; } .curve { grid-column: 2; } .life { grid-column: 2; }
   .facts dd small { display: inline-block; margin-right: 7px; }
 }
