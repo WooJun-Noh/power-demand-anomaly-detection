@@ -9,9 +9,10 @@ jobs:
   look:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
     steps:
       - run: |
-          set +e; curl -sS -m 15 https://ipinfo.io/org
+          set +e; curl -sS -m 10 -o /dev/null https://dportal.kdca.go.kr/robots.txt || { echo NOREACH; exit 0; }
           B=https://dportal.kdca.go.kr
           curl -sS -m 40 -c jar -o p.html $B/pot/is/st/influ.do
           grep -n -i "kogl\|공공누리" p.html | cut -c1-300
