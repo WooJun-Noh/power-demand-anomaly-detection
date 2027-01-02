@@ -4,7 +4,7 @@
 2) 일부러 다른 방법에서 시작시켜, 스스로 더 나은 방법을 찾아가는지 본다
 3) 진짜 차이가 없게 만든 점수(차이의 평균을 0으로 맞추고 두 주 묶음마다 앞뒤를 무작위로 뒤집음)에서 한 해 동안 몇 번이나 속는지 센다
 
-    OMP_NUM_THREADS=1 python part4_forecast/learn_check.py --keep 폴더    # 처음은 15분쯤. 예측을 폴더에 두고 다시 쓴다
+    OMP_NUM_THREADS=1 python part4_forecast/learn_check.py --keep 폴더    # 처음은 25분쯤. 예측을 폴더에 두고 다시 쓴다
 """
 
 import argparse
@@ -32,18 +32,20 @@ def part(job):
 
 
 def guesses() -> pd.DataFrame:
-    table = sun_hints.load_table()
+    plain = sun_hints.load_table()
+    table = plain.join(sun_hints.smart_hints(plain.index, sun_hints.load_wide().asfreq("D")))
     months = pd.date_range("2024-01-01", "2025-11-01", freq="MS")
     jobs, names = [], []
     for a, b in zip(months, months[1:]):
         for name, start, cut in (("모두", FIRST, a), ("최근", a - pd.DateOffset(months=18), a), ("반년", FIRST, a - pd.DateOffset(months=6))):
-            for kind in ("나무", "신경망") + (("신경망(추위 · 더위)", *learn_ways.SUN_NETS, *learn_ways.WIDE_NETS) if name == "모두" else ()):
+            for kind in ("나무", "신경망") + (("신경망(추위 · 더위)", *learn_ways.SUN_NETS, *learn_ways.WIDE_NETS, *learn_ways.AI_NETS) if name == "모두" else ()):
                 jobs.append((table, kind, start, cut, a, b))
                 names.append((name, kind))
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         got = list(pool.map(part, jobs))
         days = pd.date_range(months[0], months[-1] - pd.Timedelta(days=1))
-        got_near = list(pool.map(sun_hints._near_part, [(table, days[i::8]) for i in range(8)]))
+        smart = plain.assign(**{c[3:]: table[c] for c in sun_hints.SMART})
+        got_near, got_smart = (list(pool.map(sun_hints._near_part, [(t, days[i::8]) for i in range(8)])) for t in (plain, smart))
     g = {n: pd.concat([p for p, m in zip(got, names) if m == n]) for n in dict.fromkeys(names)}
     both = lambda n: (g[n, "나무"] + g[n, "신경망"]) / 2  # noqa: E731
     base = both("모두")
@@ -55,9 +57,9 @@ def guesses() -> pd.DataFrame:
         missed = (real.groupby(day).sum() / base.groupby(day).sum() - 1).to_frame("하루")
         fix = pd.Series({d: learn_ways.level(missed[missed.index < d].tail(60)) for d in missed.index})
         return p * (1 + fix.reindex(day).to_numpy())
-    sun, wide = (sum(g["모두", k] for k in nets) / 2 for nets in (learn_ways.SUN_NETS, learn_ways.WIDE_NETS))
-    near = pd.concat(got_near).reindex(base.index)
-    return pd.DataFrame({"실제": real, learn_ways.HOURLY: learn_ways.walk_by_hour(wide, near, real), learn_ways.ALIKE: (wide + near) / 2, learn_ways.WIDE: wide, learn_ways.WIDE_LAST: fixed(wide), learn_ways.SUN: sun, learn_ways.SUN_LAST: fixed(sun), "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
+    sun, wide, ai = (sum(g["모두", k] for k in nets) / 2 for nets in (learn_ways.SUN_NETS, learn_ways.WIDE_NETS, learn_ways.AI_NETS))
+    near, ai_near = (pd.concat(p).reindex(base.index) for p in (got_near, got_smart))
+    return pd.DataFrame({"실제": real, learn_ways.AI_SUN: learn_ways.walk_by_hour(ai, ai_near, real), learn_ways.HOURLY: learn_ways.walk_by_hour(wide, near, real), learn_ways.ALIKE: (wide + near) / 2, learn_ways.WIDE: wide, learn_ways.WIDE_LAST: fixed(wide), learn_ways.SUN: sun, learn_ways.SUN_LAST: fixed(sun), "두 모델 평균": base, "신경망만": g["모두", "신경망"], "최근 1년 반만 배우기": both("최근"),
                          learn_ways.LAST: fixed(base), OLD: both("반년"),
                          learn_ways.NET_LAST: fixed(g["모두", "신경망"]),
                          learn_ways.NET_MIX: fixed((g["모두", "신경망"] + g["모두", "신경망(추위 · 더위)"]) / 2, g["모두", "신경망"])})
@@ -101,7 +103,7 @@ def main():
         got = np.mean([s.at[t, u] for t, u in used.items()])
         print(f"  {way:<14} {s[way].mean():7,.0f} → {got:,.0f}   " + " · ".join(f"{r['날짜']} {r['일']} {r['으로']}" for r in state["기록"]))
     with ProcessPoolExecutor(os.cpu_count()) as pool:
-        n = sum(pool.map(fooled, [(s, now, k) for k in range(args.luck)], chunksize=5))
+        n = sum(pool.map(fooled, [(s.drop(columns=learn_ways.DEMAND_OUT, errors="ignore"), now, k) for k in range(args.luck)], chunksize=5))
     print(f"\n진짜 차이가 없을 때 한 해에 한 번이라도 방법을 바꾼 비율: {n / args.luck:.0%}({args.luck}번 가운데 {n}번)")
 
 
