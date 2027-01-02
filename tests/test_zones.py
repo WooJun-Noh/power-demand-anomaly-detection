@@ -1,6 +1,7 @@
 """부동산 규제(어디가 언제부터, 그 뒤의 집값과 거래, 대출 한도) 답과 그 셈을 본다."""
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,6 +64,27 @@ class Rules(unittest.TestCase):
         got = rules.hints(ix, rules.read())
         self.assertEqual(list(got["조정"]), [0, 0, 1])
         self.assertEqual(list(got["조정 막 걸림"]), [0, 0, 1])
+
+
+    def test_news_uses_only_the_past(self):
+        """기사 단서가 그달까지의 기사만 쓰고, 동네와 전국이 모두 채워지는지."""
+        day = pd.date_range("2021-01-15", periods=24, freq="MS") + pd.Timedelta(days=5)
+        towns = pd.DataFrame({"날": day, "시군구": "11680", "흐름": "대출 규제", "부호": 1., "번": 0, "사실": True, "겹침": 0})
+        whole = pd.DataFrame({"날": day, "흐름": "대출 규제", "일수": 5, "일강": 4, "일약": 1})
+        ix = pd.MultiIndex.from_product([[11680, 11440], pd.period_range("2021-08", "2022-10", freq="M")])
+        with tempfile.TemporaryDirectory() as f:
+            def make(t, w):
+                t.to_parquet(f"{f}/towns_ko_1.parquet")
+                w.to_parquet(f"{f}/days_ko_1.parquet")
+                return rules.news(f, ix)
+            a = make(towns, whole)
+            b = make(towns.assign(부호=np.where(day > "2022-03-31", -1., 1.)), whole.assign(일강=np.where(day > "2022-03-31", 0, 4)))
+        self.assertTrue(a.notna().all().all())
+        self.assertGreater(a.loc[(11680, pd.Period("2022-01")), "동네 대출 규제 기운"], .4)
+        self.assertEqual(a.loc[(11440, pd.Period("2022-01")), "동네 대출 규제 기운"], 0)
+        old = ix.get_level_values(1) <= pd.Period("2022-03")
+        pd.testing.assert_frame_equal(a[old], b[old])
+        self.assertFalse(a[~old].equals(b[~old]))
 
 
 class Answers(unittest.TestCase):
