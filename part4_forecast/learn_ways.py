@@ -256,9 +256,12 @@ MIXED = "세 예보 섞기"
 MIXED_LAST = "세 예보를 섞고 최근 오차만큼 고치기"
 MAPS = "예보 지도에서 닮은 날도 찾기"  # 위의 것에 전국의 예보 지도를 통째로 본 값을 반 섞은 것(spots_map.py)
 MAPS_LAST = "예보 지도에서 닮은 날도 찾고 최근 오차만큼 고치기"
-TEMP = [LAST, "그대로", MIXED_LAST, MIXED, MAPS_LAST, MAPS]
-TEMP_BASE = {LAST: "그대로", MIXED_LAST: MIXED, MAPS_LAST: MAPS}  # 고치는 방법 → 무엇의 지난 오차로 고치나
-TEMP_FIRST = MAPS_LAST  # 2027-01-01부터. 그 전은 세 예보를 섞고 최근 오차만큼 고치기
+SMART = "AI 예보까지 넣기"  # 세 예보에 유럽의 AI 날씨 모델(AIFS)까지 더해, 섞기와 지도 찾기를 모두 다시 배운 것
+SMART_LAST = "AI 예보까지 넣고 최근 오차만큼 고치기"
+TEMP = [LAST, "그대로", MIXED_LAST, MIXED, SMART_LAST, SMART]
+TEMP_OUT = [MAPS_LAST, MAPS]  # 2027-01-03부터 겨루지 않는다. 같은 방법에 AI 예보를 더한 것이 대신한다
+TEMP_BASE = {LAST: "그대로", MIXED_LAST: MIXED, SMART_LAST: SMART}  # 고치는 방법 → 무엇의 지난 오차로 고치나
+TEMP_FIRST = SMART_LAST  # 2027-01-03부터. 1월 1 · 2일은 예보 지도에서 닮은 날도 찾고 최근 오차만큼 고치기, 그 전은 세 예보를 섞고 최근 오차만큼 고치기
 FAR = 4  # 며칠 뒤까지 온전히 고치나. 2026년으로 재면 이레 뒤에는 고쳐도 나아지지 않아 그 뒤는 절반만 고친다
 
 
@@ -292,7 +295,7 @@ def begin_temp(folder: Path) -> None:
         t.to_csv(path, index_label="지점", encoding="utf-8")
     if not state["기록"]:
         state["지금"] = TEMP_FIRST
-    learn.save_state(folder, state | {"되짚음": last})
+    learn.save_state(folder, state | {"되짚음": last, "그만둠": TEMP_OUT})
 
 
 def temp(plain: pd.DataFrame, way: str, more) -> pd.DataFrame:

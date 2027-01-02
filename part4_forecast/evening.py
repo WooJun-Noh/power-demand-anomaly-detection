@@ -1,6 +1,6 @@
 """내일부터의 지역별 날씨 예상을 자정까지 기다리지 않고 저녁에 낸다.
 
-자정 뒤에 쓰는 세 예보(미국 · 유럽 · 미국 평균)는 모두 전날 저녁 8시 3분이면 나와 있고, 모델이 배우는 관측도 그사이에 늘지 않는다.
+자정 뒤에 쓰는 네 예보(미국 · 유럽 · 유럽의 AI 모델 · 미국 평균)는 모두 전날 저녁 8시 3분이면 나와 있고, 모델이 배우는 관측도 그사이에 늘지 않는다.
 그래서 저녁에 내도 자정 뒤에 낸 것과 같다. 저녁에 「내일 비 와?」를 물으면 이틀 앞이 아니라 하루 앞의 예상으로 답하게 된다.
 파일 이름(<만든 날>)은 예상이 시작하는 날이다. 저녁에 낸 것은 내일부터이므로, 읽는 쪽은 join()으로 오늘 치를 앞 파일에서 가져와 잇는다.
 
@@ -32,10 +32,10 @@ def there(url):
 
 
 def ready(run):
-    """run일에 시작한 세 예보가 끝까지 올라왔는가."""
+    """run일에 시작한 네 예보가 끝까지 올라왔는가."""
     import fetch_gfs
     import sky_mix
-    return all(there(u) for u in (fetch_gfs.URL.format(d=run, h=LAST) + ".idx", sky_mix.GEFS.format(d=run, h=LAST) + ".idx", sky_mix.EURO.format(d=run, h=LAST) + ".index"))
+    return all(there(u) for u in (fetch_gfs.URL.format(d=run, h=LAST) + ".idx", sky_mix.GEFS.format(d=run, h=LAST) + ".idx", sky_mix.EURO.format(d=run, h=LAST) + ".index", sky_mix.SMART.format(d=run, h=LAST) + ".index"))
 
 
 def target(at, ok=ready):

@@ -46,8 +46,8 @@ class SkyTest(unittest.TestCase):
             self.assertTrue((t["비"] >= t[spots_sky.PARTS].max(axis=1) - 1e-9).all())
         self.assertGreater(wet.loc[days[6], "최고폭"].mean(), wet.loc[days[0], "최고폭"].mean())
 
-    def test_mix_with_two_other_forecasts(self):
-        """세 예보가 모두 비를 말하면 확률이 높고, 더 따뜻한 예보를 섞으면 기온이 그쪽으로 간다."""
+    def test_mix_with_other_forecasts(self):
+        """네 예보가 모두 비를 말하면 확률이 높고, 더 따뜻한 예보를 섞으면 기온이 그쪽으로 간다."""
         days = pd.date_range("2026-12-27", periods=7)
         first = spots_sky.look(grid(7))
         plain = spots_sky.predict(first, list(range(1, 8)), days, spots_sky.load_fit())
@@ -63,18 +63,41 @@ class SkyTest(unittest.TestCase):
             self.assertFalse(t.isna().any().any())
             self.assertTrue((t["적게"] <= t["많게"]).all() and (t[sky_mix.HEAVY] <= t["비"]).all())
             self.assertTrue((t["최저"] <= t["최고"]).all() and (t["비"] >= t[spots_sky.PARTS].max(axis=1)).all())
-        self.assertAlmostEqual((warm["최고"] - same["최고"]).mean(), 2, delta=.6)  # 셋 가운데 둘이 3도씩 높다
+        self.assertAlmostEqual((warm["최고"] - same["최고"]).mean(), 2.5, delta=.6)  # AI 예보(몫 반)와 나머지 셋 가운데 둘이 3도씩 높다
         self.assertGreater(wet["비"].mean(), same["비"].mean() + 20)
         self.assertGreater(run(5.0, 80.0)[sky_mix.HEAVY].mean(), wet[sky_mix.HEAVY].mean() + 10)
         self.assertGreater(wet["많게"].mean(), same["많게"].mean())
         mean = lambda temp: sky_mix.mean_temp(first, {k: other(temp, 0.0) for k in sky_mix.SOURCES}, days, sky_mix.load_fit()[0])  # noqa: E731
         self.assertEqual(mean(5.0).shape, (7, 97))
-        self.assertAlmostEqual((mean(8.0) - mean(5.0)).to_numpy().mean(), 2, delta=.4)
+        self.assertAlmostEqual((mean(8.0) - mean(5.0)).to_numpy().mean(), 2.5, delta=.4)
         self.assertGreater(same.loc[days[6], "최고폭"].mean(), same.loc[days[0], "최고폭"].mean())
         split = run(12.0, 0.0)  # 예보가 서로 크게 갈린 날은 빗나갈 폭도 넓다
         for key in ("최저폭", "최고폭"):
             self.assertTrue((split[key] > same[key]).mean() > .9)
             self.assertLess(split[key].max(), 15)
+        part = {k: other(8.0, 16.0) for k in sky_mix.SOURCES if k != "유럽 AI"}  # AI 예보만 못 받은 날
+        got = sky_mix.mix(plain, first, part, days, sky_mix.load_fit())
+        self.assertFalse(got.isna().any().any())
+        self.assertAlmostEqual((got["최고"] - same["최고"]).mean(), 2, delta=.6)
+        self.assertGreater(got["비"].mean(), same["비"].mean() + 20)
+        self.assertAlmostEqual((sky_mix.mean_temp(first, part, days, sky_mix.load_fit()[0]) - mean(5.0)).to_numpy().mean(), 2, delta=.4)
+
+    def test_only_the_ai_forecast_may_be_missing(self):
+        from unittest import mock
+        good, bad = (lambda run, ahead: np.zeros((14, len(spots_sky.GRID)))), mock.Mock(side_effect=OSError("없음"))
+        for broken, left in (("유럽 AI", ["유럽", "미국 평균"]), ("유럽", None)):
+            with mock.patch.dict(sky_mix.SOURCES, {k: bad if k == broken else good for k in sky_mix.SOURCES}):
+                if left:
+                    self.assertEqual(list(sky_mix.download(None)), left)
+                else:
+                    self.assertRaises(OSError, sky_mix.download, None)
+
+    def test_six_hourly_values_become_a_day(self):
+        """AI 예보는 밤 9시부터 여섯 시간마다의 기온과 쌓인 비다. 0시부터 세 시간마다의 기온과 여섯 시간마다의 비로 바꾼다."""
+        x = sky_mix.shape(np.array([[0.0], [6], [12], [6], [0], [-6]]), np.array([[0.0], [6], [12], [12], [18], [18]]))[:, 0]
+        self.assertEqual(x[:8].tolist(), [3, 6, 9, 12, 9, 6, 3, 0])
+        self.assertEqual((x[8], x[9]), (12, 0))
+        self.assertEqual(x[10:].tolist(), [6, 3, 3, 3])
 
     def test_rain_amounts_of_the_average_forecast(self):
         """미국 평균 예보의 강수는 시각에 따라 지난 세 시간 또는 여섯 시간의 양이다. 한 시간에 1mm씩 오면 여섯 시간에 6mm가 돼야 한다."""

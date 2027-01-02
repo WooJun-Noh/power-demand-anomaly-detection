@@ -29,6 +29,7 @@ KEYS = [f"비 {3 * h}시" for h in AT]
 
 def hints(first, more, near, days, h):
     """h번째 세 시간의 재료. first는 GFS 값, more는 sky_mix.download()의 결과."""
+    more = sky_mix.filled(more)
     part, threes = h // 2, first["비 세 시간"]
     out = [sky.rain_hints(v["비"][:, part], near, days) for v in (*more.values(), first)]
     out += [sky.rain_hints(threes[:, i], near, days)[:, :6] for i in (h, h - 1, h + 1) if i in AT]

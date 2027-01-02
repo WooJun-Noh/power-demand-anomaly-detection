@@ -52,8 +52,8 @@ class TestSpotsMap(unittest.TestCase):
 
     def test_todays_map_joins_the_bundle(self):
         base = np.load(model.FILE)
-        self.assertEqual(base["x"].shape[1:], (7, 3, len(model.FIELDS), len(model.CELLS)))
-        n, day = len(base["runs"]), pd.Timestamp("2027-03-01")
+        self.assertEqual(base["x"].shape[1:], (7, 4, len(model.FIELDS), len(model.CELLS)))
+        n, day = int((base["x"][:, 0, 3, 0, 0] != model.EMPTY).sum()), pd.Timestamp("2027-03-01")
         v = {k: np.full((7, 168), 5.0) for k in ("평균", "최저", *model.sky.CLOCK)} | {"최고": np.full((7, 168), 9.0), "비": np.ones((7, 4, 168))}
         with tempfile.TemporaryDirectory() as tmp:
             path = model.keep(tmp, day, v, {k: v for k in model.sky_mix.SOURCES})
@@ -65,6 +65,22 @@ class TestSpotsMap(unittest.TestCase):
         self.assertEqual(len(x), (n + 1) * 7)
         self.assertEqual((days[-7], days[-1], ahead[-1]), (day, day + pd.Timedelta(days=6), 7))
         self.assertTrue(np.allclose(x[-1, :, 1], 4) and np.allclose(x[-1, :, 3], np.log1p(1), atol=.01))
+
+    def test_a_day_without_the_ai_forecast_uses_three_maps(self):
+        day = pd.Timestamp("2027-03-01")
+        v = {k: np.full((7, 168), 5.0) for k in ("평균", "최저", *model.sky.CLOCK)} | {"최고": np.full((7, 168), 9.0), "비": np.ones((7, 4, 168))}
+        with tempfile.TemporaryDirectory() as tmp:
+            model.keep(tmp, day, v, {k: v for k in model.sky_mix.SOURCES if k != "유럽 AI"})
+            three = model.load(tmp, day)
+            model.keep(tmp, day + pd.Timedelta(days=1), v, {k: v for k in model.sky_mix.SOURCES})
+            four = model.load(tmp, day + pd.Timedelta(days=1))
+            plain = model.load(tmp, day + pd.Timedelta(days=1), smart=False)
+        self.assertEqual((three[0].shape[1], four[0].shape[1]), (3, 4))
+        self.assertIn(day, three[2])
+        self.assertEqual(len(plain[0]), len(three[0]) + 7)
+        self.assertLess(len(four[0]), len(three[0]))  # 셋뿐인 날의 지도는 넷을 쓸 때 빠진다
+        self.assertEqual(plain[0].shape[1], 3)
+        self.assertGreater(min(x[0].min() for x in (three, four, plain)), -100)  # 빈 자리가 값으로 새지 않는다
 
     def test_wind_and_damp_maps(self):
         maps, actual = world()

@@ -239,7 +239,7 @@ def weather(q, data, today):
     text += " 먼 날일수록 잘 맞지 않습니다." if len(new) > 1 else ""
     chart = {"꼴": "선", "제목": f"{place} 하루 평균기온", "단위": "°C", "x": [f"{'월화수목금토일'[d.weekday()]}요일" for d in new],
              "값": [{"이름": name, "점선": True, "y": [round(float(v), 1) for v in x]}, {"이름": was, "y": [round(float(v), 1) for v in y]}]}
-    return {"됨": True, "답": text, "읽은 뜻": f"기온 예상 {_name(new)}, 실제 {_name(old_)}", "메모": ["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값, 기상청 종관기상관측(ASOS)"],
+    return {"됨": True, "답": text, "읽은 뜻": f"기온 예상 {_name(new)}, 실제 {_name(old_)}", "메모": ["출처: 유럽중기예보센터 예보(ECMWF, CC BY 4.0, AI 날씨 모델 AIFS 포함)와 미국 해양대기청 예보(GFS · GEFS)를 섞고 기상청 관측에 맞춰 고친 값, 기상청 종관기상관측(ASOS)"],
             "줄": [], "그래프": [chart] if len(new) > 2 else [], "예시": ["이번 주말 추워?", "지난 주말 작년보다 추웠어?"]}
 
 

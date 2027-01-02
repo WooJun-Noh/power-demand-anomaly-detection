@@ -1,8 +1,8 @@
 """하루 안의 기온: 세 시간마다(0시, 3시 … 21시)와 아침 최저(3~9시). 지점 97곳, 엿새 뒤까지. 「내일 아침 몇 도야?」 「퇴근할 때 추워?」의 답.
 
 하루 최저기온은 대개 해 뜰 무렵에 나오지만, 낮부터 추워지는 날에는 그날 밤늦게 나온다. 그런 날 하루 최저를 아침 기온이라고 하면 몇 도씩 틀린다(2026-12-31 서울: 하루 최저 -7.3°C는 밤 것).
-spots_sky.py가 받은 세 예보(유럽 · 미국 · 미국 평균)의 같은 시각 기온을 지점에 맞춰 고치고 똑같이 평균한다. 고치는 법은 sky_mix.py의 최저 · 최고기온과 같다.
-따로 돌리지 않고 spots_sky.py가 불러 forecast/sky/<만든 날>.csv에 칸으로 붙인다. 세 예보 가운데 하나라도 못 받은 날에는 칸이 없다.
+spots_sky.py가 받은 네 예보(유럽 · 유럽 AI · 미국 · 미국 평균)의 같은 시각 기온을 지점에 맞춰 고치고 평균한다. 고치는 법과 몫은 sky_mix.py의 최저 · 최고기온과 같다.
+따로 돌리지 않고 spots_sky.py가 불러 forecast/sky/<만든 날>.csv에 칸으로 붙인다. 미국과 유럽 예보 가운데 하나라도 못 받은 날에는 칸이 없다.
 
     python part4_forecast/day_temps.py --tune 폴더 --real store/history  # 고칠 값과 점수를 다시 구한다. 폴더는 sky_mix.py --tune과 같은 것
 """
@@ -32,8 +32,9 @@ def predict(first, more, days, temps):
     views, out = {sky_mix.PLAIN: first, **more}, {}
     width, spread = pd.read_csv(WIDTH, index_col="지점"), pd.read_csv(SPREAD, index_col=["칸", "며칠 뒤"])
     for key in KEYS:
-        each = {s: np.array([sky_mix.one_source(n, v, key, s, days, temps) for n, v in views.items()]) for s in sky_mix.rain_cells()}
-        out[key] = pd.DataFrame({s: x.mean(axis=0) for s, x in each.items()}, index=days).stack()
+        got = {s: {n: sky_mix.one_source(n, v, key, s, days, temps) for n, v in views.items()} for s in sky_mix.rain_cells()}
+        each = {s: np.array([*x.values()]) for s, x in got.items()}
+        out[key] = pd.DataFrame({s: sky_mix.together(x) for s, x in got.items()}, index=days).stack()
         w = spread.loc[key].reindex(sky.DAYS).to_numpy()
         out[key + "폭"] = pd.DataFrame({s: width.at[s, key] * np.exp((sky_mix.spread_hints(x.std(axis=0, ddof=1), days) * w).sum(axis=1)) for s, x in each.items()}, index=days).stack()
     return pd.DataFrame(out).rename_axis(["날짜", "지점"])
@@ -81,9 +82,9 @@ def tune(folder, real_folder):
     maps, score, past = spots_map.past(Path(real_folder).parent, ["기온"]), {}, {}
     long = lambda x: x.rename_axis(["며칠 뒤", "날짜"]).stack().rename_axis(["며칠 뒤", "날짜", "지점"])  # noqa: E731
     for key in KEYS:
-        got = [pd.DataFrame(x) for x in each[key].values()]
-        on = got[0].index.intersection(got[1].index).intersection(got[2].index)
-        guess = sum(g.loc[on] for g in got) / len(got)
+        named = {n: pd.DataFrame(x) for n, x in each[key].items()}
+        got, on = [*named.values()], sky_mix.common(named.values())
+        guess = sky_mix.together({n: g.loc[on] for n, g in named.items()})
         past[f"{key} 갈림"] = long(pd.DataFrame(np.std([g.loc[on, guess.columns] for g in got], axis=0, ddof=1), on, guess.columns))
         guess = (guess + maps[key].reindex(on)[guess.columns].fillna(guess)) / 2
         past[key], past[f"실제 {key}"] = long(guess), long(real[key].reindex(on.get_level_values(1))[guess.columns].set_axis(on))
