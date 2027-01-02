@@ -2,15 +2,16 @@
 
 - 정답: 앞이 1km도 안 보이고 습도가 90% 이상인 시각이 하루에 한 번이라도 있었는가(기상청 ASOS 시간자료의 시정 · 습도)
 - 입력: 미국 예보(GFS)의 0 · 3 · 6 · 9시 시정, 기온과 이슬점의 차이, 땅과 공기의 온도 차이, 낮은 구름, 바람, 750m 위의 기온과 습도, 공기가 섞이는 높이.
-  그날 낸 최저 · 최고기온과 비 확률, 지점마다 따뜻한 때와 추운 때에 안개가 끼는 잦기
+  유럽의 AI 날씨 모델(AIFS)이 말한 밤 9시 · 새벽 3시 · 아침 9시의 기온과 이슬점 · 바람 · 비(smart). 그날 낸 최저 · 최고기온과 비 확률, 지점마다 따뜻한 때와 추운 때에 안개가 끼는 잦기
 - 로지스틱 회귀 하나에 꺾이는 자리와 곱을 넣은 것(BASE)에, 전국 예보 지도로 닮은 날을 찾은 값(spots_odds.py)을 반 섞는다. 나무 모델은 조금 낫지만 날마다 다시 배워야 해 쓰지 않는다(README)
+- AI 예보를 못 받은 날은 그것 없이 맞춘 계수(fog_fit.csv)로 낸다. 있으면 fog_fit_ai.csv
 
 data 브랜치 forecast/fog/<만든 날>.csv(고치지 않음) · forecast/fog_scores.csv, 질문 화면이 읽는 ask/fog.json에 남긴다.
 
     python part4_forecast/fog_ahead.py --store store [--date 2026-12-31]
     python part4_forecast/fog_ahead.py --store store --score                       # 어제 실제 값이 들어온 뒤 채점
     python part4_forecast/fog_ahead.py --grab 2024-01-01 2026-12-26 --out 폴더     # 지난 예보 받기(날마다, 30분쯤)
-    python part4_forecast/fog_ahead.py --tune 폴더 --temps temps.csv.gz --real store/history   # 2분쯤
+    python part4_forecast/fog_ahead.py --tune 폴더 --temps temps.csv.gz --real store/history   # 3분쯤. 폴더에 받아 둔 AI 예보 aifs_raw.npz도 있어야 한다
 """
 
 import argparse
@@ -30,11 +31,13 @@ import spots_odds  # noqa: E402
 import spots_sky as sky  # noqa: E402
 from clear_ahead import foggy  # noqa: E402
 
-FIT, PLACES, SCORE = HERE / "fog_fit.csv", HERE / "fog_places.csv", HERE / "fog_score.csv"
+FIT, FIT_AI, PLACES, SCORE = HERE / "fog_fit.csv", HERE / "fog_fit_ai.csv", HERE / "fog_places.csv", HERE / "fog_score.csv"
 DAYS = (1, 2, 3)  # 예보가 시작한 날에서 며칠 뒤까지. 1이 만든 날이다
 HOURS = (9, 12, 15, 18)  # 그날 0 · 3 · 6 · 9시
 FIELDS = (":UGRD:10 m above", ":VGRD:10 m above", ":TMP:925 mb:", ":RH:925 mb:", ":HPBL:surface:", ":VIS:surface:", ":TMP:surface:", ":TMP:2 m above", ":DPT:2 m above", ":LCDC:low cloud layer:")
 BASE = ["시정", "시정평균", "둘레", "포화", "포화6", "구름", "바람", "위습도", "역전", "비", "일교차", "섞임"]
+SMART = ["AI새벽포화", "AI아침포화", "AI밤포화", "AI바람", "AI식음", "AI비"]  # AI 예보에서 온 칸. 있으면 BASE처럼 꺾고 곱한다
+SMART_FIELDS = ("2t", "tp", "2d", "10u", "10v")
 WARM = range(3, 9)  # 3~8월과 나머지는 안개가 끼는 까닭이 달라 지점의 잦기를 따로 센다
 INDEX = ["며칠 뒤", "지점", "날짜"]
 KEEP = 300.0
@@ -67,6 +70,29 @@ def hints(x, days, ahead):
     return pd.concat(out)
 
 
+def smart(run, workers=16):
+    """전날 9시(KST)에 시작한 AI 예보 → (며칠 뒤, 밤 9시 · 새벽 3시 · 아침 9시, SMART_FIELDS, 격자)."""
+    import fetch_gfs
+
+    def one(h):
+        url = sky_mix.SMART.format(d=run, h=h)
+        line = {m["param"]: m for m in map(json.loads, fetch_gfs.get(url + ".index").decode().splitlines()) if m.get("levtype") == "sfc"}
+        return np.array([sky_mix.read(fetch_gfs.get(url + ".grib2", line[k]["_offset"], line[k]["_offset"] + line[k]["_length"] - 1)) for k in SMART_FIELDS], "f4")
+    with ThreadPoolExecutor(workers) as ex:
+        return np.array(list(ex.map(one, [24 * (a - 1) + h for a in DAYS for h in (12, 18, 24)]))).reshape(len(DAYS), 3, len(SMART_FIELDS), -1)
+
+
+def smart_hints(x, days, ahead):
+    """(날, 때 셋, SMART_FIELDS, 격자) → (며칠 뒤, 지점, 날짜)마다의 SMART 칸."""
+    out = []
+    for s, c in sky_mix.rain_cells().items():
+        g = x[..., c[:3]].mean(-1)
+        wet, speed = g[:, :, 0] - g[:, :, 2], np.hypot(g[:, :, 3], g[:, :, 4])
+        v = (wet[:, 1], wet[:, 2], wet[:, 0], speed[:, 1:].mean(1), g[:, 0, 0] - g[:, 1, 0], np.log1p((g[:, 2, 1] - g[:, 0, 1]).clip(0)))
+        out.append(pd.DataFrame(dict(zip(SMART, v)), index=pd.MultiIndex.from_product([[ahead], [s], days], names=INDEX)))
+    return pd.concat(out)
+
+
 def shape(t, temps, place):
     """재료에 그날의 최저 · 최고 · 비와 지점의 잦기를 더한다."""
     q = (temps["비"] / 100).clip(.01, .99)
@@ -76,9 +102,9 @@ def shape(t, temps, place):
 def bend(t, mean, wide):
     """평균 0, 폭 1로 맞춘 뒤 꺾이는 자리와 곱을 더한다."""
     z = (t - mean) / wide
-    out = {c: z[c] for c in z}
-    for i, a in enumerate(BASE):
-        out |= {f"{a} 꺾{k}": (z[a] - k).clip(lower=0) for k in (-1, 0, 1)} | {f"{a}×{b}": z[a] * z[b] for b in ["곳철", "s", "c", "s2", "c2", *BASE[i + 1:]]}
+    out, base = {c: z[c] for c in z}, BASE + [c for c in SMART if c in z]
+    for i, a in enumerate(base):
+        out |= {f"{a} 꺾{k}": (z[a] - k).clip(lower=0) for k in (-1, 0, 1)} | {f"{a}×{b}": z[a] * z[b] for b in ["곳철", "s", "c", "s2", "c2", *base[i + 1:]]}
     return pd.DataFrame(out, index=t.index)
 
 
@@ -149,12 +175,14 @@ def score(store, real):
     return pd.DataFrame(rows)
 
 
-def predict(x, temps, first):
-    """x는 (며칠 뒤, 시각, 칸, 격자), temps는 spots_sky.py가 그날 낸 (날짜, 지점) 표."""
+def predict(x, temps, first, ai=None):
+    """x는 (며칠 뒤, 시각, 칸, 격자), temps는 spots_sky.py가 그날 낸 (날짜, 지점) 표. ai는 smart()가 준 것이고 없어도 된다."""
     t = pd.concat([hints(x[[i]], pd.DatetimeIndex([first + pd.Timedelta(days=a)]), a) for i, a in enumerate(DAYS)])
+    if ai is not None:
+        t = t.join(pd.concat([smart_hints(ai[[i]], pd.DatetimeIndex([first + pd.Timedelta(days=a)]), a) for i, a in enumerate(DAYS)]))
     at = pd.MultiIndex.from_arrays([t.index.get_level_values(2), t.index.get_level_values(1)], names=["날짜", "지점"])
     often = pd.read_csv(PLACES, index_col="지점")
-    p = apply(shape(t, temps[["최저", "최고", "비"]].reindex(at).set_axis(t.index), place_of(t.index, often)), pd.read_csv(FIT, index_col=["며칠 뒤", "칸"]))
+    p = apply(shape(t, temps[["최저", "최고", "비"]].reindex(at).set_axis(t.index), place_of(t.index, often)), pd.read_csv(FIT if ai is None else FIT_AI, index_col=["며칠 뒤", "칸"]))
     usual = [often.at[s, f"{d.month}월"] for d, s in at]
     return pd.DataFrame({"안개": p.to_numpy().round(1), "보통": usual}, index=at).sort_index().dropna()
 
@@ -188,10 +216,14 @@ def run(store, day, only_score=False):
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, index_col=["날짜", "지점"], parse_dates=["날짜"])
         with ThreadPoolExecutor(12) as ex:
             x = np.array(list(ex.map(lambda j: one(first, *j), [(a, h) for a in DAYS for h in HOURS]))).reshape(len(DAYS), len(HOURS), len(FIELDS), -1)
-        p = with_maps(predict(x, temps, first), store, day, x)
+        try:
+            ai = smart(first)
+        except (OSError, RuntimeError, KeyError, ValueError) as e:
+            ai = print(f"AI 예보 없이 만듦: {e!r}", file=sys.stderr)
+        p = with_maps(predict(x, temps, first, ai), store, day, x)
         folder.mkdir(parents=True, exist_ok=True)
         p.to_csv(path, encoding="utf-8")
-        print(f"안개가 낄 확률: {path.name} · {len(p)}줄 · 20% 넘는 곳 {(p['안개'] >= 20).groupby(level=0).sum().tolist()}")
+        print(f"안개가 낄 확률: {path.name} · {len(p)}줄 · 20% 넘는 곳 {(p['안개'] >= 20).groupby(level=0).sum().tolist()} · AI 예보 {'없음' if ai is None else '있음'}")
     files = sorted(folder.glob("20*.csv")) if folder.exists() else []
     if not files:
         return
@@ -211,17 +243,18 @@ def tune(folder, temps, real_folder):
     names = pd.read_csv(sky.NAMES, dtype=str).set_index("stnId")["stnNm"]
     seen, damp = (pd.concat([pd.read_csv(f, index_col="시각", parse_dates=True) for f in sorted(Path(real_folder).glob(f"asos_*_{k}.csv.gz"))]).rename(columns=names) for k in ("시정", "습도"))
     real = foggy(seen, damp.reindex_like(seen))
-    t = []
+    t, r = [], np.load(Path(folder) / "aifs_raw.npz")  # 2024-03부터 날마다(마흔 날은 없음)
     for a in DAYS:
         z = np.load(Path(folder) / f"lead_{a}.npz")
-        t.append(hints(z["x"], pd.DatetimeIndex(z["runs"]) + pd.Timedelta(days=a), a))
+        ai = smart_hints(r["x"][:, 4 * (a - 1):4 * (a - 1) + 3], pd.DatetimeIndex(r["runs"]) + pd.Timedelta(days=a), a)
+        t.append(hints(z["x"], pd.DatetimeIndex(z["runs"]) + pd.Timedelta(days=a), a).join(ai))
     t = pd.concat(t).join(pd.read_csv(temps, parse_dates=["날짜"]).set_index(INDEX)[["최저", "최고", "비"]].add_prefix("_"), how="inner")
     t["y"] = real.stack().reindex(pd.MultiIndex.from_arrays([t.index.get_level_values(2), t.index.get_level_values(1)])).to_numpy()
-    t = t.dropna()
+    t = t[t.drop(columns=SMART).notna().all(axis=1)]
     y, given = (t.pop("y") > 0).astype(float), t[["_최저", "_최고", "_비"]].rename(columns=lambda c: c[1:])
     t = t.drop(columns=["_최저", "_최고", "_비"])
     ahead, spot, days = (t.index.get_level_values(i) for i in range(3))
-    warm, once, p, usual = np.isin(days.month, WARM), ahead == 1, [], []
+    warm, once, p, usual, seen = np.isin(days.month, WARM), ahead == 1, [], [], t[SMART].notna().all(axis=1).to_numpy()
     def month(on):
         r = y[on & once].groupby([spot[on & once], days.month[on & once]]).agg(["sum", "count"])
         base = y[on & once].groupby(spot[on & once]).mean().reindex(r.index.get_level_values(0)).to_numpy()
@@ -229,7 +262,9 @@ def tune(folder, temps, real_folder):
     for out in sorted(set(days.year)):  # 한 해씩 빼고 배워 그해를 맞힌다
         on = days.year != out
         x = shape(t, given, place_of(t.index, places(y[on & once], spot[on & once], warm[on & once])))
-        p.append(apply(x[~on], learn(x[on], y[on])))
+        p.append(apply(x[~on & seen], learn(x[on & seen], y[on & seen])))
+        if (~on & ~seen).any():
+            p.append(apply(x[~on & ~seen].drop(columns=SMART), learn(x[on].drop(columns=SMART), y[on])))
         usual.append(pd.Series(month(on).reindex(pd.MultiIndex.from_arrays([spot[~on], days.month[~on]])).to_numpy(), t.index[~on]))
     more = spots_odds.past(spots_odds.fog_maps(), real.gt(0).astype(float).where(real.notna()))
     p, usual, rows = spots_odds.blend(pd.concat(p).reindex(t.index), more) / 100, pd.concat(usual).reindex(t.index), {}
@@ -246,7 +281,9 @@ def tune(folder, temps, real_folder):
     m = month(days.year > 0).unstack()
     m = m.T.fillna(m.mean(axis=1)).T.mul(100).round(1).add_suffix("월")
     often.round(4).join(m).to_csv(PLACES, encoding="utf-8")
-    learn(shape(t, given, place_of(t.index, often)), y).map(lambda v: float(f"{v:.5g}")).to_csv(FIT, encoding="utf-8")
+    x = shape(t, given, place_of(t.index, often))
+    for path, fit in ((FIT, learn(x.drop(columns=SMART), y)), (FIT_AI, learn(x[seen], y[seen]))):
+        fit.map(lambda v: float(f"{v:.5g}")).to_csv(path, encoding="utf-8")
 
 
 def grab(first, last, out):
