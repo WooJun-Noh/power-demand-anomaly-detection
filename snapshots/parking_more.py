@@ -13,6 +13,7 @@ from pathlib import Path
 
 PLACES = Path(__file__).parent / "parking_places.csv"
 ID, NAME, ADDR, LAT, LON, TOTAL, FREE = "prk_center_id", "prk_plce_nm", "prk_plce_adres", "prk_plce_entrc_la", "prk_plce_entrc_lo", "pkfc_ParkingLots_total", "pkfc_Available_ParkingLots_total"
+RAW = "넘친 차까지 센 빈자리"  # 전체보다 많이 댄 곳은 0 아래다. 내내 만차여도 이 수는 바뀌므로, 값이 살아 있는 곳인지를 이것으로 가린다(spare.watch)
 
 
 def number(x):
@@ -83,7 +84,7 @@ def turned(source, rounds, spots):
     """한 원천의 회차들을 교통안전공단 자료의 꼴로. spots는 usual.py가 배워 둔 곳들."""
     out = []
     for at, rows in rounds:
-        got = [row | {TOTAL: full, FREE: max(free, 0)} for row, full, free in MORE[source](rows, spots) if full and free is not None and free <= full]
+        got = [row | {TOTAL: full, FREE: max(free, 0), RAW: free} for row, full, free in MORE[source](rows, spots) if full and free is not None and free <= full]
         if got:
             out.append((at, got))
     return out
