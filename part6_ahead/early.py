@@ -209,6 +209,35 @@ def small_first(folder, lang="ko", weeks=1):
     return pd.DataFrame(out, index=["적은 것 → 널리", "t", "널리 → 적은 것", "t "]).T
 
 
+# 주식 시장에 나쁜 쪽(결과를 보기 전인 2027-01-02에 적음). +는 강해지는 것이, -는 약해지는 것이 나쁜 쪽이다
+BAD = {"미국 금리": 1, "한국 금리": 1, "물가": 1, "환율": 1, "국제 유가": 1, "중동 정세": 1, "전염병": 1, "미국 관세와 무역 협상": 1, "미국과 중국의 다툼": 1, "남북 관계": 1, "선거와 정국": 1, "은행과 빚의 위험": 1, "부동산 PF와 건설 위기": 1, "경기와 성장": -1, "증시로 드는 돈": -1, "메모리 값": -1, "중국 경기와 부양책": -1}
+
+
+def pile(flows, close, lang="ko", begin="2020-07-01", end="2024-12-31"):
+    """작은 변동이 여럿 겹친 때 뒤에 시장이 더 흔들리거나 내리는가. 날마다 조금 세진(평소 흔들림의 0.7~2배) 흐름의 수, 크게(2배 넘게) 세진 흐름의 수, 그 가운데 나쁜 쪽인 것의 수를 센다.
+
+    → 셈마다 뒤따른 코스피(21일 · 63일의 등락, 그 크기, 그 사이 가장 많이 내린 폭)와의 차례 상관과, 때를 돌려 맞춘 것보다 큰 비율."""
+    from .flows_check import strength
+    p, rows = np.log(close), []
+    after_ = {}
+    for h in (21, 63):
+        r = p.shift(-h) - p
+        after_ |= {(h, "등락"): r, (h, "움직인 크기"): r.abs(), (h, "가장 많이 내린 폭"): p - p[::-1].rolling(h, min_periods=h).min()[::-1].shift(-1)}
+    when = (p.index >= begin) & (p.index <= end)
+    for part in ("", "사실", "드문", "일"):
+        v = strength(flows, lang, p.index, part)["tone21"].set_axis(p.index)
+        bad = pd.DataFrame({k: v[k] * sign for k, sign in BAD.items()})
+        sums = {"조금 세지거나 약해진 흐름": ((v.abs() > .7) & (v.abs() <= 2)).sum(axis=1), "크게 세지거나 약해진 흐름": (v.abs() > 2).sum(axis=1), "나쁜 쪽으로 조금": ((bad > .7) & (bad <= 2)).sum(axis=1), "나쁜 쪽으로 모두": (bad > .7).sum(axis=1), "나쁜 쪽의 합": bad.sum(axis=1)}
+        for name, s in sums.items():
+            for (h, what), y in after_.items():
+                d = pd.DataFrame({"s": s, "y": y})[when].dropna().rank().to_numpy()
+                c = np.corrcoef(d.T)[0, 1]
+                turn = np.array([np.corrcoef(np.roll(d[:, 0], k), d[:, 1])[0, 1] for k in range(63, len(d) - 63, 7)])
+                half = len(d) // 2
+                rows.append({"기사": part or "모두", "센 것": name, "뒤": h, "무엇": what, "상관": c, "우연보다 큰 비율": (turn < c).mean(), "앞": np.corrcoef(d[:half].T)[0, 1], "뒤쪽": np.corrcoef(d[half:].T)[0, 1]})
+    return pd.DataFrame(rows)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("what", choices=["pairs", "merged"])
