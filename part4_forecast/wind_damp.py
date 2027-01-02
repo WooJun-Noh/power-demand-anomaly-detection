@@ -25,6 +25,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
+import evening  # noqa: E402
 import sky_mix  # noqa: E402
 import spots_sky as sky  # noqa: E402
 from spots_ahead import GRID  # noqa: E402
@@ -265,6 +266,7 @@ def run(store, day, only_score=False):
         import wind_hours
         if files[-1].stem == f"{day:%Y-%m-%d}":
             hours(store, day)  # 밤에 못 냈으면 아침에 낸다
+        wind_hours.publish(store)
         wind_hours.score(store)
     real = raw_days(store)
     s = score(store, real)
@@ -273,9 +275,9 @@ def run(store, day, only_score=False):
         if old.exists():  # 실제 값은 최근 세 주만 읽으므로 앞서 매긴 점수는 남긴다
             s = pd.concat([pd.read_csv(old), s]).drop_duplicates(["날짜", "며칠 뒤", "값"], keep="last")
         s.sort_values(["날짜", "며칠 뒤", "값"]).to_csv(old, index=False, encoding="utf-8")
-    p = pd.read_csv(files[-1], index_col=INDEX, parse_dates=["날짜"])
+    p = evening.join(files, lambda f: pd.read_csv(f, index_col=INDEX, parse_dates=["날짜"]))
     (store / "ask").mkdir(exist_ok=True)
-    (store / "ask" / "wind.json").write_text(json.dumps(sheet(p, pd.Timestamp(files[-1].stem), real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (store / "ask" / "wind.json").write_text(json.dumps(sheet(p, p.index[0][0], real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 def hours(store, day, x=None):

@@ -112,8 +112,10 @@ def weather(root, today, points):
         raise ValueError("새 예상이 없음")
     ago = today - timedelta(days=1)
     out = {str(ago): measured(root, ago, names) or guess(root, str(ago), ago, names)}
+    new = f"{today + timedelta(days=1)}"  # 저녁에는 내일부터의 새 예상이 나와 있다
+    new = new if (Path(root) / "forecast" / "sky" / f"{new}.csv").exists() else files[-1]
     for n in range(3):  # 자정에 새 예상이 늦어도 빈 날이 없게 하루 더 둔다
-        out[str(today + timedelta(days=n))] = guess(root, files[-1], today + timedelta(days=n), names)
+        out[str(today + timedelta(days=n))] = guess(root, new if n else files[-1], today + timedelta(days=n), names)
     return {k: v for k, v in out.items() if v}
 
 

@@ -132,7 +132,7 @@ def rain(question, data, today):
     t = data.sky
     t = t[t.index.get_level_values(0) >= pd.Timestamp(today)] if len(t) else t
     if t.empty:
-        return {"됨": False, "답": "비와 눈 예보를 아직 받지 못했습니다. 예보는 하루에 한 번, 자정이 지나 새로 받습니다."}
+        return {"됨": False, "답": "비와 눈 예보를 아직 받지 못했습니다. 예보는 하루에 한 번, 밤 9시쯤 새로 받습니다."}
     end, t.attrs["첫날"] = t.index.get_level_values(0).max().date(), data.sky.index.get_level_values(0).min().date()
     said, rest = spots.find(rest, list(t.index.get_level_values(1).unique()))
     parts = [k for k, pat in WHEN.items() if re.search(pat, rest)]

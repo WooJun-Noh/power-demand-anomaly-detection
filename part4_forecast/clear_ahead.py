@@ -23,6 +23,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
+import evening  # noqa: E402
 import sky_mix  # noqa: E402
 import solar  # noqa: E402
 import spots_sky as sky  # noqa: E402
@@ -226,9 +227,9 @@ def run(store, day, only_score=False):
         old = store / "forecast" / "clear_scores.csv"
         s = pd.concat([pd.read_csv(old), s]).drop_duplicates(["날짜", "며칠 뒤"], keep="last") if old.exists() else s
         s.sort_values(["날짜", "며칠 뒤"]).to_csv(old, index=False, encoding="utf-8")
-    p = pd.read_csv(files[-1], index_col=["날짜", "지점"], parse_dates=["날짜"])
+    p = evening.join(files, lambda f: pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"]))
     (store / "ask").mkdir(exist_ok=True)
-    (store / "ask" / "clear.json").write_text(json.dumps(sheet(p, pd.Timestamp(files[-1].stem), real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (store / "ask" / "clear.json").write_text(json.dumps(sheet(p, p.index[0][0], real), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 # ---------- 다시 구하기 ----------

@@ -60,7 +60,7 @@ def reply(data, kind, day, said, where, asked, low, credit):
     at, city, cold = [f"{t}시" for t in d["시각"]], said[0][0] if said else "전국", kind == "체감" and int(day[5:7]) in (10, 11, 12, 1, 2, 3, 4)
     end, who = min if cold or low and kind != "체감" else max, NAME[kind] + ("이" if kind == "바람" else "가")
     miss = d["빗나감"][kind if kind != "체감" else "추위" if cold else "더위"][i]
-    memo = [credit, HOW[kind], f"{d['만든 날']} 자정이 지나 만든 예상입니다. 2024년부터 2026년까지로 시험하면 이만큼 앞의 날은 평균 {miss}{'%포인트' if kind == '습도' else UNIT[kind]} 빗나갔습니다."]
+    memo = [credit, HOW[kind], f"{d['만든 날']}부터의 예상이고, 날마다 밤 9시쯤 새로 만듭니다. 2024년부터 2026년까지로 시험하면 이만큼 앞의 날은 평균 {miss}{'%포인트' if kind == '습도' else UNIT[kind]} 빗나갔습니다."]
     chart = {"꼴": "선", "제목": f"{day} {city} {NAME[kind]} 예상", "단위": UNIT[kind], "x": at, "값": [{"이름": "예상", "y": [round(x, 0 if kind == "습도" else 1) for x in line]}]}
     bars = lambda pairs, label: {"꼴": "막대", "제목": f"{day} {label} {NAME[kind]} 예상", "단위": UNIT[kind], "x": [k for k, _ in pairs], "값": [{"이름": "예상", "y": [round(x, 1) for _, x in pairs]}]}  # noqa: E731
     out = lambda text, label, c=chart: {"됨": True, "답": " ".join(text.split()), "읽은 뜻": f"{day} {label} {NAME[kind]} 예상", "메모": memo, "줄": [], "그래프": [c]}  # noqa: E731

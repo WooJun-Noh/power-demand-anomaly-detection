@@ -1,4 +1,4 @@
-"""오늘부터 엿새 뒤까지 기상청 지점 97곳의 최저 · 최고기온과 비 · 눈이 올 확률. 매일 자정 뒤에 돌려 data 브랜치 forecast/sky/<만든 날>.csv에 남긴다.
+"""오늘부터 엿새 뒤까지 기상청 지점 97곳의 최저 · 최고기온과 비 · 눈이 올 확률. 매일 저녁(evening.py, 늦으면 자정 뒤)에 돌려 data 브랜치 forecast/sky/<만든 날>.csv에 남긴다.
 
 전날 15시(KST)에 시작한 미국 해양대기청 예보(GFS)에서 한국 둘레의 기온 · 최고 · 최저 · 강수만 잘라 받는다(spots_ahead.py와 같은 예보).
 - 기온: 지점마다 가장 비슷하게 움직인 격자 셋의 평균에, 계절과 그날의 예보(평균 · 최저 · 최고기온, 강수)로 구한 고칠 값을 더한다(sky_temps.csv).
@@ -22,6 +22,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import evening  # noqa: E402
 from spots_ahead import GRID, LATS, LONS, NAMES  # noqa: E402
 
 TEMPS, RAIN, MM, WIDTH = HERE / "sky_temps.csv", HERE / "sky_rain.csv", HERE / "sky_mm.csv", HERE / "sky_width.csv"
@@ -151,8 +152,11 @@ def latest(root):
     files = sorted((Path(root) / "forecast" / "sky").glob("20*.csv"))
     if not files:
         return pd.DataFrame()
-    t, snow = pd.read_csv(files[-1], index_col=["날짜", "지점"], parse_dates=["날짜"]), Path(root) / "forecast" / "snow" / files[-1].name
-    return t.join(pd.read_csv(snow, index_col=["날짜", "지점"], parse_dates=["날짜"])["쌓임"]) if snow.exists() else t
+
+    def read(f):
+        t, snow = pd.read_csv(f, index_col=["날짜", "지점"], parse_dates=["날짜"]), Path(root) / "forecast" / "snow" / f.name
+        return t.join(pd.read_csv(snow, index_col=["날짜", "지점"], parse_dates=["날짜"])["쌓임"]) if snow.exists() else t
+    return evening.join(files, read)
 
 
 # ---------- 고칠 값 구하기 ----------
