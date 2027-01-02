@@ -455,16 +455,14 @@ def spread(titles, when, least=.3, soon=3):
     t = pd.to_datetime(pd.Series(list(when)))
     hour, out = (t - t.dt.normalize()).dt.total_seconds().to_numpy() / 3600, np.zeros((len(titles), 2), "int16")
     for at in t.groupby(t.dt.date).indices.values():
-        X, r, c = letters([titles[i] for i in at]), [], []
-        T = X.T.tocsr()
-        for n in range(0, len(at), 500):  # 영어는 하루에 만 개가 넘어 통째로 곱하면 메모리가 모자란다
-            S = (X[n:n + 500] @ T).tocoo()
+        X = letters([titles[i] for i in at]).astype("float32")
+        T, h = X.T.tocsr(), hour[at]
+        for n in range(0, len(at), 250):  # 영어는 하루에 만 개가 넘고 2020년 봄에는 거의 모두 코로나라, 짝을 다 들고 있으면 메모리가 모자란다
+            S = (X[n:n + 250] @ T).tocoo()
             q = (S.data >= least) & (S.row + n != S.col)
-            r.append(S.row[q] + n)
-            c.append(S.col[q])
-        r, c = np.concatenate(r), np.concatenate(c)
-        out[at, 0] = np.bincount(r, minlength=len(at))
-        out[at, 1] = np.bincount(r[np.abs(hour[at][r] - hour[at][c]) <= soon], minlength=len(at))
+            r, c, size = S.row[q], S.col[q], S.shape[0]
+            out[at[n:n + 250], 0] = np.bincount(r, minlength=size)
+            out[at[n:n + 250], 1] = np.bincount(r[np.abs(h[r + n] - h[c]) <= soon], minlength=size)
     return out
 
 
