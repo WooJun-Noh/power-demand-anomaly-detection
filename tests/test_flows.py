@@ -185,11 +185,13 @@ class Flows(unittest.TestCase):
                 return {"StatisticItemList": {"row": [{"GRP_CODE": g, "ITEM_CODE": c, "ITEM_NAME": n} for g, c, n in (("Group1", "AA", "전국"), ("Group2", "99", "합계"))]}}
             if "/HANG/" in url or "/BIG/" in url and not url.endswith("/%3F/99"):
                 raise TimeoutError
-            return {"StatisticSearch": {"list_total_count": 1, "row": [{"ITEM_NAME1": "전국", "TIME": "202401", "DATA_VALUE": "1"}]}}
+            if "/LESS/" in url and "/2/" in url:  # 둘이 있다고 하고 하나만 준다
+                return {"StatisticSearch": {"list_total_count": 2, "row": []}}
+            return {"StatisticSearch": {"list_total_count": 2 if "/LESS/" in url else 1, "row": [{"ITEM_NAME1": "전국", "TIME": "202401", "DATA_VALUE": "1"}]}}
         self.swap(stats, "fetch", fetch)
-        self.swap(flows_nums, "EARLY", {"멈춤": "HANG", "큰": "BIG", "작은": "OK"})
+        self.swap(flows_nums, "EARLY", {"멈춤": "HANG", "큰": "BIG", "덜": "LESS", "작은": "OK"})
         flows_nums.early("k", self.tmp, pause=0)
-        assert sorted(f.name for f in self.tmp.glob("early_*")) == ["early_BIG.parquet", "early_OK.parquet"]
+        assert sorted(f.name for f in self.tmp.glob("early_*")) == ["early_BIG.parquet", "early_LESS.parquet", "early_OK.parquet"]
 
     def test_spread(self):
         t = ["포스코퓨처엠, 광양에 연산 4만5000톤 전구체 공장 준공", "포스코퓨처엠 연산 4.5만t 광양 전구체 공장 준공", "국제 유가 사흘째 하락", "포스코퓨처엠 광양 전구체 공장 준공"]
