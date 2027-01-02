@@ -26,20 +26,17 @@ jobs:
           def text(b):
               b = re.sub(r"(?is)<(script|style).*?</\1>", " ", b)
               return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", b)).split())
-          b = get("https://www.bigkinds.or.kr/")[1]
-          i = b.find('id="modal-termsUse01"'); t = text(b[i:i + 120000])
-          print("===== 빅카인즈 약관", len(t))
-          for m in re.finditer(r"제\s*\d+\s*조", t): pass
-          print(t[:9000])
-          LIST = "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex=%d&startDate=2020-02-03&endDate=2020-02-03"
-          for p in (1, 9):
-              b = get(LIST % p)[1]; k = [m.start() for m in re.finditer(r"pressReleaseView\.do\?newsId=", b)]
-              print("===== 목록", p, len(k)); print(b[k[0]:k[1]][-700:] if len(k) > 1 else "")
-              lead = [len(text(x)) for x in re.findall(r'(?s)<span class="lead">(.*?)</span>', b)]; print("앞부분 길이", lead)
-          b = get(LIST % 1)[1]; print("쪽", re.findall(r"pageLink\((\d+)\)|총\s*<[^>]+>\s*([\d,]+)", b)[:20])
-          for u in ("https://www.federalreserve.gov/newsevents/pressreleases/monetary20261230a.htm", "https://www.federalreserve.gov/disclaimer.htm", "https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html", "https://www.boj.or.jp/en/about/services/terms.htm", "https://www.bok.or.kr/portal/main/contents.do?menuNo=200228", "https://www.bok.or.kr/portal/bbs/P0000559/list.do?menuNo=200690"):
-              st, v = get(u); v = text(v); print("=====", u, st, len(v))
-              hit = [v[max(m.start() - 150, 0):m.start() + 350] for m in re.finditer(r"public domain|reproduc|copyright|re-use|reuse|공공누리|저작권", v, re.I)]
-              print("\n   ".join(hit[:5]) or v[:700])
+          B = "https://www.bigkinds.or.kr"
+          b = get(B + "/")[1]
+          for m in list(re.finditer(r"termsUse01|data-type=.usage", b))[:8]: print("##", b[max(m.start() - 200, 0):m.start() + 400].replace("\n", " "))
+          for j in re.findall(r'<script[^>]+src="([^"]+)"', b):
+              if j.startswith("/") and "jquery" not in j:
+                  t = get(B + j)[1]
+                  for m in list(re.finditer(r"termsUse01|usage|terms", t))[:4]: print("js", j, t[max(m.start() - 200, 0):m.start() + 400].replace("\n", " "))
+          v = text(get("https://www.bok.or.kr/portal/main/contents.do?menuNo=200228")[1]); i = v.find("모든 이용자는"); print("===== 한국은행", v[i:i + 2500])
+          v = text(get("https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html")[1]); i = v.find("Copyright ©"); print("===== 유럽중앙은행", [v[max(m.start() - 100, 0):m.start() + 900] for m in re.finditer(r"Subject to the|may be (?:used|reproduced)|free of charge", v)][:3])
+          v = get("https://www.boj.or.jp/en/")[1]; l = [x for x in re.findall(r'href="([^"]+)"[^>]*>([^<]*)', v) if re.search("copyright|terms|notice|disclaimer", " ".join(x), re.I)]; print("===== 일본은행", l)
+          for h, _ in l[:3]:
+              w = text(get(h if h.startswith("http") else "https://www.boj.or.jp" + h)[1]); print(h, [w[max(m.start() - 200, 0):m.start() + 900] for m in re.finditer(r"[Rr]eproduc|[Cc]opyright", w)][:2])
           P
           python3 p.py

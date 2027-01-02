@@ -1,0 +1,122 @@
+"""본문까지 읽어도 되는 글을 모은다. 기사가 아니라 정한 곳이 스스로 낸 발표라서, 일어난 일을 전하는 쪽의 자료다.
+
+    python -m part6_ahead.texts press --begin 2020-01-01 --end 2020-12-31 --out 폴더   # press_2020.parquet: 정부 보도자료
+    python -m part6_ahead.texts fed --begin 2019-10-01 --out 폴더                      # fed.parquet: 미국 연준의 발표와 연설
+
+- 정부 보도자료: 대한민국 정책브리핑(korea.kr). 글만 공공누리 제1유형(출처표시)이라 사진과 그림은 받지 않는다. 목록 화면에 실린 글까지만 받고 붙임 파일은 열지 않는다. 날만 있고 시각이 없어 다음 날부터 안 것으로 본다.
+- 미국 연준: 따로 적힌 것이 아니면 누구나 쓸 수 있고 출처를 밝힌다(federalreserve.gov/disclaimer.htm). 본문은 정책 발표(Monetary Policy)와 연설만 받는다.
+빅카인즈, 일본은행, 한국은행, 유럽중앙은행은 이용 조건을 끝까지 확인한 뒤에 더한다.
+"""
+
+import argparse
+import html
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+
+LIST = "https://www.korea.kr/briefing/pressReleaseList.do?pageIndex={}&startDate={}&endDate={}"
+FED = "https://www.federalreserve.gov"
+ITEM = re.compile(r'pressReleaseView\.do\?newsId=(\d+).*?<strong>(.*?)</strong>\s*<span class="lead">(.*?)</span>\s*<span class="source">\s*<span>([\d.]+)</span>\s*<span>(.*?)</span>', re.DOTALL)
+
+
+def get(url, tries=4):
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+                return r.read().decode("utf-8-sig", "replace")
+        except OSError as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code == 404:
+                return ""
+            if n == tries - 1:
+                raise
+            time.sleep(4 * (n + 1))
+
+
+def plain(body):
+    """화면의 글. 표시와 줄바꿈을 없앤다."""
+    body = re.sub(r"(?is)<(script|style).*?</\1>", " ", body)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+
+
+def items(body):
+    """보도자료 목록의 화면 → [(번호, 날, 부처, 제목, 글)]."""
+    return [(m[1], m[4].replace(".", "-"), plain(m[5]), plain(m[2]), plain(m[3])[:3000]) for m in ITEM.finditer(body)]
+
+
+def day(t):
+    """하루의 보도자료 모두. 한 쪽에 스무 개씩이고, 새 번호가 없는 쪽에서 멈춘다."""
+    got = {}
+    for page in range(1, 60):
+        new = [x for x in items(get(LIST.format(page, t, t))) if x[0] not in got]
+        got |= {x[0]: x for x in new}
+        if len(new) < 20:
+            break
+        time.sleep(.3)
+    return list(got.values())
+
+
+def press(begin, end, out):
+    """해마다 한 파일. 이미 있는 파일에는 이어 붙이고, 겹쳐 받은 날은 새것으로 바꾼다."""
+    days = [f"{t:%Y-%m-%d}" for t in pd.date_range(begin, end)]
+    with ThreadPoolExecutor(2) as ex:  # 정부 누리집에 무리를 주지 않게 둘씩만
+        got = list(ex.map(day, days))
+    d = pd.DataFrame([r for g in got for r in g], columns=["번호", "날", "부처", "제목", "글"]).drop_duplicates("번호")
+    if len(days) > 20 and len(d) < len(days) * 10:
+        raise SystemExit(f"{len(days)}일에 {len(d)}건뿐. 화면의 꼴이 바뀌었는지 볼 것")
+    for y, g in d.groupby(d["날"].str[:4]):
+        f = Path(out) / f"press_{y}.parquet"
+        old = pd.read_parquet(f) if f.exists() else g[:0]
+        new = pd.concat([old[~old["번호"].isin(g["번호"])], g], ignore_index=True).sort_values(["날", "번호"])
+        new.to_parquet(f, compression="zstd", compression_level=12, index=False)
+        print(y, "보도자료", len(new), "글의 길이(가운데)", int(new["글"].str.len().median()), flush=True)
+
+
+def fed(begin, out):
+    """(때, 종류, 제목, 누가, 글). 때는 미국 동부 시각을 한국 시각으로 바꾼 것."""
+    f = Path(out) / "fed.parquet"
+    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "종류", "제목", "누가", "길", "글"])
+    rows = []
+    for name in ("press", "speeches"):
+        for x in json.loads(get(f"{FED}/json/ne-{name}.json")):
+            if "d" in x and "t" in x:
+                t = pd.Timestamp(x["d"]).tz_localize("America/New_York", nonexistent="shift_forward", ambiguous=True).tz_convert("Asia/Seoul")
+                if t >= pd.Timestamp(begin, tz="Asia/Seoul") and x["l"] not in set(old["길"]):
+                    rows.append((f"{t:%Y-%m-%d %H:%M}", x.get("pt", "연설"), html.unescape(x["t"]), x.get("s", ""), x["l"]))
+
+    def body(r):
+        if r[1] not in ("연설", "Monetary Policy") or not r[4].endswith(".htm"):
+            return ""
+        v = get(FED + r[4])
+        m = re.search(r'(?s)<div id="article">(.*?)<div id="lastUpdate"', v) or re.search(r'(?s)<div id="article">(.*)', v)
+        return plain(m[1])[:20000] if m else ""
+    with ThreadPoolExecutor(3) as ex:
+        text = list(ex.map(body, rows))
+    d = pd.concat([old, pd.DataFrame([(*r, t) for r, t in zip(rows, text, strict=True)], columns=old.columns)], ignore_index=True).sort_values("때")
+    d.to_parquet(f, compression="zstd", compression_level=12, index=False)
+    print("연준의 글", len(d), "본문이 있는 것", int((d["글"] != "").sum()), flush=True)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument("what", choices=["press", "fed"])
+    p.add_argument("--begin", required=True)
+    p.add_argument("--end")
+    p.add_argument("--out", type=Path, required=True)
+    a = p.parse_args(argv)
+    a.out.mkdir(parents=True, exist_ok=True)
+    if a.what == "press":
+        press(a.begin, a.end or a.begin, a.out)
+    else:
+        fed(a.begin, a.out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

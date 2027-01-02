@@ -1,0 +1,34 @@
+# 정부 보도자료(공공누리 제1유형)와 미국 연준의 발표를 지난 것까지 한 번 받는다(part6_ahead/texts.py). 다 받으면 지운다. 기록에는 개수만 찍는다
+name: flows-texts-back
+
+on:
+  push:
+    branches: [claude/project-thread-ppa02h]
+    paths: [.github/workflows/flows-texts-back.yml]
+
+permissions:
+  contents: read
+
+env:
+  STORE: ${{ github.repository_owner }}/business-data
+  GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        what: ["fed --begin 2015-01-01", "press --begin 2020-01-01 --end 2020-12-31", "press --begin 2026-01-01 --end 2027-01-01", "press --begin 2021-01-01 --end 2021-12-31", "press --begin 2022-01-01 --end 2022-12-31", "press --begin 2023-01-01 --end 2023-12-31", "press --begin 2024-01-01 --end 2024-12-31", "press --begin 2025-01-01 --end 2025-12-31", "press --begin 2019-01-01 --end 2019-12-31"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas pyarrow
+      - run: |
+          [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
+          python -m part6_ahead.texts ${{ matrix.what }} --out got
+          gh release upload news-titles got/*.parquet -R "$STORE" --clobber
