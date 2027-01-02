@@ -78,7 +78,7 @@ def daejeon(rows, spots):
 
 
 def seoul(rows, spots):
-    """PRK_STTS_YN이 1이면 20분 안의 값이다. 전국 자료에 있는 37곳은 CSV의 번호로 잇는다. 이름은 전국 자료의 「세종로」보다 여기의 「세종로 공영주차장」이 또렷해 이것을 쓴다."""
+    """PRK_STTS_YN이 1이면 20분 안의 값이다. 전국 자료에 이름과 전체 자리 수가 똑같이 있는 103곳은 CSV의 번호로 잇는다(안 이으면 같은 곳을 두 번 센다). 이름은 전국 자료의 「세종로」보다 여기의 「세종로 공영주차장」이 또렷해 이것을 쓴다."""
     for r in rows:
         if str(r.get("PRK_STTS_YN")) == "1":
             name = re.sub(r"\((?:시|구)\)$", "", str(r.get("PKLT_NM")).strip()).replace("주차장 공영주차장", " 공영주차장")
