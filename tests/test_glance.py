@@ -82,6 +82,18 @@ class TestGlance(unittest.TestCase):
         self.assertIn('<option value="">예상, 한눈에</option>', settings)
         self.assertEqual(re.search(r'const ASKS = \{\n  "([^"]+)": \{\n    "([^"]+)"', js).groups(), ("예상", "한눈에"))
 
+    def test_first_screen_stays_bare(self):
+        """열자마자 보이는 것은 내일의 네 줄뿐이고, 한 줄의 글은 이름 · 방향 · 값 셋이다(우준 1/2 「한눈에 첫 페이지 너무 난잡해」)"""
+        js, css = ((ROOT / f).read_text(encoding="utf-8") for f in ("site/glance.js", "site/home.css"))
+        first = json.loads(re.search(r"const FIRST = (\[.*?\]);", js)[1])
+        self.assertLessEqual(len(first), 4)
+        source = (ROOT / "analyst/glance.py").read_text(encoding="utf-8")
+        for name in first:
+            self.assertIn(name.removesuffix("값"), source)
+        row = re.search(r"return `<li>(.*?)</li>`", js)[1]
+        self.assertEqual(len(re.findall(r"<(?:span|b|small)\b", row)), 3)
+        self.assertEqual(set(re.findall(r"font-size: ([\d.]+rem)", css[css.index("/* 「한눈에」(glance.js)"):css.index("@container page (max-width: 18rem) { .gl")])), {"1.375rem"})
+
 
 if __name__ == "__main__":
     unittest.main()

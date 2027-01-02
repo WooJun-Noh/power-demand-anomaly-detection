@@ -23,11 +23,12 @@
   .wrap > .nav { grid-row: 1 / span 2; } .wrap > .finds, .wrap > .page { grid-column: 2; min-width: 0; } .wrap { grid-template-rows: auto 1fr; }
   .finds { padding: 6px 40px 0; } .finds .line { width: auto; grid-template-columns: auto 14px; }
 }
-@media (min-width: 1280px) {
-  .wrap { grid-template-columns: var(--menu) minmax(0, 1340px) min(19rem, 22vw); grid-template-rows: auto; } .wrap > .nav { grid-row: 1; }
-  .wrap > .page { grid-row: 1; padding-right: 32px; }
-  .wrap > .finds { grid-column: 3; grid-row: 1; align-self: start; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; scrollbar-width: none; padding: 10px 24px 24px 0; }
-  .finds .line { display: none; } .finds .all, .finds.open .all { display: block; padding: 0; } .finds.open h2 { display: block; }
-  .finds.wait { min-height: 30rem; } .finds .sk ~ .sk { display: block; } .finds .sk:nth-child(2) { height: 4.2rem; } .finds .sk:nth-child(3) { height: 11rem; }
+@media (min-width: 1000px) { .wrap:has(.glanced) > .page { grid-row: 1; } .wrap:has(.glanced) > .finds { grid-row: 2; padding-bottom: 20px; } }
+@media (min-width: 1280px) {  /* 첫 화면(한눈에)에서는 오른쪽 자리를 비우고, 그림 아래의 한 줄로 둔다 */
+  .wrap:not(:has(.glanced)) { grid-template-columns: var(--menu) minmax(0, 1340px) min(19rem, 22vw); grid-template-rows: auto; } .wrap:not(:has(.glanced)) > .nav { grid-row: 1; }
+  .wrap:not(:has(.glanced)) > .page { grid-row: 1; padding-right: 32px; }
+  .wrap:not(:has(.glanced)) > .finds { grid-column: 3; grid-row: 1; align-self: start; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; scrollbar-width: none; padding: 10px 24px 24px 0; }
+  .wrap:not(:has(.glanced)) .finds .line { display: none; } .wrap:not(:has(.glanced)) .finds .all, .wrap:not(:has(.glanced)) .finds.open .all { display: block; padding: 0; } .wrap:not(:has(.glanced)) .finds.open h2 { display: block; }
+  .wrap:not(:has(.glanced)) .finds.wait { min-height: 30rem; } .wrap:not(:has(.glanced)) .finds .sk ~ .sk { display: block; } .wrap:not(:has(.glanced)) .finds .sk:nth-child(2) { height: 4.2rem; } .wrap:not(:has(.glanced)) .finds .sk:nth-child(3) { height: 11rem; }
 }
 @media (hover: hover) { .finds .list li:not(.on) > button:hover span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }

@@ -75,7 +75,7 @@ function sort(d) {
 
 /* 하나씩 차례로 펼친다. 직접 고르거나 멈추면 그대로 두고, 읽는 중(포인터나 초점이 안에 있을 때)이거나 화면을 내려 다른 것을 볼 때는 기다린다.
    움직임을 줄인 사람에게는 저절로 넘기지 않는다. 휴대폰에서는 접힌 한 줄의 글만 바뀐다 */
-const rail = matchMedia("(min-width: 1280px)"), PACE = [12, 8, 5];  // 하나를 보이는 초: 느리게 · 보통 · 빠르게(설정)
+const wide = matchMedia("(min-width: 1280px)"), calm = () => !!document.querySelector(".view.glanced"), rail = { get matches() { return wide.matches && !calm(); } }, PACE = [12, 8, 5];  // 하나를 보이는 초: 느리게 · 보통 · 빠르게(설정)
 const PLAY = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1l12 7-12 7z" fill="currentColor"/></svg>', STOP = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1h4v14H1zM9 1h4v14H9z" fill="currentColor"/></svg>';
 let items = [], spot = 0, held = false, timer = 0, over = false;
 const open = () => rail.matches || box.classList.contains("open");
@@ -90,7 +90,7 @@ function face() {
 function wait() {
   clearTimeout(timer);
   if (going()) timer = setTimeout(() => {
-    const busy = document.hidden || over || box.contains(document.activeElement) && document.activeElement.matches(":focus-visible") || scrollY > innerHeight / 2 || !rail.matches && open();
+    const busy = calm() || document.hidden || over || box.contains(document.activeElement) && document.activeElement.matches(":focus-visible") || scrollY > innerHeight / 2 || !rail.matches && open();
     if (!busy) turn((spot + 1) % items.length);
     wait();
   }, (PACE[Prefs.get("pace")] || PACE[1]) * 1000);
@@ -142,5 +142,7 @@ let width = innerWidth;
 const again = () => { if (!items.length) return; const p = box.querySelector(".in:not([hidden]) .plot"); if (p && open()) plot(p, items[spot].그래프, items[spot].출처); else turn(spot, true); face(); };
 addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
 Prefs.on(() => { if (last) { draw(last); again(); wait(); } });
-return { load };
+/* 첫 화면과 다른 갈래를 오갈 때 자리(아래의 한 줄과 오른쪽)가 바뀐다 */
+const fit = () => { if (!items.length) return; box.classList.remove("open"); const b = box.querySelector(".line"); if (b) b.setAttribute("aria-expanded", "false"); turn(spot, true); face(); };
+return { load, fit };
 })();
