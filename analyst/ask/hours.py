@@ -106,12 +106,64 @@ def each(t, said, part, a, b, data=None):
     return _ok(text, f"{name} 예상 {a}~{b}", ["내일 아침 몇 도야?", "내일 비 와?"], 그래프=[chart] if len(v) > 2 else [], 메모=[sky.CREDIT, HOW])
 
 
+NEXT = r"(?<=부터|에서)\s*(?:내일|이튿날|다음\s*날)\s*"
+
+
+def between(q, data, today):
+    """「내일 3시부터 6시까지 몇 도야?」 「오늘 밤 10시부터 내일 아침 6시까지」. 그사이의 기온을 처음 · 끝과 가장 낮고 높을 때로 말한다. 답할 수 없으면 None."""
+    from .talk import _ok
+    over = re.search(r"오늘", q) and re.search(NEXT, q)
+    asked = re.sub(NEXT, " ", q) if over else q
+    got = sky._window(asked, over=bool(over))
+    if not got:
+        return None
+    a, b, m = got
+    got = sky.days(f"{asked[:m.start()]}{asked[m.end():]}", today)
+    if not got or got[0] != got[1]:
+        return None
+    day, _, rest = got
+    said, rest = spots.find(rest, spots.names(data))
+    left = re.sub("|".join([ASKS, words.MOST]), " ", rest)
+    if len(said) > 1 or re.sub(rf"(?<![가-힣])(?:{FILL}|밤|동안|사이)(?![가-힣])|[\s?.!,~]", "", left):
+        return None
+    t = data.sky[data.sky[MORNING].notna()]
+    t = t[t.index.isin(said[0][1], level=1)] if said else t
+    by = t.groupby(level=0).mean(numeric_only=True)
+    now, after = pd.Timestamp(day), pd.Timestamp(day) + pd.Timedelta(days=1)
+    if now not in by.index or b > 24 and after not in by.index:
+        return None
+    keep = lambda d, v: min(max(v, by.at[d, "최저"]), by.at[d, "최고"])  # noqa: E731
+    temp = {h: keep(now, at(by, now, h)) if h < 24 else keep(after, at(by, after, h - 24)) if after in by.index else keep(now, at(by, now, 23)) for h in range(a, b + 1)}
+    name = lambda h: f"{h}시" if h < 24 else "자정" if h == 24 else f"이튿날 {h - 24}시"  # noqa: E731
+    place, low, high = spots.label(*said[0]) if said else "전국", min(temp, key=temp.get), max(temp, key=temp.get)
+    gap = temp[b] - temp[a]
+    text = f"{day:%Y-%m-%d} {name(a)}부터 {name(b)}까지 {place} 기온은 "
+    if temp[high] - temp[low] < 1:
+        text += f"{sum(temp.values()) / len(temp):.1f}°C 안팎으로 거의 그대로일 것으로 예상합니다."
+    else:
+        text += f"{temp[a]:.1f}°C에서 {temp[b]:.1f}°C로 " + ("내려갈 것으로 예상합니다." if gap <= -.5 else "올라갈 것으로 예상합니다." if gap >= .5 else "바뀔 것으로 예상합니다.")
+        text += "".join(f" 그사이 가장 {w} 때는 {name(h)} 무렵({temp[h]:.1f}°C)입니다." for w, h in (("따뜻할" if temp[high] < 20 else "더울", high), ("추울" if temp[low] < 15 else "선선할", low)) if min(abs(temp[h] - temp[x]) for x in (a, b)) >= .3)
+    if "영하" in q:
+        text += " 영하로 내려갈 것으로 봅니다." if temp[low] <= -.5 else " 영하로 내려가지는 않을 것으로 봅니다." if temp[low] >= .5 else " 0°C 안팎이라 영하일 수도 있습니다."
+    cells = [(now, f"{h // 3 * 3}시") if h < 24 else (after, f"{(h - 24) // 3 * 3}시") for h in temp if h < 24 or after in by.index]
+    if said:
+        text += f" 지난 예보로 시험했을 때 열에 아홉은 {width(by, cells, (day - t.index.get_level_values(0).min().date()).days):.1f}°C 넘게 빗나가지 않았습니다."
+    else:
+        text += " 전국 지점 97곳을 평균한 값이라, 지역을 함께 적으면 그곳의 기온으로 답합니다."
+    if "날씨" in q and b <= 24 and sky._fine(t.loc[[now]]):
+        text += f" 비나 눈이 올 확률은 {'' if said else '전국 평균 '}{sky.odds(t.loc[[now]][sky.THREE[a // 3:(b - 1) // 3 + 1]].mean().max())}입니다."
+    chart = {"꼴": "선", "제목": f"{place} {day.month}월 {day.day}일 기온 예상", "단위": "°C", "x": [name(h) for h in temp], "값": [{"이름": "예상", "점선": True, "y": [round(v, 1) for v in temp.values()]}]}
+    return _ok(text, f"{name(a)}~{name(b)} 기온 예상 {day:%Y-%m-%d}", ["내일 비 와?", "내일 저녁 부산 몇 도야?"], 그래프=[chart], 메모=[sky.CREDIT, HOW])
+
+
 def reply(q, data, today):
     """하루 안의 때를 말한 앞날(오늘부터)의 기온. 그런 질문이 아니거나 시각마다의 값이 없으면 None."""
     from .talk import _ok
-    if not ready(data) or not re.search(ASKS, q) or re.search(OTHER, q):
+    if not ready(data) or not re.search(ASKS, q) or re.search(OTHER, re.sub(OCLOCK, " ", q)):  # 「낮 2시」의 낮은 시각이다
         return None
     q = re.sub(r"(?:오늘\s*밤\s*|밤\s*)?(?<![가-힣])자정(?!\S*\s*(?:부터|까지|뒤|넘))", "밤 12시", q)
+    if r := between(q, data, today):
+        return r
     said_at = re.search(OCLOCK, q)
     got = sky.days(f"{q[:said_at.start()]}{MARK}{q[said_at.end():]}" if said_at else q, today)  # 시각의 숫자를 날짜로 읽지 않게 가려 둔다
     if not got:

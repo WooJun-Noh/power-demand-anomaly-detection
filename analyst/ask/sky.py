@@ -343,14 +343,16 @@ def _clock(q):
     return got[0] if len(got) == 1 and clock_of(got[0]) is not None else None
 
 
-def _window(q):
-    """「3시부터 6시까지」 「오후 2~5시」 → (첫 시각, 끝 시각, 찾은 것). 없거나 거꾸로면 None."""
+def _window(q, over=False):
+    """「3시부터 6시까지」 「오후 2~5시」 → (첫 시각, 끝 시각, 찾은 것). 없거나 거꾸로면 None. over면 끝 시각이 이튿날 것이다(이튿날 6시는 30)."""
     from .hours import OCLOCK, clock
     last = OCLOCK.replace("(?P<때>", "(?P<때2>").replace("(?P<시>", "(?P<시2>").replace(r"(?<![가-힣\d])", "")
     m = re.search(rf"{OCLOCK.replace('시(?!간)', '(?:시(?!간))?')}\s*(?:부터|에서|~|∼|-)\s*{last}(?:\s*까지)?(?:\s*(?:사이|동안))?(?:에는|에|엔)?", q)
     if not m or (a := clock(m)) is None:
         return None
     b = clock({"때": m["때2"], "시": m["시2"]})
+    if over and b is not None:
+        return a, b + 24, m
     b = None if b is None else 24 if b == 0 else b + 12 if b <= a and b + 12 <= 24 else 24 if b <= a and a >= 18 else b  # 자정을 넘기면 그날까지만
     return (a, b, m) if b and b > a else None
 
