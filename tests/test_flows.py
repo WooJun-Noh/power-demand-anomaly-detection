@@ -1,6 +1,7 @@
 """세상의 흐름을 기사로 재는 코드(part6_ahead/flows*.py)."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -172,6 +173,23 @@ class Flows(unittest.TestCase):
         n = len(asked)
         flows_nums.early("k", self.tmp)
         assert len(asked) == n == 6
+
+    def test_early_cuts_what_hangs(self):
+        """답이 끝나지 않는 부름은 끊고 다음 표로 넘어간다. 세는 것부터 멈추는 표는 좁혀서 묻는다."""
+        from facts import stats
+        with self.assertRaises(TimeoutError), flows_nums.hold(1):
+            time.sleep(5)
+
+        def fetch(url, **k):
+            if "StatisticItemList" in url:
+                return {"StatisticItemList": {"row": [{"GRP_CODE": g, "ITEM_CODE": c, "ITEM_NAME": n} for g, c, n in (("Group1", "AA", "전국"), ("Group2", "99", "합계"))]}}
+            if "/HANG/" in url or "/BIG/" in url and not url.endswith("/%3F/99"):
+                raise TimeoutError
+            return {"StatisticSearch": {"list_total_count": 1, "row": [{"ITEM_NAME1": "전국", "TIME": "202401", "DATA_VALUE": "1"}]}}
+        self.swap(stats, "fetch", fetch)
+        self.swap(flows_nums, "EARLY", {"멈춤": "HANG", "큰": "BIG", "작은": "OK"})
+        flows_nums.early("k", self.tmp, pause=0)
+        assert sorted(f.name for f in self.tmp.glob("early_*")) == ["early_BIG.parquet", "early_OK.parquet"]
 
     def test_spread(self):
         t = ["포스코퓨처엠, 광양에 연산 4만5000톤 전구체 공장 준공", "포스코퓨처엠 연산 4.5만t 광양 전구체 공장 준공", "국제 유가 사흘째 하락", "포스코퓨처엠 광양 전구체 공장 준공"]

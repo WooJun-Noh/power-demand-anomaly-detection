@@ -15,10 +15,12 @@ import argparse
 import io
 import os
 import re
+import signal
 import sys
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
 
@@ -126,11 +128,30 @@ def narrow(rows):
     return "/" + "/".join(codes) if len(codes) > 1 else ""
 
 
+@contextmanager
+def hold(seconds):
+    """이 안의 일이 seconds를 넘기면 TimeoutError로 끊는다."""
+    def ring(*_):
+        raise TimeoutError(f"{seconds}초")
+    old = signal.signal(signal.SIGALRM, ring)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
 def early(key, out, minutes=100, pause=1.5):
-    """EARLY의 표를 하나씩 받아 저마다 파일로 둔다(early_번호.parquet). 받다가 끊겨도 받은 표는 남고, 이미 있는 표는 건너뛴다. 3분에 300번을 넘기지 않게 쉰다."""
+    """EARLY의 표를 하나씩 받아 저마다 파일로 둔다(early_번호.parquet). 받다가 끊겨도 받은 표는 남고, 이미 있는 표는 건너뛴다. 3분에 300번을 넘기지 않게 쉰다.
+    urlopen의 timeout은 조금씩이라도 오는 답을 끊지 않아 표 하나가 두 시간 붙잡은 적이 있다. 그래서 한 번의 부름을 통째로 잰다(hold)."""
     from facts.stats import ECOS, fetch
     stop = time.time() + minutes * 60
-    ask = lambda url: (time.sleep(pause), fetch(url, wait=120))[1]
+
+    def ask(url):
+        time.sleep(pause)
+        with hold(200):
+            return fetch(url, tries=3, wait=60)
     for name, code in EARLY.items():
         f = out / f"early_{code}.parquet"
         if f.exists():
@@ -140,7 +161,10 @@ def early(key, out, minutes=100, pause=1.5):
             break
         url, span, began = f"{ECOS}/{key}/json/kr", f"{code}/M/200001/{now_kst():%Y%m}", time.time()
         try:
-            total = int(ask(f"{url}/1/1/{span}")["StatisticSearch"]["list_total_count"])
+            try:
+                total = int(ask(f"{url}/1/1/{span}")["StatisticSearch"]["list_total_count"])
+            except OSError:  # 줄이 너무 많으면 세는 것만으로도 답이 오지 않는다
+                total = MOST + 1
             full, item = total, ""
             if total > MOST:
                 item = narrow(ask(f"{url.replace('StatisticSearch', 'StatisticItemList')}/1/3000/{code}")["StatisticItemList"]["row"])
