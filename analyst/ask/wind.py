@@ -117,7 +117,7 @@ def _memo(d, key, i, past, said=False):
            "최저 체감": "체감온도는 기온과 바람으로 기상청 식에 따라 셈했습니다. 10월부터 4월까지는 하루 가운데 가장 낮은 때의 값입니다.",
            "최고 체감": "체감온도는 기온과 습도로 기상청 식에 따라 셈했습니다. 5월부터 9월까지는 하루 가운데 가장 높은 때의 값입니다."}[key]
     unit = "%포인트" if UNIT[key] == "%" else UNIT[key]
-    miss = "" if past else f"{d['만든 날']} 자정이 지나 만든 예상입니다. 2024년부터 2026년까지로 시험하면 {'이렇게 먼 날은' if i > 3 else '이만큼 앞의 날은'} 평균 {d['빗나감'][key][i]}{unit} 빗나갔" + ("습니다." if said else f"고, 열에 아홉은 {d['폭'][key][i]}{unit} 안에 들었습니다.")
+    miss = "" if past else f"{d['만든 날']}부터의 예상이고, 날마다 밤 9시쯤 새로 만듭니다. 2024년부터 2026년까지로 시험하면 {'이렇게 먼 날은' if i > 3 else '이만큼 앞의 날은'} 평균 {d['빗나감'][key][i]}{unit} 빗나갔" + ("습니다." if said else f"고, 열에 아홉은 {d['폭'][key][i]}{unit} 안에 들었습니다.")
     return [x for x in ("출처: 기상청 종관기상관측(ASOS)" if past else CREDIT, how, miss) if x]
 
 

@@ -20,6 +20,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
+import evening  # noqa: E402
 import sky_mix  # noqa: E402
 import spots_map  # noqa: E402
 import spots_sky as sky  # noqa: E402
@@ -125,10 +126,19 @@ def run(store, day, x):
     p = predict(x, day - pd.Timedelta(days=1), maps)
     path.parent.mkdir(parents=True, exist_ok=True)
     p.round(1).to_csv(path, encoding="utf-8")
-    temps = pd.read_csv(Path(store) / "forecast" / "sky" / path.name, parse_dates=["날짜"]).set_index(["날짜", "지점"])
-    (Path(store) / "ask").mkdir(exist_ok=True)
-    (Path(store) / "ask" / "wind_hours.json").write_text(json.dumps(sheet(p, temps, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    publish(store)
     print(f"시간대마다의 바람과 습도: {path.name} · {len(p)}줄 · {'지도 있음' if maps is not None else '지도 없음'}")
+
+
+def publish(store):
+    """화면이 읽는 ask/wind_hours.json을 가장 새 예상으로 다시 적는다. 저녁에 낸 것이면 오늘 치를 앞에 잇는다."""
+    store, at = Path(store), ["날짜", "지점"]
+    files = sorted(path_of(store, pd.Timestamp("2000-01-01")).parent.glob("20*.csv"))
+    if not files:
+        return
+    p, temps = (evening.join(files, lambda f, k=k: pd.read_csv(store / "forecast" / k / f.name, index_col=at, parse_dates=["날짜"])) for k in ("wind/hours", "sky"))
+    (store / "ask").mkdir(exist_ok=True)
+    (store / "ask" / "wind_hours.json").write_text(json.dumps(sheet(p, temps, p.index[0][0]), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 def score(store):

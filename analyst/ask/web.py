@@ -208,6 +208,7 @@ def _whole(question, data, today, now=None, home=""):
     question = words.young_month(words.other_season(question, today), today)
     question = words.past_weekend(words.past_break(words.since_new_year(words.vacation(question), today), today), today)
     question = words.this_new_year(words.new_week(words.this_break(words.year_round(words.new_day(words.year_close(question, today), today)), today), today))
+    question = words.weather_soon(question, today)
     question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
     ask_ = lambda q: _whole(q, data, today, now)  # noqa: E731
     if home and (r := home_mod.reply(question, home, data.town, ask_)):

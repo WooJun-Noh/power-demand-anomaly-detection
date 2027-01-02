@@ -1,4 +1,4 @@
-"""오늘부터 엿새 뒤까지 기상청 지점 97곳의 하루 평균기온 예상. 매일 자정 뒤에 돌려 data 브랜치 forecast/spots/<만든 날>.csv에 남긴다.
+"""오늘부터 엿새 뒤까지 기상청 지점 97곳의 하루 평균기온 예상. 매일 저녁(evening.py, 늦으면 자정 뒤)에 돌려 data 브랜치 forecast/spots/<만든 날>.csv에 남긴다.
 
 전날 15시(KST)에 시작한 미국 해양대기청 예보(GFS)에서 한국 둘레의 기온만 잘라 받는다. 격자가 0.5도(약 50km)라 산이나 바닷가의 지점과는
 늘 얼마씩 어긋난다. 그래서 지점마다 2025년에 가장 비슷하게 움직인 격자 셋을 골라 평균하고, 달마다 어긋난 만큼을 더해 고친다(spots_fix.csv).
@@ -17,6 +17,9 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import evening  # noqa: E402
+
 FIX, WIDTH = HERE / "spots_fix.csv", HERE / "spots_width.csv"
 NAMES = HERE.parent / "analyst" / "sources" / "asos_stations.csv"
 LATS, LONS = np.arange(38.5, 32.9, -.5), np.arange(124.5, 131.1, .5)
@@ -67,11 +70,16 @@ def latest(root):
     files = sorted((Path(root) / "forecast" / "spots").glob("20*.csv"))
     if not files:
         return pd.DataFrame(), pd.DataFrame()
-    t = pd.read_csv(files[-1], index_col="날짜", parse_dates=True)
-    ahead = (t.index - pd.Timestamp(files[-1].stem)).days + 1
+    both = evening.join(files, lambda f: pd.concat(_read(root, f), axis=1, keys=("기온", "폭")))
+    return both["기온"], both["폭"]
+
+
+def _read(root, file):
+    t = pd.read_csv(file, index_col="날짜", parse_dates=True)
+    ahead = (t.index - pd.Timestamp(file.stem)).days + 1
     times = pd.read_csv(WIDTH, index_col="며칠 뒤")["하루 뒤의 몇 배"].reindex(ahead).to_numpy()
     base = pd.read_csv(FIX, index_col="지점")["폭"].reindex(t.columns).to_numpy()
-    if is_mixed(root, files[-1].stem):
+    if is_mixed(root, file.stem):
         times = pd.read_csv(HERE / "mix_score.csv", index_col="며칠 뒤")["평균 폭의 배"].reindex(ahead).to_numpy()
         base = pd.read_csv(HERE / "mix_width.csv", index_col="지점")["평균"].reindex(t.columns).to_numpy()
     return t, pd.DataFrame(np.outer(times, base).round(1), index=t.index, columns=t.columns)
