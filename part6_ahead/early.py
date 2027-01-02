@@ -7,6 +7,7 @@
 - y의 앞으로 h달의 변화를, y 자신의 지금 값과 요즘 방향으로 먼저 설명하고, 남은 것을 x의 요즘 방향이 설명하는지 본다. y가 스스로 이어지는 것을 x가 앞선다고 잘못 읽지 않으려는 것이다.
 - x는 그달에 실제로 알 수 있던 값만 쓴다(발표가 늦는 달 수만큼 늦춘다).
 - 짝이 많으면 우연히 앞서 보이는 짝이 반드시 나온다. 그래서 앞 기간(PICK까지)에서 고르고 뒤 기간에서 같은 쪽으로 다시 나오는 것만 남긴다. 그래도 남을 우연의 수는 x를 여러 해씩 밀어 짝을 일부러 어긋나게 한 자료에 똑같이 해 보고 센다(luck).
+merged는 짝 하나하나가 아니라 작은 신호를 모두 모은 것이 앞날을 말해 주는지 잰다.
 앞선다는 것은 원인이라는 뜻이 아니다. 둘 다 다른 것에 끌려 움직였을 수도 있다.
 """
 
@@ -141,26 +142,64 @@ def kin(a, b):
     return any(a in s and b in s for s in SAME) or " " in a and " " in b and a.split()[0] == b.split()[0] and a.split()[0] == "가게"
 
 
-def luck(d, times=20, seed=0):
-    """짝을 일부러 어긋나게 했을 때 고르고 남는 수의 평균. 진짜로 남은 수와 견준다."""
-    r, got = np.random.default_rng(seed), []
-    for _ in range(times):
-        j = judge(d, slide=int(r.integers(30, 150)))
-        got.append((j["고름"].sum(), j["남음"].sum(), j[j["남음"]].drop_duplicates(["먼저", "나중"]).shape[0]))
-    return np.array(got)
+def merged(d, slide=0):
+    """작은 신호 여럿을 모았을 때. y마다 앞 기간에서 잰 상관을 무게로 모든 지표의 요즘 방향을 더하고, 그 합이 뒤 기간에서 y의 앞날을 설명하는지 본다. 뚜렷한 것만 고르지 않고 약한 것도 모두 넣는다."""
+    made, at, rows = table(d), d.index, []
+    first, last = at <= PICK, at > PICK
+    K = {n: x[1].reindex(at) for n, x in made.items()}
+    K = {n: (k - k[first].mean()) / k[first].std() for n, k in K.items()}
+    for yn, y in made.items():
+        for h in AHEAD:
+            t, Z = rest(y, h)
+            tv, Zv = t.reindex(at).to_numpy(), Z.reindex(at).to_numpy()
+            tv1, s, n = np.where(at + h <= pd.Period(PICK, "M"), tv, np.nan), np.zeros(len(at)), 0
+            for xn, k in K.items():
+                if xn == yn or kin(xn, yn):
+                    continue
+                k = k.to_numpy()
+                if slide:
+                    q = np.isfinite(k)
+                    k = k.copy()
+                    k[q] = np.roll(k[q], slide)
+                r = partial(tv1[first], Zv[first], k[first])[0]
+                s, n = s + r * np.nan_to_num(k).clip(-3, 3), n + 1
+            r = partial(tv[last], Zv[last], s[last])
+            lamps = (s[last] - np.nanmean(s[first])) / np.nanstd(s[first])
+            rows.append((yn, h, n, r[0], sure(r[1], r[2], h + 2) if not np.isscalar(r[1]) else 0., *low(tv[last], lamps)))
+    return pd.DataFrame(rows, columns=["나중", "달", "모은 수", "뒤 상관", "뒤 t", "나쁜 쪽일 때", "그 밖"])
+
+
+def low(t, s):
+    """모은 신호가 아래쪽(한 편차 아래)일 때와 그 밖일 때, y가 앞으로 나빠진 정도의 평균."""
+    q = np.isfinite(t)
+    a, b = q & (s < -1), q & (s >= -1)
+    return (float(t[a].mean()) if a.sum() >= 6 else np.nan), (float(t[b].mean()) if b.sum() >= 6 else np.nan)
+
+
+def luck(d, what, times=20, seed=0):
+    """짝을 일부러 어긋나게 한 자료에 똑같이 한 결과들. 진짜로 남은 수와 견준다."""
+    from joblib import Parallel, delayed
+    return Parallel(-1)(delayed(what)(d, slide=int(k)) for k in np.random.default_rng(seed).integers(30, 150, times))
 
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["pairs"])
+    p.add_argument("what", choices=["pairs", "merged"])
     p.add_argument("--store", type=Path, required=True)
     p.add_argument("--clues", type=Path, required=True)
     p.add_argument("--more", type=Path, nargs="*", default=())
     p.add_argument("--out", type=Path)
     a = p.parse_args(argv)
     d = open_(a.store, a.clues, a.more)
-    j, l = judge(d), luck(d)
-    print(f"지표 {len(table(d))}가지, 짝 {len(j)}개. 고른 것 {j['고름'].sum()}개(일부러 어긋나게 하면 {l[:, 0].mean():.0f}개), 뒤 기간에도 남은 것 {j['남음'].sum()}개(어긋나게 하면 {l[:, 1].mean():.1f}개)")
+    if a.what == "merged":
+        m, l = merged(d), luck(d, merged)
+        for h in AHEAD:
+            g, e = m[m["달"] == h], [x[x["달"] == h] for x in l]
+            print(f"{h}달 뒤: 모은 신호가 뒤 기간에서 맞는 쪽으로 t 2를 넘은 지표 {(g['뒤 t'] > 2).sum()}/{len(g)}개(어긋나게 하면 {np.mean([(x['뒤 t'] > 2).sum() for x in e]):.1f}개), 상관의 평균 {g['뒤 상관'].mean():.3f}(어긋나게 하면 {np.mean([x['뒤 상관'].mean() for x in e]):.3f} ± {np.std([x['뒤 상관'].mean() for x in e]):.3f})")
+        print(m.sort_values("뒤 t", ascending=False).head(40).round(2).to_string(index=False))
+        return
+    j, l = judge(d), luck(d, judge)
+    print(f"지표 {len(table(d))}가지, 짝 {len(j)}개. 고른 것 {j['고름'].sum()}개(일부러 어긋나게 하면 {np.mean([x['고름'].sum() for x in l]):.0f}개), 뒤 기간에도 남은 것 {j['남음'].sum()}개(어긋나게 하면 {np.mean([x['남음'].sum() for x in l]):.1f}개)")
     if a.out:
         j.to_csv(a.out, index=False, float_format="%.3f")
     print(j[j["남음"]].sort_values("뒤 t", key=abs, ascending=False).head(60).round(2).to_string(index=False))
