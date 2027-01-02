@@ -111,6 +111,15 @@ jobs:
           curl -sSf --retry 3 -o gold.csv https://raw.githubusercontent.com/datasets/gold-prices/main/data/monthly.csv
           python -W ignore -m part6_ahead.flows_lines --store data --flows flows --brent brent.csv --gold gold.csv --watch flows/watch.csv || echo "::warning::적어 두지 못함"
 
+      - name: 모은 신호로 고친 석 달 뒤의 값을 미리 적어 두기(한 달에 한 번, 집값의 새 예측이 나온 뒤. 예측에는 쓰지 않고 지켜보기만)
+        env:
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+        run: |
+          if [ -f flows/watch_early.csv ] && { [ "$(TZ=Asia/Seoul date +%-d)" -lt 17 ] || grep -q "^$(TZ=Asia/Seoul date +%Y-%m)" flows/watch_early.csv; }; then echo "이번 달은 적었거나 아직 이름"; exit 0; fi
+          mkdir -p months
+          python -m part6_ahead.clues_raw mood --out months && timeout 2400 python -m part6_ahead.flows_nums early --out months \
+            && python -W ignore -m part6_ahead.early watch --store data --clues months --bank months --brent brent.csv --gold gold.csv --out flows/watch_early.csv || echo "::warning::적어 두지 못함. 다음 회차에 다시 한다"
+
       - name: 올리기
         run: |
           cd flows

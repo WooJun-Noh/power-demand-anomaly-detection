@@ -234,6 +234,58 @@ def gain(d, slide=0, h=3, trust=(.25, .5, 1.)):
     return pd.DataFrame(rows, columns=["나중", *trust]).set_index("나중")
 
 
+TRUST = .25  # 모은 신호가 말하는 것의 얼마만큼만 옮기나
+NOTES = ["낸 날", "무엇", "때", "낸 값", "고친 값", "답"]
+
+
+def taught(e, K, h=3, least=60):
+    """e(못 맞힌 나머지)를 모은 신호로 설명한 값. 무게는 PICK까지의 답으로만 배운다. K는 달 × 지표의 그달에 알 수 있던 요즘 방향."""
+    at = K.index
+    y, V = e.reindex(at).to_numpy(float), K.to_numpy(float)
+    q = (at + h <= pd.Period(PICK, "M")) & np.isfinite(y)
+    if q.sum() < least:
+        return pd.Series(np.nan, at)
+    V = V[:, np.isfinite(V[q]).sum(0) >= 48]
+    V = V[:, np.nanstd(V[q], 0) > 0]
+    Z, v = np.nan_to_num((V - np.nanmean(V[q], 0)) / np.nanstd(V[q], 0)).clip(-3, 3), y[q] - y[q].mean()
+    s = Z @ ((Z[q] - Z[q].mean(0)).T @ v / q.sum() / v.std())
+    s = s - s[q].mean()
+    return pd.Series((s[q] @ v) / (s[q] @ s[q]) * s, at)
+
+
+def homes_left(price, h=3):
+    """서울 아파트 실거래가지수의 앞으로 h달의 변화(%) 가운데 제 지난 움직임으로 설명되지 않는 것. 집값 모델은 2016년부터의 예측만 있어, 신호의 무게는 더 긴 이 지수로 배운다."""
+    g = 100 * np.log(price.rolling(3).mean())
+    y, past = g.shift(-h) - g, pd.DataFrame({j: (g - g.shift(j)).shift(2) for j in (3, 12)})
+    q = (g.index + h <= pd.Period(PICK, "M")) & y.notna() & past.notna().all(axis=1)
+    A = np.column_stack([np.ones(len(g)), past])
+    return y - A @ np.linalg.lstsq(A[q], y[q].to_numpy(), rcond=None)[0]
+
+
+def watch(d, homes, guesses, path, today):
+    """모은 신호로 고친 석 달 뒤의 값을 미리 적어 두고(적은 값은 고치지 않는다) 답이 나오면 고치지 않은 것과 견준다. 예측에는 쓰지 않는다. homes는 ask/homes_ahead.json, guesses는 flows_lines.guesses의 것."""
+    K = pd.DataFrame({n: x[1] for n, x in table(d).items()}).reindex(d.index)
+    old = pd.read_csv(path, dtype={"때": str}) if Path(path).exists() else pd.DataFrame(columns=NOTES)
+    seen, new, real = set(zip(old["무엇"], old["때"], strict=True)), [], {}
+    fix = taught(homes_left(d["서울 실거래가"]), K)
+    for k, v in homes["시도"].items():
+        new.append((f"{k} 집값", homes["기준"], v[0], fix.get(pd.Period(homes["기준"], "M"))))
+    for r in homes["지난 예측"]:
+        real |= {(f"{k} 집값", r["기준"]): v[1] for k, v in r.items() if k != "기준"}
+    for k, g in guesses.items():
+        g = g[g["h"] == 3].set_index("t")
+        fix = taught(g["답"] - g["낸 값"], K)
+        new += [(k, str(t), v, fix.get(t)) for t, v in g["낸 값"][g["답"].isna()].items()]
+        real |= {(k, str(t)): v for t, v in g["답"].dropna().items()}
+    rows = [(today, k, t, v, v + TRUST * f, np.nan) for k, t, v, f in new if (k, t) not in seen and f is not None and np.isfinite(f)]
+    out = pd.concat([x for x in (old, pd.DataFrame(rows, columns=NOTES)) if len(x)], ignore_index=True) if rows or len(old) else old
+    out["답"] = [v if pd.notna(v) else real.get(k, np.nan) for v, k in zip(out["답"], zip(out["무엇"], out["때"], strict=True), strict=True)]
+    out.to_csv(path, index=False, encoding="utf-8", float_format="%.5f")
+    a, b = ((out["답"] - out[c]).abs() for c in ("낸 값", "고친 값"))
+    print(f"모은 신호로 고쳐 적어 둔 것 {len(out)}개(새로 {len(rows)}개), 답이 나온 것 {int(a.notna().sum())}개, 그 가운데 나아진 것 {int((b < a).sum())}개")
+    return out
+
+
 def low(t, s):
     """모은 신호가 아래쪽(한 편차 아래)일 때와 그 밖일 때, y가 앞으로 나빠진 정도의 평균."""
     q = np.isfinite(t)
@@ -305,16 +357,23 @@ def pile(flows, close, lang="ko", begin="2020-07-01", end="2024-12-31"):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["pairs", "merged", "gain"])
+    p.add_argument("what", choices=["pairs", "merged", "gain", "watch"])
     p.add_argument("--store", type=Path, required=True)
     p.add_argument("--clues", type=Path, required=True)
     p.add_argument("--more", type=Path, nargs="*", default=())
     p.add_argument("--bank", type=Path, help="한국은행의 표(early_번호.parquet)를 받은 폴더")
     p.add_argument("--out", type=Path)
+    p.add_argument("--brent", type=Path)
+    p.add_argument("--gold", type=Path)
     a = p.parse_args(argv)
     d = open_(a.store, a.clues, a.more)
     if a.bank:
         d = d.join(official(a.bank), how="outer")
+    if a.what == "watch":
+        from .flows_lines import guesses
+        homes = json.loads((a.store / "ask/homes_ahead.json").read_text(encoding="utf-8"))
+        watch(d, homes, guesses(a.store, a.brent, a.gold, since="2006-01"), a.out, f"{pd.Timestamp.now(tz='Asia/Seoul'):%Y-%m-%d}")
+        return
     if a.what == "merged":
         m, l = merged(d), luck(d, merged)
         for h in AHEAD:
