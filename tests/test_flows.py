@@ -101,3 +101,14 @@ def test_tied():
     """글에 없는 말을 근거로 댄 것은 버린다."""
     a = [{"근거": "메모리 검사장비", "흐름": "메모리 값", "세기": 3}, {"근거": "온라인 게임", "흐름": "게임 규제와 새 게임", "세기": 3}]
     assert flows_read.tied(a, "당사는 메모리  검사장비를 만든다") == [("메모리 값", 3)]
+
+
+def test_words():
+    """처음 나타나 늘어나는 말은 울리고, 늘 나오던 말은 울리지 않는다."""
+    from part6_ahead import words
+    assert {"우한", "폐렴", "우한 폐렴"} <= words.split("우한에서 폐렴이 번져") | words.split("우한 폐렴")
+    rows = []
+    for n, day in enumerate(pd.date_range("2019-10-01", "2020-01-20").strftime("%Y-%m-%d")):
+        rows += [(day, "", 3000), (day, "증시", 30)] + ([(day, "폐렴", n - 90)] if n > 92 else [])
+    x = words.alarms(pd.DataFrame(rows, columns=["날", "말", "수"]))
+    assert x["말"].tolist() == ["폐렴"] and x["날"][0] < pd.Timestamp("2020-01-20")
