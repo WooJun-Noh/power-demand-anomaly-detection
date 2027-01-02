@@ -298,8 +298,20 @@ def departure(key, fetch=get):
 
 
 def daejeon(key, fetch=get):
-    """대전시 주차장 756곳 가운데 자리 수를 적은 곳은 열 곳뿐이라(2027-01-02) 그것만 남긴다. 구를 빼고 적은 주소는 같은 동의 다른 주차장을 보고 「구」를 적어 둔다."""
-    rows, where = pages("6300000/pis/parkinglotIF", {}, key, 50, fetch, workers=4), {}
+    """대전시 주차장 756곳 가운데 자리 수를 적은 곳은 열 곳뿐이라(2027-01-02) 그것만 남긴다. 구를 빼고 적은 주소는 같은 동의 다른 주차장을 보고 「구」를 적어 둔다.
+    한 쪽에 50곳이 한도라 열여섯 번 묻는데 가끔 끊긴다. 곳마다 따로 쓰는 값이라 끊긴 쪽은 두고 받은 쪽만 쌓는다."""
+    path, size, rows, where, errors = "6300000/pis/parkinglotIF", 50, [], {}, []
+    first = page_of(path, {}, key, 1, size, fetch, 30, 4)
+
+    def one(page):
+        try:
+            return rows_of(page_of(path, {}, key, page, size, fetch, 30, 3))
+        except (RuntimeError, ValueError, ET.ParseError) as err:
+            errors.append(f"{page}쪽: {err}")
+            return []
+    with ThreadPoolExecutor(2) as pool:
+        for got in [rows_of(first), *pool.map(one, range(2, -(-int(find(first, "totalCount")) // size) + 1))]:
+            rows += got
     for r in rows:
         if m := re.search(r"([가-힣]+구)\s*([가-힣\d]+동)", str(r.get("address"))):
             where[m[2]] = m[1]
@@ -307,7 +319,7 @@ def daejeon(key, fetch=get):
     for r in out:
         if (m := re.match(r"(?:대전(?:광역)?시?\s*)?([가-힣\d]+동)", str(r.get("address")).strip())) and m[1] in where:
             r["구"] = where[m[1]]
-    return out, []
+    return out, errors
 
 
 def simple(path, params, size=1000, **kw):
