@@ -24,12 +24,15 @@ except ImportError:  # eccodes가 없는 곳
 
 @unittest.skipIf(model is None, "예보를 읽는 도구가 없음")
 class Predict(unittest.TestCase):
-    def forecast(self, run, speed=3.0, damp=60.0):
+    def forecast(self, run, speed=3.0, damp=60.0, ai=None):
         x = np.zeros((1, 7, 8, 3, len(model.GRID)), "f4")
         x[:, :, :, 0], x[:, :, :, 2] = speed, damp
         places = list(model.sky_mix.rain_cells())
         on = pd.MultiIndex.from_tuples([(a, s, run + pd.Timedelta(days=a)) for a in range(1, 8) for s in places], names=["며칠 뒤", "지점", "날짜"])
-        return model.hints({"미국": x, "평균": x}, pd.DatetimeIndex([run]), pd.DataFrame({"최저": -5.0, "최고": 5.0, "비": 10.0}, index=on))
+        x = {"미국": x, "평균": x}
+        if ai is not None:
+            x[model.SMART] = np.broadcast_to(np.array([speed, 0, ai], "f4")[None, None, None, :, None], x["미국"].shape)
+        return model.hints(x, pd.DatetimeIndex([run]), pd.DataFrame({"최저": -5.0, "최고": 5.0, "비": 10.0}, index=on))
 
     def test_feels_like_matches_official_table(self):
         """기상청 표: 영하 5°C에 초속 5m면 영하 11°C쯤, 33°C에 습도 70%면 35°C쯤."""
@@ -53,6 +56,20 @@ class Predict(unittest.TestCase):
         self.assertTrue(calm["최고 체감"].isna().all())  # 겨울에는 내지 않는다
         self.assertTrue((calm["최저 습도"] <= calm["습도"]).all())
 
+    def test_ai_forecast(self):
+        """AI 예보가 습하다고 하면 더 습하게 낸다. 여섯 시간마다의 값은 세 시간마다로 곧게 잇는다."""
+        run, fit = pd.Timestamp("2026-01-10"), model.load_fit(model.FIT_AI)
+        dry, wet = (model.apply(self.forecast(run, ai=v), fit) for v in (35.0, 85.0))
+        self.assertFalse(dry[["최대 바람", "습도", "최저 습도", "최저 체감"]].isna().any(axis=None))
+        self.assertGreater((wet["습도"] - dry["습도"]).median(), 8)
+        self.assertFalse([c for c in model.load_fit() if c.startswith(model.SMART)])  # AI 예보를 못 받은 날의 계수
+        t = np.arange(30.0)[None, :, None] * np.ones((1, 1, len(model.GRID)))
+        x = model.three_hours(t * 0 + 290, t * 0 + 290, t, -t)
+        self.assertEqual(x.shape, (1, 7, 8, 3, len(model.GRID)))
+        self.assertEqual(x[0, 0, :, 0, 0].tolist(), [.5, 1, 1.5, 2, 2.5, 3, 3.5, 4])  # 12시간 뒤(밤 9시)가 0, 18시간 뒤(새벽 3시)가 1
+        self.assertEqual((x[0, 1, 0, 0, 0], x[0, 6, 7, 1, 0]), (4.5, -28))
+        self.assertTrue((x[:, :, :, 2] == 100).all())
+
     def test_width_follows_the_place_and_the_day(self):
         """바람이 평소보다 센 날과 두 예보가 갈린 날에 넓고, 지점마다 다르다."""
         run, fit = pd.Timestamp("2026-01-10"), model.load_fit()
@@ -72,6 +89,7 @@ class Predict(unittest.TestCase):
             x = np.zeros((1, 7, 8, 3, len(model.GRID)), "f4")
             x[:, :, :, 0], x[:, :, :, 2] = v, damp
             got[v] = hourly.predict({"미국": x, "평균": x}, run, None)
+            self.assertEqual(hourly.predict({"미국": x, "평균": x, model.SMART: x}, run, None).shape, got[v].shape)
         calm, storm = got[2.0], got[9.0]
         self.assertEqual(calm.shape, (7 * 97, 8 * 4))
         self.assertFalse(calm.isna().any(axis=None))
