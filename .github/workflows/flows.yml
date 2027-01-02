@@ -90,7 +90,7 @@ jobs:
           AGAIN: ${{ inputs.again }}
         run: |
           if [ "$AGAIN" = true ] || [ "$first" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -D titles --skip-existing; gh release download news-titles -R "$STORE" -p 'press_*.parquet' -D texts --skip-existing; fi
-          [ "$first" != true ] || gh release download news-titles -R "$STORE" -p 'days_en_*.parquet' -D flows  # 영어는 한 달이 40만 개라 지난 달은 따로 나눠 둔 것을 쓴다
+          [ "$(ls flows | grep -c '^days_en_')" -ge 87 ] || gh release download news-titles -R "$STORE" -p 'days_en_*.parquet' -D flows --skip-existing  # 영어는 한 달이 40만 개라 지난 달은 따로 나눠 둔 것을 쓴다
           python -m part6_ahead.texts lines --texts texts --out lines
           for f in lines/*.parquet; do m=$(basename "$f" .parquet); if [ "$AGAIN" = true ] || [ "$first" = true ] || [ "${m#*_}" -ge "$(TZ=Asia/Seoul date -d '3 days ago' +%Y%m)" ]; then mv "$f" titles/; fi; done
           python -m part6_ahead.flows_read sort --titles titles --out flows --again
