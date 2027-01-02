@@ -226,7 +226,7 @@ def learn_kinds(out):
         X, y, part = letters(d["제목"]), d["종류"].to_numpy(), pd.util.hash_pandas_object(d["제목"], index=False).to_numpy() % 5
         m = logit(X[part > 0], y[part > 0], 4)
         p, true = m.predict_proba(X[part == 0]), y[part == 0]
-        g, fact = m.classes_[p.argmax(1)], p[:, list(m.classes_).index(0)] >= .5
+        g, fact = m.classes_[p.argmax(1)], p[:, list(m.classes_).index(0)] >= FACT
         note = {"본보기": len(d), "다섯을 맞힌 비율": round(float((g == true).mean()), 3), "사실이라고 한 것 가운데 사실": round(float((true[fact] == 0).mean()), 3), "사실 가운데 찾은 것": round(float(fact[true == 0].mean()), 3), "자극인데 사실이라고 한 것": round(float(fact[true == 3].mean()), 3)}
         print(lang, json.dumps(note, ensure_ascii=False), flush=True)
         made[lang] = {"분류기": logit(X, y, 4), "잰 값": note}
@@ -464,6 +464,7 @@ def spread(titles, when, least=.3, soon=3):
     return out
 
 
+FACT = .65  # 사실이라고 볼 확률. .5로 두면 사실이라고 한 것 넷에 하나가 다른 것이었다
 PARTS = [f"{a}{b}" for a in ("일", "드문", "사실") for b in ("수", "강", "약")] + ["빨리"]
 
 
@@ -502,7 +503,7 @@ def one(f, out, sorter):
     if model := (sorter.get("종류") or {}).get(f.name[:2]):
         kind, fact = kind_of(d["제목"].tolist(), model)
         d[["때", "제목"]].assign(종류=kind, 사실=fact).to_parquet(out / f"kind_{f.name}", compression="zstd", compression_level=12, index=False)
-        x["종류"], x["사실"] = kind[x["줄"]], fact[x["줄"]] >= .5
+        x["종류"], x["사실"] = kind[x["줄"]], fact[x["줄"]] >= FACT
     x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(out / f"flow_{f.name}", compression="zstd", compression_level=12, index=False)
     if f.name[:2] == "ko":
         towns(d, x).to_parquet(out / f"towns_{f.name}", compression="zstd", index=False)

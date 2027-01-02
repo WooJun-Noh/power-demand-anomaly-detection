@@ -27,16 +27,16 @@ jobs:
               b = re.sub(r"(?is)<(script|style).*?</\1>", " ", b)
               return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", b)).split())
           B = "https://www.bigkinds.or.kr"
-          b = get(B + "/")[1]
-          for m in list(re.finditer(r"termsUse01|data-type=.usage", b))[:8]: print("##", b[max(m.start() - 200, 0):m.start() + 400].replace("\n", " "))
-          for j in re.findall(r'<script[^>]+src="([^"]+)"', b):
-              if j.startswith("/") and "jquery" not in j:
-                  t = get(B + j)[1]
-                  for m in list(re.finditer(r"termsUse01|usage|terms", t))[:4]: print("js", j, t[max(m.start() - 200, 0):m.start() + 400].replace("\n", " "))
-          v = text(get("https://www.bok.or.kr/portal/main/contents.do?menuNo=200228")[1]); i = v.find("모든 이용자는"); print("===== 한국은행", v[i:i + 2500])
-          v = text(get("https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html")[1]); i = v.find("Copyright ©"); print("===== 유럽중앙은행", [v[max(m.start() - 100, 0):m.start() + 900] for m in re.finditer(r"Subject to the|may be (?:used|reproduced)|free of charge", v)][:3])
-          v = get("https://www.boj.or.jp/en/")[1]; l = [x for x in re.findall(r'href="([^"]+)"[^>]*>([^<]*)', v) if re.search("copyright|terms|notice|disclaimer", " ".join(x), re.I)]; print("===== 일본은행", l)
-          for h, _ in l[:3]:
-              w = text(get(h if h.startswith("http") else "https://www.boj.or.jp" + h)[1]); print(h, [w[max(m.start() - 200, 0):m.start() + 900] for m in re.finditer(r"[Rr]eproduc|[Cc]opyright", w)][:2])
+          b = get(B + "/")[1]; v = text(b); i = v.find("모든 기사는 「저작권법」"); print("=====", v[i - 20:i + 500])
+          js = {"화면": b} | {j: get(B + j)[1] for j in re.findall(r'<script[^>]+src="([^"]+)"', b) if j.startswith("/") and not re.search("ext/|TweenMax|sweet", j)}
+          for j, t in js.items():
+              for m in list(re.finditer(r"footer-link['\"]?\)|footer-modal|email-policy['\"]?\s*[:)=]", t))[:30]:
+                  w = t[max(m.start() - 100, 0):m.start() + 700]
+                  if re.search(r"ajax|load\(|\.get\(|\.do", w): print("js", j[:60], w.replace("\n", " ")); break
+          for u in ("/v2/intro/usage.do", "/v2/intro/terms.do", "/v2/footer/usage.do", "/v2/intro/membership.do"):
+              st, t = get(B + u); t = text(t); i = t.find("제1조"); print("-----", u, st, len(t), i, t[i:i + 6000] if i >= 0 else "")
+          E = "https://www.ecb.europa.eu"
+          for u in ("/press/pr/date/2026/html/index_include.en.html", "/press/press_conference/monetary-policy-statement/2026/html/index_include.en.html", "/press/accounts/2026/html/index_include.en.html"):
+              st, t = get(E + u); print("-----", u, st, len(t), t[:900].replace("\n", " "))
           P
           python3 p.py
