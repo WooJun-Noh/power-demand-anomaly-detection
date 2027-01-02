@@ -9,7 +9,7 @@ from pathlib import Path
 from analyst.ask import live
 from guard import health
 from snapshots import now as n
-from snapshots import spare, store, usual
+from snapshots import parking_more, sources, spare, store, usual
 from snapshots.sources import SOURCES
 
 MON = datetime(2026, 12, 14, tzinfo=n.KST)
@@ -141,6 +141,32 @@ class Outage(unittest.TestCase):
         memo = n.load(self.out / spare.MEMO)["parking"]["값"]["공"]
         self.build(end + timedelta(hours=6, minutes=30))
         self.assertEqual(n.load(self.out / spare.MEMO)["parking"]["값"]["공"], memo)  # 같은 회차를 두 번 세지 않는다
+
+    def test_city_lots_join_or_replace_the_national_ones(self):
+        end = self.fill(lot("42202-19299-00001-00-1", 50, 103, "수성못공영주차장"))
+        names = NAMES | {"27260": ["수성구", "대구", []], "30230": ["대덕구", "대전", []], "12130": ["여수시", "전남", []], "28110": ["영종구", "인천", []]}
+        n.write(self.out / "ev" / "places.json", names)
+        for i in range(5):
+            at = end + timedelta(minutes=20 * i)
+            self.put("suseong_parking", at, {"prkPlceId": "155-2-000063", "prkPlceNm": "수성못공영주차장", "parkngCo": "105", "mrgnParkngCo": str(77 - i)}, {"prkPlceId": "없는 번호", "parkngCo": "9", "mrgnParkngCo": "1"})
+            self.put("yeosu_parking", at, {"id": "13", "placeName": "이순신광장(주차관제센터)", "address": "전남 여수시 (중앙동) 중앙동 6", "ecnt": 102, "ucnt": 99 + i, "acnt": 3 - i, "availabilityReceived": True}, {"id": "99", "placeName": "꺼진 곳", "address": "전남 여수시 1", "ecnt": 5, "acnt": i, "availabilityReceived": False})
+            self.put("daejeon_parking", at, {"name": "신탄진역 앞 공영주차장", "address": "신탄진동 140-25", "구": "대덕구", "totalQty": "75", "resQty": str(50 - i)})
+            self.put("incheon_parking", at, {"floor": "T1 단기주차장지하1층", "parking": str(519 + i - 4), "parkingarea": "520"})
+            self.put("parking", at + timedelta(minutes=1), lot("가", 50 + i), lot("42202-19299-00001-00-1", 9 * i, 103, "수성못공영주차장"))  # 전국 값은 쓰지 않는다
+        usual.update(self.root, now=at)
+        spare.build(self.root, self.out, at + timedelta(minutes=5), names, n.recent, n.write, n.load, n.dong, n.near, n.spot)
+        got = {r[3]: r for r in n.load(self.out / "parking.json")["곳"]}
+        self.assertEqual(got["수성못공영주차장"][5:], [105, 73])
+        self.assertEqual(got["이순신광장 공영주차장"][:1] + got["이순신광장 공영주차장"][4:], ["12130", "전남 여수시 중앙동 6", 102, 0])
+        self.assertEqual(got["신탄진역 앞 공영주차장"][:1] + got["신탄진역 앞 공영주차장"][4:], ["30230", "대전광역시 대덕구 신탄진동 140-25", 75, 46])
+        self.assertEqual(got["인천국제공항 T1 단기주차장지하1층"][5:], [520, 1])
+        self.assertNotIn("꺼진 곳 공영주차장", got)
+
+    def test_daejeon_keeps_counted_lots_and_finds_the_district(self):
+        body = lambda *v: json.dumps({"response": {"body": {"items": list(v), "totalCount": len(v)}}}, ensure_ascii=False)  # noqa: E731
+        rows, _ = sources.daejeon("k", lambda url: body({"name": "가", "address": "대덕구 신탄진동 1", "totalQty": ""}, {"name": "나", "address": "신탄진동 140-25", "totalQty": "75", "resQty": "5"}, {"name": "다", "address": "대전서구대덕대로216", "totalQty": "9", "resQty": "5"}))
+        self.assertEqual([(r["name"], r.get("구")) for r in rows], [("나", "대덕구"), ("다", None)])
+        self.assertEqual([x[0][parking_more.ADDR] for x in parking_more.daejeon(rows, {})], ["대전광역시 대덕구 신탄진동 140-25", "대전광역시 서구 대덕대로216"])
 
     def test_first_run_learns_from_past_day_files(self):
         with tempfile.TemporaryDirectory() as tmp:

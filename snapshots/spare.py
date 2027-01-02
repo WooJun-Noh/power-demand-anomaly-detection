@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import usual
+from . import parking_more, usual
 
 MOVES = 3  # 주차장 값이 이만큼은 바뀌어야 살아 있는 것으로 본다
 QUIET = timedelta(hours=24)  # 이보다 오래 그대로면 멈춘 것으로 본다
@@ -302,7 +302,8 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
         if name == "parking":
             if m["때"]:  # 마지막으로 받은 때를 적지 않던 기록(2027-01-02 앞)
                 m["값"] = {k: v if len(v) > 4 else [*v, m["때"][:16] + m["때"][19:]] for k, v in m["값"].items()}
-            fresh = sorted(fresh + (usual.airports(recent(root, "airport_parking", since), book["곳"]) if book else []), key=lambda x: x[0])
+            if book:
+                fresh = [x for x in parking_more.merged(rounds, lambda k: recent(root, k, min(since, now - timedelta(hours=2))), book["곳"]) if x[0] > since]
             watch(m["값"], fresh)
             m["값"] = {k: v for k, v in m["값"].items() if v[2] == 0 or still(v) <= QUIET * 2}
         elif name == "library_seat":

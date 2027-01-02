@@ -7,6 +7,7 @@
 | `seoul_city` | [서울 주요 장소 실시간 인구 · 카드 소비 · 대중교통 승하차](https://data.seoul.go.kr/dataList/OA-21285/A/1/datasetView.do) | 30분 | 별도 이용조건(아래 설명) | `SEOUL_KEY`(없으면 견본인 광화문·덕수궁 한 곳만) |
 | `ev_status` · `ev_charger` | [전기차 충전기 상태 변화 · 충전기 목록](https://www.data.go.kr/data/15076352/openapi.do) | 실행마다 · 매주 | 공공누리 제1유형 + 저작권 표시 | 포털 활용신청 |
 | `parking` | [전국 주차장 실시간 빈자리](https://www.data.go.kr/data/15099883/openapi.do) | 30분 | 제한 없음 | 포털 활용신청 |
+| `incheon_parking` · `suseong_parking` · `yeosu_parking` · `daejeon_parking` · `gangneung_parking` | 지자체와 공항이 따로 주는 주차장 [인천공항](https://www.data.go.kr/data/15095047/openapi.do) · [대구 수성구](https://www.data.go.kr/data/15141850/openapi.do) · [여수](https://www.data.go.kr/data/15179066/openapi.do) · [대전](https://www.data.go.kr/data/15083717/openapi.do) · [강릉](https://www.data.go.kr/data/15140011/openapi.do) | 20분(대전 30분) | 제한 없음(2027-01-02 확인) | 포털 활용신청 다섯 |
 | `bike` | [전국 공영자전거 남은 대수](https://www.data.go.kr/data/15126639/openapi.do) | 30분 | 제한 없음 | 포털 활용신청 |
 | `airport_crowd` | [공항 혼잡도](https://www.data.go.kr/data/15159598/openapi.do) | 20분 | 제한 없음 | 포털 활용신청 |
 | `airport_parking` | [공항 주차장](https://www.data.go.kr/data/15158681/openapi.do) | 20분 | 제한 없음 | 포털 활용신청 |
@@ -70,6 +71,7 @@
 | 자료 | 끊겼을 때 쓰는 것 | 얼마나 맞나(2026-12-26~2027-01-02의 값으로 잼) | 언제까지 |
 | --- | --- | --- | --- |
 | 공항 주차장 21곳 | 한국공항공사의 같은 주차장 값(`airport_parking`, 이미 받고 있음) | 전체 자리의 0.3% 차이 | 그 자료가 오는 동안 |
+| 인천공항 19곳 · 대구 수성구 27곳 | 그 공항과 구가 따로 주는 같은 주차장 값(`incheon_parking`, `suseong_parking`) | 아직 못 잼 | 그 자료가 오는 동안 |
 | 그 밖의 주차장, 도서관 열람실 | `usual.py`: 마지막 실제 값과, 평일 · 쉬는 날로 나눈 시각별 평소 값 | 아래 표 | 사흘 |
 | 서울 121곳 사람 수 | 서울시가 마지막 값과 함께 준 열두 시간의 예상 | 사람 수는 9% 안팎 차이, 단계는 68% 일치 | 열두 시간 |
 | 충전기 | 마지막 상태 그대로 | 빈 것이 있던 충전소에 여전히 있는 비율: 3시간 뒤 95%, 12시간 뒤 91% | 열두 시간 |

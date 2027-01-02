@@ -297,6 +297,19 @@ def departure(key, fetch=get):
     return rows, [str(e) for e in errors]
 
 
+def daejeon(key, fetch=get):
+    """대전시 주차장 756곳 가운데 자리 수를 적은 곳은 열 곳뿐이라(2027-01-02) 그것만 남긴다. 구를 빼고 적은 주소는 같은 동의 다른 주차장을 보고 「구」를 적어 둔다."""
+    rows, where = pages("6300000/pis/parkinglotIF", {}, key, 50, fetch, workers=4), {}
+    for r in rows:
+        if m := re.search(r"([가-힣]+구)\s*([가-힣\d]+동)", str(r.get("address"))):
+            where[m[2]] = m[1]
+    out = [r for r in rows if str(r.get("totalQty") or "0") != "0"]
+    for r in out:
+        if (m := re.match(r"(?:대전(?:광역)?시?\s*)?([가-힣\d]+동)", str(r.get("address")).strip())) and m[1] in where:
+            r["구"] = where[m[1]]
+    return out, []
+
+
 def simple(path, params, size=1000, **kw):
     return lambda key, fetch=get: (pages(path, params, key, size, fetch, **kw), [])
 
@@ -313,6 +326,7 @@ class Source:
     key: str = "DATA_GO_KR_KEY"
     key_optional: bool = False
     eager: bool = False  # 일부만 받았으면 gap을 기다리지 않고 다음 회차에 다시 받는다. fetch에 이어 쓸 기록(memo)도 준다
+    born: str = ""  # 받기 시작한 날. 그날까지의 하루 묶음은 없거나 반쪽이어도 문제로 보지 않는다
     may_be_empty: bool = False  # 밤 · 휴일에 0줄이 정상인 자료. 0줄이면 파일 없이 받은 것으로만 친다
 
 
@@ -341,6 +355,16 @@ SOURCES = [
            simple("B551982/plr_v3/rlt_rdrm_info_v3", {"type": "JSON"}), may_be_empty=True),
     Source("locker", "역 · 관광지 공영 물품보관함 빈 칸", "행정안전부 · 한국지역정보개발원", FREE, D % 15142469, 28,
            simple("B551982/psl_v3/locker_realtime_use_v3", {"type": "JSON"}), may_be_empty=True),
+    # 아래 다섯은 parking과 같은 것을 지자체와 공항이 따로 준다(parking_more.py). 전국 서버가 멈춰도 이곳들은 실제 값으로 답한다 [우준이 활용신청, 2027-01-02]
+    Source("incheon_parking", "인천공항 주차장 실시간", "인천국제공항공사", FREE, D % 15095047, 18,
+           simple("B551177/StatusOfParking/getTrackingParking", {"type": "json"}, 100), born="2027-01-02"),
+    Source("suseong_parking", "대구 수성구 주차장 실시간", "대구광역시 수성구", FREE, D % 15141850, 18,
+           simple("3460000/ParkingLotInfoService/parkingLotRtSttus", {}), born="2027-01-02"),
+    Source("yeosu_parking", "여수 공공주차장 실시간", "전남광주통합특별시 여수시", FREE, D % 15179066, 18,
+           simple("5785000/ParkingService/Parking", {}), born="2027-01-02"),
+    Source("gangneung_parking", "강릉 주차장 실시간", "강원특별자치도 강릉시", FREE, D % 15140011, 18,
+           simple("4201000/GNitsTrafficInfoService_1.0/getParkRltm", {}), born="2027-01-02"),
+    Source("daejeon_parking", "대전 주차장 실시간", "대전광역시", FREE, D % 15083717, 28, daejeon, born="2027-01-02"),
     # 느릴 때는 5분까지 걸려, 다른 자료가 기다리지 않게 뒤에 둔다. 다음 회차(12분)는 막지 않는다
     Source("parking", "전국 주차장 실시간 빈자리", "한국교통안전공단", FREE, D % 15099883, 28, parking, eager=True),
     # 53만 대 · 54쪽 · 쪽마다 12초쯤(2026-12-26). 오래 걸리므로 맨 뒤에 둔다
