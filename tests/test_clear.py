@@ -21,11 +21,13 @@ TODAY = date(2026, 12, 30)
 
 
 class Predict(unittest.TestCase):
-    def ask(self, part, wet):
+    def ask(self, part, wet, ai=None):
         """대기 밖 햇빛의 part만큼이 땅에 닿는다는 예보."""
         first = pd.Timestamp("2026-12-29")
         days = pd.DatetimeIndex([first + pd.Timedelta(days=a) for a in model.sky.DAYS])
         x = {k: model.top(days) * part for k in model.NAMES}
+        if ai is not None:
+            x[model.SMART] = model.top(days) * ai
         t = pd.DataFrame({"최저": -5.0, "최고": 4.0, "비": wet}, index=pd.MultiIndex.from_product([days, list(model.near())], names=["날짜", "지점"]))
         return model.predict(x, t, first)
 
@@ -36,6 +38,16 @@ class Predict(unittest.TestCase):
         self.assertGreater(grey["흐림"].median(), 60)
         self.assertLess(grey["맑음"].max(), 30)
         self.assertGreater((fine["해"] - grey["해"]).min(), 20)
+
+    def test_ai_forecast_corrects_the_answer(self):
+        plain, fine, grey = self.ask(.45, 20.0), self.ask(.45, 20.0, .7), self.ask(.45, 20.0, .15)
+        self.assertTrue((fine["맑음"] > grey["맑음"]).all() and (fine["흐림"] < grey["흐림"]).all())
+        self.assertGreater(fine["맑음"].median(), plain["맑음"].median())
+        self.assertLess(grey["맑음"].median(), plain["맑음"].median())
+        pd.testing.assert_frame_equal(self.ask(.45, 20.0, np.nan), plain)  # 못 받은 날은 고치지 않는다
+        six = model.spread(np.ones((3, len(model.LAT))))
+        self.assertEqual(six.shape, (6, len(model.LAT)))
+        self.assertTrue((six[::2] == six[1::2]).all())
 
     def test_sunlight_outside_the_air(self):
         t = model.top(pd.DatetimeIndex(["2026-06-21", "2026-12-21"]))
