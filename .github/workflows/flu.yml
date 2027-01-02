@@ -1,0 +1,21 @@
+name: flu
+on:
+  push:
+    branches: [claude/project-thread-nrd9ao]
+    paths: [.github/workflows/flu.yml]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          B=https://dportal.kdca.go.kr
+          for p in /robots.txt /pot/is/st/influ.do /pot/is/st/ari.do /pot/is/st/sari.do; do
+            f=$(echo $p | tr '/' '_'); echo "== $p $(curl -sS -L -m 40 -c jar -o $f -w '%{http_code} %{size_download} %{url_effective}' $B$p)"
+          done
+          cat _robots.txt | head -40
+          grep -noE "(url|action|src|href) *[:=] *['\"][^'\"]+['\"]" _pot_is_st_influ.do | grep -vE "\.css|\.png" | sort -u -t: -k2 | tail -80
+          echo ==== ; grep -n -iE "ajax|fn_|function|select|iframe|option" _pot_is_st_influ.do | cut -c1-240 | head -200
+          echo ==== ; sed -e 's/<[^>]*>/ /g' _pot_is_st_influ.do | grep -vE '^\s*$' | tail -150 | cut -c1-200
