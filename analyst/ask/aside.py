@@ -8,6 +8,7 @@ import re
 import pandas as pd
 
 from . import feast, hours, months, spots
+from .easy import finish
 from .fuel import FULL_FROM, NAMES, NOT_POWER
 from .facts import STOCKS, as_share, worth_a_look
 from .left import lead
@@ -15,7 +16,7 @@ from .nearby import drop_side, reply as nearby
 from .planner import PART
 from .recap import reply as recap
 from .sun import AT
-from .topic import mountain
+from .topic import PEAKS, mountain
 from .words import WILL, holiday
 
 SEA = r"(?<=밤)바다|바닷가|바다(?:가|는|에|에서)?(?=\s|[?.!]|$)|(?:해변|해수욕장)(?:은|는|이|가|에|에서)?"
@@ -806,7 +807,32 @@ TAX = r"종부세|종합\s*부동산세|재산세|취득세|양도(?:소득)?세
 NO_FEES = "아파트 관리비는 단지마다 달라 자료에 없습니다. 단지마다의 관리비는 공동주택관리정보시스템(k-apt.go.kr)에서 볼 수 있습니다. 여기서는 집값과 전세금, 월세, 집에서 쓴 전기의 요금을 물어보실 수 있습니다."
 
 
+RAISE = (r"(?:전월세|임대료|차임)\s*상한|(?:계약\s*)?갱신\s*(?:청구|요구)\s*권|(?:전세|월세|보증금|임대료|집주인|재계약|전월세|세입자|갱신)[^?]*(?:올려\s*(?:달|줘야|야)|올릴\s*수|올려도|인상\s*(?:한도|률|해\s*달)|올리자|얼마나?\s*(?:까지)?\s*(?:올릴|올려)|\d\s*(?:%|퍼센트|프로)\S*\s*(?:넘게\s*|이상\s*)?(?:올|인상))")
+
+
+def lease(q):
+    """「집주인이 전세 5% 올려달래」 「전월세 상한제 몇 퍼센트야」. 법으로 정해진 한도를 말한다."""
+    if not re.search(RAISE, q) or re.search(r"상가|가게|사무실|점포|올랐|오를까|시세", q):
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|퍼센트|프로)", q)
+    over = m and float(m[1]) > 5
+    head = (f"계약갱신요구권을 써서 계약을 이어 가면 {m[1]}%는 법의 한도를 넘습니다. 전세금과 월세는 5%까지만 올릴 수 있습니다." if over
+            else "계약 중이거나 계약갱신요구권을 쓴 집은 전세금과 월세를 5%까지만 올릴 수 있습니다.")
+    if re.search(r"갱신\s*(?:청구|요구)\s*권", q) and re.search(r"몇\s*(?:번|회|년)|언제|횟수|뭐|무엇|뜻|어떻게", q) and not m:
+        head = "계약갱신요구권은 한 번 쓸 수 있고, 2년을 더 살 수 있습니다. 전세금과 월세는 5%까지만 올릴 수 있습니다."
+    body = ["올리고 1년 안에는 다시 올릴 수 없고, 시도가 조례로 한도를 더 낮게 정할 수도 있습니다.",
+            "세입자가 계약이 끝나기 6개월 전부터 2개월 전까지 요구해야 하고, 한 번 쓰면 2년을 더 살 수 있습니다. 집주인이 직접 들어와 살 때처럼 법이 정한 까닭이 있으면 거절할 수 있습니다.",
+            "갱신요구권을 쓰지 않고 새로 계약하거나 서로 합의하면 5%를 넘겨 올릴 수 있습니다.",
+            "자세한 상담은 대한법률구조공단(132)이나 주택임대차분쟁조정위원회에서 받을 수 있습니다."]
+    credit = "주택임대차보호법 제6조의3과 제7조(국가법령정보센터, 2027년 1월 1일에 확인)"
+    return finish({"됨": True, "답": " ".join([head, *body]), "읽은 뜻": "전월세를 올릴 수 있는 한도", "메모": [f"출처: {credit}"], "줄": [], "그래프": [], "예시": ["전세 대출 금리 얼마야?", "서울 아파트 전세 얼마야?", "전세가 집값보다 더 올랐어?"]}, q)
+
+
 def answer(q, data, ask, plain, today):
+    if r := lease(q):
+        return r
+    if (m := re.search(rf"({'|'.join(PEAKS)})(?:에|을|를)?\s*(?:등산\s*)?(?:올라\s*)?(?:가도|가기)\s*(?:돼|되나|될까|될지|괜찮|좋)\S*", q)) and (r := ask(q.replace(m[0], f"{m[1]} 날씨 어때")))["됨"]:
+        return r
     """homework로 떼어 낸 뒤 다시 묻고, 아니면 그대로. plain은 아무것도 떼지 않고 답하는 함수. 그대로 물어 답이 되면 그 답을 쓰고, 안 되거나 제 사정을 못 넣었다고 하면 떼고 다시 묻는다."""
     if (bare := share(q, data)) != q or (bare := homework(q)) != q or (bare := kin(q, data)) != q or (bare := place_last(q, data)) != q or (bare := today_sky(q)) != q or (bare := exam(q, today)) != q or (bare := drop_side(q)) != q:
         return ask(bare)

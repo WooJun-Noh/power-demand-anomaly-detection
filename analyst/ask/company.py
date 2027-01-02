@@ -364,13 +364,28 @@ def owes(q, f, names, front):
                _table(["회사", "때", "부채", "자본", "부채비율"], [(n, t, won(b), won(a), f"{b / a * 100:,.0f}%" if a > 0 else "-") for n, t, a, b in v]), [_bar("부채비율", "%", [(n, round(b / a * 100)) for n, _, a, b in v if a > 0])] if len(v) > 1 else [], [f"{v[0][0]} 영업이익은?", f"{v[0][0]} 배당 얼마야?"])
 
 
-def reply(q, data, today):
+EXACT = r"\s*(?P<회사>\S{2,}(?:\s(?!20\d\d|작년|지난해|재작년|올해|최근|당기|영업|순이익|매출|배당|실적)\S+)?)\s+(?:(?:20\d\d\s*년|작년|지난해|재작년|올해|최근)(?:에|의)?\s*)?(?:배당(?:금|수익률)?|매출(?:액)?|영업\s*이익|(?:당기\s*)?순이익|실적)(?:은|는|이|가)?(?:\s*(?:얼마|알려|어때|어땠)\S*)?\s*[?.!]*"
+
+
+def exact(q, data, today):
+    """「영원무역 매출 얼마야?」 「경보제약 영업이익」처럼 상장된 이름을 그대로 적고 실적이나 배당만 물은 것. 이름 속의 무역 · 수출 · 경보 · 파마를 다른 질문으로 읽기 전에 답한다."""
+    if data.live is None or not (m := re.fullmatch(EXACT, q)) or re.search(r"(?<!\S)(?:제일|가장)(?!\S)", m["회사"]) or data.town and m["회사"].split()[0] in data.town.at:
+        return None
+    stocks = data.live.get(STOCKS)
+    if not stocks or not next((k for k in stocks["종목"] if k.replace(" ", "").upper() == m["회사"].replace(" ", "").upper()), None):
+        return None
+    r = reply(q, data, today, True)
+    return r if r and r["됨"] else None
+
+
+def reply(q, data, today, sure=False):
+    """sure면 회사 이름인 것을 이미 확인했다."""
     if data.live is None:
         return None
     q = re.sub(r"(?<=[가-힣A-Za-z])(?=(?:배당|매출|영업\s*이익|순이익|실적|부채))", " ", q)
     q = re.sub(r"(?<=당기)\s+(?=순이익)|(?<=무)\s+(?=배당)", "", q)
     said = [k for k, pat in (("배당", PAY), ("값", WORTH), ("실적", EARN), ("빚", OWE)) if re.search(pat, q)]
-    if not said or re.search(r"가게|카페|식당|편의점|매장|무역|수출|재정|국채|가계|가구|전력\s*수요|전기\s*사용|집값|아파트|전세|월세|건강\s*보험|샀으면|샀다면|투자했|(?:주식|주가)\S*\s.*벌|국민\s*연금|나라|정부", q):
+    if not said or not sure and re.search(r"가게|카페|식당|편의점|매장|무역|수출|재정|국채|가계|가구|전력\s*수요|전기\s*사용|집값|아파트|전세|월세|건강\s*보험|샀으면|샀다면|투자했|(?:주식|주가)\S*\s.*벌|국민\s*연금|나라|정부", q):
         return None
     kind = said[0]
     if kind == "배당" and re.search(r"배당(?:금|수익률|성향)?(?:이|은|란|이란)?\s*(?:뭐|무엇|무슨\s*뜻|뜻)", q):

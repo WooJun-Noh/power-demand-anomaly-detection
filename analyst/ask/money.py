@@ -1468,7 +1468,7 @@ def span_first(text, key, v):
 
 def then_year(q, now):
     """「5년 전에는 얼마였어」 「2015년 가격」이 가리키는 해. 지난 값을 묻지 않았으면 None. now는 올해."""
-    named = re.search(r"집값|아파트\s*값|매매가", q) and re.search(r"20\d\d\s*년|\d+\s*년\s*전", q) and not re.search(r"부터|까지|동안|이후|사이|내내", q)  # 「2020년 부평 집값」
+    named = re.search(r"집값|아파트\s*값|매매가", q) and re.search(r"20\d\d\s*년|\d+\s*년\s*전", q) and not re.search(r"부터|까지|동안(?!구)|이후|사이|내내", q)  # 「2020년 부평 집값」
     if not (re.search(PRICED, q) or named) or re.search(rf"{DEALS}|{UP}|{DOWN}|{BOUGHT}|전세|월세", q):
         return None
     m = re.search(rf"(20\d\d)\s*년(?!{THAN})|(\d+)\s*년\s*전(?!{THAN})|(재작년)(?!{THAN})|(작년|지난해)(?!{THAN})", q)
@@ -1531,8 +1531,12 @@ def two_years(p, name, q):
 def past(p, name, year, ago):
     """그해에 팔린 84㎡ 안팎의 중간값과 지금. 그해 값이 없으면 None."""
     v, now = (p.get(YEARS) or {}).get(str(year)), p.get("84㎡(만원)")
-    if not v or not now:
+    if not v:
         return None
+    if not now:  # 아파트가 적은 군은 최근 1년에 그 크기가 거의 팔리지 않아 지금의 중간값이 없다
+        each = p.get("㎡당(만원)")
+        return _out(f"{year}년에 팔린 {name}의 84㎡ 안팎 아파트는 중간값이 {eok(v)}이었습니다. 최근 1년에는 그 크기가 거의 팔리지 않아 지금 값과는 비교하지 못합니다." + (f" 최근 1년 동안 팔린 아파트는 모든 크기를 합쳐 1㎡에 {each:,.0f}만 원입니다." if each else ""),
+                    f"{name} {year}년 아파트값", _table(["해", "84㎡ 안팎 중간값"], [(f"{y}년", eok(x)) for y, x in p[YEARS].items()]), [_bar("해마다 84㎡ 안팎 중간값", "만 원", [(f"{y}년", x) for y, x in p[YEARS].items()])], "집")
     gap = (now / v - 1) * 100
     text = (f"{year}년에 팔린 {name}의 84㎡ 안팎 아파트는 중간값이 {eok(v)}이었습니다. 최근 1년 동안 팔린 것은 {eok(now)}으로, "
             + ("거의 같습니다. " if abs(gap) < .5 else f"그때보다 {abs(gap):.1f}% {'높' if gap > 0 else '낮'}습니다. ")
