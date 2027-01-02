@@ -53,6 +53,13 @@ jobs:
           wait $k; wait $e
           gh release upload news-titles titles/*.parquet -R "$STORE" --clobber
 
+      - name: 본문까지 읽어도 되는 글 이어 받기(정부 보도자료, 미국 연준, 유럽중앙은행)
+        run: |
+          mkdir -p texts
+          for p in "press_$(TZ=Asia/Seoul date -d '3 days ago' +%Y)" "press_$(TZ=Asia/Seoul date +%Y)" fed ecb; do [ -f "texts/$p.parquet" ] || gh release download news-titles -R "$STORE" -p "$p.parquet" -D texts || echo "$p 는 새로 만듦"; done
+          for w in press fed ecb; do python -m part6_ahead.texts $w --begin "$(TZ=Asia/Seoul date -d '3 days ago' +%F)" --out texts || echo "::warning::$w 를 받지 못함. 다음에 다시 받는다"; done
+          gh release upload news-titles texts/*.parquet -R "$STORE" --clobber
+
       - name: 새 흐름 찾고 다시 배우기(일요일)
         if: inputs.weekly || github.event.schedule && github.event_name == 'schedule'
         env:

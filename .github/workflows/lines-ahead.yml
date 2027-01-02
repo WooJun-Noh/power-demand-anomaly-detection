@@ -40,8 +40,9 @@ jobs:
           # 관세청이 21일쯤 내는 20일까지의 수출입. 못 받으면 전에 받아 둔 것만 쓴다
           python -m part6_ahead.customs --store store || echo "::warning::수출입 속보를 받지 못함"
           python part6_ahead/lines.py --store store --brent brent.csv --gold gold.csv
+          python -m part6_ahead.since --store store || echo "::warning::맞기 시작했는지 재지 못함"
           cd store
-          git add learn ask/lines_ahead.json
+          git add learn ask/lines_ahead.json ask/since.json
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
