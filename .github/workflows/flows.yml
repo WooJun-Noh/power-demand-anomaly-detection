@@ -32,6 +32,10 @@ jobs:
       - name: 비공개 여부 확인
         run: |
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1; }
+      - name: 잠깐 끊긴 것은 다시 해 보게 하기
+        run: |
+          mkdir -p "$HOME/bin" && echo "$HOME/bin" >> "$GITHUB_PATH"
+          printf '%s\n' '#!/bin/bash' 'for n in 1 2 3 4; do "$@" && exit 0; echo "다시 해 봄 $n" >&2; sleep $((n * 15)); done' 'exec "$@"' > "$HOME/bin/again" && chmod +x "$HOME/bin/again"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
@@ -40,14 +44,15 @@ jobs:
       - name: 지난 것 내려받기
         run: |
           U="https://x-access-token:${GH_TOKEN}@github.com/${STORE}.git"
-          if git ls-remote --exit-code "$U" refs/heads/flows > /dev/null; then
-            git clone -q --depth 1 --branch flows "$U" flows
+          heads=$(again git ls-remote --heads "$U")  # 저장소에 못 닿은 것을 「아직 없음」으로 읽으면 처음부터 다시 나누므로, 못 닿으면 여기서 멈춘다
+          if grep -q 'refs/heads/flows$' <<< "$heads"; then
+            again git clone -q --depth 1 --branch flows "$U" flows
           else  # 처음 한 번: 릴리스에 둔 본보기와 분류기로 채우고 지난 달을 모두 나눈다
             git init -q flows && git -C flows remote add origin "$U"
             for p in lessons.parquet sorter.joblib kinds.parquet kinds.joblib ties.parquet index_days.parquet; do gh release download news-titles -R "$STORE" -p "$p" -D flows; done
             echo first=true >> "$GITHUB_ENV"
           fi
-          git clone -q --depth 1 --branch stocks "$U" stocks
+          again git clone -q --depth 1 --branch stocks "$U" stocks
           mkdir -p titles
           for m in $(TZ=Asia/Seoul date -d '3 days ago' +%Y%m) $(TZ=Asia/Seoul date +%Y%m); do for l in ko en; do [ -f "titles/${l}_$m.parquet" ] || gh release download news-titles -R "$STORE" -p "${l}_$m.parquet" -D titles || echo "$l $m 은 새로 만듦"; done; done
 
@@ -57,14 +62,14 @@ jobs:
           python -m part6_ahead.flows_raw --out titles --lang ko --begin "$a" --end "$b" & k=$!
           python -m part6_ahead.flows_raw --out titles --lang en --begin "$a" --end "$b" & e=$!
           wait $k; wait $e
-          gh release upload news-titles titles/*.parquet -R "$STORE" --clobber
+          again gh release upload news-titles titles/*.parquet -R "$STORE" --clobber
 
       - name: 본문까지 읽어도 되는 글 이어 받기(정부 보도자료, 미국 연준, 유럽중앙은행)
         run: |
           mkdir -p texts
           for p in "press_$(TZ=Asia/Seoul date -d '3 days ago' +%Y)" "press_$(TZ=Asia/Seoul date +%Y)" fed ecb; do [ -f "texts/$p.parquet" ] || gh release download news-titles -R "$STORE" -p "$p.parquet" -D texts || echo "$p 는 새로 만듦"; done
           for w in press fed ecb; do python -m part6_ahead.texts $w --begin "$(TZ=Asia/Seoul date -d '3 days ago' +%F)" --out texts || echo "::warning::$w 를 받지 못함. 다음에 다시 받는다"; done
-          gh release upload news-titles texts/*.parquet -R "$STORE" --clobber
+          again gh release upload news-titles texts/*.parquet -R "$STORE" --clobber
 
       - name: 새 흐름 찾고 다시 배우기(일요일)
         if: inputs.weekly || github.event.schedule && github.event_name == 'schedule'
@@ -86,12 +91,12 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           AGAIN: ${{ inputs.again }}
         run: |
-          if [ "$AGAIN" = true ] || [ "$first" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -D titles --skip-existing; gh release download news-titles -R "$STORE" -p 'press_*.parquet' -D texts --skip-existing; fi
-          [ "$(ls flows | grep -c '^days_en_')" -ge 87 ] || gh release download news-titles -R "$STORE" -p 'days_en_*.parquet' -D flows --skip-existing  # 영어는 한 달이 40만 개라 지난 달은 따로 나눠 둔 것을 쓴다
+          if [ "$AGAIN" = true ] || [ "$first" = true ]; then again gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -D titles --skip-existing; again gh release download news-titles -R "$STORE" -p 'press_*.parquet' -D texts --skip-existing; fi
+          [ "$(ls flows | grep -c '^days_en_')" -ge 87 ] || again gh release download news-titles -R "$STORE" -p 'days_en_*.parquet' -D flows --skip-existing  # 영어는 한 달이 40만 개라 지난 달은 따로 나눠 둔 것을 쓴다
           python -m part6_ahead.texts lines --texts texts --out lines
           for f in lines/*.parquet; do m=$(basename "$f" .parquet); if [ "$AGAIN" = true ] || [ "$first" = true ] || [ "${m#*_}" -ge "$(TZ=Asia/Seoul date -d '3 days ago' +%Y%m)" ]; then mv "$f" titles/; fi; done
           python -m part6_ahead.flows_read sort --titles titles --out flows --again
-          mkdir -p each && mv flows/flow_*.parquet flows/kind_*.parquet each/ && gh release upload news-titles each/*.parquet -R "$STORE" --clobber
+          mkdir -p each && mv flows/flow_*.parquet flows/kind_*.parquet each/ && again gh release upload news-titles each/*.parquet -R "$STORE" --clobber
           for f in titles/ko_*.parquet; do m=$(basename "$f" .parquet); rm -f "flows/firm_${m#ko_}.parquet" "flows/words_${m#ko_}.parquet"; done
           python -m part6_ahead.flows_read firms --stocks stocks --out flows
           python -m part6_ahead.words count --titles titles --out flows
@@ -100,7 +105,7 @@ jobs:
 
       - name: 기사로 고친 지표의 값을 미리 적어 두기(예측에는 쓰지 않고 지켜보기만)
         run: |
-          git clone -q --depth 1 --branch data "https://github.com/${GITHUB_REPOSITORY}.git" data
+          again git clone -q --depth 1 --branch data "https://github.com/${GITHUB_REPOSITORY}.git" data
           curl -sSf --retry 3 -o brent.csv https://raw.githubusercontent.com/datasets/oil-prices/main/data/brent-daily.csv
           curl -sSf --retry 3 -o gold.csv https://raw.githubusercontent.com/datasets/gold-prices/main/data/monthly.csv
           python -W ignore -m part6_ahead.flows_lines --store data --flows flows --brent brent.csv --gold gold.csv --watch flows/watch.csv || echo "::warning::적어 두지 못함"
