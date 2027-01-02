@@ -1,5 +1,7 @@
 """세상의 흐름을 기사로 재는 코드(part6_ahead/flows*.py)."""
 
+import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -192,6 +194,29 @@ class Flows(unittest.TestCase):
         self.swap(flows_nums, "EARLY", {"멈춤": "HANG", "큰": "BIG", "덜": "LESS", "작은": "OK"})
         flows_nums.early("k", self.tmp, pause=0)
         assert sorted(f.name for f in self.tmp.glob("early_*")) == ["early_BIG.parquet", "early_LESS.parquet", "early_OK.parquet"]
+
+    def test_shelf_puts_new_names_on_the_second_release(self):
+        """있던 이름은 첫 곳에, 새 이름은 둘째 곳에 올린다. 닿지 못한 것과 없는 것을 다른 번호로 끝낸다."""
+        gh = self.tmp / "gh"
+        gh.write_text("""#!/bin/bash
+echo "$@" >> "$LOG"
+case "$*" in
+  *tags/news-titles-2*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *tags/news-titles*) [ -z "$DOWN" ] || { echo "HTTP 502" >&2; exit 1; }; echo ko_202701.parquet ;;
+esac
+""")
+        gh.chmod(0o755)
+        log = self.tmp / "log"
+
+        def run(*a, down=""):
+            log.write_text("")
+            env = {**os.environ, "PATH": f"{self.tmp}:{os.environ['PATH']}", "LOG": str(log), "STORE": "o/s", "DOWN": down}
+            return subprocess.run(["bash", str(Path(flows.__file__).parent / "shelf.sh"), *a], env=env, capture_output=True, check=False).returncode, [x for x in log.read_text().splitlines() if x.startswith("release")]
+        code, did = run("put", "t/ko_202701.parquet", "t/ko_202702.parquet")
+        assert code == 0 and did[0].startswith("release create news-titles-2") and did[1].startswith("release upload news-titles-2 t/ko_202702.parquet -R") and did[2].startswith("release upload news-titles t/ko_202701.parquet -R")
+        code, did = run("take", "ko_*.parquet", "t")
+        assert code == 0 and len(did) == 1
+        assert run("take", "press_*", "t") == (1, []) and run("take", "ko_*", "t", down="1") == (2, []) and run("put", "a", down="1")[0] != 0
 
     def test_spread(self):
         t = ["포스코퓨처엠, 광양에 연산 4만5000톤 전구체 공장 준공", "포스코퓨처엠 연산 4.5만t 광양 전구체 공장 준공", "국제 유가 사흘째 하락", "포스코퓨처엠 광양 전구체 공장 준공"]
