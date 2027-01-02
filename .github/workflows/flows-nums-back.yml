@@ -1,4 +1,4 @@
-# 흐름을 재는 지난 수치와 회사마다의 사업 글을 한 번 받는다(part6_ahead/flows_nums.py). 다 받으면 지운다. 기록에는 개수만 찍는다.
+# 흐름을 재는 지난 수치와 회사마다의 사업 글을 한 번 받는다(part6_ahead/flows_nums.py). 다 받으면 지운다. 기록에는 개수만 찍는다
 name: flows-nums-back
 
 on:

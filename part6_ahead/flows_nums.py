@@ -219,7 +219,7 @@ def main(argv=None):
     elif a.what == "bank":
         bank(os.environ["ECOS_KEY"].strip()).to_parquet(a.out / "bank_months.parquet", compression="zstd", index=False)
     elif a.what == "home":
-        home(os.environ["KOSIS_KEY"].strip(), a.words).to_parquet(a.out / (f"home_{a.words[0]}.parquet" if a.words else "home_months.parquet"), compression="zstd", index=False)
+        home(os.environ["KOSIS_KEY"].strip(), a.words).to_parquet(a.out / (f"home_{list(TOWN).index(a.words[0])}.parquet" if a.words else "home_months.parquet"), compression="zstd", index=False)
     elif a.what == "look":
         look(os.environ["KOSIS_KEY"].strip(), a.words)
     else:
