@@ -61,11 +61,13 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .from .near { display: none; } @media (max-width: 519px) { .links .far { display: none; } .from .near { display: inline-flex; } }
 @media (max-width: 379px) { .home i { height: 26px; } .links { gap: 13px; } }
 @media (min-width: 1000px) {
-  :root { --side: 32px; }
-  .top { grid-template-columns: calc(var(--menu) - 32px) minmax(0, 560px) minmax(max-content, 1fr); column-gap: 0; padding: 16px 40px 16px var(--side); }
+  /* 모든 화면이 나누어 쓰는 세 칸: 메뉴(--menu), 본문, 오른쪽(--right). 질문 칸의 양 끝이 본문의 양 끝이고, 머리의 링크와 「오늘의 발견」이 오른쪽 칸을 함께 쓴다. 화면이 --frame보다 넓으면 가운데에 둔다 */
+  :root { --side: 32px; --right: 18.25rem; --gap: 32px; --frame: 1600px; }
+  .top, .doc, .from, .wrap { width: 100%; max-width: var(--frame); margin-inline: auto; }
+  .top { grid-template-columns: calc(var(--menu) - 32px) minmax(0, 1fr) minmax(calc(var(--right) + var(--gap)), max-content); column-gap: 0; padding: 16px 40px 16px var(--side); }
   .home { padding: 6px 0; } .home i { height: 36px; }
   .ask { grid-column: auto; order: 0; margin: 0; } .ask input { height: 48px; } .ask button { top: 2px; }
-  .links { justify-content: flex-end; gap: 26px; padding-left: 28px; }
+  .links { justify-content: space-between; gap: 12px; margin-left: var(--gap); }
 }
 
 /* 글 화면(매일 보고 · 요금 진단 · 질문 모음). 큰 화면에서는 질문 칸과 왼쪽을 맞춘다 */
@@ -74,6 +76,7 @@ button { background: none; border: 0; padding: 0; text-align: left; cursor: poin
 .doc h1 { font-size: clamp(2rem, 8.6vw, 3.1rem); line-height: 1.15; letter-spacing: -.035em; margin: 0 0 8px; }
 .doc h1 + p { max-width: 38em; margin-bottom: 0; }
 @media (min-width: 1000px) { .doc { padding: 34px 40px 80px var(--menu); } }
+@media (min-width: 1400px) { .doc { --wide: calc(100% - var(--right) - var(--gap)); } }  /* 오른쪽 끝도 질문 칸에 맞춘다. 그보다 좁으면 표가 비좁아져 그대로 둔다 */
 .panel { border-top: 1px solid var(--line); padding: 22px 0 6px; margin-top: 26px; }
 /* 화면 맨 아래의 링크 한 줄. 출처는 자료 출처(sources.html)에 모아 두고 여기에 늘어놓지 않는다(우준 12/30) */
 .from { padding: 0 var(--side) 24px; font-size: var(--note); color: var(--sub); } .from a { display: inline-flex; align-items: center; min-height: 44px; } .from a:not(:last-child) { margin-right: 20px; }

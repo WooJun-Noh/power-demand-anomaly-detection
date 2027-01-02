@@ -28,7 +28,7 @@ const kit = () => {
 };
 (async () => {
   const b = await chromium.launch(process.env.CHANNEL ? { channel: process.env.CHANNEL } : {}), kept = new Map(), bad = [], LONG = "경남 창원시 마산합포구";
-  const looks = [[1536, 864, 1.25, 1, ""], [1280, 720, 1.5, 1.25, LONG], [1024, 768, 1, 1, LONG], [390, 844, 3, 1, ""], [390, 844, 3, 1.25, LONG], [320, 640, 2, 1, LONG]];
+  const looks = [[1920, 950, 1, 1, ""], [1536, 864, 1.25, 1, ""], [1280, 720, 1.5, 1.25, LONG], [1024, 768, 1, 1, LONG], [390, 844, 3, 1, ""], [390, 844, 3, 1.25, LONG], [320, 640, 2, 1, LONG]];
   await Promise.all(looks.map(async ([w, h, d, size, town]) => {
     const look = `${w}px${size > 1 ? " 큰 글자" : ""}${town ? " 동네" : ""}`, no = s => bad.push(`${look} | ${s}`);
     const c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: d, isMobile: w < 700, hasTouch: w < 700, locale: "ko-KR", timezoneId: "Asia/Seoul", serviceWorkers: "block" });
@@ -48,7 +48,7 @@ const kit = () => {
           const j = await __jolt(document.querySelector("main")), H = $("head"), px = {}, V = H.querySelector(".big");
           for (const [role, sel] of [["큰 값", ".head .big"], ["큰 값의 단위", ".head .big small"], ["제목", ".head .t"], ["설명", ".head .d"], ["보는 법", ".modes button"], ["내 동네", ".tools .town"], ["상태", ".status"], ["단위", ".stage .unit"], ["그래프의 글자", ".stage .chart text:not(.nm)"], ["막대의 이름", ".bars div > span"], ["막대의 값", ".bars b"], ["순위의 이름", ".rank li b"], ["카드 제목", ".fact h3"], ["카드 값", ".fact .v"], ["카드 설명", ".fact .l"], ["질문", ".q > summary"]])
             for (const e of document.querySelectorAll(`#view ${sel}`)) if (e.checkVisibility()) { const m = e.ownerSVGElement && e.getScreenCTM(); (px[role] ||= new Set()).add(+(parseFloat(getComputedStyle(e).fontSize) * (m ? m.a : 1)).toFixed(1)); }
-          out.push({ name, text: V ? V.textContent : "", ...j, px: Object.fromEntries(Object.entries(px).map(([r, s]) => [r, [...s]])), lines: V ? Math.round(V.offsetHeight / parseFloat(getComputedStyle(V).lineHeight)) : 0, head: y(H.checkVisibility() ? H : $("stage")), big: V && y(V), tools: y($("modes").parentElement), modes: $("modes").hidden ? null : y($("modes")), stage: y($("stage")), tall: H.offsetHeight });
+          out.push({ name, text: V ? V.textContent : "", ...j, px: Object.fromEntries(Object.entries(px).map(([r, s]) => [r, [...s]])), lines: V ? Math.round(V.offsetHeight / parseFloat(getComputedStyle(V).lineHeight)) : 0, head: y(H.checkVisibility() ? H : $("stage")), big: V && y(V), tools: y($("modes").parentElement), modes: $("modes").hidden ? null : y($("modes")), stage: y($("stage")), tall: H.offsetHeight, off: innerWidth < 1280 ? 0 : (() => { const q = e => e.getBoundingClientRect(), A = q(document.querySelector(".ask")), V = q($("view")), L = q(document.querySelector(".links")), F = $("finds"), R = q(F); return Math.max(Math.abs(A.left - V.left), Math.abs(A.right - V.right), F.hidden ? 0 : R.left < V.right ? Math.abs(R.left - V.left) : Math.abs(R.left - L.left)); })() });
         };
         pickTopic(a, k); for (let i = 0; i < 150 && LIVE(`${a}/${k}`) && !live; i++) await __nap(20);  // 지금 값이 오기 전에는 앞 갈래의 화면이 남아 있다
         await __nap(20); await one(`${a}/${k}`);
@@ -71,6 +71,8 @@ const kit = () => {
       const l = rows.filter(r => r.name === `${a}/${k}` || r.name.startsWith(`${a}/${k}/`));
       for (const [what, key] of [["큰 값", "big"], ["보는 법", "modes"]]) if (Math.max(...l.map(r => r[key])) - Math.min(...l.map(r => r[key])) > 1) no(`보는 법을 바꾸면 「${what}」의 자리가 움직임: ${a}/${k} ${l.map(r => r[key]).join(", ")}`);
     }
+    const off = rows.filter(r => r.off > 1);  // 질문 칸 · 본문 · 오른쪽 칸의 양 끝이 한 줄인지(우준 1/2 「화면 비율이 안 맞는 것처럼 느껴지지?」)
+    if (off.length) no(`본문의 끝이 질문 칸과 ${Math.max(...off.map(r => r.off)).toFixed(0)}px 어긋남: ${off.length}곳(${off[0].name})`);
     if (w >= 1000 && new Set(rows.map(r => Math.round(r.head))).size > 1) no(`갈래마다 머리의 자리가 다름: ${[...new Set(rows.map(r => Math.round(r.head)))]}`);
     if (process.env.ALL) console.log(look, "\n" + rows.map(r => [r.name, r.text, r.run, r.far.toFixed(2), r.lines, "head", r.head, "big", r.big, "tall", r.tall, "modes", r.modes, "stage", r.stage].join(" | ")).join("\n"));
     /* 값이 움직이는 다른 화면 */

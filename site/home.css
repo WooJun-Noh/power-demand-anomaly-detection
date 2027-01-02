@@ -185,9 +185,9 @@ dl.ahead { margin: 0; font-size: var(--note); } .ahead dt { font-weight: 600; ma
   .side .st { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 0 0 28px; font-size: var(--note); position: relative; white-space: nowrap; } .side .st::before { content: ""; position: absolute; left: 3.5px; top: 15.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
   .side .st span { color: var(--sub); font-size: var(--small); font-variant-numeric: tabular-nums; } .side .st[aria-current="true"] { font-weight: 600; } .side .st[aria-current="true"] span { color: var(--ink); font-weight: 500; }
   .side .car { position: absolute; left: 0; top: 0; width: 13px; height: 13px; margin-left: -.5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--bg); z-index: 1; }
-  .page { padding: 10px 40px 56px; } .page > * { max-width: 1260px; } .head { --big: 3.75rem; --d: 1.125rem; } .stage { margin-top: 14px; min-height: 320px; }
+  .page { padding: 10px 40px 56px 0; } .head { --big: 3.75rem; --d: 1.125rem; } .stage { margin-top: 14px; min-height: 320px; }
   .bars { max-width: 860px; }
-  .low { margin-top: 40px; } .more { margin: 0; } .from { padding-left: calc(var(--menu) + 40px); }
+  .low { margin-top: 40px; } .more { margin: 0; }
 }
 /* 자리가 넉넉할 때만 나란히 둔다. 폭이 아니라 글자 크기에 견준 폭(rem)으로 정해, 글자를 키우거나 화면 배율이 커도 칸이 비좁아지지 않는다 */
 @container page (min-width: 36rem) { .more { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } .more > :is(:not(.fact), .fact:has(> .news)) { grid-column: 1 / -1; } .fact > .news { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } }
@@ -216,19 +216,24 @@ html.intro.app::before { background: #fff; }
 .intro-skip { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; margin: 0; color: #b5b5b5; font-size: var(--small); transition: opacity .25s; }
 
 /* 「한눈에」(glance.js): 내일의 네 줄만 보이는 첫 화면. 글자는 두 크기(1.375rem, 1rem)뿐이고, 줄 사이에 선을 긋지 않는다. 그림의 칸이 모든 줄에서 같은 자리라 「오늘」의 세로줄이 위에서 아래까지 이어진다 */
-.view.glanced :is(.head, .tools, .status, .lead, .asks), .glanced .fact > h3 { display: none; } .view.glanced .stage { margin-top: 0; min-height: 0; } .view.glanced .low { display: block; margin: 0; } .glanced .more { display: block; margin: 0; } .glanced .more:empty { min-height: 45px; } .view.glanced .stage:has(> .sk) { min-height: 479px; } .glanced .fact { border: 0; padding: 0; } .glanced .fact .body { max-width: 44rem; } .page:has(.glanced) { min-height: 0; padding-bottom: 20px; }
-.gl { --l: 5.2rem; --r: 5.5rem; --gap: 10px; } .gl h2 { font-size: 1.375rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.3; margin: 0; } .gl ul { list-style: none; margin: 0; padding: 0; } .gl li { margin: 0; }
-.gl .axis { margin: 4px calc(var(--r) + var(--gap)) 0 calc(var(--l) + var(--gap)); font-size: var(--small); color: var(--sub); line-height: 1.4; } .gl .axis span { display: block; width: max-content; margin-left: 66%; transform: translateX(-50%); }
-.gl a { display: grid; grid-template: "n i w" 1fr "n i t" 1fr / var(--l) minmax(0, 1fr) var(--r); column-gap: var(--gap); align-items: center; color: var(--ink); text-decoration: none; line-height: 1.35; }
-.gl .nm { grid-area: n; word-break: keep-all; } .gl b { grid-area: w; align-self: end; font-size: 1.375rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; } .gl .to { grid-area: t; align-self: start; white-space: nowrap; color: var(--sub); font-variant-numeric: tabular-nums; letter-spacing: -.01em; } .gl .to small { font-size: 1em; margin-left: .1em; }
-.gl i { grid-area: i; height: 84px; position: relative; overflow: hidden; } .gl i svg { position: absolute; inset: 0; display: block; }
-.gl .up { --way: var(--up); } .gl .down { --way: var(--down); } .gl :is(.flat, .weak) { --way: var(--sub); } .gl :is(.up, .down) b { color: var(--way); } .gl .weak b { color: var(--sub); font-weight: 600; } .gl .note { margin: 14px 0 0; font-size: var(--small); } .gl summary { width: max-content; max-width: 100%; padding: 11px 0; margin-top: 10px; } .gl[open] { padding-bottom: 14px; }
+.view.glanced :is(.head, .tools, .status, .lead, .asks), .glanced .fact > h3 { display: none; } .view.glanced .stage { margin-top: 0; min-height: 0; } .view.glanced .low { display: block; margin: 0; } .glanced .more { display: block; margin: 0; } .glanced .more:empty { min-height: 45px; } .view.glanced .stage:has(> .sk) { min-height: calc(143px + 4 * var(--h)); } .glanced .fact { border: 0; padding: 0; } .glanced .fact .body { max-width: 44rem; } .page:has(.glanced) { min-height: 0; padding-bottom: 0; }
+.glance, .glanced .stage { --h: 84px; } .gl { --l: 5.2rem; --r: 5.6rem; --sp: 10px; } .gl h2 { font-size: 1.375rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.3; margin: 0; } .gl ul { list-style: none; margin: 0; padding: 0; } .gl li { margin: 0; }
+.gl .axis { margin: 4px calc(var(--r) + var(--sp)) 0 calc(var(--l) + var(--sp)); font-size: var(--small); color: var(--sub); line-height: 1.4; } .gl .axis span { display: block; width: max-content; margin-left: 66%; transform: translateX(-50%); }
+.gl a { display: grid; grid-template: "n i w" 1fr "n i t" 1fr / var(--l) minmax(0, 1fr) var(--r); column-gap: var(--sp); align-items: center; color: var(--ink); text-decoration: none; line-height: 1.35; }
+.gl .nm { grid-area: n; word-break: keep-all; } .gl b { grid-area: w; align-self: end; font-size: 1.375rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; text-align: right; } .gl .to { grid-area: t; align-self: start; text-align: right; white-space: nowrap; color: var(--sub); font-variant-numeric: tabular-nums; letter-spacing: -.01em; } .gl .to small { font-size: 1em; margin-left: .1em; }
+.gl i { grid-area: i; height: var(--h); position: relative; overflow: hidden; } .gl i svg { position: absolute; inset: 0; display: block; }
+.gl .up { --way: var(--up); } .gl .down { --way: var(--down); } .gl :is(.flat, .weak) { --way: var(--sub); } .gl :is(.up, .down) b { color: var(--way); } .gl .weak b { color: var(--sub); font-weight: 600; } .gl .note { margin: 14px 0 0; font-size: var(--small); } .gl[open] { padding-bottom: 14px; }
 .gl .ax { stroke: var(--rail); stroke-width: 1; } .gl .was { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; } .gl .now { fill: var(--ink); }
 .gl .fan { fill: var(--way); fill-opacity: .1; } .gl .go { fill: none; stroke: var(--way); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1; } .gl .end { fill: var(--way); }
 @media (hover: hover) { .gl a:hover .nm { text-decoration: underline; text-underline-offset: 3px; } }
-@container page (min-width: 44rem) { .gl { --l: 9rem; --r: 7rem; --gap: 24px; } .gl i { height: 108px; } .view.glanced .stage:has(> .sk) { min-height: 575px; } }  /* 자료가 오기 전에도 네 줄의 자리를 잡아 둔다 */
-@container page (max-width: 18rem) { .gl { --l: 5.1rem; --r: 5.2rem; --gap: 6px; } .gl .to { font-size: .9375rem; letter-spacing: -.03em; } .gl :is(b, h2) { font-size: 1.25rem; } .gl .nm { overflow-wrap: anywhere; } }
+@container page (min-width: 44rem) { .gl { --l: 7.4rem; --sp: 22px; } .glance, .glanced .stage { --h: 90px; } }
+@container page (min-width: 64rem) { .glance, .glanced .stage { --h: 104px; } } @container page (min-width: 75rem) { .glance, .glanced .stage { --h: 120px; } }  /* 폭이 늘면 높이도 늘려 그림이 납작해지지 않게 한다. 소수가 되면 세로줄이 줄 사이에서 끊겨 보인다 */  /* 자료가 오기 전에도 네 줄의 자리를 잡아 둔다 */
+@container page (max-width: 18rem) { .gl { --l: 5.1rem; --r: 5.2rem; --sp: 6px; } .gl .to { font-size: .9375rem; letter-spacing: -.03em; } .gl :is(b, h2) { font-size: 1.25rem; } .gl .nm { overflow-wrap: anywhere; } }
 @media (min-width: 1000px) and (max-width: 1279px) { .page:has(.glanced) { padding-top: 60px; } }  /* 다른 갈래에서 맨 위에 있는 「오늘의 발견」 한 줄만큼. 갈래를 옮길 때 그림이 오르내리지 않는다 */
+/* 그림 아래의 세 줄(석 달 뒤, 맞혀 온 비율, 오늘의 발견)은 같은 모양이고, 그림처럼 본문의 왼쪽 끝에서 오른쪽 끝까지 쓴다 */
+.glanced :is(.gl, .fact) > summary, .glanced .fact .day > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 0; font-size: var(--note); text-decoration: none; } .glanced .gl > summary { margin-top: 12px; }
+.glanced :is(.gl, .day) > summary::after { content: ""; flex: none; width: 14px; height: 8px; background: var(--sub); clip-path: polygon(0 12%, 8% 0, 50% 74%, 92% 0, 100% 12%, 50% 100%); } .glanced :is(.gl, .day)[open] > summary::after { transform: rotate(180deg); }
+@media (min-width: 1280px) { .view.glanced { max-width: calc(100% - var(--right) - var(--gap)); } }
 /* 첫 화면에서는 작은 갈래의 이름, 오늘의 발견, 아침 한 장을 그림 아래로 내린다. 누르기 전에는 내일만 보인다 */
 .wrap:has(.glanced) .side .st span { display: none; }
 @media (max-width: 999px) {
