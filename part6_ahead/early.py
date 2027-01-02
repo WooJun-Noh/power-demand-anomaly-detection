@@ -7,12 +7,14 @@
 - y의 앞으로 h달의 변화를, y 자신의 지금 값과 요즘 방향으로 먼저 설명하고, 남은 것을 x의 요즘 방향이 설명하는지 본다. y가 스스로 이어지는 것을 x가 앞선다고 잘못 읽지 않으려는 것이다.
 - x는 그달에 실제로 알 수 있던 값만 쓴다(발표가 늦는 달 수만큼 늦춘다).
 - 짝이 많으면 우연히 앞서 보이는 짝이 반드시 나온다. 그래서 앞 기간(PICK까지)에서 고르고 뒤 기간에서 같은 쪽으로 다시 나오는 것만 남긴다. 그래도 남을 우연의 수는 x를 여러 해씩 밀어 짝을 일부러 어긋나게 한 자료에 똑같이 해 보고 센다(luck).
+gain은 모은 신호를 더하면 오차가 실제로 줄어드는지 잰다.
 merged는 짝 하나하나가 아니라 작은 신호를 모두 모은 것이 앞날을 말해 주는지 잰다.
 앞선다는 것은 원인이라는 뜻이 아니다. 둘 다 다른 것에 끌려 움직였을 수도 있다.
 """
 
 import argparse
 import json
+from functools import partial as partial_
 from pathlib import Path
 
 import numpy as np
@@ -210,6 +212,28 @@ def merged(d, slide=0):
     return pd.DataFrame(rows, columns=["나중", "달", "모은 수", "뒤 상관", "뒤 t", "나쁜 쪽일 때", "그 밖"])
 
 
+def gain(d, slide=0, h=3, trust=(.25, .5, 1.)):
+    """모은 신호를 더하면 뒤 기간의 오차가 줄어드나. y 자신만으로 한 것의 몇 배인지를, 신호를 얼마나 믿을지(trust)마다 낸다. 맞추는 것은 모두 앞 기간에서만 한다."""
+    made, at, rows = table(d), d.index, []
+    first, last = at <= PICK, at > PICK
+    K = {n: x[1].reindex(at) for n, x in made.items()}
+    K = {n: ((k - k[first].mean()) / k[first].std()).to_numpy().copy() for n, k in K.items()}
+    if slide:
+        for k in K.values():
+            q = np.isfinite(k)
+            k[q] = np.roll(k[q], slide)
+    for yn, y in made.items():
+        t, Z = rest(y, h)
+        tv, Zv = t.reindex(at).to_numpy(), Z.reindex(at).to_numpy()
+        tv1, ok = np.where(at + h <= pd.Period(PICK, "M"), tv, np.nan), np.isfinite(Zv).all(1)
+        s = sum((partial(tv1[first], Zv[first], k[first])[0] * np.nan_to_num(k).clip(-3, 3) for n, k in K.items() if n != yn and not kin(n, yn)), np.zeros(len(at)))
+        q, A = first & np.isfinite(tv1) & ok, np.column_stack([np.ones(len(at)), Zv])
+        miss, u = (v - A @ np.linalg.lstsq(A[q], v[q], rcond=None)[0] for v in (tv, s))
+        b, q = (u[q] @ miss[q]) / (u[q] @ u[q] + 1e-12), last & np.isfinite(tv) & ok
+        rows.append((yn, *(np.abs(miss[q] - c * b * u[q]).mean() / np.abs(miss[q]).mean() for c in trust)))
+    return pd.DataFrame(rows, columns=["나중", *trust]).set_index("나중")
+
+
 def low(t, s):
     """모은 신호가 아래쪽(한 편차 아래)일 때와 그 밖일 때, y가 앞으로 나빠진 정도의 평균."""
     q = np.isfinite(t)
@@ -281,7 +305,7 @@ def pile(flows, close, lang="ko", begin="2020-07-01", end="2024-12-31"):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["pairs", "merged"])
+    p.add_argument("what", choices=["pairs", "merged", "gain"])
     p.add_argument("--store", type=Path, required=True)
     p.add_argument("--clues", type=Path, required=True)
     p.add_argument("--more", type=Path, nargs="*", default=())
@@ -297,6 +321,12 @@ def main(argv=None):
             g, e = m[m["달"] == h], [x[x["달"] == h] for x in l]
             print(f"{h}달 뒤: 모은 신호가 뒤 기간에서 맞는 쪽으로 t 2를 넘은 지표 {(g['뒤 t'] > 2).sum()}/{len(g)}개(어긋나게 하면 {np.mean([(x['뒤 t'] > 2).sum() for x in e]):.1f}개), 상관의 평균 {g['뒤 상관'].mean():.3f}(어긋나게 하면 {np.mean([x['뒤 상관'].mean() for x in e]):.3f} ± {np.std([x['뒤 상관'].mean() for x in e]):.3f})")
         print(m.sort_values("뒤 t", ascending=False).head(40).round(2).to_string(index=False))
+        return
+    if a.what == "gain":
+        for h in AHEAD:
+            g, l = gain(d, h=h), luck(d, partial_(gain, h=h))
+            print(f"{h}달 뒤의 오차(신호 없이 한 것의 몇 배):", "  ".join(f"{c} 만큼 믿으면 {g[c].mean():.3f}, {(g[c] < 1).sum()}/{len(g)}가지가 줄어듦(어긋나게 하면 {np.mean([x[c].mean() for x in l]):.3f} ± {np.std([x[c].mean() for x in l]):.3f})" for c in g))
+            print(g.sort_values(.25).head(25).round(3).to_string())
         return
     j, l = judge(d), luck(d, judge)
     print(f"지표 {len(table(d))}가지, 짝 {len(j)}개. 고른 것 {j['고름'].sum()}개(일부러 어긋나게 하면 {np.mean([x['고름'].sum() for x in l]):.0f}개), 뒤 기간에도 남은 것 {j['남음'].sum()}개(어긋나게 하면 {np.mean([x['남음'].sum() for x in l]):.1f}개)")
