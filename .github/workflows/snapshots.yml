@@ -79,6 +79,19 @@ jobs:
           SEOUL_KEY: ${{ secrets.SEOUL_KEY }}
         run: python3 -m snapshots.run collect --root live
 
+      # 주는 쪽이 멈췄을 때 지금 값을 어림하려고 곳마다 시각별 평소 값을 적어 둔다(비공개 STORE의 usual/). 실제 값으로만 배우고, 원자료는 건드리지 않는다.
+      # 묶으면 회차 파일이 옮겨 가므로 그 앞에서 한다. 처음에는 지난 하루 파일을 릴리스에서 받아 배운다. 못 해도 다음 실행이 이어 배운다
+      - name: 평소 모양 배우기
+        if: steps.ready.outputs.go == 'true'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+          GH_REPO: ${{ env.STORE }}
+        run: |
+          pip install -q holidays || true  # 없으면 주말만 쉬는 날로 본다
+          python3 -m snapshots.usual --root live
+
       - name: 지난 날 묶어 올리기
         id: archive
         if: steps.ready.outputs.go == 'true'

@@ -88,6 +88,12 @@ def seoul(root, key, now, fetch=get):
     return [got[c] for c in PLACES if c in got and got[c][4] >= old]
 
 
+def kept(places, old, now):
+    """두 시간 넘게 새 값이 없는 곳은 지난번에 낸 값을 열두 시간까지 둔다. 함께 온 서울시의 예상으로 지금을 어림하려는 것이다(analyst/ask/live.py)."""
+    names, since = {p[0] for p in places}, f"{now - timedelta(hours=12):%Y-%m-%d %H:%M}"
+    return places + [p for p in (old or {}).get("곳", []) if p[0] not in names and p[4] >= since and p[5]]
+
+
 # ── 전국 충전기 ─────────────────────────────────────────────────
 
 def usable(r):
@@ -266,10 +272,10 @@ def main(argv=None):
     now, out = datetime.now(KST), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     clean(out)
-    places = seoul(a.root, (os.environ.get("SEOUL_KEY") or "").strip(), now)
+    places = kept(seoul(a.root, (os.environ.get("SEOUL_KEY") or "").strip(), now), load(out / "seoul.json"), now)
     if places:
         write(out / "seoul.json", {"곳": places})
-    else:  # 두 시간 넘게 못 받았으면 지난 값을 남겨 두지 않는다
+    else:  # 열두 시간 넘게 못 받았으면 지난 값을 남겨 두지 않는다
         (out / "seoul.json").unlink(missing_ok=True)
     print(f"서울 {len(places)}곳 · {max((x[4] for x in places), default='없음')}")
     st = chargers(a.root, out, (os.environ.get("DATA_GO_KR_KEY") or "").strip(), now)

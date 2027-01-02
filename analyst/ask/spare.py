@@ -10,7 +10,7 @@ import holidays
 
 from .easy import LIVE_ASKS
 from .left import lead
-from .live import LATER, PAST, SIDO, _ok, clock, eun, find, late, unread
+from .live import LATER, PAST, SIDO, _ok, clock, eun, find, late, since, unread
 from .money import _bar, _ga, _no, _table
 
 PARK = r"주차(?!\s*(?:요금|비))(?:장|타워|빌딩|공간|난)?"
@@ -95,6 +95,34 @@ def lost_no(a):
         return _no(f"{SIDO[a.side] + '에서 ' if a.side else ''}「{a.lost}」{eun(a.lost)[len(a.lost):]} 찾지 못했습니다. 시, 구, 동 이름을 다시 확인해 주세요.")
 
 
+def about(n, guessed=True):
+    """어림한 수. 끝자리까지 맞는 것처럼 보이지 않게 둥글린다."""
+    step = 1 if n < 20 else 5 if n < 100 else 10 if n < 1000 else 100
+    return f"약 {int(n / step + .5) * step:,}" if guessed and n else f"{n:,}"
+
+
+def rough(guesses, now):
+    """어림에 쓴 마지막 실제 값의 때. 「오전 3시 5분부터 오전 9시 45분 사이」"""
+    a, b = (datetime.fromisoformat(f(g[2] for g in guesses)) for f in (min, max))
+    return since(a, now) if b - a < timedelta(minutes=10) else f"{since(a, now)}부터 {'오늘 ' if a.date() < b.date() == now.date() else ''}{since(b, now)} 사이"
+
+
+def how(v, d, now):
+    """주차장 가운데 어림한 곳이 있으면, 몇 곳을 무엇으로 어림했고 얼마나 틀릴 수 있는지."""
+    g = [r[7] for r in v if len(r) > 7]
+    if not g:
+        return ""
+    off = f" 이렇게 어림한 값은 실제와 평균 전체 자리의 {d['어긋남(%)']}%쯤 달랐습니다."
+    if len(v) == 1:
+        return f" 새 값이 들어오지 않아, {since(datetime.fromisoformat(g[0][2]), now)}의 실제 값({g[0][3]:,}자리)과 지난 며칠의 같은 시각 값으로 어림했습니다.{off}"
+    some = len(g) < len(v)
+    return f" {f'{len(v):,}곳 가운데 {len(g):,}곳은' if some else '모두'} 새 값이 들어오지 않아, 마지막 실제 값({rough(g, now)})과 지난 며칠의 같은 시각 값으로 어림했습니다.{' 나머지는 한 시간 반 안에 받은 실제 값입니다.' if some else ''}{off}"
+
+
+def credit(v):
+    return PARK_BY + (", 한국공항공사 전국공항 실시간 주차정보" if any("공항" in r[3] and "인천" not in r[3] and "공영" not in r[3] for r in v) else "")
+
+
 def parking(q, files, now):
     if not re.search(PARK, q) or re.search(r"집값|아파트|전세|매매|단속|위반|딱지|세대", q) or re.search(r"관광지|명소|볼\s*거리|(?:가\s*볼|갈)\s*만\s*한", q) and not re.search(r"자리|빈|비[었어]|남[았은]|지금|요금", q):
         if re.search(r"주차\s*(?:요금|비)", q):
@@ -132,7 +160,7 @@ def parking(q, files, now):
             return _no("어느 동네인지 알 수 없습니다. 휴대폰의 위치는 쓰지 않으니 동네 이름을 넣어 물어보세요. 예: 「수원에 빈 주차장 있어?」")
         if left:
             return _no(f"「{left[0]}」{eun(left[0])[len(left[0]):]} 찾지 못했습니다. 시, 구, 동이나 주차장 이름으로 물어보세요. 예: 「수원에 빈 주차장 있어?」")
-        return board_all(rows, names, t, now, front)
+        return board_all(d, t, now, lead(left))
     elif a.lost:
         return lost_no(a)
     elif a.dongs:
@@ -152,31 +180,42 @@ def parking(q, files, now):
             text += f" {SIDO[a.at[0][0][:2]]}에서는 {', '.join(names[z][0] for z in top)}에 있는 주차장을 알려 드릴 수 있습니다."
         return _no(text)
     v = sorted(v, key=lambda r: -r[6])
+    guessed, note = [len(r) > 7 for r in v], how(v, d, now)
+    if not note and d.get("받은 때"):  # 다른 곳은 어림했어도 여기는 모두 실제 값이다
+        t = datetime.fromisoformat(d["받은 때"]).replace(tzinfo=None)
+        front = late(t, now, 60)
     n, free, total = sum(r[6] > 0 for r in v), sum(r[6] for r in v), sum(r[5] for r in v)
     text, stamp = (f"{none}에는 빈자리를 실시간으로 알려 주는 주차장이 없습니다. " if none else ""), f"({clock(t, now)} 기준)"
-    if len(v) == 1:
+    if len(v) == 1 and note:
+        r = v[0]
+        low, high = r[7][:2]
+        text += f"{'가까운 ' + where + '의 ' if none else ''}「{r[3]}」에는 지금 {r[5]:,}자리 가운데 " + (f"{about(r[6])}자리가 비어 있을" if r[6] else "빈자리가 거의 없을") + f" 것으로 어림합니다({low:,}~{high:,}자리, {clock(t, now)} 기준).{note}" + (f" 주소는 {r[4]}입니다." if r[4] else "")
+    elif len(v) == 1:
         r = v[0]
         text += f"{'가까운 ' + where + '의 ' if none else ''}「{r[3]}」에는 " + (f"지금 {r[5]:,}자리 가운데 {r[6]:,}자리가 비어 있습니다{stamp}." if r[6] else f"지금 빈자리가 없습니다{stamp}. 모두 {r[5]:,}자리입니다.") + (f" 주소는 {r[4]}입니다." if r[4] else "")
     elif n:
-        text += f"{where}에는 지금 빈자리가 있는 주차장이 {n}곳 있습니다{stamp}."
-        text += " " + ", ".join(f"「{r[3]}」에 {r[6]:,}자리" for r in v[:3] if r[6]) + _tail(sum(r[6] > 0 for r in v[:3]))
-        text += f" 값을 알려 주는 {len(v)}곳을 모두 합치면 {total:,}자리 가운데 {free:,}자리가 비어 있습니다."
+        text += f"{where}에는 지금 빈자리가 있는 주차장이 {n}곳 {'있을 것으로 어림합니다' if all(guessed) else '있습니다'}{stamp}."
+        text += " " + ", ".join(f"「{r[3]}」에 {about(r[6], g)}자리" for r, g in zip(v[:3], guessed) if r[6]) + _tail(sum(r[6] > 0 for r in v[:3]))
+        text += f" 값을 알려 주는 {len(v)}곳을 모두 합치면 {total:,}자리 가운데 {about(free, any(guessed))}자리가 비어 있습니다.{note}"
     else:
-        text += f"{where}에서 값을 알려 주는 주차장 {len(v)}곳에는 지금 빈자리가 없습니다{stamp}."
+        text += f"{where}에서 값을 알려 주는 주차장 {len(v)}곳에는 지금 빈자리가 {'거의 없을 것으로 어림합니다' if note else '없습니다'}{stamp}.{note}"
     text += f" {NOTFREE}" + (" 가는 동안 찰 수 있습니다." if n else "")
-    lines = _table(["주차장", "빈자리", "전체", "주소"], [(r[3], f"{r[6]:,}", f"{r[5]:,}", r[4] or "-") for r in v[:20]])
-    return _ok(lead(left) + front + text, f"{where}의 주차장 빈자리", PARK_BY, lines, [_bar("지금 비어 있는 자리", "자리", [(r[3], r[6]) for r in v[:8]])] if n > 1 else [], LIVE_ASKS)
+    last = lambda g: f"어림({since(datetime.fromisoformat(g[2]), now)}에는 {g[3]:,})"  # noqa: E731
+    lines = _table(["주차장", "빈자리", "전체", *(["값"] if note else []), "주소"], [(r[3], about(r[6], g), f"{r[5]:,}", *([last(r[7]) if g else "실제"] if note else []), r[4] or "-") for r, g in zip(v[:20], guessed)])
+    return _ok(lead(left) + front + text, f"{where}의 주차장 빈자리", credit(v), lines, [_bar("지금 비어 있는 자리", "자리", [(r[3], r[6]) for r in v[:8]])] if n > 1 else [], LIVE_ASKS)
 
 
 def _tail(n):
     return "가 비어 있습니다." if n == 1 else "가 비어 있어 가장 여유가 있습니다."
 
 
-def board_all(rows, names, t, now, front):
-    v = by_side(rows)
+def board_all(d, t, now, front):
+    rows = d["곳"]
+    v, note = by_side(rows), how(rows, d, now)
+    front += late(t, now, 60)
     n, free = sum(r[6] > 0 for r in rows), sum(r[6] for r in rows)
-    text = f"전국에는 지금 빈자리가 있는 주차장이 {n:,}곳 있고, 빈자리는 모두 {free:,}자리입니다({clock(t, now)} 기준). 빈자리가 가장 많은 곳은 {v[0][0]}({v[0][1]:,}자리)이고, 그다음은 {v[1][0]}({v[1][1]:,}자리)입니다. {NOTFREE} 시, 구, 동 이름을 넣어 물어보면 어느 주차장이 비었는지 알려 드립니다."
-    return _ok(front + text, "전국의 주차장 빈자리", PARK_BY, _table(["곳", "빈자리", "전체", "주차장"], [(k, f"{f:,}", f"{s:,}", f"{c}곳") for k, f, s, c in v]), [_bar("지금 비어 있는 자리", "자리", [(r[0], r[1]) for r in v[:8]])], LIVE_ASKS)
+    text = f"전국에는 지금 빈자리가 있는 주차장이 {n:,}곳 있고, 빈자리는 모두 {about(free, note)}자리입니다({clock(t, now)} 기준). 빈자리가 가장 많은 곳은 {v[0][0]}({about(v[0][1], note)}자리)이고, 그다음은 {v[1][0]}({about(v[1][1], note)}자리)입니다.{note} {NOTFREE} 시, 구, 동 이름을 넣어 물어보면 어느 주차장이 비었는지 알려 드립니다."
+    return _ok(front + text, "전국의 주차장 빈자리", credit(rows), _table(["곳", "빈자리", "전체", "주차장"], [(k, about(f, note), f"{s:,}", f"{c}곳") for k, f, s, c in v]), [_bar("지금 비어 있는 자리", "자리", [(r[0], r[1]) for r in v[:8]])], LIVE_ASKS)
 
 
 def by_side(rows):
@@ -194,7 +233,7 @@ def by_side(rows):
 def groups(rows):
     """도서관마다 열람실을 더한다. [[시군구 코드, 이름, 전체, 남은 자리, 열람실들], …] 남은 자리가 많은 것부터."""
     out = {}
-    for z, name, room, total, free in rows:
+    for z, name, room, total, free, *_ in rows:
         x = out.setdefault((z, name), [z, name, 0, 0, []])
         x[2] += total
         x[3] += free
@@ -225,6 +264,8 @@ def library(q, files, now):
         return no
     inside = lambda x: (not a.side or x[0][:2] == a.side) and (not a.at or x[0] in {z for z, _ in a.at})  # noqa: E731
     front, stamp = late(t, now, 60), f"({clock(t, now)} 기준)"
+    if g := [r[5] for r in d["곳"] if len(r) > 5]:  # 열람실은 전국이 한꺼번에 끊긴 때만 어림한다
+        front = f"새 값이 {since(datetime.fromisoformat(max(x[2] for x in g)), now)} 뒤로 들어오지 않아, 그 값과 지난 며칠의 같은 시각 값으로 어림해 답합니다. 실제와는 평균 전체 자리의 {d['어긋남(%)']}%쯤 다릅니다. "
     if said:
         hit = [x for x in said if inside(x)]
         if len({x[0] for x in hit}) > 1:
@@ -544,17 +585,22 @@ def reply(q, files, now):
     return parking(q, files, now) or departure(q, files, now) or bike(q, files, now) or library(q, files, now) or office(q, files, now)
 
 
+def guesses(d, k):
+    g = [r[k] for r in d["곳"] if len(r) > k]
+    return {"어림": len(g), "마지막 값": max(x[2] for x in g).replace("T", " "), "어긋남(%)": d["어긋남(%)"]} if g else {}
+
+
 def board(files, now):
     """첫 화면 「지금」 탭의 재료."""
     out = {}
     d, t = fresh(files, "parking.json", now)
     if d and d["곳"]:
-        out["주차장"] = {"때": f"{t:%Y-%m-%d %H:%M}", "곳": len(d["곳"]), "빈": sum(r[6] for r in d["곳"]), "시도": by_side(d["곳"])}
+        out["주차장"] = guesses(d, 7) | {"때": f"{t:%Y-%m-%d %H:%M}", "곳": len(d["곳"]), "빈": sum(r[6] for r in d["곳"]), "시도": by_side(d["곳"])}
     names = files.get("ev/places.json")
     d, t = fresh(files, "library.json", now)
     if d and d["곳"] and names and 8 <= now.hour < 22:
         v = groups(d["곳"])
-        out["도서관"] = {"때": f"{t:%Y-%m-%d %H:%M}", "곳": len(v), "빈": sum(x[3] for x in v), "전체": sum(x[2] for x in v), "많은 곳": [[x[1], f"{SIDO[x[0][:2]]} {names[x[0]][0]}", x[3], x[2]] for x in v[:8]]}
+        out["도서관"] = guesses(d, 5) | {"때": f"{t:%Y-%m-%d %H:%M}", "곳": len(v), "빈": sum(x[3] for x in v), "전체": sum(x[2] for x in v), "많은 곳": [[x[1], f"{SIDO[x[0][:2]]} {names[x[0]][0]}", x[3], x[2]] for x in v[:8]]}
     d, t = fresh(files, "office.json", now)
     if d and d["창구"] and working(now):
         v = totals(d["창구"])
