@@ -1,7 +1,7 @@
 """전국 주차장 자료(교통안전공단)와 같은 것을 재는 다른 자료들. 지자체와 공항이 따로 주는 값을 교통안전공단 자료의 꼴로 바꿔 함께 쓴다 [우준이 활용신청, 2027-01-02].
 
 전국 자료에 있는 주차장은 그 번호로 이어서 한 곳이 두 번 나오지 않게 하고, 없는 주차장은 「원천/번호」를 번호로 삼아 더한다.
-이름과 자리는 parking_places.csv(인천공항 · 대구 수성구 · 강릉, 2027-01-02에 만듦)나 회차의 값에서 읽는다. CSV에 없는 새 번호는 넘어간다.
+이름과 자리는 parking_places.csv(인천공항 · 대구 수성구 · 강릉, 서울은 전국 번호와 자리만, 2027-01-02에 만듦)나 회차의 값에서 읽는다. CSV에 없는 새 번호는 넘어간다.
 강릉(gangneung_parking)은 쌓기만 한다. availLots의 이름은 빈자리인데 설명은 「주차대수」라, 낮과 밤의 값을 보고 어느 쪽인지 정한 뒤 MORE에 넣을 것.
 """
 
@@ -77,7 +77,18 @@ def daejeon(rows, spots):
                    number(r.get("totalQty")), number(r.get("resQty")))
 
 
-MORE = {"airport_parking": airports, "incheon_parking": incheon, "suseong_parking": suseong, "yeosu_parking": yeosu, "daejeon_parking": daejeon}
+def seoul(rows, spots):
+    """PRK_STTS_YN이 1이면 20분 안의 값이다. 전국 자료에 있는 37곳은 CSV의 번호로 잇는다. 이름은 전국 자료의 「세종로」보다 여기의 「세종로 공영주차장」이 또렷해 이것을 쓴다."""
+    for r in rows:
+        if str(r.get("PRK_STTS_YN")) == "1":
+            name = re.sub(r"\((?:시|구)\)$", "", str(r.get("PKLT_NM")).strip()).replace("주차장 공영주차장", " 공영주차장")
+            full, busy = number(r.get("TPKCT")), number(r.get("NOW_PRK_VHCL_CNT"))
+            base = places("seoul_parking").get(str(r.get("PKLT_CD"))) or {ID: f"seoul_parking/{r.get('PKLT_CD')}"}
+            if busy is not None:
+                yield base | {NAME: name, ADDR: "서울특별시 " + re.sub(r"-0$", "", str(r.get("ADDR")).strip())}, full, (full or 0) - busy
+
+
+MORE = {"airport_parking": airports, "incheon_parking": incheon, "suseong_parking": suseong, "yeosu_parking": yeosu, "daejeon_parking": daejeon, "seoul_parking": seoul}
 
 
 def turned(source, rounds, spots):

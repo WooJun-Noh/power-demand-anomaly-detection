@@ -164,6 +164,16 @@ class Outage(unittest.TestCase):
         self.assertNotIn("꺼진 곳 공영주차장", got)
         self.assertEqual(got["인천국제공항 T1 장기 P2 주차장"][5:], [2581, 0])  # 내내 넘쳐 0이어도, 댄 차의 수가 바뀌므로 만차로 답한다
 
+    def test_seoul_lots(self):
+        row = lambda code, name, addr, full, busy, on="1": {"PKLT_CD": code, "PKLT_NM": name, "ADDR": addr, "PRK_STTS_YN": on, "TPKCT": full, "NOW_PRK_VHCL_CNT": busy, "BSC_PRK_CRG": 430}  # noqa: E731
+        text = json.dumps({"GetParkingInfo": {"list_total_count": 4, "RESULT": {"CODE": "INFO-000"}, "row": [row("171721", "세종로 공영주차장(시)", "종로구 세종로 80-1", 1260.0, 28.0), row("171730", "종묘주차장 공영주차장(시)", "종로구 훈정동 2-0", 1312.0, 1400.0), row("2877728", "양재역 공영주차장(시)", "서초구 양재동 23-0", 885.0, 169.0), row("1", "꺼진 공영주차장(시)", "중구 1", 9.0, 0.0, "0")]}}, ensure_ascii=False)
+        rows, _ = sources.seoul_parking("k", lambda url: text)
+        self.assertNotIn("BSC_PRK_CRG", rows[0])
+        got = [(r[parking_more.ID], r[parking_more.NAME], r[parking_more.ADDR], r[parking_more.TOTAL], r[parking_more.FREE]) for r in parking_more.turned("seoul_parking", [(MON, rows)], {})[0][1]]
+        self.assertEqual(got, [("03172-11291-00001-00-1", "세종로 공영주차장", "서울특별시 종로구 세종로 80-1", 1260, 1232), ("03135-11291-00001-00-1", "종묘 공영주차장", "서울특별시 종로구 훈정동 2", 1312, 0), ("seoul_parking/2877728", "양재역 공영주차장", "서울특별시 서초구 양재동 23", 885, 716)])
+        with self.assertRaisesRegex(RuntimeError, "INFO-100"):
+            sources.seoul_parking("k", lambda url: '{"RESULT": {"CODE": "INFO-100", "MESSAGE": "인증키"}}')
+
     def test_daejeon_keeps_counted_lots_and_finds_the_district(self):
         def reply(url):
             page = int(re.search(r"pageNo=(\d+)", url)[1])
