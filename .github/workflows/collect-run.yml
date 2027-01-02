@@ -151,6 +151,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: |
+          if [ "$(TZ=Asia/Seoul date +%H)" -ge 20 ]; then pip install -q eccodes; fi  # 예보 주소를 가진 fetch_gfs.py가 불러들인다
           SKY_DAY=$(python part4_forecast/evening.py)
           echo "지역별 날씨 예상의 첫날: $SKY_DAY"
           echo "SKY_DAY=$SKY_DAY" >> "$GITHUB_ENV"

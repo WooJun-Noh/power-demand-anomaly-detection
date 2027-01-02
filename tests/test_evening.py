@@ -46,6 +46,7 @@ class Evening(unittest.TestCase):
         run = (ROOT / ".github/workflows/collect-run.yml").read_text(encoding="utf-8")
         self.assertEqual(run.count("DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}"), 6)
         self.assertLess(run.index("evening.py)"), run.index("SKY_DAY:-"))
+        self.assertIn("pip install -q eccodes", run[run.index("지역별 날씨 예상을 낼 날"):run.index("evening.py)")])  # 이것이 없어 1월 2일 저녁 첫 회차가 오늘로 냈다
         self.assertEqual(len(re.findall(r'\[ "\$MODE" = daily \] \|\| \[ "\$\(TZ=Asia/Seoul date \+%H\)" = 00 \]', run)), 3)
 
 
