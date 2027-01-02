@@ -44,7 +44,8 @@ jobs:
       - name: 지난 것 내려받기
         run: |
           U="https://x-access-token:${GH_TOKEN}@github.com/${STORE}.git"
-          heads=$(again git ls-remote --heads "$U")  # 저장소에 못 닿은 것을 「아직 없음」으로 읽으면 처음부터 다시 나누므로, 못 닿으면 여기서 멈춘다
+          # 이 폴더에서 물으면 checkout이 남긴 공개 저장소의 열쇠가 쓰여 비공개 저장소가 없다고 나온다. 그래서 밖에서 묻는다. 못 닿은 것을 「아직 없음」으로 읽지 않게 못 닿으면 멈춘다
+          heads=$(again git -C "$HOME" ls-remote --heads "$U")
           if grep -q 'refs/heads/flows$' <<< "$heads"; then
             again git clone -q --depth 1 --branch flows "$U" flows
           else  # 처음 한 번: 릴리스에 둔 본보기와 분류기로 채우고 지난 달을 모두 나눈다

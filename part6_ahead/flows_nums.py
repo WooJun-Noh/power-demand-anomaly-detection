@@ -111,6 +111,52 @@ def bank(key, tables=None, begin="201501"):
     return pd.DataFrame(out, columns=["표", "항목", "기준", "달", "값"])
 
 
+MOST = 20000  # 줄이 이보다 많은 표는 업종 · 지역마다의 것을 빼고 전체만 받는다
+WHOLE = re.compile(r"^(?:전체|전산업|전 산업|총지수|총계|합계|계|전국|원지수|원계열|모두|전 ?업종|예금은행)$")
+
+
+def narrow(rows):
+    """StatisticItemList의 줄 → 주소 뒤에 붙일 항목. 첫 갈래는 모두(?), 나머지 갈래는 전체를 뜻하는 것 하나. 갈래가 하나뿐이면 좁히지 않는다."""
+    groups = {}
+    for r in rows:
+        groups.setdefault(r["GRP_CODE"], {})[r["ITEM_CODE"]] = (r["ITEM_NAME"] or "").strip()
+    codes = ["%3F"]
+    for g in sorted(groups)[1:]:
+        codes.append(next((c for c, n in groups[g].items() if WHOLE.search(n)), next(iter(groups[g]))))
+    return "/" + "/".join(codes) if len(codes) > 1 else ""
+
+
+def early(key, out, minutes=100, pause=1.5):
+    """EARLY의 표를 하나씩 받아 저마다 파일로 둔다(early_번호.parquet). 받다가 끊겨도 받은 표는 남고, 이미 있는 표는 건너뛴다. 3분에 300번을 넘기지 않게 쉰다."""
+    from facts.stats import ECOS, fetch
+    stop = time.time() + minutes * 60
+    ask = lambda url: (time.sleep(pause), fetch(url, wait=120))[1]
+    for name, code in EARLY.items():
+        f = out / f"early_{code}.parquet"
+        if f.exists():
+            continue
+        if time.time() > stop:
+            print("시간이 다 됨", flush=True)
+            break
+        url, span, began = f"{ECOS}/{key}/json/kr", f"{code}/M/200001/{now_kst():%Y%m}", time.time()
+        try:
+            total = int(ask(f"{url}/1/1/{span}")["StatisticSearch"]["list_total_count"])
+            full, item = total, ""
+            if total > MOST:
+                item = narrow(ask(f"{url.replace('StatisticSearch', 'StatisticItemList')}/1/3000/{code}")["StatisticItemList"]["row"])
+                total = int(ask(f"{url}/1/1/{span}{item}")["StatisticSearch"]["list_total_count"])
+            got = []
+            while len(got) < total:
+                rows = ask(f"{url}/{len(got) + 1}/{len(got) + 3000}/{span}{item}")["StatisticSearch"]["row"]
+                got += rows
+        except (OSError, ValueError, KeyError) as e:  # 한 표가 안 되면 넘어가고 다음에 다시 받는다
+            print(f"::warning::{name} 못 받음 {type(e).__name__}", flush=True)
+            continue
+        rows = [(name, *((r.get(f"ITEM_NAME{n}") or "").strip() for n in (1, 2, 3)), r["TIME"], float(r["DATA_VALUE"])) for r in got if r["DATA_VALUE"] not in (None, "", "-")]
+        pd.DataFrame(rows, columns=["표", "항목", "둘째", "셋째", "달", "값"]).to_parquet(f, compression="zstd", index=False)
+        print(name, f"모두 {full:,}줄 가운데 {len(rows):,}줄, {time.time() - began:.0f}초", flush=True)
+
+
 TOWN = {  # KOSIS 통계표: 이름 → (기관, 표, 고르는 것(None이면 나눈 갈래의 수를 스스로 찾는다), 한 번에 받을 달 수, 첫 달)
     "이동": ("101", "DT_1B26001_A01", {"objL1": "ALL", "itmId": "T10+T31+T32+T40+T50"}, 12, "201301"),
     "미분양": ("116", "DT_MLTM_2082", {"objL1": "ALL", "objL2": "ALL", "itmId": "ALL"}, 6, "201301"),
@@ -242,7 +288,7 @@ def main(argv=None):
     elif a.what == "bank":
         bank(os.environ["ECOS_KEY"].strip()).to_parquet(a.out / "bank_months.parquet", compression="zstd", index=False)
     elif a.what == "early":
-        bank(os.environ["ECOS_KEY"].strip(), {k: (v, "M") for k, v in EARLY.items()}, "200001").to_parquet(a.out / "early_months.parquet", compression="zstd", index=False)
+        early(os.environ["ECOS_KEY"].strip(), a.out)
     elif a.what == "world":
         bank(os.environ["ECOS_KEY"].strip(), {k: (v, "M") for k, v in WORLD.items()}, "199501").to_parquet(a.out / "world_months.parquet", compression="zstd", index=False)
     elif a.what == "home":

@@ -1,0 +1,33 @@
+# 한국은행의 경기 · 판매 · 연체율 같은 달마다의 표를 한 번 받는다(part6_ahead/flows_nums.py early). 다 받으면 지운다. 기록에는 개수만 찍는다
+name: flows-early-back
+
+on:
+  push:
+    branches: [claude/project-thread-ppa02h]
+    paths: [.github/workflows/flows-early-back.yml]
+
+permissions:
+  contents: read
+
+env:
+  STORE: ${{ github.repository_owner }}/business-data
+  GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+  ECOS_KEY: ${{ secrets.ECOS_KEY }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas numpy pyarrow holidays
+      - run: |
+          [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
+          mkdir -p got && gh release download news-titles -R "$STORE" -p 'early_*.parquet' -D got || echo "처음 받음"
+          python -m part6_ahead.flows_nums early --out got & p=$!
+          while kill -0 $p 2>/dev/null; do sleep 60; [ -z "$(find got -name '*.parquet' -newermt '-75 seconds')" ] || gh release upload news-titles $(find got -name '*.parquet' -newermt '-75 seconds') -R "$STORE" --clobber || true; done
+          wait $p
+          gh release upload news-titles got/*.parquet -R "$STORE" --clobber
