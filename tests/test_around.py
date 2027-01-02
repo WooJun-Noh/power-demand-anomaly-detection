@@ -39,6 +39,14 @@ class AroundTest(unittest.TestCase):
                         ("어른동에서 제일 가까운 지하철역 어디야?", "가장 가까운 역은 젊은역(1호선, 인천 1호선)이고, 곧은 거리로 2.5km"), ("강릉 지하철역 있어?", "지하철역이 없습니다."), ("강릉 공원 몇 개?", "답하지 못합니다")):
             self.assertIn(want, self.ask(q)["답"], q)
 
+    def test_names_before_other_rules(self):
+        """「금사면 약국」을 금값으로, 「계곡면 초등학교」를 계곡으로 읽던 것. 약국과 소아과는 화장품 가게나 다른 병원과 묶어 세지 않는다."""
+        for q, want in (("연수구 아이동 약국 몇 개야", "약국이 12곳"), ("어른동에 초등학교 몇 곳 있어?", "초등학교가 1곳"), ("젊은동 소아과 몇 개야", "소아과가 없습니다")):
+            self.assertIn(want, (around.exact(q, self.data) or {}).get("답", ""), q)
+            self.assertIsNone(town.exact(q, self.data.town), q)
+        for q in ("연수구 약국 몇 개야", "아이동에 지금 문 연 약국 있어?", "아이동 약국 많은 편이야?"):
+            self.assertIsNone(around.exact(q, self.data), q)
+
     def test_only_the_names(self):
         """「연수구 초등학교」처럼 이름만 적은 것과, 곳을 적지 않은 것."""
         self.assertIn("인천 연수구에는 초등학교가 16곳 있습니다.", self.ask("연수구 초등학교")["답"])

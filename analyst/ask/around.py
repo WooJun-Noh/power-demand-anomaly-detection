@@ -11,7 +11,7 @@ import pandas as pd
 from .facts import dongs, josa
 from .left import lead
 from .money import HERE, _bar, _ga, _no, _table
-from .town import FEW, MANY, SIDO, eun, groups, unread, when
+from .town import FEW, MANY, SIDO, eun, groups, spelled, unread, when
 
 SHEET = "ask/around.json"
 RAIL, KID, GRADE = "지하철역 거리", "소아과 거리", "초등학교 거리"
@@ -460,6 +460,16 @@ def by_station(q, data):
     r, at = one(data.town, "동", rows, things(q[:m.start()] + " " + q[m.end():]), q), data.town.label("동", rows)
     front = f"{m['역']}역이 있는 {at.split()[-1]}으로 답합니다. "
     return r | {"답": front + r["답"], "예시": ["인천에서 지하철역 가까운 동네는?", "강남역 몇 호선이야?", "부평구에 소아과 몇 곳 있어?"]}
+
+
+EXACT = re.compile(r"(?:에|에는|의|은|는)?\s*(?:약국|소아\s*(?:청소년)?\s*과|초등학교|중학교|고등학교|공원|(?:버스\s*)?정류장)(?:이|가|은|는)?\s*(?:(?:지금|총|모두|전부)\s*)*(?:몇\s*(?:개|곳|군데)\S*|얼마나?\S*|있\S*|되\S*|\s)+[?.!]*")
+
+
+def exact(question, data):
+    """「금사면 약국 몇 개야」 「계곡면 초등학교 몇 개야」. 동 이름을 다 적고 몇 곳인지만 물었으면 먼저 답한다. 이름의 글자를 금값(금 사면)이나 계곡으로 읽던 것."""
+    left = spelled(question, data.town)
+    r = reply(question, data) if left is not None and EXACT.fullmatch(left) else None
+    return r if r and r["됨"] else None
 
 
 def reply(question, data):

@@ -100,6 +100,9 @@ class Answers(unittest.TestCase):
         for q in ("규제하면 집값 떨어져?", "규제지역 집값 얼마나 올랐어?", "규제지역 지정되면 거래 줄어?"):
             self.assertIn("규제 때문이라고 읽으면 안 됩니다", say(q)["답"])
 
+    def test_sources_page(self):
+        self.assertIn(f'"규제지역과 토지거래허가구역": () => "{zones.SEEN}"', (ROOT / "site/sources.js").read_text(encoding="utf-8"))
+
     def test_not_ours(self):
         for q in ("규제지역 전세 얼마야?", "월 150만 원씩 갚으면 얼마까지 빌려?", "5억 집 사면 한 달에 얼마 갚아?", "전세 대출 한도 얼마야?", "그린벨트 규제 풀려?", "서울 집값 떨어졌어?", "대출 금리 얼마야?", "가계대출 얼마나 늘었어?"):
             self.assertIsNone(say(q), q)
