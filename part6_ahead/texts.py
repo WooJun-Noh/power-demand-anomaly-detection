@@ -2,10 +2,12 @@
 
     python -m part6_ahead.texts press --begin 2020-01-01 --end 2020-12-31 --out 폴더   # press_2020.parquet: 정부 보도자료
     python -m part6_ahead.texts fed --begin 2019-10-01 --out 폴더                      # fed.parquet: 미국 연준의 발표와 연설
+    python -m part6_ahead.texts ecb --begin 2019-10-01 --out 폴더                      # ecb.parquet: 유럽중앙은행의 금리 결정문과 회의 기록
 
 - 정부 보도자료: 대한민국 정책브리핑(korea.kr). 글만 공공누리 제1유형(출처표시)이라 사진과 그림은 받지 않는다. 목록 화면에 실린 글까지만 받고 붙임 파일은 열지 않는다. 날만 있고 시각이 없어 다음 날부터 안 것으로 본다.
 - 미국 연준: 따로 적힌 것이 아니면 누구나 쓸 수 있고 출처를 밝힌다(federalreserve.gov/disclaimer.htm). 본문은 정책 발표(Monetary Policy)와 연설만 받는다.
-빅카인즈, 일본은행, 한국은행, 유럽중앙은행은 이용 조건을 끝까지 확인한 뒤에 더한다.
+- 유럽중앙은행: 출처를 밝히고 고친 것을 알리면 누구나 쓸 수 있다. 쓴 사람의 이름이 달린 논문은 따로 허락이 있어야 해서 받지 않고, 금리 결정문과 회의 기록만 받는다.
+쓰지 않는 곳(2027-01-02에 화면의 글을 읽고 정함): 빅카인즈는 모든 기사의 전재 · 복제 · 배포를 금하고, 한국은행은 제공대상 목록에 없는 글은 사전 승인이 있어야 하며, 일본은행은 써도 된다는 말을 찾지 못했다.
 """
 
 import argparse
@@ -103,9 +105,31 @@ def fed(begin, out):
     print("연준의 글", len(d), "본문이 있는 것", int((d["글"] != "").sum()), flush=True)
 
 
+def ecb(begin, out):
+    """(때, 종류, 제목, 누가, 길, 글). 시각이 없어 그날 밤 11시(한국)로 둔다. 결정문은 프랑크푸르트 낮 2시 반쯤 나온다."""
+    f = Path(out) / "ecb.parquet"
+    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "종류", "제목", "누가", "길", "글"])
+    site, rows = "https://www.ecb.europa.eu", []
+    for kind, path in (("금리 결정문", "press_conference/monetary-policy-statement"), ("회의 기록", "accounts")):
+        for y in range(pd.Timestamp(begin).year, pd.Timestamp.now().year + 1):
+            for t, link, title in re.findall(r'(?s)<dt isoDate="([\d-]+)">.*?<div class="title"><a href="([^"]+\.en\.html)"[^>]*>(.*?)</a>', get(f"{site}/press/{path}/{y}/html/index_include.en.html")):
+                if t >= begin and link not in set(old["길"]):
+                    rows.append((f"{t} 23:00", kind, plain(title), "", link))
+
+    def body(r):
+        v = get(site + r[4])
+        m = re.search(r"(?s)<main.*?>(.*?)</main>", v)
+        return plain(m[1] if m else v)[:30000]
+    with ThreadPoolExecutor(2) as ex:
+        text = list(ex.map(body, rows))
+    d = pd.concat([old, pd.DataFrame([(*r, t) for r, t in zip(rows, text, strict=True)], columns=old.columns)], ignore_index=True).sort_values("때")
+    d.to_parquet(f, compression="zstd", compression_level=12, index=False)
+    print("유럽중앙은행의 글", len(d), "길이(가운데)", int(d["글"].str.len().median()), flush=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["press", "fed"])
+    p.add_argument("what", choices=["press", "fed", "ecb"])
     p.add_argument("--begin", required=True)
     p.add_argument("--end")
     p.add_argument("--out", type=Path, required=True)
@@ -114,7 +138,7 @@ def main(argv=None):
     if a.what == "press":
         press(a.begin, a.end or a.begin, a.out)
     else:
-        fed(a.begin, a.out)
+        {"fed": fed, "ecb": ecb}[a.what](a.begin, a.out)
     return 0
 
 

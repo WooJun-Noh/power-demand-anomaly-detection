@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: ["fed --begin 2015-01-01", "press --begin 2020-01-01 --end 2020-12-31", "press --begin 2026-01-01 --end 2027-01-01", "press --begin 2021-01-01 --end 2021-12-31", "press --begin 2022-01-01 --end 2022-12-31", "press --begin 2023-01-01 --end 2023-12-31", "press --begin 2024-01-01 --end 2024-12-31", "press --begin 2025-01-01 --end 2025-12-31", "press --begin 2019-01-01 --end 2019-12-31"]
+        what: ["ecb --begin 2015-01-01"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
