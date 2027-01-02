@@ -3,12 +3,13 @@
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from analyst.ask import data, ever, live, sky, web, wind
+from analyst.ask import data, ever, live, sky, web, wind, words
 from part4_forecast import rain_hours, sky_mix, spots_sky
 from tests.test_ask_page import TODAY, full
 
@@ -186,6 +187,24 @@ class SkyTest(unittest.TestCase):
         self.assertIn("모든 때가 5% 아래", self.say("내일 서울 몇 시에 비 와?")["답"])
         self.d.sky[sky.THREE] = 30.0
         self.assertIn("절반을 넘는 때는 없고", self.say("내일 서울 몇 시에 비 와?")["답"])
+
+    def test_from_hour_to_hour(self):
+        """「3시부터 6시까지」는 그사이의 세 시간 칸 가운데 가장 높은 확률로 답한다."""
+        for k, v in zip(sky.THREE, (5, 10, 20, 55, 75, 60, 30, 10)):
+            self.d.sky[k] = float(v)
+        for q, want in (("내일 서울 3시부터 6시까지 비 와?", ("내일 15~18시 서울에", "60%", "세 시간씩 나누어 예상한 값입니다")), ("내일 오전 10시에서 오후 2시 사이에 서울 비 올까?", ("내일 10~14시 서울에", "75%", "가장 높은 때의 것")),
+                        ("내일 밤 10시부터 1시까지 서울 비 와?", ("내일 22~24시 서울에", "10%")), ("내일 오후 2~5시에 비 와?", ("내일 14~17시에는",)), ("3시부터 6시까지 서울 비 와?", ("15~18시 서울에",))):
+            got = self.say(q)["답"]
+            for w in want:
+                self.assertIn(w, got, q)
+
+    def test_short_words(self):
+        now = lambda q, m=1, d=2: words.weather_soon(q, date(2027, m, d))  # noqa: E731
+        for q, want in (("이번 달 추워?", "이번 달 추울까?"), ("1월에 눈 많이 와?", "이번 달 눈 많이 올까?"), ("이번 달 서울 추워?", "이번 달 서울 추울까?"), ("올봄 언제 따뜻해져?", "봄 언제 와?"), ("서울 언제 따뜻해져?", "서울 추위 언제 풀려?"),
+                        ("오늘 광주 언제 그쳐?", "오늘 광주 비 언제 그쳐?"), ("눈 언제 그쳐?", "오늘 눈 언제 그쳐?"), ("장마 언제 그쳐?", "장마 언제 그쳐?"), ("2월 추워?", "2월 추워?")):
+            self.assertEqual(" ".join(now(q).split()), want)
+        self.assertEqual(now("이번 달 추워?", 1, 20), "이번 달 추워?")  # 스무 날이 지났으면 지난 기록으로 답한다
+        self.assertEqual(now("언제 따뜻해져?", 8), "언제 따뜻해져?")
 
     def test_a_named_hour_without_the_three_hour_columns(self):
         self.assertRegex(self.say("내일 서울 오후 3시에 비 와?")["답"], r"내일 오후 서울에 .+ 여섯 시간씩 나누어 예상한 값입니다")

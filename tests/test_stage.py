@@ -96,7 +96,7 @@ class StageTest(unittest.TestCase):
 
     def test_every_tab_has_its_own_picture(self):
         """작은 갈래를 눌러도 화면의 선이 그대로이던 것(2026-12-30). 갈래마다 제 그래프나 지도가 있어야 한다."""
-        made = {k: re.findall(r"\b(?:map|line|bars|ahead|babies|sent|of)\(|k: \"map\"", v) for k, v in self.modes().items()}
+        made = {k: re.findall(r"\b(?:map|line|bars|ahead|babies|sent|of)\(|k: \"(?:map|glance)\"", v) for k, v in self.modes().items()}
         self.assertEqual([k for k, v in made.items() if not v], [])
         self.assertEqual(len(set(self.modes().values())), len(made))
 

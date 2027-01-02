@@ -10,7 +10,7 @@ from .births import AHEAD_SAY, SIDES, TOP
 from .births_town import OLD, UNIT, WHO, spots
 from .facts import asked
 from .money import _bar, _no, _table
-from .town import eun, when
+from .town import SIDO, eun, when
 from .town_stats import SHEET
 
 CREDIT = "행정안전부 주민등록 인구(KOSIS)"
@@ -161,6 +161,20 @@ def rank(q, at, ys, base, unit, side, front):
     return out(front + text, f"{base}년부터 {ys[-1]}년까지 인구가 많이 {way[1]} {what}", _table(["곳", f"{base}년 말", f"{ys[-1]}년 말", "변화"], [(name(r[0]), people(r[1]), people(r[2]), f"{(r[2] / r[1] - 1) * 100:+.1f}%".replace("-", "−")) for r in order[:40]]), [bar])
 
 
+LONG = "ask/long.json"
+
+
+def older(data, k, ys, v):
+    """시도와 전국은 2015년 앞의 12월 인구(2011년부터)도 있다. 앞에 이어 붙인 (해, 값). 없으면 그대로."""
+    got = (((data.live.get(LONG) or {}).get("인구")) or {}).get(SIDO.get(k, k)) if " " not in k else None
+    if not got:
+        return ys, v
+    start, line = got
+    first = int(start[:4]) + (start[4:] == "12")
+    more = [(y, line[i]) for y in range(first, ys[0]) if 0 <= (i := (y - int(start[:4])) * 12 + 12 - int(start[4:])) < len(line) and line[i]]
+    return [*(y for y, _ in more), *ys], [*(x for _, x in more), *v]
+
+
 def reply(q, data, today):
     if data.live is None or data.town is None or not re.search(POP, q) or re.search(rf"{NOT}|{AHEAD_SAY}|{today.year}\s*년|{today.year + 1}", q):
         return None
@@ -205,6 +219,9 @@ def reply(q, data, today):
         return None
     now = now_of(data.town, k, got or [("전국", "나라", frozenset(data.town.t.index))]) if "전체로 답합니다" not in front and "옛 구" not in front else None
     last = today.year if now and when(data.town.month["인구"]).startswith(str(today.year)) else int(when(data.town.month["인구"])[:4]) if now else ys[-1]
-    if year and int(year[1]) < ys[0]:
-        return _no(f"여러 해 전의 인구는 {ys[0]}년부터 {ys[-1]}년까지 있습니다.") | {"예시": ASKS}
-    return one(k, ys, at[k], now, q, int(year[1]) if year else today.year - 2 if ago else last - n if n else ys[0], year or ago, front)
+    want, v = int(year[1]) if year else last - n if n else ys[0], at[k]
+    if want < ys[0]:
+        ys, v = older(data, k, ys, v)
+    if year and want < ys[0]:
+        return _no(f"여러 해 전의 {k} 인구는 {ys[0]}년부터 {ys[-1]}년까지 있습니다.") | {"예시": ASKS}
+    return one(k, ys, v, now, q, int(year[1]) if year else today.year - 2 if ago else last - n if n else ys[0], year or ago, front)

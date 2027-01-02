@@ -159,7 +159,10 @@ def temps(d, name, when, ask=""):
         cold = end == "최저" or not end and re.search(COLD, ask)
         at = days.idxmin() if cold else days.idxmax()
         what = f"{end}기온이 가장 {'낮았던' if cold else '높았던'}" if end else f"가장 {cool(days.min()) if cold else warm(days.max())}"
-        return (f"{when} {name}에서 {what} 날은 {at:%Y-%m-%d}({days[at]:.1f}°C)입니다. " + ("" if end else "하루 평균기온으로 비교했습니다. ")
+        line = d["최저" if cold else "최고"].groupby(level=0).mean() if not end else None
+        edge = None if line is None or line.isna().all() else line.idxmin() if cold else line.idxmax()
+        more = "" if edge is None else f"기온이 가장 {'낮게 내려간' if cold else '높이 올라간'} {'것도 그날로' if edge == at else f'날은 {edge:%Y-%m-%d}로'}, {line[edge]:.1f}°C였습니다. "
+        return (f"{when} {name}에서 {what} 날은 {at:%Y-%m-%d}({days[at]:.1f}°C)입니다. " + ("" if end else f"하루 평균기온으로 비교했습니다. {more}")
                 + f"이 기간의 평균기온은 {d['기온'].groupby(level=0).mean().mean():.1f}°C였습니다.")
     days = d["기온"].groupby(level=0).mean()
     if len(days) == 1:
@@ -176,12 +179,27 @@ def rank(question, d, when, wet):
     """어느 곳이 가장 추웠나 · 더웠나 · 비가 많이 왔나."""
     snow = wet and re.search(r"눈|적설", question) and not re.search(r"(?<![가-힣])비|강수|강우", question)
     cold = not wet and (re.search(COLD, question) or not re.search(HOT, question))
+    turned = not wet and re.search(r"최저\s*기온\S*\s*(?:제일|가장|젤)?\s*(?P<높>높)|최고\s*기온\S*\s*(?:제일|가장|젤)?\s*낮", question)  # 「최저기온이 가장 높았던 곳」은 밤에도 더운 곳이다
+    cold = not turned["높"] if turned else cold
     col = "눈" if snow else "강수" if wet else "최저" if "최저" in question else "최고" if "최고" in question else "기온"
     g = d[col].groupby(level=1)
     if snow and d["눈"].isna().all() and d.index.get_level_values(0).max().date() < SNOW_FROM:
         return NO_SNOW, None
     v = (g.max() if snow else g.sum() if wet else g.mean()).dropna().sort_values(ascending=bool(cold))
     unit = "cm" if snow else "mm" if wet else "°C"
+    days = d.index.get_level_values(0).nunique()
+    if not wet and not turned and days > 1 and len(v) and re.search(r"최[고저]\s*기온|기온\S*\s*(?:제일|가장|젤)\s*(?:높|낮)|날\S*\s*어디|몇\s*도까지", question) and not re.search(r"평균", question):  # 「작년에 제일 더운 날 어디였어」는 한 해의 평균이 아니라 가장 높이 올라간 하루를 묻는다
+        x = d["최저" if cold else "최고"].dropna()
+        by = (x.groupby(level=1).min() if cold else x.groupby(level=1).max()).sort_values(ascending=bool(cold))
+        on = {k: x.xs(k, level=1).idxmin() if cold else x.xs(k, level=1).idxmax() for k in by.index[:12]}
+        many, by = len(by), once(by)
+        one = d.index.get_level_values(0)
+        one = one.min().year == one.max().year
+        say = lambda k: f"{short(k)}({f'{on[k].month}월 {on[k].day}일' if one else f'{on[k]:%Y-%m-%d}'} {by[k]:.1f}°C)"  # noqa: E731
+        text = (f"{when} 기온이 가장 {'낮게 내려간' if cold else '높이 올라간'} 곳은 {short(by.index[0])}입니다. {on[by.index[0]]:%Y-%m-%d}에 {by.iloc[0]:.1f}°C까지 {'내려갔' if cold else '올랐'}습니다. "
+                + (f"그다음은 {', '.join(say(k) for k in by.index[1:4])} 순입니다. " if len(by) > 3 else "") + f"기상청 지점 {many}곳의 하루 {'최저' if cold else '최고'}기온을 비교했습니다."
+                + (f" 평균기온으로 가장 {cool(v.iloc[0]) if cold else warm(v.iloc[0])} 곳은 {short(v.index[0])}({v.iloc[0]:.1f}°C)입니다." if col == "기온" else ""))
+        return text, {"꼴": "막대", "제목": f"가장 {'낮았던' if cold else '높았던'} 기온", "단위": "°C", "x": [short(k) for k in by.index[:10]], "값": [{"이름": "지점", "y": [round(float(y), 1) for y in by.iloc[:10]]}]}
     if v.empty or wet and v.iloc[0] <= 0:
         return f"{when}는 {'눈이 쌓인' if snow else '비나 눈이 온'} 곳이 없었습니다.", None
     what = "눈이 가장 깊이 쌓인" if snow else "비나 눈이 가장 많이 온" if wet else f"{'하루 ' + col + '기온으로 ' if col != '기온' else '평균기온으로 ' if d.index.get_level_values(0).nunique() > 31 else ''}가장 {'추웠던' if cold else warm(v.iloc[0])}"

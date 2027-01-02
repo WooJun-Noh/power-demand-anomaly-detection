@@ -135,7 +135,8 @@ def reply(question, data, today):
     d = data.live.get(SHEET)
     if not d or not d.get("날"):
         return _no("바람과 습도 예상을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.")
-    clock = re.search(hours.OCLOCK, q)
+    window = sky._window(q)
+    clock = window[2] if window else re.search(hours.OCLOCK, q)
     got = when_of(f"{q[:clock.start()]} {q[clock.end():]}" if clock else q, today, d["날"][0], d["날"][-1])  # 시각의 숫자를 날짜로 읽지 않게 뺀다
     if not got:
         return old_air.reply(q, kind, data, today) or _no(FAR)
@@ -171,7 +172,7 @@ def reply(question, data, today):
     top = {s: [x[s] for x in v.values() if s in x] for s in at}
     whole = {s: (min(x) if key in ("최저 체감", "최저 습도") else sum(x) / len(x) if key == "습도" else max(x)) for s, x in top.items() if x}
     title = f"{NAME[key]} {'실제' if past else '예상'}"
-    if not past and len(have) == 1 and (asked := wind_hours.when(q, clock, re.search(words.MOST, q))):
+    if not past and len(have) == 1 and (asked := wind_hours.between(*window[:2]) if window else wind_hours.when(q, clock, re.search(words.MOST, q))):
         small = re.search(r"추|춥|낮[은을아]", q) if kind == "체감" else low
         if r := wind_hours.reply(data, kind, have[0], said, where, asked, small, CREDIT):
             return r | {"답": ("불쾌지수 대신 체감온도로 답합니다. " if "불쾌" in q else "") + r["답"], "예시": [x for x in ASKS if x != question]}

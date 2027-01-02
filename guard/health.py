@@ -64,7 +64,7 @@ def judge(status, seen, ends, day, got, now):
     hours = lambda t: (now - t).total_seconds() / 3600 if t else float("inf")
     late = stale(status, now, QUICK, hours=1) + stale(status, now, WEEKLY, hours=12)
     out = [("순간 자료", bool(late), " / ".join(late) or "모든 원천이 제때 들어옴")]
-    miss = sorted({s.name for s in QUICK if not s.may_be_empty} - got) if day >= FIRST_DAY else []
+    miss = sorted({s.name for s in QUICK if not s.may_be_empty and s.born < str(day)} - got) if day >= FIRST_DAY else []
     out.append(("하루 묶음", bool(miss), f"{day} {'빠짐 ' + ', '.join(miss) if miss else '모두 묶임'}"))
     out.append(("전력수요", hours(seen.get("collect.yml")) > 2, "마지막 성공이 두 시간 안인지"))
     slow = [w for w, h in DAILY.items() if hours(seen.get(w)) > h]
@@ -85,6 +85,10 @@ def now_values(folder, now):
     times += [(n, 3, (read(f) or {}).get("때")) for n, f in (("주차장", "parking.json"), ("도서관", "library.json"), ("민원실", "office.json"), ("출국장", "airport.json"), ("자전거", "bike.json"), ("미세먼지", "air.json"))]
     age = lambda t: (now - (d if (d := datetime.fromisoformat(t)).tzinfo else d.replace(tzinfo=KST))).total_seconds() / 3600 if t else float("inf")  # noqa: E731
     bad = [n for n, limit, t in times if age(t) > limit]
+    for n, f, k in (("주차장", "parking.json", 7), ("도서관", "library.json", 5)):  # 끊기면 어림한 값을 내므로 때만 보면 멀쩡해 보인다
+        spots = (read(f) or {}).get("곳", [])
+        if n not in bad and (rough := sum(len(r) > k for r in spots)) * 2 > len(spots):
+            bad.append(f"{n}(값이 안 와 {len(spots):,}곳 가운데 {rough:,}곳을 어림)")
     return "지금 값", bool(bad), "늦음 " + ", ".join(bad) if bad else "서울 혼잡도, 충전기, 주차장, 도서관, 민원실, 출국장, 자전거, 미세먼지 모두 새것"
 
 
