@@ -69,6 +69,27 @@ class Won(unittest.TestCase):
         d = pd.DataFrame({"앞": np.exp(lead), "뒤": np.exp(np.r_[np.zeros(6), lead[:-6]] + rng.normal(0, .002, len(at)))}, index=at)
         assert early.gain(d).loc["뒤", 1.] < .8 < early.gain(d, slide=77).loc["뒤", 1.]
 
+    def test_watch_keeps_what_it_wrote_and_grades_later(self):
+        """한 번 적은 값은 고치지 않고, 답이 나오면 채운다. 신호의 무게는 PICK 뒤의 답을 바꿔도 그대로다."""
+        at, rng = pd.period_range("2000-01", "2026-12", freq="M"), np.random.default_rng(0)
+        lead = np.convolve(rng.normal(size=len(at) + 11), np.ones(12) / 12, "valid").cumsum() / 20
+        d = pd.DataFrame({"앞": np.exp(lead), "서울 실거래가": np.exp(np.r_[np.zeros(6), lead[:-6]])}, index=at)
+        K = pd.DataFrame({n: x[1] for n, x in early.table(d).items()}).reindex(at)
+        e = early.homes_left(d["서울 실거래가"])
+        f = early.taught(e, K)
+        q = (at >= "2018-01") & e.notna()
+        assert e[q].corr(f[q]) > .3 and (e[q] - f[q]).abs().mean() < e[q].abs().mean()
+        changed = e.where(at + 3 <= pd.Period(early.PICK, "M"), 99.)
+        assert np.allclose(early.taught(changed, K), f, equal_nan=True)
+        homes = {"기준": "2026-11", "시도": {"서울": [2., 1.]}, "지난 예측": []}
+        g = {"지표": pd.DataFrame({"t": at, "h": 3, "답": np.r_[rng.normal(size=len(at) - 3), [np.nan] * 3], "낸 값": .1})}
+        first = early.watch(d, homes, g, self.tmp / "w.csv", "2027-01-02")
+        assert len(first) == 4 and first["답"].isna().all()
+        homes = {"기준": "2026-12", "시도": {"서울": [9., 1.]}, "지난 예측": [{"기준": "2026-11", "서울": [2., 3.]}]}
+        g["지표"]["낸 값"], g["지표"]["답"] = 7., g["지표"]["답"].fillna(5.)
+        second = early.watch(d, homes, g, self.tmp / "w.csv", "2027-02-20")
+        assert np.allclose(second.iloc[:4][["낸 값", "고친 값"]], first[["낸 값", "고친 값"]], atol=1e-4) and second.iloc[:4]["답"].tolist() == [3., 5., 5., 5.] and len(second) == 5
+
     def test_small_news_first(self):
         """적게 다뤄진 기사가 한 주 먼저 느는 꼴을 지어내면 그쪽으로 기운다."""
         tmp_path = self.tmp

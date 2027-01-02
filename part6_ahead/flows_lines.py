@@ -39,7 +39,7 @@ def monthly(folder, lang="ko"):
     return out
 
 
-def guesses(store, brent, gold, name=SIDES):
+def guesses(store, brent, gold, name=SIDES, since="2018-01"):
     """{지표: 지금 쓰는 모델(또는 규칙)이 그때까지의 자료로 낸 것 (t, h, 답, 낸 값)}. 답이 아직 없는 줄이 앞날의 예측이다."""
     from . import lines as L
     got, *_ = L.load(store, brent)
@@ -47,7 +47,7 @@ def guesses(store, brent, gold, name=SIDES):
     for it, s, more in got:
         if it["이름"] in name:
             d = pool.get(it["이름"])
-            d = d if d is not None and len(d) else L.walk(s, it, more, since=pd.Period("2018-01", "M"))
+            d = d if d is not None and len(d) else L.walk(s, it, more, since=pd.Period(since, "M"))
             if len(d):
                 out[it["이름"]] = d[d["h"].isin([1, 3])][["t", "h", "답", "낸 값"]].astype({"답": float, "낸 값": float})
     return out
