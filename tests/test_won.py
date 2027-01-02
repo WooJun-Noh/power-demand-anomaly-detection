@@ -56,6 +56,12 @@ class Won(unittest.TestCase):
         assert flows_lines.match({"모두": news["모두"]}, left)["상관"][0] > .8
         assert abs(flows_lines.match({"모두": news["모두"]}, left, 17)["상관"][0]) < .4
 
+    def test_official_takes_one_line_for_one_name(self):
+        """한국은행의 표에서 고른 꼴에 여러 줄이 걸리면 그 지표는 쓰지 않는다."""
+        pd.DataFrame([["가", "총지수", "", "", m, 1.] for m in ("202401", "202402")] + [["가", x, "", "", "202401", 2.] for x in ("옷", "옷감")], columns=["표", "항목", "둘째", "셋째", "달", "값"]).to_parquet(self.tmp / "early_T.parquet")
+        got = early.official(self.tmp, {"모두": ("T", "^총지수$", ""), "옷": ("T", "^옷", ""), "없는 표": ("X", "", "")})
+        assert list(got) == ["모두"] and got["모두"].tolist() == [1, 1] and str(got.index[1]) == "2024-02"
+
     def test_small_news_first(self):
         """적게 다뤄진 기사가 한 주 먼저 느는 꼴을 지어내면 그쪽으로 기운다."""
         tmp_path = self.tmp
