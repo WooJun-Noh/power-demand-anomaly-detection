@@ -16,6 +16,7 @@ env:
   DART_KEY: ${{ secrets.DART_KEY }}
   DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
   ECOS_KEY: ${{ secrets.ECOS_KEY }}
+  KOSIS_KEY: ${{ secrets.KOSIS_KEY }}
 
 jobs:
   get:
@@ -24,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["bank"]
+        what: ["home", "look --words 주택건설준공실적 주택건설인허가실적 주택착공실적 아파트매매거래현황 매입자거주지별 외국인토지보유 주택매매거래 주택규모별분양 아파트입주"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,4 +35,4 @@ jobs:
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
           git clone -q --depth 1 --branch stocks "https://x-access-token:${GH_TOKEN}@github.com/${STORE}.git" stocks
           python -m part6_ahead.flows_nums ${{ matrix.what }} --stocks stocks --out got
-          gh release upload news-titles got/*.parquet -R "$STORE" --clobber
+          [ -z "$(ls got)" ] || gh release upload news-titles got/*.parquet -R "$STORE" --clobber
