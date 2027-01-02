@@ -144,13 +144,24 @@ jobs:
           if [ "$AT" = 21 ]; then if timeout 150 bash -c big; then export BIG_PYTHON=/tmp/big/bin/python; else echo "::warning::미리 학습된 모델 없이 냄"; fi; fi
           python part4_forecast/week_ahead.py --store store --date "$DAY" --again "$AT"
 
+      # 아래 여섯 단계의 날. 저녁 8시가 지나 오늘 15시에 시작한 세 예보가 다 나왔으면 내일부터의 예상을 그때 낸다(자정 뒤에 내는 것과 같은 예보다).
+      # 그러면 자정 뒤에는 이미 있다. 자정 뒤 첫 회차는 화면의 표에서 지난 날만 뺀다
+      - name: 지역별 날씨 예상을 낼 날
+        if: always() && steps.collect.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          SKY_DAY=$(python part4_forecast/evening.py)
+          echo "지역별 날씨 예상의 첫날: $SKY_DAY"
+          echo "SKY_DAY=$SKY_DAY" >> "$GITHUB_ENV"
+
       # 같은 예보로 지점 97곳의 기온도 엿새 뒤까지 낸다(「내일 서울 추워?」의 답, 1분 안)
       - name: 지역별 기온 예상
         if: always() && steps.collect.outcome != 'skipped'
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
+          DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}
           if [ -f "store/forecast/spots/$DAY.csv" ]; then echo "이미 있음: $DAY"; exit 0; fi
           pip install -q eccodes
           python part4_forecast/spots_ahead.py --store store --date "$DAY"
@@ -161,7 +172,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
+          DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}
           if head -n 1 "store/forecast/sky/$DAY.csv" 2>/dev/null | grep -q 아침; then echo "이미 있음: $DAY"; exit 0; fi  # 하루 안의 기온을 못 붙인 날은 다음 실행이 그 칸만 더한다
           pip install -q eccodes
           python part4_forecast/spots_sky.py --store store --date "$DAY"
@@ -172,9 +183,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
+          DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}
           if [ -f "store/forecast/wind/$DAY.csv" ]; then
-            if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/wind_damp.py --store store --score; else echo "이미 있음: $DAY"; fi
+            if [ "$MODE" = daily ] || [ "$(TZ=Asia/Seoul date +%H)" = 00 ]; then pip install -q eccodes; python part4_forecast/wind_damp.py --store store --score; else echo "이미 있음: $DAY"; fi
             exit 0
           fi
           if [ ! -f "store/forecast/sky/$DAY.csv" ]; then echo "최저 · 최고기온 예상이 아직 없음"; exit 0; fi
@@ -187,7 +198,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
+          DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}
           case "$DAY" in *-0[4-9]-*|*-10-[01]*|*-10-2[0-5]) echo "눈이 쌓이는 철이 아님"; exit 0;; esac
           if [ -f "store/forecast/snow/$DAY.csv" ]; then
             if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/snow_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
@@ -233,9 +244,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
+          DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}
           if [ -f "store/forecast/clear/$DAY.csv" ]; then
-            if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/clear_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
+            if [ "$MODE" = daily ] || [ "$(TZ=Asia/Seoul date +%H)" = 00 ]; then pip install -q eccodes; python part4_forecast/clear_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
             exit 0
           fi
           if [ ! -f "store/forecast/sky/$DAY.csv" ]; then echo "최저 · 최고기온 예상이 아직 없음"; exit 0; fi
@@ -248,9 +259,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          DAY=$(TZ=Asia/Seoul date +%F)
+          DAY=${SKY_DAY:-$(TZ=Asia/Seoul date +%F)}
           if [ -f "store/forecast/fog/$DAY.csv" ]; then
-            if [ "$MODE" = daily ]; then pip install -q eccodes; python part4_forecast/fog_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
+            if [ "$MODE" = daily ] || [ "$(TZ=Asia/Seoul date +%H)" = 00 ]; then pip install -q eccodes; python part4_forecast/fog_ahead.py --store store --score; else echo "이미 있음: $DAY"; fi
             exit 0
           fi
           if [ ! -f "store/forecast/sky/$DAY.csv" ]; then echo "최저 · 최고기온 예상이 아직 없음"; exit 0; fi
