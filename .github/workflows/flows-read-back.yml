@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["again --who think --dollars 0.2 --flows '대출 규제' '메모리 값' '재건축과 재개발' '미국 금리' '파업과 노동법' '해운 운임' '집을 사려는 마음' '환율'", "links --who think --few 150 --dollars 0.3"]
+        what: ["teach --who think --each 500 --dollars 2.5", "links --who think --dollars 6"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,10 +33,9 @@ jobs:
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
           mkdir -p in out
           eval "set -- ${{ matrix.what }}"
-          case "$1" in links) f=none;; teach|again) f=lessons;; *) f=missing;; esac
+          case "$1" in links) f=ties;; teach|again|learn) f=lessons;; *) f=missing;; esac
           [ "$1" = again ] || for p in $([ "$1" = links ] && echo "about_*.parquet" || echo "ko_*.parquet en_*.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
           gh release download news-titles -R "$STORE" -p "$f.parquet" -D out || true
-          [ "$1" = again ] && gh release download news-titles -R "$STORE" -p answers.parquet -D out && mv out/answers.parquet out/lessons.parquet
           python -m part6_ahead.flows_read "$@" --titles in --about in --out out
-          [ "$1" = again ] && rm out/lessons.parquet
           gh release upload news-titles out/*.parquet -R "$STORE" --clobber
+          [ "$1" != teach ] || { python -m part6_ahead.flows_read learn --out out; gh release upload news-titles out/sorter.joblib -R "$STORE" --clobber; }

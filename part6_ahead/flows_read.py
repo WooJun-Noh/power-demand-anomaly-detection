@@ -156,7 +156,7 @@ def listed(titles):
 
 
 def again(out, dollars, who, flows=()):
-    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. Haiku는 「금리가 내린다」를 「강해진다」로 적는 일이 잦아(287개 가운데 부호까지 같은 것 60%, 다른 것을 읽어 보면 거의 Sonnet이 맞음) 본보기는 Sonnet에게 읽힌다. 어느 쪽이 맞는지는 again_모델.parquet를 눈으로 읽고 정한다."""
+    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. Haiku가 생각 없이 답하면 「금리가 내린다」를 「강해진다」로 적는 일이 잦고(287개 가운데 Sonnet과 부호까지 같은 것 60%, 거꾸로 9%), 생각하고 답하면(think) 77%, 3%다. 어느 쪽이 맞는지는 again_모델.parquet를 눈으로 읽고 정한다."""
     d = pd.read_parquet(Path(out) / "lessons.parquet")
     d = d[d["흐름"].isin(flows)] if flows else d
     parts = {f"a{NAMES.index(k)}-{n}": g.iloc[n:n + SIZE] for k, g in d.groupby("흐름") for n in range(0, len(g), SIZE)}
@@ -387,14 +387,27 @@ def split(titles, lang, sorter, size=20000):
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["줄", "흐름", "확률", "부호"])
 
 
+def spread(titles, day, least=.3):
+    """제목마다 같은 날 비슷한 제목(글자 조각의 겹침이 least 이상)이 몇 개 더 있나. 0이면 혼자 다뤄진 기사, 여럿이면 널리 알려진 기사다."""
+    out = np.zeros(len(titles), "int16")
+    for at in pd.Series(range(len(titles))).groupby(np.asarray(day)).indices.values():
+        X = letters([titles[i] for i in at])
+        S = (X @ X.T).tocsr()
+        S.data = (S.data >= least).astype(np.float32)
+        out[at] = np.asarray(S.sum(axis=1)).ravel().astype(int) - 1
+    return out
+
+
 def daily(d, x):
-    """날 × 흐름의 표. 오후 세 시 반이 지난 기사는 다음 날의 것으로 센다(그날 종가로 예측할 때 알 수 있던 것만 남게)."""
+    """날 × 흐름의 표. 드문 것은 그날 비슷한 기사가 없던 것만 센 값이다. 오후 세 시 반이 지난 기사는 다음 날의 것으로 센다(그날 종가로 예측할 때 알 수 있던 것만 남게)."""
     day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
     x = x.assign(날=day.to_numpy()[x["줄"]], 번=d["번"].to_numpy()[x["줄"]], 말투=d["말투"].to_numpy()[x["줄"]], 강=x["부호"].clip(lower=0), 약=-x["부호"].clip(upper=0))
-    out = x.groupby(["날", "흐름"]).agg(수=("줄", "size"), 번=("번", "sum"), 강=("강", "sum"), 약=("약", "sum"), 말투=("말투", "mean")).reset_index()
+    q = x["겹침"] == 0
+    x = x.assign(홀로=q, 홀로강=x["강"] * q, 홀로약=x["약"] * q)
+    out = x.groupby(["날", "흐름"]).agg(수=("줄", "size"), 번=("번", "sum"), 강=("강", "sum"), 약=("약", "sum"), 말투=("말투", "mean"), 드문수=("홀로", "sum"), 드문강=("홀로강", "sum"), 드문약=("홀로약", "sum")).reset_index()
     whole = pd.DataFrame({"날": day, "번": d["번"], "말투": d["말투"]}).groupby("날").agg(수=("번", "size"), 번=("번", "sum"), 말투=("말투", "mean")).reset_index()
     out["흐름"] = [NAMES[k] for k in out["흐름"]]
-    return pd.concat([out, whole.assign(흐름="전체", 강=0., 약=0.)], ignore_index=True)[["날", "흐름", "수", "번", "강", "약", "말투"]]
+    return pd.concat([out, whole.assign(흐름="전체", 강=0., 약=0., 드문수=0, 드문강=0., 드문약=0.)], ignore_index=True)[["날", "흐름", "수", "번", "강", "약", "말투", "드문수", "드문강", "드문약"]]
 
 
 def towns(d, x):
@@ -412,6 +425,8 @@ def one(f, out, sorter):
     """한 달의 제목을 나눠 세 표로 둔다."""
     d = pd.read_parquet(f).reset_index(drop=True)
     x = split(d["제목"].tolist(), f.name[:2], sorter)
+    line = np.unique(x["줄"])
+    x["겹침"] = pd.Series(spread(d["제목"].iloc[line].tolist(), d["때"].iloc[line].str[:10]), index=line).reindex(x["줄"]).to_numpy()
     x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(out / f"flow_{f.name}", compression="zstd", compression_level=12, index=False)
     if f.name[:2] == "ko":
         towns(d, x).to_parquet(out / f"towns_{f.name}", compression="zstd", index=False)

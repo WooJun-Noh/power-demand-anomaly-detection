@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from part6_ahead import flows, flows_raw, flows_read
+from part6_ahead import flows, flows_nums, flows_raw, flows_read, words
 from part6_ahead.flows_place import where
 
 
@@ -45,11 +45,12 @@ def test_where(title, codes):
 def test_daily_cut():
     """장이 끝난 뒤의 기사는 다음 날 것으로 센다."""
     d = pd.DataFrame({"때": ["2026-01-02 15:29", "2026-01-02 15:31"], "제목": ["가", "나"], "번": [1, 2], "말투": [1., -1.]})
-    x = pd.DataFrame({"줄": [0, 1], "흐름": [0, 0], "확률": [.9, .9], "부호": [.5, -.5]})
+    x = pd.DataFrame({"줄": [0, 1], "흐름": [0, 0], "확률": [.9, .9], "부호": [.5, -.5], "겹침": [0, 3]})
     got = flows_read.daily(d, x)
     one = got[got["흐름"] == flows.NAMES[0]].set_index("날")
     assert one.loc["2026-01-02", ["수", "강", "약"]].tolist() == [1, .5, 0]
     assert one.loc["2026-01-03", ["수", "강", "약"]].tolist() == [1, 0, .5]
+    assert one["드문수"].tolist() == [1, 0] and one["드문약"].tolist() == [0, 0]  # 널리 다뤄진 것은 드문 것에 안 센다
     assert got[got["흐름"] == "전체"]["수"].sum() == 2
 
 
@@ -105,7 +106,6 @@ def test_tied():
 
 def test_words():
     """처음 나타나 늘어나는 말은 울리고, 늘 나오던 말은 울리지 않는다."""
-    from part6_ahead import words
     assert {"우한", "폐렴", "우한 폐렴"} <= words.split("우한에서 폐렴이 번져") | words.split("우한 폐렴")
     rows = []
     for n, day in enumerate(pd.date_range("2019-10-01", "2020-01-20").strftime("%Y-%m-%d")):
@@ -118,3 +118,35 @@ def test_codes():
     from part6_ahead.flows_place import codes
     assert codes("경기도", "수원시 장안구") == ["41111"] and len(codes("경기", "수원시")) == 4 and codes("인천광역시", "(구)동구") == ["28125"]
     assert codes("서울특별시", "중  구") == ["11140"] and codes("부산", "중구") == ["26110"] and codes("전국", "") == []
+
+
+def test_grown_and_falls():
+    """커졌다는 것은 그날까지의 제목만으로 정하고, 두 달이 다 지나지 않은 날은 재지 않는다."""
+    days = pd.date_range("2024-01-01", periods=60)
+    d = pd.DataFrame({"날": [f"{t:%Y-%m-%d}" for t in days] * 2, "말": ["커짐"] * 60 + ["그대로"] * 60, "수": [10 if t < pd.Timestamp("2024-01-20") else 50 for t in days] + [10] * 60})
+    x = pd.DataFrame({"날": [pd.Timestamp("2024-01-07")] * 2, "말": ["커짐", "그대로"], "이번 주": [70, 70], "지난주": 0, "평소": 0.})
+    g = words.grown(d, x)
+    assert g["말"].tolist() == ["커짐"]
+    assert g["커진 날"].iat[0] == pd.Timestamp("2024-02-04")  # 두 주 뒤(1/21)에는 아직 세 배가 아니다
+    close = pd.Series([100.] * 30 + [85.] * 70, index=pd.date_range("2024-01-01", periods=100))
+    assert words.falls(close, pd.Timestamp("2024-01-10")) == (pytest.approx(-.15), 21)
+    assert words.falls(close, pd.Timestamp("2024-03-30")) == (None, None)
+
+
+def test_bank_keeps_what_came(monkeypatch):
+    """표 하나가 안 와도 이미 받은 표는 남고, 덜 받은 표는 쓰지 않는다."""
+    from facts import stats
+    row = {"ITEM_NAME1": "가", "TIME": "202401", "DATA_VALUE": "1"}
+
+    def fetch(url, **k):
+        if "/BAD/" in url and "/1/" not in url:
+            raise TimeoutError
+        return {"StatisticSearch": {"list_total_count": 2 if "/BAD/" in url else 1, "row": [row]}}
+    monkeypatch.setattr(stats, "fetch", fetch)
+    monkeypatch.setattr(flows_nums.time, "sleep", lambda s: None)
+    assert flows_nums.bank("k", {"덜": ("BAD", "M"), "다": ("OK", "M")})["표"].tolist() == ["다"]
+
+
+def test_spread():
+    t = ["포스코퓨처엠, 광양에 연산 4만5000톤 전구체 공장 준공", "포스코퓨처엠 연산 4.5만t 광양 전구체 공장 준공", "국제 유가 사흘째 하락", "포스코퓨처엠 광양 전구체 공장 준공"]
+    assert flows_read.spread(t, ["1", "1", "1", "2"]).tolist() == [1, 1, 0, 0]
