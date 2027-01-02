@@ -6,6 +6,9 @@ name: flows
 on:
   schedule:
     - cron: "40 7,21 * * *"  # 낮 4시 40분, 아침 6시 40분(한국)
+  push:  # 처음 한 번 돌려 보는 동안만
+    branches: [claude/project-thread-ppa02h]
+    paths: [.github/workflows/flows.yml]
   workflow_dispatch:
     inputs:
       weekly: { description: "새 흐름 찾기까지", type: boolean, default: false }
@@ -97,6 +100,13 @@ jobs:
           python -m part6_ahead.words count --titles titles --out flows
           python -m part6_ahead.words alarms --out flows --save flows/alarms.parquet
           python -m part6_ahead.flows_nums index --out flows || echo "::warning::지수를 받지 못함. 있는 것을 쓴다"
+
+      - name: 기사로 고친 지표의 값을 미리 적어 두기(예측에는 쓰지 않고 지켜보기만)
+        run: |
+          git clone -q --depth 1 --branch data "https://github.com/${GITHUB_REPOSITORY}.git" data
+          curl -sSf --retry 3 -o brent.csv https://raw.githubusercontent.com/datasets/oil-prices/main/data/brent-daily.csv
+          curl -sSf --retry 3 -o gold.csv https://raw.githubusercontent.com/datasets/gold-prices/main/data/monthly.csv
+          python -W ignore -m part6_ahead.flows_lines --store data --flows flows --brent brent.csv --gold gold.csv --watch flows/watch.csv || echo "::warning::적어 두지 못함"
 
       - name: 올리기
         run: |
