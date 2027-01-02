@@ -1,0 +1,94 @@
+# 기사 제목을 날마다 이어 받아 흐름(part6_ahead/flows.py)마다 나누고, 회사 · 시군구와 이은 표와 그 흐름을 재는 지수를 비공개 저장소(STORE)의 flows 브랜치에 쌓는다. 다른 예측도 여기서 가져다 쓴다.
+# 제목은 릴리스 news-titles에 둔다. 어느 흐름에도 들지 않는 제목도 버리지 않는다. 기록에는 개수만 찍는다.
+# 일요일에는 안 걸린 제목에서 새 흐름을 찾아 목록에 더하고(hunt · grow), 새 흐름의 본보기를 읽혀 분류기를 다시 배운다. 한 번에 1달러를 넘으면 보내지 않는다.
+name: flows
+
+on:
+  schedule:
+    - cron: "40 7,21 * * *"  # 낮 4시 40분, 아침 6시 40분(한국)
+  workflow_dispatch:
+    inputs:
+      weekly: { description: "새 흐름 찾기까지", type: boolean, default: false }
+      again: { description: "지난 달도 모두 다시 나누기", type: boolean, default: false }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flows
+  cancel-in-progress: false
+
+env:
+  STORE: ${{ github.repository_owner }}/business-data
+  GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+  PYTHONUNBUFFERED: "1"
+  FLOWS_MORE: flows/more.json
+
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - name: 비공개 여부 확인
+        run: |
+          [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::$STORE 가 비공개가 아니거나 토큰이 닿지 않음"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pandas numpy pyarrow scikit-learn joblib anthropic holidays
+
+      - name: 지난 것 내려받기
+        run: |
+          U="https://x-access-token:${GH_TOKEN}@github.com/${STORE}.git"
+          git clone -q --depth 1 --branch flows "$U" flows
+          git clone -q --depth 1 --branch stocks "$U" stocks
+          mkdir -p titles
+          for m in $(TZ=Asia/Seoul date -d '3 days ago' +%Y%m) $(TZ=Asia/Seoul date +%Y%m); do for l in ko en; do [ -f "titles/${l}_$m.parquet" ] || gh release download news-titles -R "$STORE" -p "${l}_$m.parquet" -D titles || echo "$l $m 은 새로 만듦"; done; done
+
+      - name: 지난 사흘의 제목 이어 받기
+        run: |
+          a=$(TZ=Asia/Seoul date -d '3 days ago' +%F) b=$(TZ=Asia/Seoul date +%F)
+          python -m part6_ahead.flows_raw --out titles --lang ko --begin "$a" --end "$b" & k=$!
+          python -m part6_ahead.flows_raw --out titles --lang en --begin "$a" --end "$b" & e=$!
+          wait $k; wait $e
+          gh release upload news-titles titles/*.parquet -R "$STORE" --clobber
+
+      - name: 새 흐름 찾고 다시 배우기(일요일)
+        if: inputs.weekly || github.event.schedule && github.event_name == 'schedule'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ASKED: ${{ inputs.weekly }}
+        run: |
+          last=$(cat flows/learned.txt 2>/dev/null || echo 2000-01-01)
+          if [ "$ASKED" != true ] && { [ "$(TZ=Asia/Seoul date +%u)" != 7 ] || [ "$last" = "$(TZ=Asia/Seoul date +%F)" ]; }; then echo "오늘은 쉼"; exit 0; fi
+          ok=1
+          python -m part6_ahead.flows_read hunt --titles titles --out flows --plain 8000 --dollars .2 || ok=0
+          [ $ok = 0 ] || python -m part6_ahead.flows_read grow --titles titles --out flows --more "$FLOWS_MORE" --dollars .6 || ok=0
+          [ $ok = 0 ] || python -m part6_ahead.flows_read teach --titles titles --out flows --each 200 --dollars .8 || ok=0
+          [ $ok = 0 ] || python -m part6_ahead.flows_read learn --out flows || ok=0
+          [ $ok = 1 ] && TZ=Asia/Seoul date +%F > flows/learned.txt || echo "::warning::새 흐름을 찾지 못함. 있는 목록으로 나눈다"
+
+      - name: 나누고 잇기
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          AGAIN: ${{ inputs.again }}
+        run: |
+          if [ "$AGAIN" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -p 'en_*.parquet' -D titles --skip-existing; fi
+          python -m part6_ahead.flows_read sort --titles titles --out flows --again
+          mkdir -p each && mv flows/flow_*.parquet each/ && gh release upload news-titles each/*.parquet -R "$STORE" --clobber
+          for f in titles/ko_*.parquet; do m=$(basename "$f" .parquet); rm -f "flows/firm_${m#ko_}.parquet" "flows/words_${m#ko_}.parquet"; done
+          python -m part6_ahead.flows_read firms --stocks stocks --out flows
+          python -m part6_ahead.words count --titles titles --out flows
+          python -m part6_ahead.words alarms --out flows --save flows/alarms.parquet
+          python -m part6_ahead.flows_nums index --out flows || echo "::warning::지수를 받지 못함. 있는 것을 쓴다"
+
+      - name: 올리기
+        run: |
+          cd flows
+          [ "$(ls days_*.parquet | wc -l)" -ge 100 ] || { echo "::error::파일이 줄어 올리지 않음"; exit 1; }
+          at=$(git rev-parse HEAD)
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "새 자료 없음"; exit 0; fi
+          git checkout -q --orphan new && git commit -qm "flows: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"  # 모든 달이 이 한 판에 있어 지난 판을 쌓지 않는다
+          git push -q --force-with-lease="flows:$at" origin new:flows

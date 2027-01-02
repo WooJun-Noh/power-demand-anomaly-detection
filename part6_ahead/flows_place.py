@@ -70,3 +70,17 @@ if __name__ == "__main__":
     import sys
     for line in sys.stdin:
         print(where(line.strip()), line.strip())
+
+
+WAS = {"중구": ["28125", "28155"], "동구": ["28125"], "남구": ["28177"], "서구": ["28275", "28290"]}  # 인천의 옛 구
+
+
+def codes(sido, name):
+    """통계표의 시도와 시군구 이름 → 시군구 코드들. 시만 있는 표는 그 시의 모든 구로, 인천의 옛 구는 지금의 구로 잇는다."""
+    s = next((k for k, r in SHORT.items() if re.match(rf"(?:{r}|{k})", sido)), "")
+    n = re.sub(r"\s+", "", name.replace("(구)", ""))
+    if s == "인천" and n in WAS:
+        return WAS[n]
+    at = {re.sub(r"\s+", "", v): k for k, v in REGIONS.get(s, {}).items()}
+    short = re.sub(r"^(.{2})시(.+[구])$", r"\1\2", n)
+    return [at[short]] if short in at else [k for v, k in at.items() if n.endswith("시") and v.startswith(n[:-1]) and v.endswith("구")]

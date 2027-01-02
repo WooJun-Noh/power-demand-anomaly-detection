@@ -408,20 +408,24 @@ def towns(d, x):
     return x.assign(흐름=[NAMES[k] for k in x["흐름"]])[["날", "시군구", "흐름", "부호", "번"]].reset_index(drop=True)
 
 
-def sort(titles, out, again=False):
+def one(f, out, sorter):
+    """한 달의 제목을 나눠 세 표로 둔다."""
+    d = pd.read_parquet(f).reset_index(drop=True)
+    x = split(d["제목"].tolist(), f.name[:2], sorter)
+    x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(out / f"flow_{f.name}", compression="zstd", compression_level=12, index=False)
+    if f.name[:2] == "ko":
+        towns(d, x).to_parquet(out / f"towns_{f.name}", compression="zstd", index=False)
+    daily(d, x).to_parquet(out / f"days_{f.name}", compression="zstd", index=False)
+    return f"{f.stem}: 제목 {len(d):,}개 가운데 흐름이 있는 것 {x['줄'].nunique():,}개"
+
+
+def sort(titles, out, again=False, jobs=4):
     import joblib
-    sorter = joblib.load(Path(out) / "sorter.joblib")
-    for f in sorted(Path(titles).glob("??_*.parquet")):
-        g = Path(out) / f"flow_{f.name}"
-        if f.name[:2] not in sorter["말"] or g.exists() and not again:
-            continue
-        d = pd.read_parquet(f).reset_index(drop=True)
-        x = split(d["제목"].tolist(), f.name[:2], sorter)
-        x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(g, compression="zstd", compression_level=12, index=False)
-        if f.name[:2] == "ko":
-            towns(d, x).to_parquet(Path(out) / f"towns_{f.name}", compression="zstd", index=False)
-        daily(d, x).to_parquet(Path(out) / f"days_{f.name}", compression="zstd", index=False)
-        print(f"{f.stem}: 제목 {len(d):,}개 가운데 흐름이 있는 것 {x['줄'].nunique():,}개", flush=True)
+    out = Path(out)
+    sorter = joblib.load(out / "sorter.joblib")
+    files = [f for f in sorted(Path(titles).glob("??_*.parquet")) if f.name[:2] in sorter["말"] and (again or not (out / f"flow_{f.name}").exists())]
+    for s in joblib.Parallel(jobs, return_as="generator")(joblib.delayed(one)(f, out, sorter) for f in files):
+        print(s, flush=True)
 
 
 def firms(stocks, out, again=False):

@@ -180,6 +180,41 @@ def town_signals(flows, index):
     return pd.DataFrame({k: v.stack() for k, v in out.items()}).reindex(index)
 
 
+def town_numbers(folder, index):
+    """(달, 시군구) × 신호. 이사, 미분양, 집을 산 사람이 어디 살고 몇 살인지(flows_nums.py의 home). 발표가 한 달쯤 늦어 한 달 늦춘다."""
+    from .flows_place import codes
+    d = pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob("home_*.parquet"))], ignore_index=True)
+    months, towns = index.get_level_values("달").unique(), sorted(index.get_level_values("구").unique())
+    d = d[(d["항목"] != "면적") & d["표"].isin(["이동", "미분양", "준공 뒤 미분양", "매입자 거주지", "매입자 나이"])]
+    at = d[["표", "번호", "지역"]].drop_duplicates()
+    top = {(r.표, r.번호.split(".")[-1]): r.지역 for r in at.itertuples() if len(r.번호.split(".")[-1]) in (2, 4)}
+    two = d["표"].isin(["미분양", "준공 뒤 미분양"])
+    place = pd.Series([(a, b) if t else (top.get((k, c.split(".")[-1][:4 if "." in c else 2]), ""), a) for k, c, a, b, t in zip(d["표"], d["번호"], d["지역"], d["둘째"], two, strict=True)], index=d.index)
+    known = {p: [int(c) for c in codes(*p)] for p in place.unique()}
+    d = d.assign(구=place.map(known), 달=pd.PeriodIndex(d["달"], freq="M"), 무엇=np.where(two, d["표"], d["항목"] + "|" + d["둘째"]))
+    d = d[d["구"].str.len() > 0].explode("구")
+    flat = {(k, w): g.pivot_table(index="달", columns="구", values="값", aggfunc="sum").reindex(columns=towns) for (k, w), g in d.groupby(["표", "무엇"])}
+    sums = lambda v, n: v.reindex(pd.period_range("2013-01", months.max(), freq="M")).rolling(n, min_periods=max(n - 1, 1)).sum()
+    out, go = {}, {w.split("|")[0]: v for (k, w), v in flat.items() if k == "이동"}
+    for n in (3, 12):
+        come = sums(go["시도내이동-시군구간 전입"] + go["시도간전입"], n)
+        away = sums(go["시도내이동-시군구간 전출"] + go["시도간전출"], n)
+        out[f"순이동{n}"] = (come - away) / (come + away)
+        out[f"다른 시도에서{n}"] = sums(go["시도간전입"], n) / come
+        out[f"전입 늘기{n}"] = np.log(come / come.shift(12))
+        who = {w.split("|")[1]: sums(v, n) for (k, w), v in flat.items() if k == "매입자 거주지"}
+        whole = sum(who[k] for k in ("관할 시군구내", "관할 시도내", "관할 시도외 서울", "관할 시도외 기타"))
+        far = (who["관할 시도외 서울"] + who["관할 시도외 기타"]) / whole
+        out[f"먼 곳 사람이 삼{n}"], out[f"먼 곳 사람 늘기{n}"] = far, far - far.shift(12)
+        old = {w.split("|")[1]: sums(v, n) for (k, w), v in flat.items() if k == "매입자 나이"}
+        young = (old["20대이하"] + old["30대"]) / sum(old[k] for k in ("20대이하", "30대", "40대", "50대", "60대", "70대이상"))
+        out[f"젊은 사람이 삼{n}"], out[f"젊은 사람 늘기{n}"] = young, young - young.shift(12)
+    for k in ("미분양", "준공 뒤 미분양"):
+        v = np.log1p(flat[k, k].reindex(pd.period_range("2013-01", months.max(), freq="M")).ffill(limit=2).fillna(0))
+        out[k], out[f"{k} 늘기3"], out[f"{k} 늘기12"] = v, v - v.shift(3), v - v.shift(12)
+    return pd.DataFrame({k: v.shift(1).reindex(months).stack(future_stack=True) for k, v in out.items()}).rename_axis(["달", "구"]).reindex(index)
+
+
 def homes(panel, past, flows, end=HOMES_END):
     """집값 모델이 못 맞힌 나머지를 동네 기사가 설명하는가. 달마다 시군구끼리의 차례로 잰다."""
     from .homes import MIX, answers, percent
@@ -188,7 +223,8 @@ def homes(panel, past, flows, end=HOMES_END):
     got = pd.concat({pd.Period(f.stem[:7], "M"): pd.read_csv(f, index_col="구")[MIX] for f in sorted(Path(past).glob("????-??-01.csv")) if f.stem[:7] <= end}, names=["달", "구"])
     left = (y.reindex(got.index) - got).dropna()
     left = left[left.index.get_level_values("달") >= pd.Period("2020-12", "M")]
-    x = town_signals(flows, pd.MultiIndex.from_product([pd.period_range("2020-01", end, freq="M"), sorted(p.index.get_level_values("구").unique())], names=["달", "구"])).reindex(left.index)
+    every = pd.MultiIndex.from_product([pd.period_range("2020-01", end, freq="M"), sorted(p.index.get_level_values("구").unique())], names=["달", "구"])
+    x = pd.concat([make(flows, every) for make, name in ((town_signals, "towns_ko_*"), (town_numbers, "home_*")) if any(Path(flows).glob(name + ".parquet"))], axis=1).reindex(left.index)
     month, rows = left.index.get_level_values("달"), []
     flat = left - left.groupby(month).transform("median")
     for c in x:

@@ -112,3 +112,9 @@ def test_words():
         rows += [(day, "", 3000), (day, "증시", 30)] + ([(day, "폐렴", n - 90)] if n > 92 else [])
     x = words.alarms(pd.DataFrame(rows, columns=["날", "말", "수"]))
     assert x["말"].tolist() == ["폐렴"] and x["날"][0] < pd.Timestamp("2020-01-20")
+
+
+def test_codes():
+    from part6_ahead.flows_place import codes
+    assert codes("경기도", "수원시 장안구") == ["41111"] and len(codes("경기", "수원시")) == 4 and codes("인천광역시", "(구)동구") == ["28125"]
+    assert codes("서울특별시", "중  구") == ["11140"] and codes("부산", "중구") == ["26110"] and codes("전국", "") == []
