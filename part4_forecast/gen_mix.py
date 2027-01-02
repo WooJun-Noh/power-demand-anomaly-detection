@@ -120,7 +120,8 @@ def make_table(g: pd.DataFrame, own: pd.DataFrame, near: pd.DataFrame, ahead: in
 
 
 def sun_guess(real: pd.Series, weather: pd.DataFrame, ahead: int, last=None) -> pd.Series:
-    """시각마다 햇빛으로 셈한 태양광(MW): 최근 네 주에 햇빛 한 단위로 만든 양에 그날 햇빛을 곱한다. 예보가 없는 날은 빈 칸, 밤은 0."""
+    """시각마다 햇빛으로 셈한 태양광(MW): 최근 네 주에 햇빛 한 단위로 만든 양에 그날 햇빛을 곱한다. 예보가 없는 날은 빈 칸, 밤은 0. 햇빛은 AI 날씨 모델까지 섞은 것(solar.with_ai)을 쓴다."""
+    weather = solar.with_ai(weather)
     t = solar.make_table(real, weather, last, ahead + 1)
     ix = pd.date_range(real.index[0].normalize(), t.index[-1].normalize() + pd.Timedelta(hours=23), freq="h")
     seen = ix.normalize().isin(weather.dropna(how="all").index)
