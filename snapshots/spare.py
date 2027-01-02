@@ -60,7 +60,7 @@ def watch(memo, rounds):
     값이 안 온 동안은 그대로인지 알 수 없으므로 세지 않는다. 두 시간 넘게 안 왔으면 그만큼 바뀐 때를 미룬다."""
     for at, rows in rounds:
         for r in rows:
-            k, free, total = str(r.get("prk_center_id")), number(r.get("pkfc_Available_ParkingLots_total")), number(r.get("pkfc_ParkingLots_total"))
+            k, free, total = str(r.get("prk_center_id")), number(r.get(parking_more.RAW, r.get("pkfc_Available_ParkingLots_total"))), number(r.get("pkfc_ParkingLots_total"))
             if free is None or not total:
                 continue
             old, when = memo.get(k), at.isoformat(timespec="minutes")
