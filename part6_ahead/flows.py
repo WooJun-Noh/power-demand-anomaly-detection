@@ -161,8 +161,8 @@ F |= {
 
 HOME = [k for k, v in F.items() if v[0] == "집"] + ["한국 금리", "미국 금리", "부동산 PF와 건설 위기", "경기와 성장", "물가", "일자리와 임금", "은행과 빚의 위험", "증시로 드는 돈", "투자 세금과 연금", "출산과 육아 정책", "교육 정책", "고령화와 돌봄", "선거와 정국", "나라 예산과 지원", "환율", "메모리 값", "시중에 풀린 돈", "새 정부의 산업 육성", "외국인 노동자와 이민", "재난과 재해", "시멘트와 건자재 값"]
 NAMES = list(F)
-KO = {k: re.compile(v[4], re.I) for k, v in F.items()}
-EN = {k: re.compile(v[5], re.I) for k, v in F.items()}
+KO = {k: re.compile(v[4], re.IGNORECASE) for k, v in F.items()}
+EN = {k: re.compile(v[5], re.IGNORECASE) for k, v in F.items()}
 
 
 def near(title, lang="ko"):

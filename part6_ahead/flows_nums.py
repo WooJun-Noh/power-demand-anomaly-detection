@@ -18,6 +18,7 @@ import sys
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from pathlib import Path
 
 import pandas as pd
@@ -48,7 +49,7 @@ def index(key, begin):
                 time.sleep(20 * (n + 1))
 
     with ThreadPoolExecutor(5) as ex:
-        d = pd.DataFrame([x for g in ex.map(part, [(a, b) for a, b in zip(cut, cut[1:]) if a < b]) for x in g], columns=["날", "지수", "값"])
+        d = pd.DataFrame([x for g in ex.map(part, [(a, b) for a, b in pairwise(cut) if a < b]) for x in g], columns=["날", "지수", "값"])
     d["값"] = pd.to_numeric(d["값"], errors="coerce")
     d = d[(d["값"] > 0) & (d["지수"] != "")]
     return d.assign(날=pd.to_datetime(d["날"])).groupby(["날", "지수"])["값"].median().reset_index()

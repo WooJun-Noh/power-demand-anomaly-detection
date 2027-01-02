@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .flows import F, NAMES, near
+from .flows import NAMES, F, near
 
 MODEL, PRICE = "claude-haiku-5-5", (.05, .25)  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것). news_read.py와 같다
 SIZE, MOST = 50, 3
@@ -55,7 +55,7 @@ SHAPE = {"type": "json_schema", "schema": {"type": "object", "properties": {"답
 
 
 def params(system, text, room):
-    return dict(model=MODEL, max_tokens=room, system=system, thinking={"type": "disabled"}, messages=[{"role": "user", "content": text}], output_config={"effort": "low", "format": SHAPE})
+    return {"model": MODEL, "max_tokens": room, "system": system, "thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": SHAPE}}
 
 
 def ask(todo, dollars, out_tokens, wait=150):
@@ -138,7 +138,7 @@ def teach(titles, out, each, plain, dollars):
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["제목", "흐름들"])
     d = pd.concat([sample(titles, "ko", each, plain, old), sample(titles, "en", each // 3, plain // 3, old)], ignore_index=True)
     parts = {f"t{n}": d.iloc[n:n + SIZE] for n in range(0, len(d), SIZE)}
-    text = lambda g: f"제목 {len(g)}개입니다.\n\n" + "\n".join(f"{n}. {' '.join(t.split())}" for n, t in enumerate(g["제목"], 1))  # noqa: E731
+    text = lambda g: f"제목 {len(g)}개입니다.\n\n" + "\n".join(f"{n}. {' '.join(t.split())}" for n, t in enumerate(g["제목"], 1))
     got = ask({k: params(ASK, text(g), 2500) for k, g in parts.items()}, dollars, SIZE * 9)
     rows = [(*r, *v) for k, g in parts.items() for r, v in zip(g.itertuples(index=False), parse(got.get(k), len(g))) if v]
     new = pd.DataFrame(rows, columns=["때", "제목", "말", "흐름들", "부호들", "빠진"])

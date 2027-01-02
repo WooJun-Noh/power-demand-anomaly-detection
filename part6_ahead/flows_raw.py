@@ -40,8 +40,8 @@ WORLD = re.compile(r"""\b(?:nvidia|amd|tsmc|asml|micron|intel|qualcomm|broadcom|
 |k-pop|bts|blackpink|k-beauty|k-drama|squid\ game|netflix|box\ office|video\ games?|gaming|iphone|apple|smartphones?|oled|displays?|foldable|pcs?\ (?:sales|shipments)|xr|vr\ headset
 |bitcoin|crypto\w*|stablecoins?|ethereum|blockchain|cyber\s?attacks?|ransomware|data\ breach|quantum|satellites?|spacex|starlink|rocket|drones?
 |wheat|corn|soybeans?|grain|sugar|cocoa|coffee\ (?:price|futures)|palm\ oil|food\ prices?|fertili[sz]ers?|el\ ni[nñ]o|la\ ni[nñ]a|drought|heat\ ?waves?|hurricane|typhoon|earthquake|wildfires?
-|housing\ (?:market|starts|prices?)|home\ (?:sales|prices)|mortgage|commercial\ real\ estate|construction|infrastructure\ bill|airlines?|boeing|airbus|jet\ fuel|tourism|visa-free|retail\ sales|consumer\ (?:spending|confidence)|black\ friday|layoffs?|strikes?|uaw|immigration|h-1b)\b""", re.I | re.X)
-ROBOT = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|OTC\w*|LON|TSE|ASX|CVE|BMV)\s?:", re.I)  # 종목 번호를 달고 기계가 찍어 내는 글
+|housing\ (?:market|starts|prices?)|home\ (?:sales|prices)|mortgage|commercial\ real\ estate|construction|infrastructure\ bill|airlines?|boeing|airbus|jet\ fuel|tourism|visa-free|retail\ sales|consumer\ (?:spending|confidence)|black\ friday|layoffs?|strikes?|uaw|immigration|h-1b)\b""", re.IGNORECASE | re.VERBOSE)
+ROBOT = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|OTC\w*|LON|TSE|ASX|CVE|BMV)\s?:", re.IGNORECASE)  # 종목 번호를 달고 기계가 찍어 내는 글
 lang = None
 
 
