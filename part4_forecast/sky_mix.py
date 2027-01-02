@@ -65,9 +65,13 @@ def _near(at):
     """고르지 않은 격자에서 GRID마다 가장 가까운 네 점과 그 몫(가까울수록 크다)."""
     lat, lon = (np.frombuffer(x) for x in at)
     want = np.array([[float(x) for x in p.split("/")] for p in GRID])
-    far = np.array([np.hypot(lat - a, (lon - b) * np.cos(np.radians(a))) for a, b in want])
-    at = np.argsort(far, axis=1)[:, :4]
-    share = 1 / (np.take_along_axis(far, at, axis=1) + .01) ** 2
+    at, far = [], []
+    for a, b in want:  # 한 점씩 봐야 메모리를 적게 쓴다
+        d = np.hypot(lat - a, (lon - b) * np.cos(np.radians(a)))
+        i = np.argpartition(d, 4)[:4]
+        at.append(i)
+        far.append(d[i])
+    at, share = np.array(at), 1 / (np.array(far) + .01) ** 2
     return at, share / share.sum(axis=1, keepdims=True)
 
 
