@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["shelf", "home --words '거래 주체'"]
+        what: ["shelf"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -4,7 +4,7 @@
 한 번에 한 흐름만 묻는다. 흐름 133가지를 늘어놓고 번호로 고르게 했더니 엉뚱한 번호를 자주 적었다(2027-01-02, 8천 개로 시험).
 흐름을 더하면 새 흐름의 후보만 더 읽히고 다시 배우면 된다. 이미 읽힌 것은 다시 읽히지 않는다. 목록에 없는 흐름은 hunt가 찾는다.
 
-    python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # answers.parquet. 돈이 든다
+    python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 200 --dollars 6     # lessons.parquet. 돈이 든다
     python -m part6_ahead.flows_read hunt --titles 폴더 --out 폴더 --plain 20000 --dollars .3   # missing.parquet: 목록에 없는 흐름의 이름. 돈이 든다
     python -m part6_ahead.flows_read grow --titles 폴더 --out 폴더 --more more.json --dollars .5   # hunt가 찾은 이름에서 새 흐름을 정해 목록에 더한다. 돈이 든다
     python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # ties.parquet: 회사 × 흐름. 돈이 든다
@@ -156,8 +156,8 @@ def listed(titles):
 
 
 def again(out, dollars, who, flows=()):
-    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. 어느 쪽이 맞는지는 again.parquet를 눈으로 읽고 정한다."""
-    d = pd.read_parquet(Path(out) / "answers.parquet")
+    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. Haiku는 「금리가 내린다」를 「강해진다」로 적는 일이 잦아(287개 가운데 부호까지 같은 것 60%, 다른 것을 읽어 보면 거의 Sonnet이 맞음) 본보기는 Sonnet에게 읽힌다. 어느 쪽이 맞는지는 again.parquet를 눈으로 읽고 정한다."""
+    d = pd.read_parquet(Path(out) / "lessons.parquet")
     d = d[d["흐름"].isin(flows)] if flows else d
     parts = {f"a{NAMES.index(k)}-{n}": g.iloc[n:n + SIZE] for k, g in d.groupby("흐름") for n in range(0, len(g), SIZE)}
     got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900, who=who) for c, g in parts.items()}, dollars, SIZE * 8)
@@ -167,9 +167,9 @@ def again(out, dollars, who, flows=()):
     print("다시 읽은 제목", len(new), "흐름이 맞는지가 같은 비율", round(float(((a == 9) == (b == 9)).mean()), 3), "부호까지 같은 비율", round(float((a == b).mean()), 3))
 
 
-def teach(titles, out, each, dollars, who="haiku"):
-    """answers.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
-    f = Path(out) / "answers.parquet"
+def teach(titles, out, each, dollars, who="sonnet"):
+    """lessons.parquet: (때, 제목, 말, 흐름, 부호). 부호 9는 아니라는 답이다."""
+    f = Path(out) / "lessons.parquet"
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["때", "제목", "말", "흐름", "부호"])
     d = pd.concat([sample(titles, "ko", each, 0, old)[0], sample(titles, "en", each // 2, 0, old)[0]], ignore_index=True)
     d = d.sample(frac=1, random_state=0)
@@ -191,7 +191,7 @@ def hunt(titles, out, plain, dollars, size=80):
     got, rows = ask({c: params(HUNT, listed(g["제목"]), 900) for c, g in parts.items()}, dollars, 60), []
     for c, g in parts.items():
         for a in got.get(c) or []:
-            if (m := re.match(r"\s*(\d+)\s*:\s*(.{2,40})$", a)) and 0 < int(m[1]) <= len(g) and m[2].strip() not in F:
+            if (m := re.match(r"\s*(\d+)\s*:\s*(.{2,40})$", a)) and 0 < int(m[1]) <= len(g) and m[2].strip() not in F and not re.search(r"없음|해당|아님|연예|정치|정당|재판|선거|골프|야구|축구", m[2]):
                 rows.append((g["때"].iat[int(m[1]) - 1], g["제목"].iat[int(m[1]) - 1], m[2].strip()))
     new = pd.concat([old, pd.DataFrame(rows, columns=old.columns)], ignore_index=True).drop_duplicates("제목")
     new.to_parquet(f, compression="zstd", index=False)
@@ -343,7 +343,7 @@ def yes_of(X, flow, made):
 def learn(out):
     """말마다 「그 흐름이 맞는가」와 「어느 쪽인가」를 배운다. 다섯에 하나를 떼어 두고 재고, 모두로 다시 배운다."""
     import joblib
-    taught = pd.read_parquet(Path(out) / "answers.parquet")
+    taught = pd.read_parquet(Path(out) / "lessons.parquet")
     made, notes = {}, {}
     for lang, d in taught.groupby("말"):
         d = d.reset_index(drop=True)
@@ -451,7 +451,7 @@ def main(argv=None):
     p.add_argument("--each", type=int, default=300)
     p.add_argument("--plain", type=int, default=12000)
     p.add_argument("--more", type=Path, help="grow가 더한 흐름을 쌓는 파일(FLOWS_MORE)")
-    p.add_argument("--who", choices=list(MODELS), default="haiku", help="읽힐 모델")
+    p.add_argument("--who", choices=list(MODELS), default="sonnet", help="읽힐 모델")
     p.add_argument("--flows", nargs="*", default=(), help="again에서 다시 읽힐 흐름")
     p.add_argument("--few", type=int, default=0)
     p.add_argument("--dollars", type=float, default=0)

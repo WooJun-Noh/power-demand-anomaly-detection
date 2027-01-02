@@ -84,6 +84,8 @@ def quarter_hour(t):
         if len(title) < 8 or lang == "en" and (ROBOT.search(title) or not WORLD.search(title)):
             continue
         p = s.split("\t")
+        if len(p) < 4:  # 칸이 잘린 줄이 드물게 있다
+            continue
         tone = p[15].split(",") if len(p) > 17 else []
         words = int(tone[6]) if len(tone) > 6 and tone[6].isdigit() else 0
         share = [round(int(f[1]) / words * 100, 2) if words and (f := r.search(p[17])) else 0. for r in (BAD, GOOD)]

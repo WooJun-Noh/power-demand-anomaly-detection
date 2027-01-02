@@ -60,7 +60,7 @@ def test_learn_and_sort(tmp_path):
         k, up, real = ["AI · 데이터센터 투자", "메모리 값"][n % 2], n // 2 % 2, n % 3 > 0
         word = {"AI · 데이터센터 투자": "데이터센터 투자", "메모리 값": "D램 가격"}[k]
         rows.append((f"2026-01-{n % 28 + 1:02d} 09:00", f"{word} {'급증' if up else '급감'} {r.integers(1000)}호 {n}" if real else f"{word} 연예인 결혼 소식 {n}", "ko", k, (1 if up else -1) if real else 9))
-    pd.DataFrame(rows, columns=["때", "제목", "말", "흐름", "부호"]).to_parquet(tmp_path / "answers.parquet")
+    pd.DataFrame(rows, columns=["때", "제목", "말", "흐름", "부호"]).to_parquet(tmp_path / "lessons.parquet")
     flows_read.learn(tmp_path)
     t = tmp_path / "titles"
     t.mkdir()

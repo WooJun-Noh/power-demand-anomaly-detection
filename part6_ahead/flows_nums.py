@@ -160,7 +160,7 @@ def look(key, words):
 def shelf(key):
     """한국은행 ECOS의 통계표 이름. 다달이 나오는 것만 번호와 함께 찍는다. 새 지표를 고를 때 쓴다."""
     from facts.stats import ECOS, fetch
-    rows = fetch(f"{ECOS}/{key}/json/kr/1/2000/StatisticTableList")["StatisticTableList"]["row"]
+    rows = fetch(f"{ECOS.replace('StatisticSearch', 'StatisticTableList')}/{key}/json/kr/1/2000")["StatisticTableList"]["row"]
     for r in rows:
         if r.get("SRCH_YN") == "Y" and "M" in (r.get("CYCLE") or "M"):
             print(r["STAT_CODE"], r["STAT_NAME"], flush=True)
