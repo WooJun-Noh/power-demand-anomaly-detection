@@ -94,7 +94,9 @@ def sure(ic, lag):
 
 
 def moves(folder, days):
-    """흐름을 재는 지수가 보통 흔들리는 크기에 견줘 얼마나 움직였나."""
+    """흐름을 재는 지수가 보통 흔들리는 크기에 견줘 얼마나 움직였나. ETF의 값(etf.parquet)을 두지 않았으면 재지 않는다."""
+    if not (folder / "etf.parquet").exists():
+        return {}
     from .flows_nums import gauges
     g, out = gauges(folder / "index_days.parquet", folder / "etf.parquet", days).reindex(columns=NAMES), {}
     for w in WINDOWS:
@@ -138,7 +140,7 @@ def firms(stocks, flows, rest, end=END):
     one = d[d["h"] == P.AHEAD[0]].reset_index(drop=True)
     have, push = blocks(stocks, flows, one)
     sums = {f"{a} × {b}": (have[a] * push[b]).sum(axis=1) for a in have for b in push}
-    for a in have if "en push21" in push else ():
+    for a in have if {"ko push21", "en push21"} <= set(push) else ():
         for k in [f"{part}{v}{w}" for part in ("", *PARTS) for v in ("tone", "push") for w in WINDOWS]:
             sums[f"{a} × 두 말 {k}"] = sums[f"{a} × ko {k}"] + sums[f"{a} × en {k}"]
     out = []
