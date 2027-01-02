@@ -38,6 +38,22 @@ class Texts(unittest.TestCase):
         self.swap(texts.time, "sleep", lambda s: None)
         assert len(texts.day("2020-02-03")) == 40 and len(asked) == 3
 
+    def test_press_skips_one_bad_day_but_stops_when_all_is_down(self):
+        """하루만 답이 없으면 그날만 빼고 받고, 이틀을 이어 못 받으면 아무것도 바꾸지 않고 멈춘다."""
+        import pandas as pd
+
+        def run(bad):
+            def day(t):
+                if t in bad:
+                    raise TimeoutError
+                return [(f"{t}-{n}", t, "부", "가", "나") for n in range(12)]
+            self.swap(texts, "day", day)
+            texts.press("2025-01-01", "2025-01-31", self.tmp)
+        run({"2025-01-09", "2025-01-10"})
+        assert not (self.tmp / "press_2025.parquet").exists()
+        run({"2025-01-09", "2025-01-20"})
+        assert pd.read_parquet(self.tmp / "press_2025.parquet")["날"].nunique() == 29
+
     def test_lines(self):
         """본문은 문장으로 갈라 제목과 나란히 두고, 날만 있는 글은 그날 밤의 것으로 둔다."""
         tmp_path = self.tmp
