@@ -2,6 +2,7 @@
 
     python -m part6_ahead.words count --titles 폴더 --out 폴더        # words_연월.parquet: 날 × 낱말의 제목 수
     python -m part6_ahead.words alarms --out 폴더 --save alarms.parquet   # 한 주마다 「새로 늘어나는 말」
+    python -m part6_ahead.words after --out 폴더 --save alarms.parquet --index index_days.parquet --words 우한 폐렴   # 울린 뒤 주가지수가 크게 내렸나
 
 새로 늘어나는 말이란
 - 앞의 아홉 주 동안 거의 없었는데(만 개 가운데 QUIET개 아래) 지난 한 주에 제목이 LEAST개를 넘었고, 그 앞 주보다 늘었으며, 그 주에 나흘 넘게 나온 말.
@@ -75,12 +76,58 @@ def alarms(d, step=7):
     return pd.DataFrame(out, columns=["날", "말", "이번 주", "지난주", "평소"])
 
 
+def grown(d, x, times=3, weeks=(2, 4, 8)):
+    """울린 말이 그 뒤 몇 주가 지나 처음 울린 주의 times배를 넘으면 그날 「커졌다」고 본다. 그날까지의 제목만 쓴다."""
+    d = d[d["말"].isin(set(x["말"]))]
+    by = {w: g.groupby("날")["수"].sum().sort_index() for w, g in d.assign(날=pd.to_datetime(d["날"])).groupby("말")}
+    out = []
+    for r in x.itertuples():
+        for n in weeks:
+            t = r.날 + pd.Timedelta(weeks=n)
+            now = by[r.말][t - pd.Timedelta(days=6):t].sum()
+            if now >= times * r[3]:
+                out.append((r.날, t, r.말, r[3], int(now)))
+                break
+    return pd.DataFrame(out, columns=["울린 날", "커진 날", "말", "처음 주", "커진 주"])
+
+
+def falls(close, day, within=60, big=.1):
+    """그날 종가에서 within날 안에 가장 많이 내린 정도와, big만큼 내리기까지의 날 수(안 내리면 빈칸)."""
+    at = close[:day]
+    after = close[day:day + pd.Timedelta(days=within)]
+    if at.empty or close.index[-1] < day + pd.Timedelta(days=within):
+        return None, None
+    r = after / at.iat[-1] - 1
+    low = r.index[r <= -big]
+    return float(r.min()), (low[0] - day).days if len(low) else None
+
+
+def after(d, x, close, words=()):
+    """울린 것과 커진 것마다 그 뒤 두 달 동안 지수가 10% 넘게 내린 비율을, 아무 주나 골랐을 때의 비율과 견준다. 같은 주에 여럿 울려도 그 주는 한 번만 센다."""
+    weeks = [falls(close, t) for t in pd.date_range(close.index[0], close.index[-1], freq="7D")]
+    base = [b is not None for a, b in weeks if a is not None]
+    print(f"아무 주나 골랐을 때 두 달 안에 10% 넘게 내린 비율 {sum(base) / len(base):.1%} ({len(base)}주)")
+    big = grown(d, x)
+    for name, days in (("처음 울린 주", x["날"]), ("세 배로 커진 주", big["커진 날"])):
+        r = [falls(close, t) for t in sorted(set(days))]
+        r = [b is not None for a, b in r if a is not None]
+        print(f"{name}: {len(days)}번, 서로 다른 주 {len(r)}개, 그 뒤 내린 비율 {sum(r) / max(len(r), 1):.1%}")
+    for w in words:
+        for kind, g in (("울림", x[x["말"].str.contains(w, regex=False)]), ("커짐", big[big["말"].str.contains(w, regex=False)])):
+            for r in g.head(4).to_dict("records"):
+                t = r.get("커진 날", r.get("날"))
+                print(w, kind, t.date(), {k: v for k, v in r.items() if not isinstance(v, pd.Timestamp)}, "두 달 안 가장 낮을 때와 10% 내리기까지의 날", falls(close, t))
+    return big
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["count", "alarms"])
+    p.add_argument("what", choices=["count", "alarms", "after"])
     p.add_argument("--titles", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--save", type=Path)
+    p.add_argument("--index", type=Path)
+    p.add_argument("--words", nargs="*", default=())
     a = p.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     if a.what == "count":
@@ -88,6 +135,10 @@ def main(argv=None):
         with ProcessPoolExecutor() as ex:
             for s in ex.map(save, files, [a.out] * len(files)):
                 print(s, flush=True)
+    elif a.what == "after":
+        d = pd.concat([pd.read_parquet(f) for f in sorted(a.out.glob("words_*.parquet"))], ignore_index=True)
+        i = pd.read_parquet(a.index)
+        after(d, pd.read_parquet(a.save), i[i["지수"] == "코스피"].set_index("날")["값"].sort_index(), a.words)
     else:
         d = pd.concat([pd.read_parquet(f) for f in sorted(a.out.glob("words_*.parquet"))], ignore_index=True)
         x = alarms(d)
