@@ -63,7 +63,7 @@ onmessage = async e => {
   try {
     r = JSON.parse(f.ask(e.data.q, e.data.home || "", e.data.before || ""));
     // 받는 것은 정해진 이름의 파일뿐이다. 지난 해의 지역 날씨와 미세먼지 · 주가 표(ask/ · dashboard/)는 자료 자리에서, 나머지는 지금 값 자리에서 받는다. 동네를 물으면 그 시군구의 충전소 목록 하나를 받고, 적은 질문은 보내지 않는다. 설정한 동네(home)로 답할 때도 같다
-    for (let n = 0; r["받을 것"] && n < 12; n++) {
+    for (let n = 0; r["받을 것"] && n < 24; n++) {
       const paths = [r["받을 것"], ...r["함께"] || []];  // 한 시도의 급속 충전기를 셀 때는 시군구마다 하나씩 여럿이다
       const got = await Promise.all(paths.map(p => get((/^analyst\//.test(p) ? "../" : /^(ask|dashboard)\//.test(p) ? DATA : LIVE) + p, "text").catch(() => "")));
       paths.forEach((p, i) => f.give(p, got[i]));

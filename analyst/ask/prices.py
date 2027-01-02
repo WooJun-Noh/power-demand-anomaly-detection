@@ -311,6 +311,8 @@ def reply(q, data, today):
         return r
     if data.live is None or re.search(NOT, q) or not re.search(rf"{CHANGE}|{PRICE}", q):
         return None
+    if re.search(r"(?<![가-힣])등유|(?i:lpg)|엘피지", q) and not re.search(CHANGE, q):  # 지금 몇 원인지는 주유소 값이 안다(oil.py). 「몇 원인지는 자료에 없어」라고 하던 것
+        return None
     top = re.search(r"제일|가장|젤|순위|1위|상위|많이", q) and re.search(r"올[랐라]|오르|오른|내[렸려린리]|떨어|비싸[졌진]|싸[졌진]|상승|하락|뛴", q)
     top = top or re.search(r"(?:뭐가|뭐뭐|무엇이|어떤\s*(?:게|것|품목|물건))\s*(?:많이\s*)?(?:올[랐라]|오른|내[렸린]|비싸졌|싸졌)", q)
     group = re.search(r"물가|값|가격|품목|물건|먹거리|식료품|식품|과일|채소|야채|외식|메뉴|생필품|공공\s*요금|장바구니|음식|가전|생활\s*용품", q)

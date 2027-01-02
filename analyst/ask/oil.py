@@ -421,6 +421,6 @@ def reply(q, data, today):
             return _no(f"어느 지역인지 적어 주시면 그곳에서 가장 싼 주유소를 찾아 드립니다. 「부평구에서 제일 싼 주유소」처럼 물어봐 주세요. {r['답']}") | {"예시": ASKS}
         return cheapest(q, s, town, places[0], kind)
     r = now_price(q, s, town, places, kinds, today)
-    if r["됨"] and re.search(r"(?<![가-힣])왜|이유|원인|때문", q):
+    if r["됨"] and re.search(r"(?<![가-힣])왜|(?<![가-힣])이유|원인|때문", q):  # 「두바이유」의 이유가 아니다
         return r | {"됨": False, "답": f"기름값이 왜 움직였는지는 이 자료로 알 수 없습니다. {r['답']}"}
     return r

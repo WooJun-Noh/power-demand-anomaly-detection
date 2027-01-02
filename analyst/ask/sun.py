@@ -23,6 +23,7 @@ AT = {  # 곳 → (위도, 경도). 시와 군은 시청 둘레, 나머지는 �
 }
 ALSO = {"제주도": "제주", "울릉": "울릉도", "성산": "성산일출봉", "왜목": "왜목마을", "땅끝": "땅끝마을", "남산": "서울"}
 NEAR = {"경기": "수원", "강원": "춘천", "충북": "청주", "충남": "천안", "전북": "전주", "전남": "순천", "전남광주": "광주", "경북": "안동", "경남": "창원", "제주": "제주"}  # 표에 없는 시와 군은 그 도의 가운데쯤 되는 도시로 답한다
+COAST = {"양양": "속초"}  # 도의 가운데 도시보다 가까운 곳
 CITIES = ["서울", "인천", "대전", "대구", "광주", "울산", "부산", "제주"]
 RISE = r"일출|해\s*돋이|해\s*뜨|해\s*뜰|해뜬"
 SET = r"일몰|해\s*넘이|해\s*지는|해\s*질|노을|석양"
@@ -150,6 +151,8 @@ def shifted(q, today):
 
 def near(word, town):
     """표에 없는 곳을 대신할 도시. 어디인지 모르면 빈 글자."""
+    if re.sub(r"[시군]$", "", word) in COAST:
+        return COAST[re.sub(r"[시군]$", "", word)]
     got = town.find(word)[0] if town is not None else []
     if isinstance(got, str) or len(got) != 1:
         return ""
@@ -158,10 +161,37 @@ def near(word, town):
     return side if side in AT else NEAR.get(side, "")
 
 
+BY = r"(?:(?P<반나절>새벽|아침|오전|오후|저녁)\s*)?(?P<시>\d{1,2})\s*시\s*(?:(?P<분>\d{1,2})\s*분|(?P<반>반))?\s*(?:보다\s*)?(?P<쪽>이전|전|이후|후|지나서?|넘어서?|빨리|일찍|먼저|늦게)(?:에는|에|엔|이?야|인가\S*)?(?=[\s?.!]|$)"
+
+
+def before(q, today, town, now):
+    """「양양 일출 7시 전에 떠?」. 말한 시각과 견준 말을 첫 문장으로. 그런 말이 아니면 None."""
+    m = re.search(BY, q)
+    if not m or not re.search(rf"{UP}|{DOWN}|{SUN}|일출|일몰", q) or re.search(OTHER + r"|몇\s*시", q):
+        return None
+    rest = " ".join(f"{q[:m.start()]} {q[m.end():]}".split())
+    down = bool(re.search(DOWN, rest)) and not re.search(UP, rest)
+    r = reply(rest, today, town, now)
+    got = r and r["됨"] and re.fullmatch(r"(\d{4})-(\d\d)-(\d\d) (.+)의 해 뜨고 지는 때", r["읽은 뜻"])
+    if not got or got[4] not in AT:
+        return None
+    real = round(times(date(*map(int, got.groups()[:3])), *AT[got[4]])[down])
+    hour = int(m["시"])
+    hour += 12 if hour < 12 and (m["반나절"] in ("오후", "저녁") or down) else 0
+    gap = real - hour * 60 - (30 if m["반"] else int(m["분"] or 0))
+    did = next(w for w in ("떴습니다", "뜹니다", "졌습니다", "집니다") if w in r["답"])
+    big, small = divmod(abs(gap), 60)
+    far = " ".join([*([f"{big}시간"] if big else []), *([f"{small}분"] if small else [])])
+    head = f"{clock(real - gap)}에 맞춰 {did}. " if not gap else f"{clock(real - gap)}보다 {far} {'늦게' if gap > 0 else '먼저'} {did}. "
+    return r | {"답": head + r["답"]}
+
+
 def reply(question, today, town=None, now=None):
     """해가 뜨고 지는 시각이나 낮의 길이를 묻지 않았으면 None. now(지금 시각)를 주면 오늘 이미 뜨거나 진 해를 지난 일로 말한다."""
     q = words.spell(question)
     if r := shifted(q, today):
+        return r
+    if r := before(q, today, town, now):
         return r
     up, down, length, solstice = (re.search(p, q) for p in (UP, DOWN, LENGTH, SOLSTICE))
     if not (up or down or length or solstice) or re.search(OTHER, q):
