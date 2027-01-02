@@ -14,26 +14,29 @@ jobs:
           B=https://dportal.kdca.go.kr
           curl -sS -m 40 -c jar -o p.html $B/pot/is/st/influ.do
           J="curl -sS -m 40 -b jar -e $B/pot/is/st/influ.do -H X-Requested-With:XMLHttpRequest"
-          $J --data 'selectId=0' $B/pot/is/st/searchView.do > v.html
+          cat > s.py <<'P'
+          import json,sys
+          r=json.load(sys.stdin); v=r.get('value') or {}
+          print(v.get('captionList')); 
+          for d in v.get('data') or []: print({k:x for k,x in d.items() if not k.startswith('COLUMN')})
+          P
+          echo ==== NOW
+          $J --data 'icdNm=influ&yearGap=1&startYear=2026&endYear=2027&age=&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
+          $J --data 'icdNm=influ&yearGap=1&startYear=2026&endYear=2027&age=&intoDivi=1&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
+          echo ==== ALL
+          $J --data 'icdNm=influ&yearGap=13&startYear=2014&endYear=2027&age=&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
+          $J --data 'icdNm=influ&yearGap=1&startYear=2026&endYear=2027&age=&sido=01&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
+          for k in 7 8 2 6; do $J --data "selectId=$k" $B/pot/is/st/searchView.do > v$k.html; done
           cat > f.py <<'P'
           import re
-          t=open('v.html').read()
-          t=re.sub(r'<script.*?</script>','',t,flags=re.S)
-          for c in ('influ','ari','sari','hfmd','gstrnftn'):
-              i=t.find('class="'+c+'"')
-              if i<0: print('no',c, [m.group(0) for m in re.finditer('class="[^"]*'+c+'[^"]*"',t)][:3]); continue
-              s=t[i:i+20000]
-              j=s.find('class="statistic', 50); 
-              print('=====',c)
+          for k,c in ((7,'ari'),(8,'sari'),(2,'hfmd'),(6,'gstrnftn')):
+              t=open(f'v{k}.html').read(); t=re.sub(r'<script.*?</script>','',t,flags=re.S)
+              i=t.find('searchForm'); s=t[i:]
+              print('=====',c,len(s))
               for m in re.finditer(r'<(select|input|option|label)([^>]*)>([^<]*)',s):
-                  a=' '.join(re.findall(r'(?:name|value|id|selected)="[^"]*"',m.group(2)))
-                  if m.group(1)=='option' and re.fullmatch(r'\\s*\\d+\\s*',m.group(3)): continue
-                  print(m.group(1),a,m.group(3).strip()[:60])
-                  
-          i=t.find('searchForm'); print(re.sub(r'\\s+',' ',t[i:i+1500]))
+                  a=' '.join(re.findall(r'(?:name|value|id|selected|checked)="[^"]*"',m.group(2)))
+                  x=m.group(3).strip()[:60]
+                  if m.group(1)=='option' and re.fullmatch(r'[0-9]+.?',x): continue
+                  print(m.group(1),a,x)
           P
-          python3 f.py | head -230
-          echo ==== LIST
-          $J --data 'icdNm=influ&yearGap=1&startYear=2025&endYear=2026&age=&ageText=' $B/pot/is/st/influListAjax.do | head -c 6000
-          echo; echo ==== DASH; grep -n "인플루엔자대시보드" -B4 p.html | grep href | head -2
-          grep -n "저작권정책" -B3 p.html | grep href | head
+          python3 f.py
