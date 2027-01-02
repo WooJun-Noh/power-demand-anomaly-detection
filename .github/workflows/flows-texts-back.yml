@@ -17,7 +17,7 @@ env:
 jobs:
   get:
     runs-on: ubuntu-latest
-    timeout-minutes: 200
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,11 +25,14 @@ jobs:
       - run: pip install -q pandas pyarrow
       - run: |
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
+          set -o pipefail
           mkdir -p got
-          python -m part6_ahead.texts ecb --begin 2015-01-01 --out got && gh release upload news-titles got/ecb.parquet -R "$STORE" --clobber || echo "::warning::유럽중앙은행을 받지 못함"
-          for y in 2026 2025 2024 2023 2022 2021 2020 2019; do  # 한 해씩 차례로. 끊기면 멈추고 다음에 이어 받는다
-            gh release download news-titles -R "$STORE" -p "press_$y.parquet" -D got || true
-            python -m part6_ahead.texts press --begin $y-01-01 --end $y-12-31 --out got | tee log.txt
-            [ ! -f "got/press_$y.parquet" ] || gh release upload news-titles "got/press_$y.parquet" -R "$STORE" --clobber
-            if grep -q "끊김" log.txt; then break; fi
+          for y in 2024 2023 2022 2021 2020 2025 2026 2019; do gh release download news-titles -R "$STORE" -p "press_$y.parquet" -D got || true
+            for m in 01 02 03 04 05 06 07 08 09 10 11 12; do  # 한 달씩 차례로 받고 받을 때마다 올린다. 끊기면 멈추고 다음에 이어 받는다
+              [ "$y$m" -ge 201910 ] || continue
+              timeout 1500 python -m part6_ahead.texts press --begin $y-$m-01 --end "$(date -d "$y-$m-01 +1 month -1 day" +%F)" --out got | tee log.txt || { echo "::error::$y-$m 에서 멈춤"; exit 1; }
+              if grep -q "끊김" log.txt; then exit 1; fi
+              gh release upload news-titles "got/press_$y.parquet" -R "$STORE" --clobber
+            done
           done
+          timeout 900 python -m part6_ahead.texts ecb --begin 2015-01-01 --out got && gh release upload news-titles got/ecb.parquet -R "$STORE" --clobber || echo "::warning::유럽중앙은행을 받지 못함"
