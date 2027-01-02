@@ -15,6 +15,7 @@ from .rates import SHEET, WAIT, month, pc, won
 ASKS = ["5억 집 사면 한 달에 얼마 갚아?", "3억 빌리면 30년 동안 한 달에 얼마 갚아?", "월 150만 원씩 갚으면 얼마까지 빌려?", "송도 아파트 사면 한 달에 얼마 갚아?"]
 HOME = r"집(?!계|중|단)|아파트|주택|빌라|오피스텔"
 PAYS = r"갚|상환|원리금|원금\s*균등|만기\s*일시|(?:한\s*달|매달|매월|다달이|월)[^?]*(?:얼마|몇|내|나가|부담)|(?:이자|대출)[^?]*얼마"
+TERMS = r"|(?:금리|이자율|이율)\S{0,2}\s*(?:연\s*)?\d+(?:\.\d+)?\s*(?:%|퍼|프로)"  # 「대출 2억 금리 4.5%」. 얼마를 갚는지 묻는 말이 없어도 금리를 말했으면 계산한다
 BUY = r"(?<![가-힣])(?:사(?:면|려|고|는데|기|서|게|도)|살(?=\s|까|려)|샀|구입|매수|매입|장만|마련)|짜리"
 LEND = r"대출|빌리|빌려|빌린|빌릴|주담대|융자"
 NOT = r"도서관|책|한도|자격|서류|조건|신청|금리\s*(?:얼마|몇|올|내|어때)|월세|세금|취득세|수익|투자|갈아타|중도\s*상환|수수료|학자금|자동차|(?<![가-힣])차(?:를|\s*살|값)"
@@ -203,7 +204,7 @@ def reply(q, data, today):
     got, had = income(q), roles(q)
     goal = got and got[1] is not None and re.search(rf"{LEND}|{HOME}|{PAYS}", q) and "집값" not in had and "빌림" not in had and re.search(r"얼마|몇|가능|살\s*수|빌릴\s*수", q)
     buying = not goal and re.search(HOME, q) and re.search(BUY, q) and re.search(PAYS, q) and not re.search(r"전세", q)
-    plain = not goal and not buying and "빌림" in had and re.search(rf"{LEND}|갚|상환|원리금|원금\s*균등", q) and re.search(PAYS, q)
+    plain = not goal and not buying and "빌림" in had and re.search(rf"{LEND}|갚|상환|원리금|원금\s*균등", q) and re.search(PAYS + TERMS, q)
     if not (goal or buying or plain):
         return None
     at = place(q, data) if buying and "집값" not in had else None

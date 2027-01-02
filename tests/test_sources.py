@@ -7,7 +7,7 @@ from tests.test_settings import PAGES, ROOT
 read = lambda p: (ROOT / p).read_text(encoding="utf-8")  # noqa: E731
 MUST = """한국전력거래소 기상청 국토교통부 금융위원회 한국거래소 금융감독원 지방재정365 행정안전부 소상공인시장진흥공단 국민연금공단 서울특별시 SKT KT 한국환경공단 한국교통안전공단
 한국지역정보개발원 인천국제공항공사 에어코리아 오피넷 한국농수산식품유통공사 축산물품질평가원 한국부동산원 한국수출입은행 한국은행 연방준비은행 유럽중앙은행 국립환경과학원 국가데이터처
-KOSIS 최저임금위원회 국립중앙의료원 경찰청 대학알리미 지적기본통계 유럽중기예보센터 해양대기청 국가철도공단 한국교육시설안전원 건강보험심사평가원 SGIS 공공누리 vuski/admdongkor 82chart""".split()
+KOSIS 최저임금위원회 국립중앙의료원 경찰청 질병관리청 대학알리미 지적기본통계 유럽중기예보센터 해양대기청 국가철도공단 한국교육시설안전원 건강보험심사평가원 SGIS 공공누리 vuski/admdongkor 82chart""".split()
 
 
 class Sources(unittest.TestCase):

@@ -1,18 +1,81 @@
+# 질병관리청 감염병포털의 표본감시 통계(독감이 의심되는 환자의 비율, 감기 · 코로나19 같은 병으로 입원한 사람 수)를 data 브랜치 ask/flu.json에 낸다(facts/flu.py, 질문 화면과 첫 화면이 읽음).
+# 한 주의 값은 그다음 주 목요일쯤 나온다. 못 받은 날은 지난번 것이 그대로 남는다.
+
 name: flu
+
 on:
-  push:
-    branches: [claude/project-thread-nrd9ao]
-    paths: [.github/workflows/flu.yml, facts/flu.py]
+  workflow_run:  # GitHub 예약은 자주 늦거나 빠져서, 12분마다 도는 collect가 끝날 때 아래 if의 시간대이고 그날 아직 안 했으면 시작한다
+    workflows: [collect]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      again: { type: boolean, default: false, description: "오늘 이미 받았어도 다시 받기(담는 모양을 바꿨을 때)" }
+
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: flu
+  cancel-in-progress: false
+
 jobs:
-  look:
+  build:
+    if: >-  # 17시~18시 59분 KST
+      github.event_name != 'workflow_run' || contains(github.event.workflow_run.created_at, 'T08:')
+      || contains(github.event.workflow_run.created_at, 'T09:')
     runs-on: ubuntu-latest
-    timeout-minutes: 4
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6] } }
+    timeout-minutes: 10
+    strategy:  # GitHub 기계 가운데 여럿이 이 서버에 닿지 않는다. 앞 차례가 오늘 다 했으면 뒤 차례는 금방 끝난다
+      fail-fast: false
+      max-parallel: 1
+      matrix: { try: [1, 2, 3, 4, 5, 6] }
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          curl -sS -m 10 -o /dev/null https://dportal.kdca.go.kr/robots.txt || { echo NOREACH; exit 0; }
-          python3 -c "import pandas" 2>/dev/null || pip install -q pandas holidays --break-system-packages
-          python3 -m facts.flu --out out && echo FILE && cat out/flu.json
+
+      - name: 오늘 이미 했는지, 서버에 닿는지 확인
+        id: go
+        env:
+          AGAIN: ${{ inputs.again }}
+          TRY: ${{ matrix.try }}
+        run: |
+          git fetch -q --depth 1 origin data
+          mkdir -p old
+          git show FETCH_HEAD:ask/flu.json > old/flu.json 2>/dev/null || rm -f old/flu.json
+          if [ "$AGAIN" != true ] || [ "$TRY" != 1 ]; then
+            if grep -q "\"본 날\":\"$(TZ=Asia/Seoul date +%F)\"" old/flu.json 2>/dev/null; then echo "오늘 이미 받음"; exit 0; fi
+          fi
+          if curl -sS -m 10 -o /dev/null https://dportal.kdca.go.kr/robots.txt; then echo "left=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$TRY" = 6 ]; then echo "::error::기계를 여섯 번 바꿔도 질병관리청 서버에 닿지 않음"; exit 1; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.go.outputs.left == '1'
+        with: { python-version: "3.12" }
+
+      - if: steps.go.outputs.left == '1'
+        run: pip install -q pandas holidays
+
+      - name: 받아서 줄이기
+        if: steps.go.outputs.left == '1'
+        env:
+          TRY: ${{ matrix.try }}
+        run: |
+          if python -m facts.flu --old old --out out; then exit 0; fi
+          if [ "$TRY" = 6 ]; then echo "::error::독감 표를 받지 못함"; exit 1; fi
+
+      - name: data 브랜치에 올리기
+        if: always() && hashFiles('out/*.json') != ''
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin data
+          git worktree add -q store FETCH_HEAD
+          cd store && git checkout -q -B data
+          mkdir -p ask && cp ../out/*.json ask/ && git add ask
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -qm "flu: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"
+          for i in 1 2 3 4 5; do
+            if git push -q origin data; then exit 0; fi
+            git fetch -q origin data && git rebase -q -X theirs FETCH_HEAD || exit 1
+            sleep $((i * 5))
+          done
+          exit 1
