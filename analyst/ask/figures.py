@@ -598,7 +598,7 @@ def wage(q, today):
     n = {"십": 10, "오": 5}.get(n[1]) or max(int(n[1]), 1) if n else None
     y = said[-1] if said else today.year + 1 if re.search(r"내년|다음\s*해" + (r"|새해|신년" if today.month > 6 else ""), q) else today.year - 2 if "재작년" in q else today.year - 1 if re.search(r"(?:작년|지난해)(?!\s*(?:보다|대비|이랑|하고|에\s*비해))", q) and "올해" not in q else now
     if y not in WAGES:
-        return _no(f"{y}년 최저임금은 아직 정해지지 않았습니다. 다음 해 것은 해마다 8월 초까지 정해집니다. {max(WAGES)}년은 한 시간에 {WAGES[max(WAGES)]:,}원입니다." if y > max(WAGES) else f"최저임금은 {min(WAGES)}년부터 답할 수 있습니다.") | {"예시": asks}
+        return _no(f"{y}년 최저임금은 아직 정해지지 않았습니다. 다음 해 것은 해마다 8월 초까지 정해집니다. {max(WAGES)}년은 한 시간에 {WAGES[max(WAGES)]:,}원이고, 일주일에 40시간 일하는 사람의 한 달 월급으로는 {WAGES[max(WAGES)] * 209:,}원입니다." if y > max(WAGES) else f"최저임금은 {min(WAGES)}년부터 답할 수 있습니다.") | {"예시": asks}
     v, before = WAGES[y], min(said) if len(said) > 1 else y - n if n else y - 1
     did = "오릅니다" if y > today.year else "올랐습니다"
     text = f"{y}년 최저임금은 한 시간에 {v:,}원입니다. "
@@ -719,7 +719,8 @@ def reply(q, data, today):
         front += f"올해 값은 아직 나오지 않아 가장 최근인 {last}년 값으로 답합니다. "
     if ABOUT[key][0] == POWER and key not in ("1인당 전력소비", "온실가스"):
         return uses(d, key, year, front + ("용도별 전기는 지역마다 나눈 값이 없어 전국으로 답합니다. " if names else ""))
-    if names and "시도" not in x:
+    nowhere = bool(names) and "시도" not in x  # 「울산이랑 서울 월급 차이」에 정규직과 비정규직의 차이를 답하던 것
+    if nowhere:
         front += f"{eun(ABOUT[key][1])} 시도로 나눈 값이 없어 전국으로 답합니다. "
         names, small = [], ""
     names = list(dict.fromkeys(k if k in x.get("시도", {}) else "전남광주" if k in ("광주", "전남") and "전남광주" in x.get("시도", {}) else k for k in names))
@@ -731,7 +732,7 @@ def reply(q, data, today):
         front += f"{eun(', '.join(gone))} 이 자료에 없어 {'나머지로' if len(gone) < len(names) else '전국으로'} 답합니다. "
     names = [k for k in names if k in x.get("시도", {})]
     side = names[0] if names else "전국"
-    if not names and len(years) < 2 and (r := gap(d, key, q, front)):
+    if not names and len(years) < 2 and not (nowhere and not re.search(r"정규직", q)) and (r := gap(d, key, q, front)):
         return r
     if key in PRICE and len(years) < 2:
         return prices(d, key, year, n, q, front, month)

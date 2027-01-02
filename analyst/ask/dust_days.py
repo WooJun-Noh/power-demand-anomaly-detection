@@ -653,6 +653,10 @@ def beside_today(d, one, data, names, q, now, ps, front):
         if x is None:
             return _no("그날의 하루 평균은 아직 나오지 않았습니다. 지금 값은 「지금 미세먼지 어때?」로 물어보세요.") | {"예시": ASKS}
         text, credit, x = x["답"].split(" 동네는 ")[0], NATION, side_line(d, "서울")
+    was, now_ = re.search(r"초미세먼지(?:가|는)?\s*(\d+)㎍", text), re.search(r"초미세먼지(?:가|는)?\s*(\d+)㎍", r["답"]) if r and r["됨"] else None
+    if one.any and was and now_:
+        a, b = int(was[1]), int(now_[1])
+        front += f"지금 {where}의 초미세먼지는 {b}㎍/㎥로 {day_(t, today)} 하루 평균({a}㎍/㎥){'과 같습니다' if a == b else '보다 낮습니다' if b < a else '보다 높습니다'}. "
     out = finish(f"{front}오늘은 하루가 끝나지 않아 지금 값과 예보로 답합니다. {text} " + (r["답"] if r and r["됨"] else "오늘 값은 받지 못했습니다."), "어제와 오늘의 미세먼지", [x], t, t, credit)
     out["메모"] += (r or {}).get("메모", [])
     return out

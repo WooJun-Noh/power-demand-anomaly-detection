@@ -168,8 +168,14 @@ def pay_many(q, f, names, front):
                [_bar("배당수익률", "%", [(n, round(r, 1)) for n, _, r in v])] if len(v) > 1 else [], ASKS[2:])
 
 
+BANKS = ["KB금융", "신한지주", "하나금융지주", "우리금융지주", "기업은행", "카카오뱅크", "케이뱅크", "BNK금융지주", "iM금융지주", "JB금융지주", "제주은행"]
+BANK = r"은행\s*(?:주(?!식?회)|주식|회사|종목|중|가운데|들)|(?:금융|은행)\s*지주|은행(?=\s*배당)"
+
+
 def pay_rank(q, f, front):
-    top = [n for n in list(f.price) if n in f.at][:TOP_N]
+    bank = re.search(BANK, q)
+    top = [n for n in list(f.price) if n in f.at and (not bank or n in BANKS)][:TOP_N]
+    among = f"은행과 은행을 거느린 금융지주 {len(top)}곳 가운데" if bank else f"시가총액 {TOP_N}위 안에서"
     whole = bool(re.search(r"총액|금액|돈|모두|규모|조\s*원", q)) and not re.search(r"수익률|비율", q)
     grew = bool(re.search(r"늘린|늘어난|늘은|올린|증가|키운", q))
     rows = [(n, f.pay(n), f.rate(n)) for n in top]
@@ -179,7 +185,7 @@ def pay_rank(q, f, front):
     if grew:
         v = [(n, p, r, (p[2][0] / p[2][1] - 1) * 100) for n, p, r in rows if p and p[2][0] and p[2][1] and p[3][0] and p[3][1] and .8 < p[2][0] / p[2][1] / (p[3][0] / p[3][1]) < 1.25]
         v.sort(key=lambda g: -g[3])
-        text = f"시가총액 {TOP_N}위 안에서 한 주의 배당을 한 해 사이 가장 많이 늘린 회사는 {v[0][0]}입니다({per(v[0][1][2][1])}에서 {per(v[0][1][2][0])}). 그다음은 {', '.join(f'{n}({x:+.0f}%)' for n, _, _, x in v[1:4])}입니다. 두 해 모두 배당한 회사만 비교했고, 그사이 주식 수가 크게 바뀐 회사는 뺐습니다. "
+        text = f"{among} 한 주의 배당을 한 해 사이 가장 많이 늘린 회사는 {v[0][0]}입니다({per(v[0][1][2][1])}에서 {per(v[0][1][2][0])}). 그다음은 {', '.join(f'{n}({x:+.0f}%)' for n, _, _, x in v[1:4])}입니다. 두 해 모두 배당한 회사만 비교했고, 그사이 주식 수가 크게 바뀐 회사는 뺐습니다. "
         chart, last, cell = _bar("한 해 사이 늘어난 비율", "%", [(n, round(x)) for n, _, _, x in v[:10]]), "늘어난 비율", lambda g: f"{g[3]:+.0f}%"
     elif whole:
         v = sorted((g for g in rows if g[1] and g[1][3][0]), key=lambda g: -g[1][3][0])
@@ -187,7 +193,7 @@ def pay_rank(q, f, front):
         chart, last, cell = _bar("나눠 준 돈", "억 원", [(n, round(p[3][0])) for n, p, _ in v[:10]]), "모두", lambda g: won(g[1][3][0])
     else:
         v = sorted((g for g in rows if g[2]), key=lambda g: -g[2])
-        text = f"시가총액 {TOP_N}위 안에서 {f.d['해']}년 배당을 지금 주가로 나눈 값(배당수익률)이 가장 높은 회사는 {v[0][0]}입니다({v[0][2]:.1f}%). 그다음은 {', '.join(f'{n}({r:.1f}%)' for n, _, r in v[1:5])}입니다. "
+        text = f"{among} {f.d['해']}년 배당을 지금 주가로 나눈 값(배당수익률)이 가장 높은 회사는 {v[0][0]}입니다({v[0][2]:.1f}%). 그다음은 {', '.join(f'{n}({r:.1f}%)' for n, _, r in v[1:5])}입니다. "
         once = [n for n, p, _ in v[:5] if p[2][1] is not None and p[2][0] > 2 * p[2][1]]
         text += (f"{josa(', '.join(once), '은', '는')} {f.d['해']}년에 한 해 전의 두 배 넘게 준 것이라, 늘 그만큼 준다고 볼 수 없습니다. " if once else "") + "주가가 떨어져서 비율이 높아진 회사도 있습니다. "
         chart, last, cell = _bar("배당수익률", "%", [(n, round(r, 1)) for n, _, r in v[:10]]), "배당수익률", lambda g: f"{g[2]:.1f}%"
@@ -392,7 +398,7 @@ def reply(q, data, today, sure=False):
         return out("배당은 회사가 번 돈의 일부를 주주에게 나눠 주는 것입니다. 한 주에 얼마를 주는지로 말하고, 그것을 주가로 나눈 비율이 배당수익률입니다. 회사 이름을 붙여 물으시면 최근 세 해의 배당을 답합니다.", "배당의 뜻", CREDIT, [], [], ASKS[:3])
     stocks = data.live.get(STOCKS)
     names = named(q, stocks["종목"]) if stocks else []
-    ranked = kind == "배당" and re.search(FIRM, q) and re.search(r"높|많|큰|꾸준|계속|매년|해마다", q) or re.search(RANK + r"|(?<![가-힣])[적흑]자|손실|늘어난|줄어든|늘린|올린|증가|감소", q) and (kind == "배당" or re.search(FIRM, q))
+    ranked = kind == "배당" and re.search(rf"{FIRM}|{BANK}", q) and re.search(r"높|많|큰|꾸준|계속|매년|해마다", q) or re.search(RANK + r"|(?<![가-힣])[적흑]자|손실|늘어난|줄어든|늘린|올린|증가|감소", q) and (kind == "배당" or re.search(FIRM, q))
     if not names and not ranked:
         if kind == "배당" and re.search(r"코스피|코스닥", q):
             return _no("코스피나 코스닥 전체의 배당수익률은 자료에 없습니다. 회사마다의 배당은 답할 수 있습니다.") | {"예시": ASKS[:3]}

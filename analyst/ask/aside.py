@@ -375,9 +375,13 @@ TURN = [
     (r"^(?:우리\s*)?(?:집|가정)?(?:에서)?\s*(?:전기(?:를|는)?\s*(?P<ㄱ>밤|새벽|심야|주말)(?:에|에는)?|(?P<ㄴ>밤|새벽|심야|주말)(?:에|에는)?\s*(?:집\s*)?전기(?:를|는)?)\s*(?:쓰면|쓰는\s*게|쓰는게)\s*(?:더\s*|좀\s*)?(?:싸|저렴|이득)\S*\s*[?.!]*$", lambda m: f"집 전기요금 {m['ㄱ'] or m['ㄴ']}에 싸?", ""),  # 집에서 묻는 말인데 도매가격으로 답하던 것
     (r"^(?P<앞>(?:[가-힣]+\s+){0,2}?)(?:산책|운동|조깅)(?:하기|할)?\s*(?:에\s*)?좋은\s*(?:동네|곳|데)(?=[\s?.!은이가]|$)", r"\g<앞>공원 많은 동네", "산책하기 좋은지는 자료에 없어 공원이 많은 동네로 답합니다. "),
     (r"(?<=공원 많은 동네 )(?:산책|운동|조깅)(?:하기|할)?\s*(?:에\s*)?좋은\s*", "", "산책하기 좋은지는 자료에 없어 공원이 많은 동네로 답합니다. "),
-    (r"(?P<앞>(?:원자력|원전|석탄|가스|LNG|태양광|풍력|수력)\s*(?:발전)?)\s*(?:비중|비율|몫)(?:이|은|는)?\s*(?:역대\s*)?(?:최고|최대|(?:가장|제일)\s*(?:높|컸|많)\S*)\s*(?:였던\s*|이었던\s*)?(?:때|날)?(?:가|이|는|은)?\s*(?=언제)", r"\g<앞> 가장 많았던 날 ", "날마다의 비중은 견주지 못해 발전량이 가장 많았던 날로 답합니다. "),
+    (r"(?P<앞>(?<![가-힣])(?:원자력|원전|석탄|가스|LNG|태양광|풍력|수력)\s*(?:발전)?)\s*(?!비중 가장 높았던 날 )(?:비중|비율|몫)(?:이|은|는)?\s*(?:역대\s*)?(?:최고|최대|(?:가장|제일)\s*(?:높|컸|많)\S*)\s*(?:였던\s*|이었던\s*)?(?:때|날)?(?:가|이|는|은)?\s*(?=언제)", r"\g<앞> 비중 가장 높았던 날 ", ""),
     (r"^(?P<앞>[^?]*태양광[^?]*?)겨울(?:에는|에|엔|은)?\s*(?=(?:얼마나\s*)?(?:덜|적게|조금)\s*(?:나|만들|발전))", r"\g<앞>겨울에 여름보다 ", ""),  # 「태양광 겨울엔 얼마나 덜 나와」
     (r"(작년|재작년|지난해)\s*(봄|여름|가을|겨울)(?:이랑|랑|하고|과|와|,)\s*(작년|재작년|지난해|20\d\d\s*년)\s*\2(?:이|은|중에?|에서|\s)*(?:어디|언제|어느\s*(?:쪽|때|해)|뭐)(?:가|이)?\s*(?:더|덜)?\s*(추|춥|더[워운울웠]|덥|따뜻|포근|시원)[^?\s]*", lambda m: f"{m[1]} {m[2]} {m[3]} {m[2]}보다 {'추웠어' if m[2] == '겨울' or m[4] in '추춥' else '더웠어'}", ""),  # 「어디가 더」를 어느 도시로 읽던 것
+    (r"^(?![^?]*(?:부족|모자|남[을아]|예비|쓰면|보다|요금|가격))내일(?:은|이|도)?\s*(?:(?:[월화수목금토일]요일|주말|공휴일|휴일|쉬는\s*날)(?:인데|이라서?|이니까|이면|이고|이어서)?(?:요)?[,.]?\s+)?(?:전기|전력)(?:를|을|는)?\s*(?:(?:사용량|수요|소비량?)(?:이|은|는)?\s*)?(?P<말>(?:(?:얼마나|많이|좀|더|확)\s*)*(?:줄|늘|덜|적게|많이\s*쓰|더\s*쓰)[^?]*?)\s*[?.!]*$", r"내일 전기 사용량 오늘보다 \g<말>?", ""),  # 「내일 일요일인데 전기 얼마나 줄어?」에 오늘과 견준 말이 없던 것
+    (r"월세(?:로)?\s*(?:(?:(?:내|사|살|내고\s*사)는\s*)?(?:것|게|거|집)?\s*보다(?:는)?|(?:내|사)느니)\s*(?:(?:차라리|그냥)\s*)?(?:(?:집|아파트)(?:을|를)?\s*)?(?:사는\s*(?:게|것이|편이)|매매가|매수가)\s*(?:더\s*)?(?:나[을은아]|낫|이득|이익|유리|좋)\S*(?:\s*(?:거야|건가|것|걸까)\S*)?", "월세 대신 집을 사면?", ""),  # 「월세 내는 것보다 사는 게 나아?」에 월세만 말하던 것
+    (r"(?<![가-힣])(?:석유|기름|중유)\s*(?:로\s*(?:하는\s*|만든\s*)?)?(?:화력\s*)?발전(?!소)", "유류 발전", "석유로 만든 전기는 자료에 「유류」로 나옵니다. "),
+    (r"제주(?:도)?(?:의)?\s*(?=(?:전력\s*|전기\s*)?(?:도매\s*(?:가격|값)|SMP|smp|계통한계가격))", "", "제주의 도매가격은 따로 모으지 않아, 제주를 뺀 육지의 값으로 답합니다. "),
 ]
 
 
@@ -489,7 +493,7 @@ def turned(q, ask):
     if r := villa(q, ask):
         return r
     for pat, to, front in TURN:
-        if re.search(pat, q) and ((r := ask(" ".join(re.sub(pat, to, q, count=1).split())))["됨"] or "모으지 못해" in r["답"]):  # 한쪽 값이 없는 비교는 없다고 말한다
+        if re.search(pat, q) and ((r := ask(" ".join(re.sub(pat, to, q, count=1).split())))["됨"] or re.search("모으지 못해|구마다의 값으로만", r["답"])):  # 한쪽 값이 없는 비교는 없다고 말한다
             return r | {"답": front + r["답"], "알림": (front + r["알림"]).strip()} if front else r
     return None
 
@@ -633,11 +637,30 @@ def two_topics(q, ask):
     if a == b or {a, b} <= {"집값", "전세", "월세"}:  # 집값과 전세는 한 답에 함께 나온다
         return None
     x, y = ask(f"{m['곳']} {a}"), ask(f"{m['곳']} {b}")
+    return joined(x, y)
+
+
+def joined(x, y):
+    """따로 물은 두 답을 하나로 잇는다. 하나라도 안 되면 None."""
     if not x["됨"] or not y["됨"]:
         return None
     front = " ".join(dict.fromkeys(r["알림"] for r in (x, y) if r.get("알림")))
     return x | {"답": " ".join(t for t in (front, x["한줄"], *x["본문"], y["한줄"], *y["본문"]) if t), "알림": front, "본문": [*x["본문"], y["한줄"], *y["본문"]], "줄": [*x["줄"], *y["줄"]], "그래프": [*x["그래프"], *y["그래프"]],
                 "출처": ", ".join(t for t in (x.get("출처", ""), y.get("출처", "")) if t)}
+
+
+SKIES = {"비 와?": r"비(?:가|는|도)?\s*(?:와|오나|오니|올까|온대)(?:요)?", "눈 와?": r"눈(?:이|은|도)?\s*(?:와|오나|오니|올까|온대)(?:요)?",
+         "바람 세?": r"바람(?:은|도|이)?(?:\s*(?:많이\s*)?(?:세|셀까|불어|불까|어때)(?:요)?)?", "미세먼지 어때?": r"미세\s*먼지(?:는|도)?(?:\s*(?:어때|심해|괜찮아|나빠)(?:요)?)?"}
+
+
+def two_skies(q, ask):
+    """「서귀포 내일 비 와 바람은?」. 비와 바람, 미세먼지 가운데 둘을 이어 물으면 따로 물어 잇는다. 전에는 바람 때문에 못 한다고 했다."""
+    one = "|".join(SKIES.values())
+    m = re.fullmatch(rf"(?P<앞>(?:[가-힣]+\s+){{1,3}})(?P<가>{one})\s*[?,]?\s*(?:그리고\s*)?(?P<나>{one})\s*[?.!]*", q)
+    if not m or re.search(r"랑\s|보다|면\s|언제|제일|가장", m["앞"]):
+        return None
+    a, b = (next(k for k, p in SKIES.items() if re.fullmatch(p, m[x])) for x in "가나")
+    return None if a == b else joined(ask(f"{m['앞']}{a}"), ask(f"{m['앞']}{b}"))
 
 
 def record_day(q, ask):
@@ -876,6 +899,29 @@ def lease(q):
     return finish({"됨": True, "답": " ".join([head, *body]), "읽은 뜻": "전월세를 올릴 수 있는 한도", "메모": [f"출처: {credit}"], "줄": [], "그래프": [], "예시": ["전세 대출 금리 얼마야?", "서울 아파트 전세 얼마야?", "전세가 집값보다 더 올랐어?"]}, q)
 
 
+NORTH = ("고양", "남양주", "파주", "의정부", "양주", "구리", "포천", "동두천", "가평", "연천")
+
+
+def half_gyeonggi(q, data, ask):
+    """「경기 남부에서 전세 3억으로 갈 만한 데」. 경기를 남북으로 나눈 값은 없으므로 시군구를 갈라 그 안에서만 찾는다."""
+    m = re.search(r"경기도?\s*(남부|북부)(?:에서|에|의|은|는)?(?=\s|$)", q)
+    if not m or not re.search(r"집값|아파트|전세|매매|\d\s*억", q) or not re.search(r"동네|곳|데(?![가-힣])|지역|어디|순위|제일|가장|어느", q) or re.search(r"월세|빌라|오피스텔|원룸|평균|많[은고]|적[은고]|가까|젊|아이|역세권|공원|학원|병원|지하철|카페|살기", q) or "경기" not in (nation := (data.money or {}).get("nation") or {}):
+        return None
+    side = lambda d: d["구"].startswith(NORTH) == (m[1] == "북부")  # noqa: E731
+    whole, r = data.money, nation["경기"]
+    data.money = whole | {"nation": nation | {"경기": r | {k: [d for d in r[k] if side(d)] for k in ("구", "동")}}}
+    try:
+        a = ask(" ".join(f"{q[:m.start()]} 경기에서 {q[m.end():]}".split()))
+    finally:
+        data.money = whole
+    if not a["됨"]:
+        return None
+    front = f"한강 북쪽의 열 곳({', '.join(NORTH)}){'만 경기 북부로' if m[1] == '북부' else '을 뺀 나머지를 경기 남부로'} 봤습니다. "
+    name = lambda x: re.sub(r"경기(?=에서|의|\s)", f"경기 {m[1]}", x) if isinstance(x, str) else [name(v) for v in x] if isinstance(x, list) else x  # noqa: E731
+    a = a | {k: name(a[k]) for k in ("답", "한줄", "본문", "읽은 뜻") if k in a}
+    return a | {"답": front + a["답"], "알림": (front + a.get("알림", "")).strip()}
+
+
 def answer(q, data, ask, plain, today):
     if r := lease(q):
         return r
@@ -891,7 +937,7 @@ def answer(q, data, ask, plain, today):
         return {"됨": False, "답": f"집에 매기는 세금은 자료에 없어 「{tax[0]}」에는 답하지 못합니다. {'위택스(wetax.go.kr)' if local else '홈택스(hometax.go.kr)'}에서 집값을 넣고 미리 계산해 볼 수 있습니다. 여기서는 집값과 대출로 갚는 돈을 물어보실 수 있습니다.", "예시": ["서울 34평 아파트 얼마야?", "3억 빌리면 한 달에 얼마 갚아?"]}
     if months.reply(q, data, today):  # 두 주보다 먼 달이나 철의 날씨는 지난 열 해로 답한다
         return plain(q)
-    if r := since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or two_topics(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or young_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
+    if r := half_gyeonggi(q, data, ask) or since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or two_topics(q, ask) or two_skies(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or young_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r

@@ -3678,7 +3678,7 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertEqual(turn("공원 많은 동네 산책하기 좋은 서울"), "산책하기 좋은지는 자료에 없어 공원이 많은 동네로 답합니다. 공원 많은 동네 서울")
         self.assertEqual(turn("밤에 집 전기 쓰면 싸?"), "집 전기요금 밤에 싸?")
         self.assertTrue(turn("경매로 살 만한 아파트 인천").startswith("경매에 나온 집과 낙찰된 값은 자료에 없어"))
-        self.assertTrue(turn("원자력 비중 역대 최고 언제야").endswith("원자력 가장 많았던 날 언제야"))
+        self.assertTrue(turn("원자력 비중 역대 최고 언제야").endswith("원자력 비중 가장 높았던 날 언제야"))
         for q in ("주식 거래 많아졌어?", "경매 절차 어떻게 돼 아파트", "원자력 비중 얼마야", "산책하기 좋은 날 언제야"):
             self.assertEqual(turn(q), q)
 
@@ -3787,6 +3787,74 @@ class HourAndHabitTest(unittest.TestCase):
         """대관령의 쌓일 확률 40%가 비나 눈이 올 확률 35%보다 높게 나오던 것."""
         d = pd.DataFrame({"쌓임": [40.0], "비": [35.0], "최저": [-10.0], "최고": [-3.0], "최저기온": [-10.0], "최고기온": [-3.0]}, pd.MultiIndex.from_tuples([(pd.Timestamp("2027-01-04"), "대관령")]))
         self.assertIn("쌓일 확률은 35%", sky.piled(d, [("대관령", ["대관령"])], "1월 4일", None, "대관령 모레 눈 쌓여?")[0])
+
+    def test_one_thing_instead_of_another(self):
+        """「카페 말고 편의점 많은 동네」에 둘 다 많은 곳을 답하던 것."""
+        self.assertEqual(words.wordy("카페 말고 편의점 많은 동네 수원"), "편의점 많은 동네 수원")
+        self.assertEqual(words.wordy("청라 카페 말고 학원 몇 개"), "청라 학원 몇 개")
+        self.assertEqual(words.wordy("카페랑 편의점 많은 동네 수원"), "카페랑 편의점 많은 동네 수원")
+
+    def test_car_wash_follows_the_odds_it_says(self):
+        """확률을 40%라고 적고 세차를 해도 된다고 하던 것."""
+        self.assertIn("미루는 것이", sky.advice("세차", 38, "내일 광주"))
+        self.assertIn("하늘을 살피세요", sky.advice("세차", 25, "내일 광주"))
+        self.assertIn("해도 될 것 같습니다", sky.advice("세차", 10, "내일 광주"))
+
+    def test_late_trains(self):
+        """「눈 오면 지하철 늦어?」에 전기 자료가 없다고 하던 것."""
+        for q, word in (("눈 오면 지하철 늦어?", "눈이 언제"), ("지금 2호선 지연돼?", "2호선이"), ("KTX 지금 연착돼?", "KTX가")):
+            self.assertIn(word, closed.late(q)["답"], q)
+        for q in ("지하철 막차 몇 시야", "내일 버스 휴일 운행해?", "올해 마지막 날 지하철 연장 운행해?", "지하철역 많은 동네", "버스 요금 올랐어?"):
+            self.assertIsNone(closed.late(q), q)
+
+    def test_day_of_the_month_and_spare_days(self):
+        day = lambda q: days.reply(q, date(2027, 1, 2))  # noqa: E731
+        self.assertEqual(day("카드값 나가는 날이 15일인데 그날 토요일이야?")["답"].strip(), "1월 15일은 금요일이고, 토요일이 아닙니다.")
+        self.assertIn("1월 31일(일)입니다", day("31일 무슨 요일이야")["답"])
+        self.assertIn("공휴일이 아닌 평일", day("25일 쉬는 날이야?")["답"])
+        self.assertIn("2월 9일(화) 설날", day("올해 대체공휴일 며칠")["답"])
+        self.assertIn("2월 7일(일)", day("설날 언제야?")["답"])
+        for q in ("작년 15일 무슨 요일", "15일 전기 많이 썼어?"):
+            self.assertIsNone(days.DAY_ONLY.fullmatch(q), q)
+
+    def test_buying_money_now(self):
+        """「엔화 지금 사두는 게 나아?」에 지금 값만 말하던 것."""
+        for q in ("엔화 지금 사두는 게 나아?", "유로 사둘까", "환율 지금 바꾸는 게 나을까 기다릴까", "위안화 지금 바꿀까"):
+            self.assertTrue(re.search(facts.CHEAP, q) and re.search(facts.WON, q), q)
+        self.assertIsNone(re.search(facts.CHEAP, "오늘 환율 얼마야?"))
+
+    def test_two_skies_at_once(self):
+        asked = []
+        def ask(q):
+            asked.append(q)
+            return {"됨": True, "답": q, "알림": "", "한줄": q, "본문": [], "줄": [], "그래프": []}
+        self.assertEqual(aside.two_skies("서귀포 내일 비 와 바람은?", ask)["답"], "서귀포 내일 비 와? 서귀포 내일 바람 세?")
+        for q in ("서귀포 내일 비 와?", "바람 세고 비 오는 날", "내일 비 오면 미세먼지 줄어?"):
+            self.assertIsNone(aside.two_skies(q, ask), q)
+
+    def test_half_of_gyeonggi(self):
+        """「경기 남부에서 전세 3억」에 파주와 의정부를 답하던 것."""
+        gu = [{"구": "파주시"}, {"구": "수원 영통구"}, {"구": "양주시"}]
+        data = SimpleNamespace(money={"nation": {"경기": {"지역": "경기", "구": gu, "동": gu}}})
+        seen = []
+        def ask(q):
+            seen.append((q, [d["구"] for d in data.money["nation"]["경기"]["동"]]))
+            return {"됨": True, "답": "경기에서 한 곳입니다.", "알림": ""}
+        self.assertIn("경기 남부에서 한 곳", aside.half_gyeonggi("경기 남부에서 전세 3억으로 갈 만한 데", data, ask)["답"])
+        aside.half_gyeonggi("경기 북부에서 아파트 제일 비싼 동네", data, ask)
+        self.assertEqual([s[1] for s in seen], [["수원 영통구"], ["파주시", "양주시"]])
+        self.assertEqual(len(data.money["nation"]["경기"]["구"]), 3)
+        for q in ("경기 북부 아파트 얼마", "경기 남부 미세먼지", "경기 남부 학원 많은 동네 전세 4억"):
+            self.assertIsNone(aside.half_gyeonggi(q, data, ask), q)
+
+    def test_span_starts_with_the_data(self):
+        """발전원은 2023년부터인데 「2021년 1월 1일부터의 자료에서 찾았다」고 하던 것."""
+        x = pd.Series(1.0, pd.date_range("2023-03-28", "2026-12-31", freq="h"))
+        self.assertTrue(ever._span(x, "원자력 가장 많았던 날 언제야", date(2027, 1, 2))[1].startswith("2023-03-28~"))
+
+    def test_city_with_its_ward(self):
+        from analyst.ask import heed
+        self.assertEqual(heed.missed("수원시 권선구에서 월세 대신 집을 사면?", "권선구에서 월세 대신 사면 한 달에 더 냅니다. 집값"), [])
 
 
 if __name__ == "__main__":

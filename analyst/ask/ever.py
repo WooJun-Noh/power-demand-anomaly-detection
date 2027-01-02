@@ -46,6 +46,8 @@ def _span(x, q, today):
         if len(ps) != 1:
             return None, ""
         a, b = ps[0][0], max(ps[0][0], min(ps[0][1], today))
+        if len(x) and a < x.index[0].date() <= b:  # 발전원은 2023년 3월부터인데 「2021년부터의 자료에서 찾았다」고 하던 것
+            a = x.index[0].date()
         return x[str(a):f"{b} 23:59"], f"{a}~{b}" if a != b else f"{a}"
     return x, f"{x.index[0]:%Y-%m-%d}~{x.index[-1]:%Y-%m-%d}"
 

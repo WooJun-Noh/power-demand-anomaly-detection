@@ -348,6 +348,9 @@ def ways(q, data, sheet):
     x, y = ss
     at = short(sheet, k["동네"])
     if "셈" not in x or "셈" not in y:
+        parts = [p for p in sheet.by if at.endswith("시") and p.split()[-1].endswith("구") and at in p and "셈" in fill(sheet, base | {"동네": p}, {"방법": b})[0][1]]
+        if parts:
+            return _no(f"{at}는 구마다의 값으로만 계산합니다. 「{' '.join(parts[0].split()[-2:])}에서 {a if a != '사기' else '집을 사는 것'} 대신 {'집을 사면' if b == '사기' else b + '로 살면'}?」처럼 구 이름으로 물어 보세요.") | {"예시": [f"{' '.join(p.split()[-2:])}에서 {a if a != '사기' else '매매'} 대신 {'집을 사면' if b == '사기' else b + '로 살면'}?" for p in parts[:3]]}
         return _no(f"{at}의 집값이나 월세는 거래가 적거나 아직 다 모으지 못해 모릅니다. 가까운 다른 동네나 시군구 이름으로 물어 보세요.") | {"예시": ASKS}
     do = {"사기": "사면", "전세": "전세로 살면", "월세": "월세로 살면"}
     names = [{"사기": "살 때", "전세": "전세", "월세": "월세"}[w] for w in (a, b)]

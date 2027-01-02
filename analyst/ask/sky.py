@@ -311,12 +311,13 @@ def amount(r):
 
 
 def advice(asked, p, name):
+    p = 5 * round(p / 5)  # 바로 뒤에 적는 확률과 같은 값으로 가른다. 「40%」라고 적고 세차를 해도 된다고 하지 않게
     if asked == "우산":
         name = spots.un(name)
         return f"{name} 우산을 챙기는 것이 좋습니다." if p >= 50 else f"{name} 혹시 모르니 작은 우산을 챙기세요." if p >= 25 else f"{name} 우산이 없어도 될 것 같습니다."
     name = spots.un(name)
     if asked == "세차":
-        return f"{name} 세차를 미루는 것이 좋습니다." if p >= 40 else f"{name} 세차를 해도 될 것 같습니다."
+        return f"{name} 세차를 미루는 것이 좋습니다." if p >= 40 else f"{name} 세차를 해도 되지만 하늘을 살피세요." if p >= 20 else f"{name} 세차를 해도 될 것 같습니다."
     return f"{name} 빨래를 밖에 말리지 않는 것이 좋습니다." if p >= 40 else f"{name} 빨래를 밖에 말려도 되지만 하늘을 살피세요." if p >= 20 else f"{name} 빨래를 밖에 말려도 될 것 같습니다."
 
 

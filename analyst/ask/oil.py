@@ -225,6 +225,8 @@ def then(q, s, kinds, when, where, today):
     else:
         move = lambda a, b: "거의 그대로입니다" if abs(b - a) < 1 else f"{abs(b - a):,.0f}원 {'올랐습니다' if b > a else '내렸습니다'}"  # noqa: E731
         text = f"{eun(k)} {label}{' 평균' if span else ''}보다 1리터에 {move(old, now)}. {won(old)}에서 {won(now)}이 됐습니다. "
+        if won(old) == won(now):  # 「1,794원에서 1,794원이 됐습니다」라고 하던 것
+            text = f"{eun(k)} {label}{' 평균' if span else ''}과 거의 같습니다. 1리터에 {won(now)}입니다. ".replace("어제과", "어제와").replace("그제과", "그제와").replace("주과", "주와").replace("해과", "해와")
         if len(say) > 1:
             k2, a, b = say[1]
             text += f"{eun(k2)} {won(a)}에서 {won(b)}으로 {move(a, b)}. "
