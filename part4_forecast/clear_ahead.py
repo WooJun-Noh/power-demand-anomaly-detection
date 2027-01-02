@@ -3,6 +3,7 @@
 - 정답: 해가 떠 있는 동안 실제로 볕이 난 시간의 비율(기상청 ASOS 일조). SUNNY 이상이면 맑음, DARK보다 적으면 흐림
 - 입력: 유럽 예보 · 미국 31개 예보 평균(GEFS) · 미국 예보(GFS)의 햇빛을 대기 밖 햇빛으로 나눈 것(하루 · 오전 · 오후 · 둘레), 그날 낸 비 확률과 최저 · 최고기온
 - 로지스틱 회귀 셋(볕이 난 비율, 맑을 확률, 흐릴 확률)을 모든 지점이 함께 쓴다. 며칠 뒤인지에 따라 계수가 다르다. 재 보고 쓰지 않은 것은 README
+- 2027-01-03부터 유럽의 AI 날씨 모델(AIFS)의 햇빛을 보고 답을 한 번 더 고친다(again). 지난 자료가 2025-03부터뿐이라 계수를 따로 둔다. 못 받은 날은 고치지 않는다
 
 data 브랜치 forecast/clear/<만든 날>.csv(고치지 않음) · forecast/clear_scores.csv, 질문 화면이 읽는 ask/clear.json(예상과 지난 두 주의 실제)에 남긴다.
 
@@ -30,6 +31,7 @@ import spots_sky as sky  # noqa: E402
 from analyst.ask.clear import DARK, SUNNY, light  # noqa: E402
 
 FIT, PLACES, SCORE = HERE / "clear_fit.csv", HERE / "clear_places.csv", HERE / "clear_score.csv"
+AGAIN, SMART = HERE / "clear_again.csv", "AI"
 INDEX = ["며칠 뒤", "지점", "날짜"]
 KEYS = ("해", "맑음", "흐림")
 NAMES = {"sun": "미국", "ge": "평균", "ec": "유럽"}
@@ -43,10 +45,17 @@ LAT, LON = (np.array(v) for v in zip(*solar.CELLS))
 def one(name, run, ahead):
     """run일에 시작한 예보로 본 ahead일 뒤의 햇빛(세 시간 묶음 여섯, 격자)."""
     import fetch_gfs
+    if name == SMART:
+        return spread(solar.smart(run, 24 * (ahead - 1)))
     url = {"sun": fetch_gfs.URL, "ge": sky_mix.GEFS}.get(name)
     if url is None:
         return solar.european(sky_mix.EURO.replace("{h}", "{{h}}").format(d=run), 24 * (ahead - 1))
     return solar.american(url.replace("{h:03d}", "{{h:03d}}").format(d=run), 24 * (ahead - 1))
+
+
+def spread(six):
+    """AI 예보의 여섯 시간 평균 셋(…, 3, 격자) → 세 시간 묶음 여섯. 그 안의 모양은 모르므로 같은 값을 둘씩 둔다."""
+    return np.repeat(six * solar.load_fit()[2][:, None], 2, axis=-2)
 
 
 def top(days):
@@ -94,13 +103,33 @@ def hints(b, temps, place):
     return x.assign(곳가=x["곳"] * x["가운데"])
 
 
-def apply(x, fit):
-    """→ (며칠 뒤, 지점, 날짜) × KEYS(%)."""
+def apply(x, fit, keys=KEYS):
+    """→ (며칠 뒤, 지점, 날짜) × keys(%)."""
     ahead, out = x.index.get_level_values("며칠 뒤"), {}
-    for k in KEYS:
+    for k in keys:
         w = fit.loc[k].reindex(ahead)
         out[k] = 100 / (1 + np.exp(-(w["더할 값"].to_numpy() + (x.to_numpy() * w[x.columns].to_numpy()).sum(axis=1))))
     return pd.DataFrame(out, index=x.index)
+
+
+def bright_ai(x, days, ahead):
+    """AI 예보의 햇빛(날, 6, 격자) → (며칠 뒤, 지점, 날짜)마다 대기 밖 햇빛에 견준 하루의 비율."""
+    full = top(days)
+    return pd.concat([pd.Series(x[:, :, c].sum((1, 2)) / full[:, :, c].sum((1, 2)), pd.MultiIndex.from_product([[ahead], [s], days], names=INDEX), name=SMART) for s, c in near().items()])
+
+
+def second(p, b, ai):
+    """첫 답(%)과 AI 예보 → 다시 고칠 때의 입력. 값마다 한 표."""
+    q = (p / 100).clip(.002, .998)
+    return {k: pd.DataFrame({"첫 답": np.log(q[k] / (1 - q[k])), SMART: ai, "차이": ai - b[list(NAMES.values())].mean(axis=1)}) for k in KEYS}
+
+
+def again(p, b, ai, fit):
+    """AI 예보까지 보고 고친 답(%). AI 예보가 없는 줄은 그대로 둔다."""
+    out = p.copy()
+    for k, x in second(p, b, ai).items():
+        out[k] = apply(x, fit, [k])[k].fillna(p[k])
+    return out
 
 
 def answers(y):
@@ -108,14 +137,19 @@ def answers(y):
     return {"해": y, "맑음": (y >= SUNNY / 100).astype(float), "흐림": (y < DARK / 100).astype(float)}
 
 
-def learn(x, y):
+def learn(x, y, keys=KEYS):
     """며칠 뒤마다 계수 한 줄씩. 앞뒤 하루의 예보도 함께 배워 자료를 늘린다."""
     ahead, rows = x.index.get_level_values("며칠 뒤").to_numpy(), {}
-    for k, v in answers(y).items():
+    for k in keys:
+        v = answers(y)[k]
         for a in sky.DAYS:
             i = np.abs(ahead - a) <= (a > 1) if a > 2 else ahead == a
             rows[k, a] = sky.logistic(x[i].to_numpy(float), v[i].to_numpy(float), KEEP)
     return pd.DataFrame(rows, index=["더할 값", *x.columns]).T.rename_axis(["값", "며칠 뒤"])
+
+
+def learn_again(p, b, ai, y):
+    return pd.concat([learn(x, y, [k]) for k, x in second(p, b, ai).items()])
 
 
 # ---------- 실제 값 ----------
@@ -186,11 +220,15 @@ def score(store, real):
 # ---------- 매일 ----------
 
 def predict(x, temps, first):
-    """x는 {이름: (며칠 뒤, 6, 격자)}, temps는 spots_sky.py가 그날 낸 (날짜, 지점) 표."""
-    b = pd.concat([bright({k: v[[i]] for k, v in x.items()}, pd.DatetimeIndex([first + pd.Timedelta(days=a)]), a) for i, a in enumerate(sky.DAYS)])
+    """x는 {이름: (며칠 뒤, 6, 격자)}(SMART는 없어도 된다), temps는 spots_sky.py가 그날 낸 (날짜, 지점) 표."""
+    day = {a: pd.DatetimeIndex([first + pd.Timedelta(days=a)]) for a in sky.DAYS}
+    b = pd.concat([bright({k: x[k][[i]] for k in NAMES}, day[a], a) for i, a in enumerate(sky.DAYS)])
     t = temps[["최저", "최고", "비"]].reindex(pd.MultiIndex.from_arrays([b.index.get_level_values(2), b.index.get_level_values(1)])).set_axis(b.index)
     place = pd.read_csv(PLACES, index_col="지점")["볕"].reindex(b.index.get_level_values(1))
     p = apply(hints(b, t, place), pd.read_csv(FIT, index_col=["값", "며칠 뒤"]))
+    if SMART in x:
+        ai = pd.concat([bright_ai(x[SMART][[i]], day[a], a) for i, a in enumerate(sky.DAYS)])
+        p = again(p, b, ai.reindex(p.index), pd.read_csv(AGAIN, index_col=["값", "며칠 뒤"]))
     return p.droplevel(0).swaplevel().sort_index().rename_axis(["날짜", "지점"]).dropna().round(1)
 
 
@@ -215,10 +253,14 @@ def run(store, day, only_score=False):
         temps = pd.read_csv(store / "forecast" / "sky" / path.name, index_col=["날짜", "지점"], parse_dates=["날짜"])
         with ThreadPoolExecutor(4) as ex:
             x = {k: np.array(list(ex.map(lambda a, k=k: one(k, first, a), sky.DAYS))) for k in NAMES}
+            try:
+                x[SMART] = np.array(list(ex.map(lambda a: one(SMART, first, a), sky.DAYS)))
+            except (OSError, RuntimeError, StopIteration, IndexError, ValueError) as e:
+                print(f"AI 예보 없이 만듦: {e!r}", file=sys.stderr)
         p = predict(x, temps, first)
         folder.mkdir(parents=True, exist_ok=True)
         p.to_csv(path, encoding="utf-8")
-        print(f"맑고 흐림 예상: {path.name} · {len(p)}줄 · 내일 평균 맑을 확률 {p.loc[day + pd.Timedelta(days=1), '맑음'].mean():.0f}%")
+        print(f"맑고 흐림 예상: {path.name} · {len(p)}줄 · 내일 평균 맑을 확률 {p.loc[day + pd.Timedelta(days=1), '맑음'].mean():.0f}% · AI 예보 {'있음' if SMART in x else '없음'}")
     files = sorted(folder.glob("20*.csv")) if folder.exists() else []
     if not files:
         return
@@ -269,8 +311,18 @@ def tune(folder, solar_folder, temps, real_folder):
         month = y[y.index.year != out].stack().groupby([lambda i: i[1], lambda i: i[0].month]).mean()
         usual.append(pd.Series(month.reindex(pd.MultiIndex.from_arrays([place[~on], days.month[~on]])).to_numpy(), t.index[~on]))
     p, usual = pd.concat(p).reindex(t.index), pd.concat(usual).reindex(t.index)
+    # AI 예보를 보고 고치기: AI 예보가 있는 해끼리 한 해씩 빼고 배운다
+    ai = []
+    for a in sky.DAYS:
+        d = days[ahead == a].unique().sort_values()
+        ai.append(bright_ai(spread(solar.raw_ai(Path(solar_folder), d, a)), d, a))
+    ai = pd.concat(ai).reindex(t.index)
+    seen, plain = ai.notna().to_numpy(), p.copy()
+    for out in sorted(set(year[seen])):
+        on, off = seen & (year != out), seen & (year == out)
+        p[off] = again(plain[off], b[off], ai[off], learn_again(plain[on], b[on], ai[on], t["y"][on]))
     want, rows = answers(t["y"]), {}
-    for when, keep in (("모두", np.ones(len(t), bool)), *((str(z), year == z) for z in sorted(set(year)))):
+    for when, keep, p in (("모두", seen, p), ("AI 없이", seen, plain), *((str(z), year == z, p) for z in sorted(set(year)))):  # 답에 적을 점수는 AI 예보가 있는 날들로 잰다
         for a in sky.DAYS:
             i = keep & (ahead == a)
             r = {"볕 차이": (p["해"][i] / 100 - t["y"][i]).abs().mean(), "그달 평균과 같다면": (usual[i] - t["y"][i]).abs().mean()}
@@ -287,6 +339,7 @@ def tune(folder, solar_folder, temps, real_folder):
     often = y.mean()
     often.rename("볕").rename_axis("지점").round(4).to_csv(PLACES, encoding="utf-8")
     learn(hints(b, t, often.reindex(place)), t["y"]).map(lambda v: float(f"{v:.5g}")).to_csv(FIT, encoding="utf-8")
+    learn_again(plain[seen], b[seen], ai[seen], t["y"][seen]).map(lambda v: float(f"{v:.5g}")).to_csv(AGAIN, encoding="utf-8")
 
 
 def grab(first, last, out):
