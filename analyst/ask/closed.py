@@ -180,7 +180,39 @@ def desk(q, today):
     return r | {"메모": [*r["메모"], "은행이 30분 늦게 여는 것은 2026년 10월에 맺은 금융 노사의 단체협약을 전한 보도를 따랐습니다"]} if thing == "은행" and not late else r
 
 
+def past(q, today):
+    """「크리스마스 때 코스피 열렸어?」 「어제 은행 쉬었어?」. 지난 날에 열었는지를 달력으로 말한다."""
+    m = re.search(rf"(?<![가-힣])(?:({MARKET})|({OFFICE}))", q)
+    if not m or not re.search(r"(?:열렸|열었|쉬었|쉰\s*거|닫았|(?<![가-힣])(?:장|영업)\s*(?:이|을)?\s*(?:했|섰))\S*\s*[?.!]*$", q) or re.search(r"미국|나스닥|뉴욕|몇\s*시|며칠|언제|이유|(?<![가-힣])왜|얼마", q):
+        return None
+    d = None
+    for pat, name in HOLIDAY.items():
+        if re.search(pat, q):
+            y = re.search(r"(20\d\d)\s*년", q)
+            years = (int(y[1]),) if y else (today.year - 1,) if re.search("작년|지난해", q) else (today.year, today.year - 1)
+            d = next((s[0] + (s[1] - s[0]) / 2 for y in years if (s := holiday(name, y)) and s[0] + (s[1] - s[0]) / 2 <= today), None)
+    if not d and re.search(r"어제|그제|그저께|오늘|20\d\d년\s*\d+월\s*\d+일|(?<!\d)\d{1,2}월\s*\d{1,2}일", q):
+        d, _ = when(q, today)
+        if d >= today and not re.search(r"오늘|20\d\d년|올해|내년", q):  # 「12월 31일에 열렸어」는 지난 그날이다
+            d = d.replace(year=d.year - 1)
+    elif not d and (m2 := re.search(r"(지난\s*주\s*|지난\s*|저번\s*주\s*)([월화수목금토일])요일", q)):
+        back = (today.weekday() - "월화수목금토일".index(m2[2])) % 7 or 7
+        d = today - timedelta(days=back if "주" not in m2[1] else today.weekday() + 7 - "월화수목금토일".index(m2[2]))
+    if not d or d >= today:
+        return None
+    shut, full = (no_trade if m[1] else off)(d), days.said(d)
+    who = "한국 주식시장" if m[1] else m[2]
+    why = f"공휴일({shut})" if days.name(d) else shut
+    near = {1: "어제", 2: "그제"}.get((today - d).days)
+    text = f"{eun(who)} {near or full + '에'} {'쉬었습니다' if shut else '열었습니다'}. {f'{full}은 ' if near else ''}{f'{why}이었습니다' if shut else '공휴일이 아닌 평일이었습니다'}. "
+    if shut:
+        text += f"그 뒤로 처음 여는 날은 {days.said(following(d, no_trade if m[1] else off))}입니다. "
+    return days.out(text, f"{who}{'이' if (ord(who[-1]) - 0xAC00) % 28 else '가'} {near or full + '에'} 열었는지")
+
+
 def reply(q, today):
+    if r := past(q, today):
+        return r
     if r := mart(q, today) or edge(q, today) or desk(q, today):
         return r
     if re.fullmatch(BUY, q):

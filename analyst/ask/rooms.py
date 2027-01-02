@@ -298,7 +298,7 @@ def drift(q, sheet, places, kinds, one, size, what, lease):
 def reply(q, data, today, wide=False):
     if data.live is None or not re.search(rf"{KIND}|월세", q) or not re.search(r"월세|전세|자취|원룸|투룸|얼마|시세|가격|값|비싸|싸|싼", q):
         return None
-    if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|인구|젊은|청년|노인|\d0대|일자리|직장|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", re.sub(r"(?:어디(?:서|에|에서)?|어느\s*동네(?:에|에서|서)?)\s*살까", " ", q)):
+    if re.search(r"아파트|매매|사려|살까|샀|투자|수익률|가게|상가|카페|편의점|병원|음식점|식당|(?<!처)인구|젊은|청년|노인|\d0대|일자리|직장|미세|전기|수요|사기|대출|이자|지원|계약서|복비|중개|많고|적고|좋고|매출|임대료|권리금", re.sub(r"(?:어디(?:서|에|에서)?|어느\s*동네(?:에|에서|서)?)\s*살까", " ", q)):
         return None
     both = bool(re.search(MOVE, q) and re.search(r"전세.*월세|월세.*전세|전월세", q))  # 「전세랑 월세 중에 뭐가 더 올랐어」
     if not re.search(KIND, q) and re.search(r"\d+\s*평|집값|전세", q) and not both:

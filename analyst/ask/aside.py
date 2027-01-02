@@ -377,6 +377,7 @@ TURN = [
     (r"(?<=공원 많은 동네 )(?:산책|운동|조깅)(?:하기|할)?\s*(?:에\s*)?좋은\s*", "", "산책하기 좋은지는 자료에 없어 공원이 많은 동네로 답합니다. "),
     (r"(?P<앞>(?:원자력|원전|석탄|가스|LNG|태양광|풍력|수력)\s*(?:발전)?)\s*(?:비중|비율|몫)(?:이|은|는)?\s*(?:역대\s*)?(?:최고|최대|(?:가장|제일)\s*(?:높|컸|많)\S*)\s*(?:였던\s*|이었던\s*)?(?:때|날)?(?:가|이|는|은)?\s*(?=언제)", r"\g<앞> 가장 많았던 날 ", "날마다의 비중은 견주지 못해 발전량이 가장 많았던 날로 답합니다. "),
     (r"^(?P<앞>[^?]*태양광[^?]*?)겨울(?:에는|에|엔|은)?\s*(?=(?:얼마나\s*)?(?:덜|적게|조금)\s*(?:나|만들|발전))", r"\g<앞>겨울에 여름보다 ", ""),  # 「태양광 겨울엔 얼마나 덜 나와」
+    (r"(작년|재작년|지난해)\s*(봄|여름|가을|겨울)(?:이랑|랑|하고|과|와|,)\s*(작년|재작년|지난해|20\d\d\s*년)\s*\2(?:이|은|중에?|에서|\s)*(?:어디|언제|어느\s*(?:쪽|때|해)|뭐)(?:가|이)?\s*(?:더|덜)?\s*(추|춥|더[워운울웠]|덥|따뜻|포근|시원)[^?\s]*", lambda m: f"{m[1]} {m[2]} {m[3]} {m[2]}보다 {'추웠어' if m[2] == '겨울' or m[4] in '추춥' else '더웠어'}", ""),  # 「어디가 더」를 어느 도시로 읽던 것
 ]
 
 
@@ -613,6 +614,26 @@ def sunrise_too(q, ask):
         return None
     front = " ".join(x for x in (a.get("알림", ""), b.get("알림", "")) if x)
     return a | {"답": " ".join(x for x in (front, a["한줄"], *a["본문"], b["한줄"], *b["본문"]) if x), "알림": front, "본문": [*a["본문"], b["한줄"], *b["본문"]], "줄": [*a["줄"], *b["줄"]], "그래프": [*a["그래프"], *b["그래프"]], "출처": ", ".join(x for x in (a.get("출처", ""), b.get("출처", "")) if x)}
+
+
+PAIR_OF = {"인구": r"인구(?:\s*수)?", "집값": r"집값|아파트\s*(?:값|가격|시세)", "전세": r"전세(?:금|가|값)?", "월세": r"월세", "날씨": r"날씨|기온", "미세먼지": r"미세\s*먼지"}
+
+
+def two_topics(q, ask):
+    """「구미 인구랑 집값 같이 알려줘」. 한 곳의 서로 다른 두 가지를 따로 물어 이어 답한다. 비교하거나 조건으로 찾는 말은 받지 않는다."""
+    one = "|".join(PAIR_OF.values())
+    m = re.fullmatch(rf"(?P<곳>[가-힣]{{2,8}}(?:\s[가-힣]{{2,8}})?)\s+(?P<가>{one})\s*(?:이랑|랑|하고|과|와|,|및)?\s*(?P<나>{one})(?:은|는|이|가|도|을|를|좀|같이|함께|둘\s*다|모두|\s)*(?:알려\S*|어때\S*|궁금\S*|말해\S*|보여\S*|얼마\S*)?(?:\s*(?:줘|주세요))?\s*[?.!]*", q)
+    if not m or re.search(r"(?:이랑|랑|하고|[은는한]|많|높|낮)(?:\s|$)", m["곳"]):
+        return None
+    a, b = (next(k for k, p in PAIR_OF.items() if re.fullmatch(p, m[x])) for x in "가나")
+    if a == b or {a, b} <= {"집값", "전세", "월세"}:  # 집값과 전세는 한 답에 함께 나온다
+        return None
+    x, y = ask(f"{m['곳']} {a}"), ask(f"{m['곳']} {b}")
+    if not x["됨"] or not y["됨"]:
+        return None
+    front = " ".join(dict.fromkeys(r["알림"] for r in (x, y) if r.get("알림")))
+    return x | {"답": " ".join(t for t in (front, x["한줄"], *x["본문"], y["한줄"], *y["본문"]) if t), "알림": front, "본문": [*x["본문"], y["한줄"], *y["본문"]], "줄": [*x["줄"], *y["줄"]], "그래프": [*x["그래프"], *y["그래프"]],
+                "출처": ", ".join(t for t in (x.get("출처", ""), y.get("출처", "")) if t)}
 
 
 def record_day(q, ask):
@@ -866,7 +887,7 @@ def answer(q, data, ask, plain, today):
         return {"됨": False, "답": f"집에 매기는 세금은 자료에 없어 「{tax[0]}」에는 답하지 못합니다. {'위택스(wetax.go.kr)' if local else '홈택스(hometax.go.kr)'}에서 집값을 넣고 미리 계산해 볼 수 있습니다. 여기서는 집값과 대출로 갚는 돈을 물어보실 수 있습니다.", "예시": ["서울 34평 아파트 얼마야?", "3억 빌리면 한 달에 얼마 갚아?"]}
     if months.reply(q, data, today):  # 두 주보다 먼 달이나 철의 날씨는 지난 열 해로 답한다
         return plain(q)
-    if r := since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or young_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
+    if r := since(q, today, ask) or safe(q, ask) or near_safe(q, data, ask) or feast.reply(q, today, ask) or washed(q, ask) or two_topics(q, ask) or this_winter(q, today, ask) or recap(q, data, ask, today) or came(q, ask) or by_rail(q, ask) or times(q, ask) or nth(q, ask) or outing(q, ask) or mountain(q, ask) or coast(q, ask) or nearby(q, data, ask) or seaside(q, ask) or clothes(q, today, ask) or freeze(q, ask) or usually(q, today, ask) or snowy(q, ask) or turned(q, ask) or long_sky(q, today, ask) or young_sky(q, today, ask) or far_month(q, today, ask) or tonight(q, data, today, ask) or cheap(q, ask) or days_with(q, data, today, ask) or commute(q, ask) or both_ends(q, ask) or sunrise_too(q, ask) or record_day(q, ask) or that_day(q, today, ask):
         return r
     if (m := ASIDE.match(q)) and "시골" in m["말"] and re.search(r"[구시군동](?:은|는|이|가)?\s|동네|지역|곳|데", m["뒤"]) and (r := alone(q, data, ask)):  # 「퇴직하고 시골 내려가려는데 노인 많은 군 어디야」
         return r

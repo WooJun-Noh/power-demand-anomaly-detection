@@ -2181,7 +2181,7 @@ class HourAndHabitTest(unittest.TestCase):
         r = closed.reply("내일 새해 첫날인데 마트 문 열어?", t)
         self.assertFalse(r["됨"])
         self.assertIn("공휴일(새해 첫날)", r["답"])
-        for q in ("은행지주 영업이익", "배달 음식점을 하려는데 인구랑 직장인 중에 뭘 봐야 해", "은행 이자 얼마나 해", "내일 부평구에 여는 약국", "인천에 마트 몇 개야", "코스피 얼마나 올랐어", "카페 차리면 잘돼?", "버스 정류장 몇 개야", "시장 장날 언제야", "어제 은행 문 열었어?"):
+        for q in ("은행지주 영업이익", "배달 음식점을 하려는데 인구랑 직장인 중에 뭘 봐야 해", "은행 이자 얼마나 해", "내일 부평구에 여는 약국", "인천에 마트 몇 개야", "코스피 얼마나 올랐어", "카페 차리면 잘돼?", "버스 정류장 몇 개야", "시장 장날 언제야"):
             self.assertIsNone(closed.reply(q, t), q)
 
     def test_day_off_and_long_break(self):
@@ -3727,6 +3727,66 @@ class HourAndHabitTest(unittest.TestCase):
         with self.assertRaises(live.Missing) as got:
             spots.during(d, date(2014, 1, 1), date(2027, 1, 1))
         self.assertEqual(got.exception.args, tuple(f"ask/spots_{y}.json" for y in range(2014, 2027)))
+
+    def test_last_winter_in_january(self):
+        """1~2월의 「작년 겨울」을 아직 안 끝난 올겨울로 읽던 것. 11월에는 그대로 둔다."""
+        x = pd.Series([1.0] * 24 * 1100, pd.date_range("2024-01-01", periods=24 * 1100, freq="h"))
+        say = lambda q, d=date(2027, 1, 2): words.plain(q, d, x, x)  # noqa: E731
+        self.assertIn("2025년 겨울", say("작년 겨울 서울 추웠어?"))
+        self.assertIn("2024년 겨울", say("재작년 겨울 서울 추웠어?"))
+        self.assertIn("작년 겨울", say("작년 겨울 서울 추웠어?", date(2026, 11, 2)))
+        both = say("작년 겨울이랑 여름 중 언제 더 많이 썼어?")
+        self.assertIn("작년 여름", both)
+        self.assertIn("2025년 겨울", both)
+        self.assertIn("2025년 여름이랑 2025년 겨울", say("2025년 여름이랑 작년 겨울 중 언제 더 많이 썼어?"))
+        self.assertIn("2025년 12월 25일", say("서울 12월 25일 재작년에 몇 도였어"))
+        self.assertEqual(words.spell("부평구 집값 일년새 얼마나 변했어"), "부평구 집값 1년 사이 얼마나 변했어")
+
+    def test_open_in_the_past(self):
+        """「크리스마스 때 코스피 열렸어?」에 지수의 값을 답하던 것."""
+        say = lambda q: (closed.reply(q, date(2027, 1, 2)) or {}).get("답", "")  # noqa: E731
+        self.assertTrue(say("크리스마스 때 코스피 열렸어?").startswith("한국 주식시장은 2026년 12월 25일(금)에 쉬었습니다. 공휴일(크리스마스)이었습니다. 그 뒤로 처음 여는 날은 2026년 12월 28일(월)입니다."))
+        self.assertTrue(say("12월 31일에 주식시장 열렸어?").startswith("한국 주식시장은 그제 쉬었습니다. 2026년 12월 31일(목)은 한 해의 마지막 날이었습니다."))
+        self.assertTrue(say("12월 31일에 은행 열었어?").startswith("은행은 그제 열었습니다."))
+        self.assertTrue(say("지난 월요일에 구청 쉬었어?").startswith("구청은 2026년 12월 28일(월)에 열었습니다."))
+        self.assertTrue(say("은행 오늘 열어?").startswith("은행은 오늘 쉽니다."))
+        for q in ("어제 나스닥 열렸어?", "어제 코스피 왜 쉬었어?", "어제 코스피 얼마에 장 마감했어?"):
+            self.assertEqual(closed.past(q, date(2027, 1, 2)), None, q)
+
+    def test_words_inside_place_names(self):
+        """평택시를 택시로, 물금읍을 금리로, 귤현동을 귤로 읽던 것."""
+        from analyst.ask import rates
+        for q in ("평택시 아파트 얼마야", "귤현동 아파트 얼마야"):
+            self.assertFalse(any(re.search(p[0], q) for p in prices.ALIAS), q)
+        self.assertTrue(any(re.search(p[0], "택시 요금 얼마나 올랐어") for p in prices.ALIAS))
+        self.assertTrue(any(re.search(p[0], "감귤값 올랐어?") for p in prices.ALIAS))
+        self.assertIsNone(re.search(rates.PAT, "물금리 집값"))
+        self.assertTrue(re.search(rates.PAT, "대출 금리"))
+        self.assertIsNone(re.search(money.BOUGHT, "선유리 집값"))
+        self.assertIsNone(re.search(money.SIDO["부산"], "오산시 부산동 집값"))
+        self.assertTrue(re.search(money.SIDO["부산"], "부산동래구 집값"))
+
+    def test_gwangju_in_gyeonggi(self):
+        """「광주시 경안동」을 광주광역시에서 찾던 것."""
+        nation = {"경기": {"동": [{"구": "광주시", "동": "경안동"}, {"구": "광주시", "동": "송정동"}]}, "광주": {"동": [{"구": "광산구", "동": "송정동"}]}}
+        self.assertEqual(money.near_gwangju("광주시 경안동 전세", nation), "경기 광주시 경안동 전세")
+        self.assertEqual(money.near_gwangju("광주 송정동 전세", nation), "광주 송정동 전세")
+
+    def test_two_topics_of_a_place(self):
+        """「구미 인구랑 집값 같이 알려줘」에 한 가지만 답하던 것."""
+        asked = []
+        def ask(q):
+            asked.append(q)
+            return {"됨": True, "답": q, "알림": "", "한줄": q + "입니다.", "본문": [], "줄": [], "그래프": []}
+        got = aside.two_topics("구미 인구랑 집값 같이 알려줘", ask)
+        self.assertEqual((asked, got["한줄"], got["본문"]), (["구미 인구", "구미 집값"], "구미 인구입니다.", ["구미 집값입니다."]))
+        for q in ("구미 집값이랑 전세 알려줘", "인구 많고 집값 싼 곳", "구미 인구 알려줘", "구미랑 포항 인구랑 집값"):
+            self.assertIsNone(aside.two_topics(q, ask), q)
+
+    def test_piling_snow_is_not_likelier_than_snow(self):
+        """대관령의 쌓일 확률 40%가 비나 눈이 올 확률 35%보다 높게 나오던 것."""
+        d = pd.DataFrame({"쌓임": [40.0], "비": [35.0], "최저": [-10.0], "최고": [-3.0], "최저기온": [-10.0], "최고기온": [-3.0]}, pd.MultiIndex.from_tuples([(pd.Timestamp("2027-01-04"), "대관령")]))
+        self.assertIn("쌓일 확률은 35%", sky.piled(d, [("대관령", ["대관령"])], "1월 4일", None, "대관령 모레 눈 쌓여?")[0])
 
 
 if __name__ == "__main__":
