@@ -7,6 +7,8 @@ import re
 
 import pandas as pd
 
+from .live import eun
+
 LEAST, EARLY = 3, 14  # 이보다 적은 날은 말하지 않는다 · 이보다 적으면 이르다고 밝힌다
 MADE = r"예측|예보|예상|모델|인공\s*지능|AI"
 SURE = r"오차|정확|맞|빗나|틀|적중|믿을|신뢰|성적"
@@ -82,8 +84,41 @@ def _weather(data, wet):
     return " ".join(parts) + (TOO_FEW if t["날 수"] < EARLY else "")
 
 
+SINCE, BEGAN = "ask/since.json", r"(?:맞|맞추|맞히|들어맞)기\s*시작|언제(?:부터|쯤|쯤부터)?\s*(?:잘\s*)?(?:맞(?:아|을|는|춰|혀|히|추)|들어맞)"
+
+
+def began(q, data):
+    """「예측이 언제부터 맞기 시작했어?」. 기준과 판정은 part6_ahead/since.py가 날마다 잰 것을 그대로 옮긴다."""
+    if not re.search(BEGAN, q) or not re.search(MADE + "|" + ELSE, q) or data.live is None:
+        return None
+    got = (data.live.get(SINCE) or {}).get("갈래")
+    if not got:
+        return None
+    word = next((w for w in ("주가", "ETF", "집값", "출생", "기온", "달러", "금리", "물가") if w in q or w == "집값" and re.search(r"아파트|집", q) or w == "달러" and "환율" in q), None)
+    some = {k: v for k, v in got.items() if word and word in k} or got
+    hit = {k: v for k, v in some.items() if v["판정"] == "맞기 시작함"}
+    near = {k: v for k, v in some.items() if v["판정"] == "조짐"}
+    some_seen = sum(1 for v in some.values() if v["겨룸"])
+    day = lambda s: f"{s[:4]}년 {int(s[5:7])}월 {int(s[8:10])}일"
+    what = f"{word} 예측 {len(some)}가지" if len(some) < len(got) else f"모든 예측 {len(got)}가지"
+    if hit:
+        k, v = max(hit.items(), key=lambda x: x[1]["밑천"])
+        text = f"{what} 가운데 {len(hit)}가지가 맞기 시작했습니다. {eun(k)} {day(v['시작한 때'])}쯤부터로 봅니다."
+    elif near:
+        text = f"아직 맞기 시작했다고 할 것은 없고, {what} 가운데 {len(near)}가지가 조짐을 보입니다({', '.join(list(near)[:3])})."
+    elif some_seen:
+        text = f"아직 맞기 시작했다고 말할 수 없습니다. {what} 가운데 결과가 나온 것은 {some_seen}가지입니다."
+    else:
+        text = f"아직 모릅니다. {what} 모두 미리 낸 예측의 결과가 나오지 않았습니다."
+    rows = [f"| {k} | {v['겨룸']} | {v.get('이긴 수', 0)} | {v['판정']} |" for k, v in sorted(some.items(), key=lambda x: -x[1].get("밑천", 0)) if v["겨룸"]][:15]
+    return {"됨": True, "답": text + " 지금 값 그대로라고 짐작하는 것보다 꾸준히 나은지를 봅니다.", "읽은 뜻": "예측이 맞기 시작한 때", "줄": ["| 예측 | 견준 횟수 | 나았던 횟수 | 판정 |", "| --- | --- | --- | --- |", *rows] if rows else [],
+            "메모": ["미리 내고 고치지 않은 예측만 셉니다. 우연히 몇 번 맞은 것을 가리려고, 결과가 나오기 전인 2027년 1월 2일에 기준을 정했습니다."], "그래프": [], "예시": ["기온 예측 얼마나 맞아?", "전기 예측은 얼마나 맞아?"]}
+
+
 def reply(q, data):
     """「기온 예측 얼마나 맞아?」 「예측 정확도 알려줘」. 전기처럼 따로 답하는 갈래가 있으면 None."""
+    if r := began(q, data):
+        return r
     if not re.search(MADE, q) or not re.search(SURE, q) or re.search(ELSE, q) or re.search(r"내일|모레|글피|다음|이번\s*주|주말", q):
         return None
     about = re.search(SKY, q)

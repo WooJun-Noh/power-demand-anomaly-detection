@@ -42,7 +42,8 @@ jobs:
           python part6_ahead/lines.py --store store --brent brent.csv --gold gold.csv
           python -m part6_ahead.since --store store || echo "::warning::맞기 시작했는지 재지 못함"
           cd store
-          git add learn ask/lines_ahead.json ask/since.json
+          git add learn ask/lines_ahead.json
+          [ ! -f ask/since.json ] || git add ask/since.json
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

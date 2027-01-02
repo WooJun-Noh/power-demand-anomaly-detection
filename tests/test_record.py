@@ -40,6 +40,19 @@ class RecordTest(unittest.TestCase):
         for q in ("전기 예측은 얼마나 맞아?", "집값 예상 얼마나 맞아?", "내일 비 예보 맞아?", "내일 서울 추워?", "어제 예측 맞았어?", "태양광 예측 얼마나 맞아?"):
             self.assertIsNone(record.reply(q, data()), q)
 
+    def test_began(self):
+        """예측이 언제부터 맞기 시작했는지. 잰 것(since.json)이 없으면 다른 갈래가 답한다."""
+        d, none = data(), {"겨룸": 0, "판정": "아직 결과가 없음"}
+        d.live = {}
+        self.assertIsNone(record.began("예측이 언제부터 맞기 시작했어?", d))
+        d.live = {record.SINCE: {"갈래": {"한 달 뒤 주가": none, "내일 기온": none | {"겨룸": 3, "이긴 수": 2, "밑천": 1.2, "판정": "아직 모름"}}}}
+        self.assertTrue(record.reply("주가 예측 맞기 시작했어?", d)["답"].startswith("아직 모릅니다. 주가 예측 1가지"))
+        self.assertIn("결과가 나온 것은 1가지", record.reply("예측이 언제부터 맞기 시작했어?", d)["답"])
+        d.live[record.SINCE]["갈래"]["내일 기온"] |= {"판정": "맞기 시작함", "밑천": 900.0, "시작한 때": "2027-02-03", "알아본 때": "2027-04-01"}
+        self.assertIn("내일 기온은 2027년 2월 3일쯤부터", record.reply("예측이 언제부터 맞기 시작했어?", d)["답"])
+        for q in ("기온 예측 얼마나 맞아?", "언제부터 추워져?", "내일 예보 맞아?"):
+            self.assertIsNone(record.began(q, d), q)
+
     def test_after(self):
         self.assertIn("시험 때보다 많이", record.after(data(), "가격", 5.0))
         self.assertNotIn("시험 때보다", record.after(data(), "가격", 9.0))
