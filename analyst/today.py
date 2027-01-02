@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import ahead, alert, cards, store
+from . import ahead, alert, cards, glance, store
 from .ask import data as ask_data, past, price_week, spots, town
 from .dashboard import _num, forecast
 from .sources.base import now_kst
@@ -190,6 +190,7 @@ def build(root, now):
         out["앞날"] = ahead.build(root, now, out)
     except Exception as err:  # noqa: BLE001
         print(f"::warning::갈래마다의 앞날을 만들지 못함 ({type(err).__name__}: {err})")
+    out["한눈"] = glance.build(root, now, out)  # 앞날의 줄을 쓰므로 맨 뒤에
     return out
 
 
