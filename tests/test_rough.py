@@ -158,11 +158,23 @@ class Outage(unittest.TestCase):
         spare.build(self.root, self.out, at + timedelta(minutes=5), names, n.recent, n.write, n.load, n.dong, n.near, n.spot)
         got = {r[3]: r for r in n.load(self.out / "parking.json")["곳"]}
         self.assertEqual(got["수성못공영주차장"][5:], [105, 73])
+        when = n.load(self.out / "parking.json")["시군구마다"]
+        self.assertEqual(when["27260"][:16], at.isoformat()[:16])  # 전국에서 가장 오래된 때가 아니라 그곳의 값을 받은 때
         self.assertEqual(got["이순신광장 공영주차장"][:1] + got["이순신광장 공영주차장"][4:], ["12130", "전남 여수시 중앙동 6", 102, 0])
         self.assertEqual(got["신탄진역 앞 공영주차장"][:1] + got["신탄진역 앞 공영주차장"][4:], ["30230", "대전광역시 대덕구 신탄진동 140-25", 75, 46])
         self.assertEqual(got["인천국제공항 T1 단기주차장지하1층"][5:], [520, 1])
         self.assertNotIn("꺼진 곳 공영주차장", got)
         self.assertEqual(got["인천국제공항 T1 장기 P2 주차장"][5:], [2581, 0])  # 내내 넘쳐 0이어도, 댄 차의 수가 바뀌므로 만차로 답한다
+
+    def test_says_when_its_own_town_was_heard(self):
+        at = self.build(self.fill()) and MON + timedelta(days=2)
+        d = n.load(self.out / "parking.json")
+        v = [r[:7] for r in d["곳"]]
+        code, heard = v[0][0], at - timedelta(minutes=5)
+        n.write(self.out / "parking.json", {"때": at.isoformat(), "받은 때": (at - timedelta(minutes=80)).isoformat(), "시군구마다": {code: heard.isoformat()}, "곳": [r for r in v if r[0] == code], "어긋남(%)": 9})
+        said = self.say(f"{NAMES[code][0]} 주차장 자리 있어?", at)["답"]
+        self.assertIn(live.clock(heard.replace(tzinfo=None), at.replace(tzinfo=None)), said)
+        self.assertNotIn("늦게", said)
 
     def test_seoul_lots(self):
         row = lambda code, name, addr, full, busy, on="1": {"PKLT_CD": code, "PKLT_NM": name, "ADDR": addr, "PRK_STTS_YN": on, "TPKCT": full, "NOW_PRK_VHCL_CNT": busy, "BSC_PRK_CRG": 430}  # noqa: E731

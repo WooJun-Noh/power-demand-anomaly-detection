@@ -110,7 +110,7 @@ def filled(book, now, free):
             continue
         if gone <= usual.REAL:
             when.append(datetime.fromisoformat(e["때"]))
-            rows.append(e["줄"] | {free: e["값"]})
+            rows.append(e["줄"] | {free: e["값"], "받음": e["때"]})
         elif g := usual.guess(e, now):
             rows.append(e["줄"] | {free: g[0], "어림": [g[1], g[2], e["때"][:16], e["값"]]})
     say = lambda t: t.isoformat(timespec="seconds")  # noqa: E731
@@ -118,8 +118,9 @@ def filled(book, now, free):
     return {"때": say(now) if any("어림" in r for r in rows) or not when else old["받은 때"]} | old, rows
 
 
-def parking(rows, memo, names, dong, near, spot):
-    """[[시군구 코드, 구, 동, 이름, 주소, 전체, 빈자리], …]. 어림한 곳은 뒤에 「어림」이 붙는다."""
+def parking(rows, memo, names, dong, near, spot, when=None):
+    """[[시군구 코드, 구, 동, 이름, 주소, 전체, 빈자리], …]. 어림한 곳은 뒤에 「어림」이 붙는다.
+    when을 주면 시군구마다 실제 값 가운데 가장 오래된 것의 때를 적어 준다. 원천마다 받는 때가 달라 전국에서 가장 오래된 때를 말하면 새 값도 옛것이 된다."""
     as_ev = lambda r: {"addr": r.get("prk_plce_adres"), "lat": r.get("prk_plce_entrc_la"), "lng": r.get("prk_plce_entrc_lo")}  # noqa: E731
     known, out, blank = [], [], []
     for r in rows:
@@ -134,6 +135,8 @@ def parking(rows, memo, names, dong, near, spot):
         at = region(addr, names) or region(f"{r.get('prk_plce_adres_sido') or ''} {r.get('prk_plce_adres_sigungu') or ''}", names)
         if not at:
             continue
+        if when is not None and r.get("받음"):
+            when[at[0]] = min(when.get(at[0], r["받음"]), r["받음"], key=datetime.fromisoformat)
         e = as_ev(r)
         out.append([at[0], at[1], dong(e), tidy(r.get("prk_plce_nm")), addr, total, max(free, 0), *([r["어림"]] if r.get("어림") else [])])
         if not out[-1][2] and spot(e):
@@ -315,10 +318,10 @@ def build(root, out, now, names, recent, write, load, dong, near, spot):
             m["때"] = max(x[0] for x in fresh).isoformat(timespec="seconds")
         stopped = not rounds or now - rounds[-1][0] > timedelta(hours=2)
         if names and book and (name == "parking" or stopped):
-            times, rows = filled(book, now, FREE[name])
-            got = parking(rows, m["값"], names, dong, near, spot) if name == "parking" else library(rows, m["값"], names, now)
+            (times, rows), when = filled(book, now, FREE[name]), {}
+            got = parking(rows, m["값"], names, dong, near, spot, when) if name == "parking" else library(rows, m["값"], names, now)
             if got:
-                write(out / file, {**times, "곳": got, "어긋남(%)": usual.missed(book, name)})
+                write(out / file, {**times, **({"시군구마다": when} if when else {}), "곳": got, "어긋남(%)": usual.missed(book, name)})
                 done[name] = len(got)
                 continue
         if not names or stopped:
