@@ -1,8 +1,11 @@
 """독감과 감기(facts/flu.py, analyst/ask/flu.py)."""
 
+import http.client
+import io
 import unittest
 from datetime import date, timedelta
 from types import SimpleNamespace
+from unittest import mock
 
 from analyst.ask import flu
 from facts import flu as pull
@@ -34,6 +37,21 @@ class Pull(unittest.TestCase):
     def test_weeks_start_on_the_sunday_of_new_years_week(self):
         self.assertEqual(pull.sunday(2026, 52), date(2026, 12, 20))
         self.assertEqual(pull.sunday(2026, 1), date(2025, 12, 28))
+
+    def test_opens_again_when_the_portal_hangs_up(self):
+        class Shy:
+            left = 2
+
+            def open(self, url, timeout):
+                if self.left:
+                    self.left -= 1
+                    raise http.client.RemoteDisconnected("끊김")
+                return io.BytesIO(b"ok")
+        with mock.patch.object(pull.time, "sleep"):
+            self.assertEqual(pull.enter(Shy()), b"ok")
+            gone = Shy()
+            gone.left = 9
+            self.assertRaises(OSError, pull.enter, gone)
 
     def test_odd_tables_stop(self):
         d = {"주": dict.fromkeys(weeks(640), 10.0), "나이": dict.fromkeys(pull.AGES, {}), "입원": {"독감": dict.fromkeys(weeks(60), 1)}}
