@@ -437,6 +437,20 @@ def line(q, data):
 STOP = r"(?<![가-힣])(?P<역>[가-힣\d]{1,8}?)역(?:\s*(?:근처|주변|인근|부근|앞|쪽|둘레))?(?:에서|에는|에|의|은|는)?(?=\s)"
 
 
+def stop(name, q, data):
+    """그 이름의 역이 있는 동의 줄. 여러 도시에 있으면 되묻는 답(dict), 없으면 None. 역 자료를 먼저 붙여 두어야 한다(attach)."""
+    hit = [(n, k) for n, _, k in data.town.near["역"] if n in (name, name + "역")]
+    where = lambda k: re.sub(r"^\S+?(?=\|)", lambda x: SHORT.get(x[0], x[0][:2]), k).replace("|", " ")  # noqa: E731
+    at = sorted({where(k) for _, k in hit})
+    at = [a for a in at if a.split()[0] in q] or at
+    if len(at) > 1:
+        return _no(f"{name}역은 {', '.join(at)}에 있습니다. 도시 이름을 함께 적어 주세요.")
+    if not at:
+        return None
+    key = _key(next(k for _, k in hit if where(k) == at[0]))
+    return frozenset(i for i, r in data.town.t.iterrows() if r["동"] and (r["시도"], "" if r["시도"] == "세종" else _bare(r["시군구"]), _bare(r["동"])) == key) or None
+
+
 def by_station(q, data):
     """「강남역 버스 정류장 몇 개야」 「부평역 근처 초등학교」를 그 역이 있는 동으로 바꾸어 답한다. 역 이름이 없거나 물은 것이 없으면 None."""
     m = re.search(STOP, q)
@@ -445,18 +459,9 @@ def by_station(q, data):
     rest = data.town.find(re.sub(WORD, " ", f"{q[:m.start()]} {q[m.end():]}"))[1]
     if re.search(NOT, rest) or [w for w in unread(rest) if not FILLER.fullmatch(w)]:
         return None
-    hit = [(n, k) for n, _, k in data.town.near["역"] if n in (m["역"], m["역"] + "역")]
-    where = lambda k: re.sub(r"^\S+?(?=\|)", lambda x: SHORT.get(x[0], x[0][:2]), k).replace("|", " ")  # noqa: E731
-    at = sorted({where(k) for _, k in hit})
-    at = [a for a in at if a.split()[0] in q] or at
-    if len(at) > 1:
-        return _no(f"{m['역']}역은 {', '.join(at)}에 있습니다. 도시 이름을 함께 적어 주세요.")
-    if not at:
-        return None
-    key = _key(next(k for _, k in hit if where(k) == at[0]))
-    rows = frozenset(i for i, r in data.town.t.iterrows() if r["동"] and (r["시도"], "" if r["시도"] == "세종" else _bare(r["시군구"]), _bare(r["동"])) == key)
-    if not rows:
-        return None
+    rows = stop(m["역"], q, data)
+    if not rows or isinstance(rows, dict):
+        return rows
     r, at = one(data.town, "동", rows, things(q[:m.start()] + " " + q[m.end():]), q), data.town.label("동", rows)
     front = f"{m['역']}역이 있는 {at.split()[-1]}으로 답합니다. "
     return r | {"답": front + r["답"], "예시": ["인천에서 지하철역 가까운 동네는?", "강남역 몇 호선이야?", "부평구에 소아과 몇 곳 있어?"]}

@@ -375,7 +375,7 @@ def paid(q, data, sheet):
     """기간이나 빌리는 돈을 바꾸는 말. 「30년 말고 20년」 「3억 대신 4억 빌리면」."""
     y = re.search(rf"(?<![\d.])(\d{{1,2}})\s*년(?:\s*동안|짜리)?(?:{INSTEAD}|에서\s+)(?:\S+\s+)?(\d{{1,2}})\s*년", q)
     v = re.search(rf"({loan.MONEY.pattern})(?:을|를)?(?:{INSTEAD})({loan.MONEY.pattern})", q)
-    if y and 1 <= int(y[1]) <= 50 and 1 <= int(y[2]) <= 50 and y[1] != y[2] and re.search(r"갚|빌|대출|상환|주담대|만기|면\s*[?.!]*$", q):
+    if y and 1 <= int(y[1]) <= 50 and 1 <= int(y[2]) <= 50 and y[1] != y[2] and re.search(r"갚|빌|대출|상환|주담대|만기|바꾸면|한\s*달|이자|면\s*[?.!]*$", q):
         a = _known(q[:y.start()] + " " + q[y.end():], data, sheet)
         said = "빌림" in a or "값" in a or "동네" in a
         a = _money(sheet, a if said else {"빌림": 1e8})

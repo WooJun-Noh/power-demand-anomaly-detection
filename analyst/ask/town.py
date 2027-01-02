@@ -624,7 +624,7 @@ def spelled(question, town):
 def exact(question, town):
     """「삼성1동 인구」 「한산면 카페 몇 개야」 「금사면 인구」. 동 이름을 다 적고 사람이나 가게의 수만 물었으면 다른 규칙보다 먼저 답한다. 이름의 글자를 회사(삼성), 붐비는 정도(한산), 금값(금 사면)으로 읽던 것."""
     left = spelled(question, town)
-    if left is None or re.search(r"약국|소아과", left) or not EXACT.fullmatch(left):  # 약국과 소아과는 따로 센 자료가 있다(around.exact)
+    if left is None or re.match(r"\s*서면\s", question) or re.search(r"약국|소아과", left) or not EXACT.fullmatch(left):  # 약국과 소아과는 따로 센 자료가 있다(around.exact)
         return None
     r = reply(question, town)
     return r if r and r["됨"] else None
