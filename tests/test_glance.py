@@ -83,16 +83,20 @@ class TestGlance(unittest.TestCase):
         self.assertEqual(re.search(r'const ASKS = \{\n  "([^"]+)": \{\n    "([^"]+)"', js).groups(), ("예상", "한눈에"))
 
     def test_first_screen_stays_bare(self):
-        """열자마자 보이는 것은 내일의 네 줄뿐이고, 한 줄의 글은 이름 · 방향 · 값 셋이다(우준 1/2 「한눈에 첫 페이지 너무 난잡해」)"""
+        """열자마자 보이는 것은 내일의 네 칸뿐이고(우준 1/2 「한눈에 첫 페이지 너무 난잡해」), 이름은 제 그림 바로 위에 있다(우준 1/2 「초미세먼지의 그래프가 2,3번째 그래프가 다 그걸 가리키는 듯한」)"""
         js, css = ((ROOT / f).read_text(encoding="utf-8") for f in ("site/glance.js", "site/home.css"))
         first = json.loads(re.search(r"const FIRST = (\[.*?\]);", js)[1])
         self.assertLessEqual(len(first), 4)
         source = (ROOT / "analyst/glance.py").read_text(encoding="utf-8")
         for name in first:
             self.assertIn(name.removesuffix("값"), source)
-        row = re.search(r"return `<li>(.*?)</li>`", js)[1]
-        self.assertEqual(len(re.findall(r"<(?:span|b|small)\b", row)), 3)
-        self.assertEqual(set(re.findall(r"font-size: ([\d.]+rem)", css[css.index("/* 「한눈에」(glance.js)"):css.index("@container page (max-width: 18rem) { .gl")])), {"1.375rem"})
+        cell = re.search(r"return `<li>(.*?)</li>`", js)[1]
+        self.assertEqual(re.findall(r'<(?:span class="([\w-]+)"|(b)>|(i)>)', cell), [("nm", "", ""), ("", "b", ""), ("", "", "i"), ("was-at", "", ""), ("to", "", "")])
+        self.assertIn('grid-template: "n" auto "i" auto "v" auto', css)
+        part = css[css.index("/* 「한눈에」(glance.js)"):css.index("/* 그림 아래의 세 줄")]
+        self.assertNotIn("border", part[part.index(".gl h2"):])  # 칸은 선이 아니라 간격으로 나눈다(우준 1/2 「통일감 있게 빼」)
+        self.assertGreaterEqual(min(int(x) for x in re.findall(r"--far: (\d+)px", part)), 40)
+        self.assertEqual(float(re.search(r"const NOW_AT = ([\d.]+);", js)[1]) * 100, float(re.search(r"\.was-at \{[^}]*margin-left: (\d+)%", part)[1]))  # 오늘 값은 오늘의 점 바로 아래다
 
 
 if __name__ == "__main__":
