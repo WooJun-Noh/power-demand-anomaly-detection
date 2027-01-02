@@ -36,6 +36,9 @@ class Model(unittest.TestCase):
         self.assertLessEqual(deep["쌓임"].max(), 90)  # 비나 눈이 올 확률보다 높지 않다
         self.assertEqual(deep.index.names, ["날짜", "지점"])
         self.assertTrue(deep["쌓임"].notna().all())
+        less = self.ask(3, -4)  # 덜 오면 쌓일 깊이도 얕게 말한다
+        self.assertGreater(deep["깊게"].mean(), less["깊게"].mean() + 1)
+        self.assertTrue((deep["얕게"] >= 1).all() and (deep["깊게"] > deep["얕게"]).all())
 
     def test_only_in_snow_season(self):
         got = self.ask(15, -4, pd.date_range("2027-03-29", periods=7))
@@ -59,10 +62,11 @@ class Model(unittest.TestCase):
             for d, deep in (("2026-12-25", ""), ("2026-12-26", "3.0")):
                 rows = [{"stnId": i, "items": [{"tm": f"{d} {h:02d}:00", "ta": "-2", "dsnw": deep, "rn": "0.5"} for h in range(24)]} for i in ids["stnId"]]
                 (root / "raw" / "kma_asos" / f"{d}.jsonl").write_text(json.dumps({"stations": rows}), encoding="utf-8")
-            pd.DataFrame({"날짜": "2026-12-26", "지점": ids["stnNm"], "쌓임": 80}).to_csv(root / "forecast" / "snow" / "2026-12-26.csv", index=False)
+            pd.DataFrame({"날짜": "2026-12-26", "지점": ids["stnNm"], "쌓임": 80, "얕게": 2.0, "깊게": 6.0}).to_csv(root / "forecast" / "snow" / "2026-12-26.csv", index=False)
             s = snow_ahead.score(root).iloc[0]
         self.assertEqual((s["며칠 뒤"], s["쌓인 곳"], s["그 가운데 쌓인 곳"]), (0, s["지점 수"], s["지점 수"]))
         self.assertAlmostEqual(s["확률 점수"], .04)
+        self.assertEqual(s["깊이가 말한 사이에 든 곳"], s["쌓인 곳"])
 
 
 class Answer(unittest.TestCase):
@@ -82,6 +86,14 @@ class Answer(unittest.TestCase):
     def test_country(self):
         for q in ("내일 눈 쌓여?", "내일 눈 제일 많이 쌓이는 곳은?", "내일 눈사람 만들 수 있어?", "내일 폭설 와?"):
             self.assertIn("대관령(90%)", self.say(q)["답"], q)
+
+    def test_how_deep(self):
+        self.d.sky["얕게"], self.d.sky["깊게"] = 2.2, [9.4 if k == "대관령" else 5.6 for _, k in self.d.sky.index]
+        for q in ("내일 서울 눈 몇 cm 와?", "내일 서울 눈 몇 센치 쌓일까?", "내일 서울 눈 얼마나 쌓여?", "내일 서울 눈 와?", "이번 주에 서울 눈 쌓여?"):
+            self.assertIn("쌓인다면 2~6cm쯤", self.say(q)["답"], q)
+        self.assertIn("가장 깊을 것으로 보는 곳은 대관령(2~9cm)", self.say("내일 눈 몇 cm 와?")["답"])
+        self.assertIn("서울 2~6cm", self.say("내일 서울이랑 대관령 눈 얼마나 쌓여?")["답"])
+        self.assertNotIn("cm쯤", self.say("모레 서울 눈 쌓여?")["답"])  # 쌓일 확률이 없는 날
 
     def test_no_record(self):
         self.assertIn("부산에는 쌓인 눈을 재는 곳이 없", self.say("내일 부산 눈 쌓여?")["답"])
