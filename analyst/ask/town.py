@@ -50,7 +50,7 @@ SHOP = r"가게|상점|점포|매장|상가|업소|상권"
 ABOUT = r"어떤\s*(?:동네|곳|데|지역|도시)|동네\s*(?:정보|소개)|어떤지|(?:에\s*대해|소개)\S*\s*(?:알려|말해|해)"
 OTHER = r"전기|전력|수요|사용량|발전|SMP|smp|집값|땅값|전세|월세|매매|아파트|시세|실거래|코스피|코스닥|주가|주식|증시|날씨|기온|일조|추[워운웠울]|더[워운웠울]|(?:비|눈)[가이는은]?\s*[오왔온올]"
 NOT = [  # 물었지만 자료에 없거나 답하지 않는 것
-    (r"유동\s*인구|생활\s*인구|지나다니|다니는\s*사람|붐비|혼잡", "지나다니는 사람 수는 없습니다. 주민등록을 한 사람 수로만 답할 수 있습니다. 서울의 역과 관광지가 지금 붐비는지는 「지금 홍대 붐벼?」처럼 물어보세요."),
+    (r"(?<!용)유동\s*인구|생활\s*인구|지나다니|다니는\s*사람|붐비|혼잡", "지나다니는 사람 수는 없습니다. 주민등록을 한 사람 수로만 답할 수 있습니다. 서울의 역과 관광지가 지금 붐비는지는 「지금 홍대 붐벼?」처럼 물어보세요."),
     (r"폐업|개업|창업|망한|망하|망해|망했|망할|문\s*(?:을\s*)?(?:닫|연|열)|새로\s*(?:생긴|연)|생존|버티|버틸|차리|차릴|장사", "가게가 새로 열거나 닫은 기록과 장사가 잘되는지는 답하지 않습니다. 지금 가게가 몇 곳인지는 답할 수 있습니다."),
     (r"배달(?=[^?]*(?:시키|시켜|주문|많|적))", "동네마다 배달을 얼마나 시키는지는 자료가 없습니다. 음식점과 치킨집이 몇 곳인지, 20~30대가 얼마나 사는지는 답할 수 있습니다."),
     (r"출생|출산|사망|태어|전입|전출|이사|외국인|혼인|이혼|결혼|미혼", "동네마다는 주민등록 인구의 수와 나이, 성별만 있습니다. 이사한 사람은 「서울 떠나는 사람 어디로 가?」처럼, 태어난 아기와 결혼은 「부평구 출산율은?」처럼 시와 군, 구로 물어보세요."),
@@ -128,6 +128,7 @@ class Town:
                 half = g[g["시군구"].str.contains(name)]
                 if len(half):
                     add(name, "시군구", half.index)
+        self.dotted = sorted({n for n in t["동"] if "·" in n}, key=len, reverse=True)  # 「화수1·화평동」. 가운뎃점에서 둘로 나뉘지 않게 find가 먼저 붙인다
         self.at.pop("동안", None)  # 안양시 동안구. 「1년 동안」과 헷갈린다
         named = t[t["동"] != ""]
         known = re.compile(rf"(?:{NOUN}|{VERB}|{PART}|{MORE})+")
@@ -163,7 +164,10 @@ class Town:
     def find(self, q):
         """질문이 말한 곳들 [(갈래, 줄들) 또는 비슷한 이름이 여럿이면 [(갈래, 줄들), …]]와, 그 말을 뺀 질문."""
         out, rest, scope, joined = [], [], None, True
-        for word in re.findall(r"[^\s,·/?!]+[,·/]?", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", q).replace("제1동", "1동").replace("·", ".")):
+        for n in self.dotted if "·" in q else ():
+            q = q.replace(n, n.replace("·", ""))
+        q = re.sub(r"(?<![가-힣])([가-힣]+)제1동", lambda m: m[0] if f"{m[1]}제1동" in self.at else f"{m[1]}1동", q)  # 「봉천제1동」. 홍제1동과 거제1동은 본디 이름이다
+        for word in re.findall(r"[^\s,·/?!]+[,·/]?", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", q).replace("·", ".")):
             word = word.replace(".", "·") if re.search(r"\d\.\d", word) else word.strip(".")
             hit = None
             for n in range(len(word), 1, -1):
@@ -179,8 +183,16 @@ class Town:
             rest.append(re.sub(rf"^(?:{PART})+", "", tail) if re.search(rf"{SHOP}|인구|일자리|주민|사람", tail) else "")
             cands = [c for c in self.at[name] if not side or self.t.at[min(c[1]), "시도"] == side]
             inside = [c for c in cands if scope and c[1] < scope[1]]
+            if not inside and not joined and scope and scope[2] in ("전남", "전라남도") and out and out[-1] == [scope[:2]]:  # 「전남 북구」. 광주와 전남이 합쳐져 광주의 구도 전남이라 적을 수 있다
+                gwangju = next(c[1] for c in self.at["광주"] if c[0] == "시도")
+                if inside := [c for c in cands if c[0] == "시군구" and c[1] < gwangju]:
+                    scope = None
+            many = out[-1] if out and not joined and len(out[-1]) > 1 and all(c[0] == "시군구" for c in out[-1]) else []
+            if not inside and many and (near := [c for c in cands if c[0] == "동" and any(c[1] < g[1] for g in many)]):  # 「남구 용호동」. 남구는 다섯 곳이지만 그 동이 있는 곳은 하나다
+                out.pop()
+                cands = near
             if inside:
-                if out and not joined and out[-1] == [scope[:2]]:
+                if out and not joined and (scope is None or out[-1] == [scope[:2]]):
                     out.pop()
                 cands = inside
             elif scope and not joined and (scope[2], name) in OLD_GU:
@@ -322,7 +334,7 @@ def shops(town, level, rows, name, cols):
     if n is None:
         return None
     ym, people_ = when(town.month["가게"]), town.total(rows, ["인구"])
-    text = f"{where}에는 {_ga(name)} {n:,.0f}곳 있습니다({ym} 말 기준)."
+    text = f"{where}에는 {_ga(name)} {f'{n:,.0f}곳 있' if n else '없'}습니다({ym} 말 기준)."
     if name == "가게":
         by = sorted(((BIG[b], town.total(rows, [b])) for b in BIG), key=lambda x: -x[1])
         text += f" {_ga(by[0][0])} {by[0][1]:,.0f}곳으로 가장 많고, 그다음은 {by[1][0]}({by[1][1]:,.0f}곳)입니다. 학원과 병원, 사무소도 가게로 셌습니다." if n else ""
@@ -587,6 +599,23 @@ def named(r, q):
         if "한데 묶여" in note and (m := re.search(pat, q)) and m[0] not in name and name in r["답"] and f"{name}({m[0]}" not in r["답"]:
             return r | {"답": r["답"].replace(name, f"{name}({m[0]} 포함)", 1)}
     return r
+
+
+EXACT = re.compile(rf"(?:에|에는|의|은|는)?\s*(?:(?:인구|주민|사람)(?:\s*수)?(?:가|는|은|이)?|(?:{'|'.join(k[0] for k in KINDS)}|{SHOP})(?:이|가|은|는)?)\s*(?:(?:지금|총|모두|전부|사는)\s*)*(?:몇\s*(?:명|개|곳|군데)\S*|얼마나?\S*|알려\S*|있\S*|되\S*|살\S*|\s)*[?.!]*")
+
+
+def exact(question, town):
+    """「삼성1동 인구」 「한산면 카페 몇 개야」 「금사면 인구」. 동 이름을 다 적고 사람이나 가게의 수만 물었으면 다른 규칙보다 먼저 답한다. 이름의 글자를 회사(삼성), 붐비는 정도(한산), 금값(금 사면)으로 읽던 것."""
+    if town is None or not (m := re.match(r"\s*((?:[가-힣]+\s+){0,3})([가-힣\d·]+[동읍면])(?=\s|에|의|은|는)", question)):
+        return None
+    name = m[2].replace("·", "")
+    if not any(c[0] == "동" and name in {d.replace("·", "") for d in town.t.loc[sorted(c[1]), "동"]} for c in town.at.get(name, [])) or not EXACT.fullmatch(question[m.end():]):
+        return None
+    got, rest = town.find(m[0])
+    if isinstance(got, str) or len(got) != 1 or got[0][0][0] != "동" or rest.strip():  # 앞말이 지역이 아니거나 그 동이 거기 없다
+        return None
+    r = reply(question, town)
+    return r if r and r["됨"] else None
 
 
 def reply(question, town):

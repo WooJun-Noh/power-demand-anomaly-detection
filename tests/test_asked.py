@@ -25,6 +25,8 @@ NATION = {"인천": {"지역": "인천", "마지막 거래": "2026-12-24", "1년
                  "동": [DONG | {"구": "연수구", "동": "송도동", "㎡당(만원)": 889, "1년(%)": 3.4, "전세가율(%)": 60},
                        DONG | {"구": "서해구", "동": "청라동", "㎡당(만원)": 776, "1년(%)": 0.9, "전세가율(%)": 58}]}}
 
+PLACE_COLS = ["인구", "남자", "10세미만", "10대", "20대", "30대", "40대", "50대", "60대", "70대", "80세이상", "앞인구", "가게", "음식", "소매", "수리·개인", "교육", "과학·기술", "시설관리·임대", "예술·스포츠", "부동산", "숙박", "보건의료", "비알코올", "한식", "중식", "일식", "서양식", "동남아시아", "기타 간이", "주점", "종합 소매", "식료품 소매", "섬유·의복·신발 소매", "의약·화장품 소매", "식물 소매", "안경·정밀기기 소매", "애완동물·용품 소매", "연료 소매", "의원", "병원", "수의", "이용·미용", "세탁", "욕탕·신체관리", "자동차 수리·세차", "일반 교육", "기타 교육", "스포츠 서비스", "유원지·오락", "일반 숙박", "철물·건설자재 소매", "일자리"]
+
 
 class AskedTest(unittest.TestCase):
     @classmethod
@@ -3486,6 +3488,78 @@ class HourAndHabitTest(unittest.TestCase):
             self.assertIn(want, r["답"])
         self.assertNotRegex("전세 2억으로 수원에서 어디 살 수 있어", money.AHEAD)
         self.assertRegex("서울에서 어디 살까", money.AHEAD)
+
+    def test_names_read_as_other_words(self):
+        """「삼성1동 인구」를 회사로, 「한산면 카페」를 붐비는 정도로, 「금사면 인구」를 금값으로, 「거제1동」을 「거1동」으로 읽던 것. 「남구 용호동」은 남구가 여러 곳이어도 하나다."""
+        rows = [(0, "삼성1동", 120, 9), (1, "금사면", 50, 1), (2, "한산면", 40, 5), (3, "거제1동", 90, 7), (4, "용호1동", 300, 20), (5, "봉덕1동", 290, 0), (6, "중흥1동", 200, 4), (7, "상무1동", 210, 3)]
+        raw = {"달": {"인구": "2026-11", "앞인구": "", "가게": "2026-09", "일자리": "2026-11"}, "칸": PLACE_COLS,
+               "시군구": [["서울특별시", "강남구"], ["경기도", "여주시"], ["충청남도", "서천군"], ["부산광역시", "연제구"], ["부산광역시", "남구"], ["대구광역시", "남구"], ["전남광주통합특별시", "북구"], ["전남광주통합특별시", "서구"], ["전남광주통합특별시", "순천시"]],
+               "동": [[i, d, *(n if c == "인구" else k if c == "비알코올" else 1 for c in PLACE_COLS)] for i, d, n, k in rows], "못견줌": []}
+        raw["동"] += [[i, "다른동", *(1 for _ in PLACE_COLS)] for i in range(9)]
+        t = town.Town(raw)
+        for q, want in (("삼성1동 인구", "강남구 삼성1동에는 120명"), ("여주시 금사면 인구", "금사면에는 50명"), ("서천군 한산면 카페 몇 개야", "한산면에는 카페가 5곳"),
+                        ("거제1동 인구", "연제구 거제1동에는 90명"), ("남구 봉덕1동 카페 몇 개야", "대구 남구 봉덕1동에는 카페가 없습니다"), ("전남 북구 중흥1동 인구", "북구 중흥1동에는 200명")):
+            self.assertIn(want, (town.exact(q, t) or {}).get("답", ""), q)
+        for q in ("삼성전자 인구", "연제구 삼성1동 인구", "삼성1동 집값", "한산한 동네 어디야", "강남구 인구"):  # 그 구에 없는 동이거나 동 이름이 아니다
+            self.assertIsNone(town.exact(q, t), q)
+        self.assertIn("부산 남구 용호1동에는 300명", town.reply("남구 용호동 인구", t)["답"])
+        self.assertIn("이름이 같은 곳이 2곳", town.reply("남구 인구", t)["답"])
+
+    def test_company_names_with_other_words(self):
+        """「영원무역 매출」을 무역 통계로, 「경보제약 영업이익」을 기상특보로 읽어 답하지 못하던 것."""
+        from analyst.ask import company
+        firm = lambda n: ["0", None, [2025, [n, 1, 1], [1, 1, 1], [1, 1, 1], 1, 1], None]  # noqa: E731
+        files = {company.SHEET: {"해": 2025, "올해": 2026, "회사": {"영원무역": firm(41000), "경보제약": firm(2641)}},
+                 company.STOCKS: {"날": "2026-12-29", "종목": {"영원무역": [1], "경보제약": [1]}}}
+        d = SimpleNamespace(live=SimpleNamespace(get=files.get), town=None)
+        self.assertIn("4.1조 원", company.exact("영원무역 2025년 매출", d, date(2027, 1, 2))["답"])
+        self.assertIn("2,641억 원", company.exact("경보제약 매출 얼마야?", d, date(2027, 1, 2))["답"])
+        for q in ("무역 매출", "카페 매출 얼마야", "매출 제일 많은 회사", "영원무역 주가"):
+            self.assertIsNone(company.exact(q, d, date(2027, 1, 2)), q)
+
+    def test_rent_raise_limit(self):
+        for q in ("전세 사는데 집주인이 5% 올려달래", "전월세 상한제 몇 퍼센트", "전세 갱신할 때 얼마까지 올릴 수 있어"):
+            self.assertIn("5%까지만", aside.lease(q)["한줄"], q)
+        self.assertIn("10%는 법의 한도를 넘습니다", aside.lease("집주인이 월세 10% 올려달래")["한줄"])
+        for q in ("서울 전세 1년 사이 5% 올랐어?", "전세 오를까", "상가 월세 올려달래", "집주인이 월세 올려달래 부평 시세 얼마야", "월세 많이 오른 동네"):
+            self.assertIsNone(aside.lease(q), q)
+
+    def test_wholesale_per_kwh_and_snow(self):
+        self.assertIn("도매가격 얼마야", words.typo("전기 1kWh에 얼마야 요즘 도매로"))
+        self.assertEqual(words.typo("강릉 눈 오나"), "강릉 눈 와")
+        self.assertIn("300kWh", words.typo("300kWh 쓰면 도매가격으로 얼마야"))
+
+    def test_hottest_single_day_by_place(self):
+        """「작년에 제일 더운 날 어디였어」에 한 해의 평균기온이 높은 곳을 말하던 것."""
+        at = pd.MultiIndex.from_product([pd.date_range("2026-01-01", "2026-12-31"), ["양산", "서귀포"]])
+        d = pd.DataFrame({"기온": [10.0, 18.0] * 365, "최저": [5.0, 14.0] * 365, "최고": [15.0, 22.0] * 365, "강수": 0.0, "눈": 0.0}, index=at)
+        d.loc[(pd.Timestamp("2026-08-02"), "양산"), "최고"] = 41.2
+        say = lambda q: spots.rank(q, d, "작년에", None)[0]  # noqa: E731
+        self.assertIn("높이 올라간 곳은 양산입니다. 2026-08-02에 41.2°C", say("제일 더운 날 어디였어"))
+        self.assertIn("평균기온으로 가장 따뜻했던 곳은 서귀포", say("제일 더웠던 곳 어디야"))
+        self.assertIn("서귀포(14.0°C)", say("최저기온 제일 높았던 곳"))
+
+    def test_home_price_of_a_past_year(self):
+        self.assertEqual(money.then_year("안양 동안구 2021년 집값", 2027), 2021)
+        self.assertIsNone(money.then_year("2021년 동안 집값", 2027))
+        r = money.past({money.YEARS: {"2021": 22601}, "㎡당(만원)": 178}, "남해군", 2021, 6)
+        self.assertIn("2억 2,601만 원이었습니다. 최근 1년에는 그 크기가 거의 팔리지 않아", r["답"])
+
+    def test_population_before_2015(self):
+        from analyst.ask import long_ago
+        d = SimpleNamespace(live=SimpleNamespace(get={long_ago.LONG: {"인구": {"서울특별시": ["201101", list(range(1, 61))]}}}.get))
+        self.assertEqual(long_ago.older(d, "서울", [2015, 2016], [100, 101]), ([2011, 2012, 2013, 2014, 2015, 2016], [12, 24, 36, 48, 100, 101]))
+        self.assertEqual(long_ago.older(d, "인천 부평구", [2015], [1]), ([2015], [1]))
+
+    def test_young_month_and_mountain_names(self):
+        """1월 2일에 「1월에 전기 제일 많이 쓰는 시간」을 물으면 쉬는 날 이틀로 답하던 것, 「북한산」을 북한으로 읽던 것."""
+        self.assertEqual(words.young_month("1월에 전기 제일 많이 쓰는 시간", date(2027, 1, 2)), "2026년 1월에 전기 제일 많이 쓰는 시간")
+        for q in ("올해 1월에 전기 많이 쓰는 시간", "11월에 전기 제일 많이 쓰는 시간", "1월 추워?"):
+            self.assertEqual(words.young_month(q, date(2027, 1, 2)), q)
+        self.assertEqual(words.young_month("1월에 전기 제일 많이 쓰는 시간", date(2027, 1, 20)), "1월에 전기 제일 많이 쓰는 시간")
+        self.assertNotIn("우리나라 자료만", planner.cannot("북한산"))
+        self.assertNotRegex("북한산", live.CALM)
+        self.assertRegex("지금 한산한 곳", live.CALM)
 
 
 if __name__ == "__main__":

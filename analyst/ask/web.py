@@ -29,8 +29,9 @@ from .narrator import template
 from .planner import RulePlanner, check, no_data
 from .talk import reply as talk_reply
 from .topic import reply as topic_reply
-from .town import GWANGJU, Town, named, reply as town_reply
+from .town import GWANGJU, Town, exact, named, reply as town_reply
 from .by_day import reply as by_day_reply
+from .company import exact as firm_exact
 from .versus import reply as versus_reply
 from .hours import reply as hours_reply
 from .whatif import reply as whatif_reply
@@ -204,7 +205,7 @@ def _whole(question, data, today, now=None, home=""):
     question = words.which_fuel(words.typo(ALIAS.get(question.rstrip("?!. "), words.twice_ago(question, today))))
     if late:  # typo가 「출근할 때」를 「오늘 아침에」로 고쳐 쓴 것은 그 오늘을 내일로
         question = question.replace("오늘", "내일", 1) if "오늘" in question else words.coming_hour(question, now)
-    question = words.other_season(question, today)
+    question = words.young_month(words.other_season(question, today), today)
     question = words.past_weekend(words.past_break(words.since_new_year(words.vacation(question), today), today), today)
     question = words.this_new_year(words.new_week(words.this_break(words.year_round(words.new_day(words.year_close(question, today), today)), today), today))
     question = words.coming_day(words.today_said(words.bare_day(words.last_day(question), today), today), today)
@@ -241,6 +242,8 @@ NOT_YET = r"작년|지난해|재작년|\d{4}|보다|까지|남|앞으로|예측|
 
 
 def _told(question, data, today, now, ask_):
+    if r := exact(question, data.town) or firm_exact(question, data, today):  # 동이나 회사의 이름을 그대로 적은 질문
+        return firm_news.attach(question, data, _said_once(finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)))
     return firm_news.attach(question, data, _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today)))
 
 
