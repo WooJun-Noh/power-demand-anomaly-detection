@@ -39,10 +39,15 @@ SUNNY = "일사_09_15"
 # ---------- 그날의 도시 날씨 ----------
 
 def weather(x, runs, near, ahead, target, known):
+    """_weather()를 AI 예보가 있는 날과 없는 날에 따로 부른다."""
+    return pd.concat([_weather(*some[:2], near, ahead, some[2], known) for _, *some in spots_far.parts(x, runs, ahead, target)]).sort_index()
+
+
+def _weather(x, runs, near, ahead, target, known):
     """target인 시작 날들의 ahead일 뒤 도시 날씨(near와 같은 칸). near는 하루 뒤 예보, known(날짜들) → 배워도 되는 줄."""
     y, reads = near[known(near.index)].dropna(), list(spots_far.READ)
     season = np.linalg.lstsq(spots_far.curve(y.index, 2), y.to_numpy(), rcond=None)[0]
-    weights = np.array([w[0] for w in spots_far.FIELDS.values()])[:, None]
+    weights = spots_far.weights_of(x)
     z, gap = [], []
     for i, a in enumerate(reads):
         if abs(a - ahead) > spots_far.NEAR:

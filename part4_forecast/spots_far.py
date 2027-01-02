@@ -5,21 +5,23 @@
 
 - 미국 평균(GEFS): 전날 15시(KST)에 시작한 31개 예보의 평균. 전국 36칸의 하루 평균기온 · 일교차 · 강수
 - 유럽 평균: 유럽중기예보센터의 51개 예보 평균 가운데 공개하는 것. 전날 9시에 시작한 850hPa(땅에서 1.5km쯤 위) 기온
+- 유럽의 AI 날씨 모델(AIFS): 전날 9시에 시작한 것의 기온과 강수. 열흘 뒤까지만 본다(그 뒤로는 나아지지 않았다). 못 받은 날은 이것 없이 배워서 낸다
 - 정답과 그맘때 값: 기상청 ASOS 시간자료(2024년부터). 그맘때 값은 사인 곡선 둘(비는 하나)로 맞춘 한 해의 모양
 - 비 올 확률은 열흘 뒤까지만 낸다. 그 뒤는 그맘때 비가 오는 비율과 거의 다르지 않았다(README)
 
-지난 지도는 far_maps.npz에, 날마다 받은 것은 data 브랜치 forecast/maps/far_<만든 날>.npz에 있다. 배울 날이 저절로 늘어난다.
+지난 지도는 far_maps.npz와 far_ai.npz(AI 모델)에, 날마다 받은 것은 data 브랜치 forecast/maps/far_<만든 날>.npz에 있다. 배울 날이 저절로 늘어난다.
 forecast/far/<만든 날>.csv(고치지 않음) · forecast/far_scores.csv · ask/far.json(질문 화면이 읽음)에 남긴다.
 
     python part4_forecast/spots_far.py --store store [--date 2027-01-01]
     python part4_forecast/spots_far.py --store store --score               # 어제 실제 값이 들어온 뒤 채점
-    python part4_forecast/spots_far.py --grab 2024-03-01 2026-12-29 --out 폴더   # 지난 예보 받기(20분쯤)
-    python part4_forecast/spots_far.py --tune 폴더 --real store/history         # far_maps.npz와 far_score.csv를 다시 만든다(3분쯤)
+    python part4_forecast/spots_far.py --grab 2024-03-01 2026-12-29 --out 폴더   # 지난 예보 받기(30분쯤)
+    python part4_forecast/spots_far.py --tune 폴더 --real store/history         # 지난 지도와 far_score.csv를 다시 만든다(3분쯤)
 """
 
 import argparse
 import json
 import sys
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,7 +33,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import sky_mix  # noqa: E402
 import spots_map as maps  # noqa: E402
 
-FILE, SCORE = HERE / "far_maps.npz", HERE / "far_score.csv"
+FILE, FILE_AI, SCORE = HERE / "far_maps.npz", HERE / "far_ai.npz", HERE / "far_score.csv"
 WIDTH = HERE / "far_width.csv"  # 평균 · 최저 · 최고기온의 폭이 지점과 철마다 몇 배인지
 INSIDE = .8  # 폭은 열에 여덟이 드는 만큼
 EURO = "https://storage.googleapis.com/ecmwf-open-data/{d:%Y%m%d}/00z/ifs/0p25/enfo/{d:%Y%m%d}000000-{h}h-enfo-ep"
@@ -41,7 +43,10 @@ RAINY = 10  # 비 확률은 만든 날에서 이만큼 뒤까지
 WARM, RAIN = [maps.MEAN, "최저", "최고"], "비"
 KEYS = [*WARM, RAIN]
 FIELDS = {"평균": (1., 1.), "폭": (.5, .5), "강수": (.5, 1.5), "윗공기": (1.5, 1.5)}  # 기온과 비를 배울 때 저마다의 무게. 2024 · 2025년으로 골랐다
+SMART = {"AI 평균": (1.5, 1.), "AI 폭": (.5, .5), "AI 강수": (.5, 1.5)}  # 지도에서 FIELDS 뒤에 붙는 칸. 못 받은 날은 비어 있다
+SMART_LAST = 11  # 예보를 시작한 날에서 이만큼 뒤까지만 AI 예보를 본다(만든 날에서 열흘)
 SCALE = np.array([10, 10, 100, 10])[:, None]  # 정수로 담을 때 곱하는 값
+SCALE_AI = SCALE[:3]
 NEAR, HOLD = 2, 1.  # 앞뒤 며칠의 예보를 함께 배우나, 계수를 누르는 세기
 
 
@@ -86,6 +91,46 @@ def euro(run, ahead, index):
     return np.mean([sky_mix.read(fetch_gfs.get(EURO.format(d=run, h=h) + ".grib2", a, a + n - 1))[maps.CELLS] for h, a, n in at], axis=0) - 273.15
 
 
+def smart(run, workers=16):
+    """AI 모델 → (며칠 뒤, 기온 · 일교차 · 강수, 격자 36). 시각은 gefs()와 같고, 맨 끝 날은 밤 9시 것이 없어 셋으로 본다."""
+    import fetch_gfs
+
+    def one(job):
+        h, name = job
+        old = tuple(sky_mix.SMART.replace("aifs-single/0p25/oper", x) for x in sky_mix.SMART_OLD) if run < pd.Timestamp("2025-03-01") else ()
+        for i, url in enumerate((sky_mix.SMART, *old)):
+            url = url.format(d=run, h=h)
+            try:
+                lines = fetch_gfs.get(url + ".index").decode().splitlines()
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or i == len(old):
+                    raise
+        m = next(m for m in map(json.loads, lines) if m["param"] == name and m.get("levtype") == "sfc")
+        v = sky_mix.read(fetch_gfs.get(url + ".grib2", m["_offset"], m["_offset"] + m["_length"] - 1))[maps.CELLS]
+        return v * 1000 if name == "tp" and "/aifs/" in url else v
+    first = [12 + 24 * (a - 1) for a in READ]
+    with ThreadPoolExecutor(workers) as ex:
+        t = list(ex.map(one, [(h + k, "2t") for h in first for k in (0, 6, 12, 18) if h + k <= 360]))
+        fell = list(ex.map(one, [(h, "tp") for h in first]))
+    return days_of(np.array(t) - 273.15, np.array(fell))
+
+
+def days_of(t, fell):
+    """여섯 시간마다의 기온(끝의 하나가 없음)과 하루마다 쌓인 비 → (며칠 뒤, 세 칸, 격자). 맨 끝 날의 비는 앞날 것을 쓴다(비는 그렇게 먼 날까지 내지 않는다)."""
+    t = [t[i:i + 4] for i in range(0, len(t), 4)]
+    rain = np.maximum(np.diff(fell, axis=0), 0)
+    return np.stack([[v.mean(axis=0) for v in t], [v.max(axis=0) - v.min(axis=0) for v in t], np.log1p(np.vstack([rain, rain[-1:]]))], axis=1)
+
+
+def try_smart(run):
+    """못 받았으면 None."""
+    try:
+        return smart(run)
+    except Exception as e:  # 파일이 반만 올라온 날의 eccodes 오류까지
+        print(f"먼 날의 AI 예보를 받지 못함: {run:%Y-%m-%d} {e!r}")
+
+
 def download(runs, workers=16):
     """→ (시작한 날, 며칠 뒤, 네 칸, 격자 36). 하나라도 못 받으면 멈춘다."""
     with ThreadPoolExecutor(workers) as ex:
@@ -110,7 +155,32 @@ def usual(actual, key, use, days):
     return curve(days, waves) @ np.linalg.lstsq(curve(y.index, waves), np.where(np.isnan(v), np.nanmean(v, axis=0), v), rcond=None)[0]
 
 
+def parts(x, runs, ahead, target):
+    """AI 예보가 있는 날과 없는 날을 나눈다 → (target 가운데 자리, 지도, 시작한 날, target). 있는 날은 AI 예보가 있는 날들로만, 없는 날은 나머지 칸으로 모든 날에서 배운다."""
+    plain, near = len(FIELDS), [i for i, a in enumerate(READ) if abs(a - ahead) <= NEAR]
+    has = ~np.isnan(x[:, near, plain:]).any(axis=(1, 2, 3)) if x.shape[2] > plain and ahead <= SMART_LAST else np.zeros(len(x), bool)
+    if (target & has).any():
+        yield has[target], x[has], runs[has], target[has]
+    if (target & ~has).any():
+        yield ~has[target], x[:, :, :plain], runs, target & ~has
+
+
+def weights_of(x, rain=False):
+    """칸마다의 무게(열 하나)."""
+    return np.array([w[rain] for w in [*FIELDS.values(), *SMART.values()][:x.shape[2]]])[:, None]
+
+
 def guess(x, runs, actual, ahead, target, known, use):
+    """_guess()를 AI 예보가 있는 날과 없는 날에 따로 부른다."""
+    out = {}
+    for at, *some in parts(x, runs, ahead, target):
+        for k, v in _guess(*some[:2], actual, ahead, some[2], known, use).items():
+            for whole, part in zip(out.setdefault(k, tuple(np.empty((target.sum(), len(maps.SPOTS))) for _ in range(2))), v):
+                whole[at] = part
+    return out
+
+
+def _guess(x, runs, actual, ahead, target, known, use):
     """target인 시작 날들의 ahead일 뒤 → {칸: (그맘때와 다른 만큼, 그맘때 값)}. known(날짜들) → 배워도 되는 줄, use는 actual에서 배워도 되는 줄."""
     out, near = {}, [i for i, a in enumerate(READ) if abs(a - ahead) <= NEAR]
     here = list(READ).index(ahead)
@@ -121,7 +191,7 @@ def guess(x, runs, actual, ahead, target, known, use):
         r = x[:, i] - np.tensordot(c, np.linalg.lstsq(c[k], x[k, i].reshape(k.sum(), -1), rcond=None)[0].reshape(c.shape[1], *x.shape[2:]), 1)
         odd[i] = days, k, r / r[k].std(axis=(0, 2), keepdims=True)
     for key in KEYS:
-        weights = np.array([w[key == RAIN] for w in FIELDS.values()])[:, None]
+        weights = weights_of(x, key == RAIN)
 
         def view(i):
             v = (odd[i][2] * weights).reshape(len(runs), -1)
@@ -142,26 +212,32 @@ def guess(x, runs, actual, ahead, target, known, use):
 
 
 def load(store=None, day=None):
-    z = np.load(FILE)
+    """→ (시작한 날, 며칠 뒤, FIELDS와 SMART, 격자 36), 시작한 날들. AI 예보가 없는 날의 SMART 칸은 비어 있다."""
+    z, s = np.load(FILE), np.load(FILE_AI)
     x, runs = [z["x"]], list(z["runs"])
+    ai = dict(zip(s["runs"], s["x"]))
     for f in sorted((Path(store) / "forecast" / "maps").glob("far_20*.npz")) if store else []:
         made = pd.Timestamp(f.stem[4:])
         if made <= day and (r := f"{made - pd.Timedelta(days=1):%Y-%m-%d}") not in runs:
-            x.append(np.load(f)["x"][None])
+            z = np.load(f)
+            x.append(z["x"][None])
             runs.append(r)
-    return np.concatenate(x) / SCALE, pd.DatetimeIndex([str(r) for r in runs])
+            if "ai" in z:
+                ai[r] = z["ai"]
+    none = np.full((len(READ), len(SMART), len(maps.CELLS)), np.nan)
+    return np.concatenate([np.concatenate(x) / SCALE, np.stack([ai[r] / SCALE_AI if r in ai else none for r in runs])], axis=2), pd.DatetimeIndex([str(r) for r in runs])
 
 
-def pack(x):
-    return np.round(x * SCALE).astype("i2")
+def pack(x, scale=SCALE):
+    return np.round(x * scale).astype("i2")
 
 
-def forecast(store, day, x, actual):
-    """x는 download([day - 1일])[0] → (날짜, 지점) × 평균 · 최저 · 최고 · 비 · 그맘때 · 그맘때 비."""
+def forecast(store, day, x, actual, ai=None):
+    """x는 download([day - 1일])[0], ai는 try_smart(day - 1일) → (날짜, 지점) × 평균 · 최저 · 최고 · 비 · 그맘때 · 그맘때 비."""
     path = Path(store) / "forecast" / "maps" / f"far_{day:%Y-%m-%d}.npz"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(path, x=pack(x))
+        np.savez_compressed(path, x=pack(x), **({} if ai is None else {"ai": pack(ai, SCALE_AI)}))
     past, runs = load(store, day)
     out = []
     for a in DAYS:
@@ -247,13 +323,15 @@ def run(store, day, only_score=False):
         if len(s):
             s.to_csv(store / "forecast" / "far_scores.csv", index=False, encoding="utf-8")
         return print(f"먼 날씨 채점 {len(s)}줄")
-    t = forecast(store, day, download([day - pd.Timedelta(days=1)])[0], actual)
+    first = day - pd.Timedelta(days=1)
+    ai = try_smart(first)
+    t = forecast(store, day, download([first])[0], actual, ai)
     path.parent.mkdir(parents=True, exist_ok=True)
     t = t.round({k: 0 if "비" in k else 1 for k in t})
     t.to_csv(path, encoding="utf-8")
     (store / "ask").mkdir(exist_ok=True)
     (store / "ask" / "far.json").write_text(json.dumps(sheet(t, day), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"먼 날씨 예상: {path.name}, 전국 평균 {t[maps.MEAN].groupby(level=0).mean().round(1).tolist()}, 그맘때 {t['그맘때'].groupby(level=0).mean().round(1).tolist()}")
+    print(f"먼 날씨 예상: {path.name}, AI 예보 {'없음' if ai is None else '있음'}, 전국 평균 {t[maps.MEAN].groupby(level=0).mean().round(1).tolist()}, 그맘때 {t['그맘때'].groupby(level=0).mean().round(1).tolist()}")
 
 
 # ---------- 다시 구하기 ----------
@@ -262,11 +340,15 @@ def grab(first, last, out):
     runs = pd.date_range(first, last)
     Path(out).mkdir(parents=True, exist_ok=True)
     np.savez_compressed(Path(out) / "far.npz", x=pack(download(runs, 60)), runs=runs.strftime("%Y-%m-%d").to_numpy().astype(str))
+    got = {f"{r:%Y-%m-%d}": v for r in runs if (v := try_smart(r)) is not None}
+    np.savez_compressed(Path(out) / "far_ai.npz", x=pack(np.array([*got.values()]), SCALE_AI), runs=np.array([*got]))
 
 
 def tune(folder, real_folder):
     z = np.load(Path(folder) / "far.npz")
     np.savez_compressed(FILE, x=z["x"], runs=z["runs"])
+    z = np.load(Path(folder) / "far_ai.npz")
+    np.savez_compressed(FILE_AI, x=z["x"], runs=z["runs"])
     x, runs = load()
     actual, rows = maps.real(Path(real_folder).parent), []
     for a in DAYS:

@@ -62,6 +62,28 @@ class Predict(unittest.TestCase):
         for k in model.KEYS:
             np.testing.assert_allclose(np.sum(a[k], axis=0), np.sum(b[k], axis=0))
 
+    def test_ai_forecast_when_it_is_there(self):
+        """AI 예보가 있는 날은 그것까지, 없는 날과 열하루 뒤부터는 나머지 칸만으로 낸다."""
+        r, last = np.random.default_rng(1), np.asarray(self.runs >= self.runs[-40])
+        ai = np.stack([(self.actual["평균"].reindex(self.runs + pd.Timedelta(days=a)).mean(axis=1).to_numpy()[:, None, None] + r.normal(size=(len(self.runs), 3, 36)) * .3) for a in model.READ], axis=1)
+        ai[-20:] = np.nan
+        both = np.concatenate([self.x, ai], axis=2)
+        known, use = (lambda d: np.asarray(d < self.runs[-40])), np.asarray(self.actual["평균"].index < self.runs[-40])
+        for ahead, same in ((8, slice(20, None)), (model.SMART_LAST + 1, slice(None))):
+            new, old = (np.sum(model.guess(v, self.runs, self.actual, ahead, last, known, use)["평균"], axis=0) for v in (both, self.x))
+            np.testing.assert_allclose(new[same], old[same])
+            real = self.actual["평균"].reindex(self.runs[last] + pd.Timedelta(days=ahead)).to_numpy()
+            if ahead == 8:
+                self.assertLess(abs(new - real)[:20].mean(), .5 * abs(old - real)[:20].mean())
+
+    def test_days_of_the_ai_forecast(self):
+        t = np.arange(4. * len(model.READ) - 1)[:, None] * np.ones(36)
+        x = model.days_of(t, np.cumsum(np.arange(len(model.READ)))[:, None] * np.ones(36))
+        self.assertEqual(x.shape, (len(model.READ), len(model.SMART), 36))
+        self.assertEqual(x[[0, 1, -1], 0, 0].tolist(), [1.5, 5.5, 33.])
+        self.assertEqual(x[[0, -1], 1, 0].tolist(), [3, 2])
+        np.testing.assert_allclose(np.expm1(x[[0, 3, -1], 2, 0]), [1, 4, 8])
+
     def test_rain_stops_at_ten_days(self):
         day = pd.Timestamp(TODAY)
         at = pd.MultiIndex.from_product([[day + pd.Timedelta(days=k) for k in (7, 10, 11, 14)], ["서울"]])
@@ -72,8 +94,10 @@ class Predict(unittest.TestCase):
 
     def test_packed_maps(self):
         x, runs = model.load()
-        self.assertEqual(x.shape[1:], (len(model.READ), len(model.FIELDS), 36))
-        self.assertTrue(np.isfinite(x).all() and runs.is_unique and len(runs) > 1000)
+        self.assertEqual(x.shape[1:], (len(model.READ), len(model.FIELDS) + len(model.SMART), 36))
+        ai = np.isnan(x[:, :, len(model.FIELDS):]).any(axis=(1, 2, 3))
+        self.assertTrue(.01 < ai.mean() < .1)  # 파일이 없던 마흔 날
+        self.assertTrue(np.isfinite(x[:, :, :len(model.FIELDS)]).all() and runs.is_unique and len(runs) > 1000)
         self.assertTrue(-60 < x[:, :, 3].min() and x[:, :, 3].max() < 40)  # 윗공기는 섭씨
 
     def test_width_follows_place_and_season(self):
