@@ -694,7 +694,10 @@ def reply(q, data, today):
         if mine := my_pay(q):
             front = (front.replace("한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다", "연봉은 자료에 없어 열두 달로 나눈 월급으로 답합니다")) + against(mine, d, key, "연봉" in q)
         if re.search(r"실\s*수령|세후|세금\s*(?:떼|뗀|빼|뺀|제하|제외)|떼고|손에\s*쥐", q):
-            front = "세금과 보험료를 뺀 실수령액은 계산하지 않아, 떼기 전의 월급으로 답합니다. " + front.replace("연봉은 자료에 없어 열두 달로 나눈 월급으로 답합니다. 한 달에", "연봉을 열두 달로 나누면 한 달에").replace("원쯤이면", "원쯤이고,").replace("한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다. ", "")
+            from .pay import cut, man  # 통계의 월급을 물은 말이다. 제 월급을 적어 물은 것은 pay.py가 먼저 답한다
+            whole = d[key]["전국"]
+            has = mine or whole[max(whole)]
+            front = f"{'월급' if mine else '평균 월급인'} {man(has * 1e4)}을 받으면 세금과 보험료를 떼고 {man(cut(has * 1e4)['실수령'])}쯤 손에 쥡니다(부양가족이 없을 때). " + front.replace("한 해에 받는 돈은 자료에 없어 한 달 월급으로 답합니다. ", "")
     if re.search(r"내년|내후년|앞으로|예상|예측|전망|(?:오를|오르려|내릴|떨어질|늘|줄|좋아질|나빠질|높아질|낮아질)\S*까|미래", q):
         front += "앞날은 예상하지 않아 지금까지의 값으로 답합니다. "
     if re.search(r"왜|이유|원인|까닭|때문", q):

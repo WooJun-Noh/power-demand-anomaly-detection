@@ -18,7 +18,7 @@ class CardsTest(unittest.TestCase):
     def test_nothing_yet(self):
         with tempfile.TemporaryDirectory() as tmp:
             got = cards.build(Path(tmp), datetime(2027, 1, 5, 10))
-        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해", "낮", "기록", "예산", "최저임금", "전기요금"})  # 해 뜨는 때와 낮의 길이, 전기요금은 계산이고, 예산은 저장소에 있다
+        self.assertEqual({k for k, v in got.items() if v and k != "생활"}, {"해", "낮", "기록", "예산", "최저임금", "실수령", "전기요금"})  # 해 뜨는 때와 낮의 길이, 전기요금은 계산이고, 예산은 저장소에 있다
         self.assertEqual(got["기록"], {"전력": [], "가격": []})
         self.assertEqual((got["최저임금"]["올해"], got["최저임금"]["내년"]), ([2027, 10700, 3.7], None))
         self.assertFalse(any(got["생활"].values()))

@@ -47,7 +47,7 @@ def missed(q, text):
     for name, (asked, used) in THINGS.items():
         if (m := re.search(asked, q)) and not _in(used, text):
             out.append({"차": "자동차"}.get(name, name) if name in ("추위", "더위", "차", "집값") else m[0].strip())
-    if not _in(r"우리\s*나라|전국", q):
+    if not _in(r"우리\s*나라|전국", q) and "사는 곳과 상관없이" not in text:
         gone = [w for w in re.findall(PLACE, q) if w not in text]
         # 「대구 달서구 아파트」의 답이 「달서구의…」라고만 말한 것과, 「서울 말고 부산」 「김포에서 서울로 출근」처럼 하나만 답할 물음은 뺀 것이 아니다
         smaller = re.search(rf"(?:{SIDES})시?\s+([가-힣]{{2,4}})", q)

@@ -48,6 +48,63 @@ def by_sea(names):
     return True if names & SEA else None if names & UNSURE or not names else False
 
 
+COASTS = {"동해안": ("강원", "경북", "울산"), "서해안": ("인천", "경기", "충남", "전북"), "남해안": ("경남", "부산", "전남")}
+BEACH = r"(?:[동서남]해안(?:\s*가)?|바닷가|해안가|해변가?|바다)(?:\s*(?:근처|근방|옆|앞|가까운|가까이|가깝고|보이는|보이고|있는|낀|끼고|쪽|마을|에|의|랑|와|도|가|를|로)){0,3}"
+
+
+
+def shores(q):
+    """「바닷가 도시 어디 있어」 「강원도에서 바다 있는 곳」. 바다에 닿은 시군구의 이름을 든다."""
+    from .money import SIDO
+    m = re.search(rf"{BEACH}\s*(?:도시|지역|시군구|시·군·구|지방)(?:이|는|은|가)?\s*(?:어디\S*|뭐\S*|몇\s*(?:곳|개)\S*|알려\S*|목록|전부|다)?\s*(?:있\S*|야|줘)?\s*[?.!]*$", q)
+    if not m:
+        return None
+    said = ["전남광주" if k in ("광주", "전남") else k for k, p in SIDO.items() if re.search(p, q[:m.start()])]
+    if q[:m.start()].strip() and not (said and re.fullmatch(r"\S+\s*", q[:m.start()])) and not re.fullmatch(r"(?:우리\s*나라|전국)\S*\s*", q[:m.start()]):
+        return None  # 「인구 많은 바닷가 도시」
+    of = {}
+    for name in sorted(SEA):
+        side, _, gu = name.partition(" ")
+        of.setdefault(side, []).append(gu)
+    if said and said[0] not in of:
+        return _no(f"{said[0]}에는 바다에 닿은 시·군·구가 없습니다.")
+    show = {k: of[k] for k in said} if said else dict(sorted(of.items(), key=lambda x: -len(x[1])))
+    n = sum(map(len, show.values()))
+    text = (f"{said[0]}에서 바다에 닿은 시·군·구는 {n}곳입니다. {', '.join(show[said[0]])}입니다. " if said else f"바다에 닿은 시·군·구는 전국에 {n}곳입니다. " + ", ".join(f"{k} {len(v)}곳" for k, v in show.items()) + "입니다. 이름은 표에 있습니다. ")
+    return {"됨": True, "답": text + "지도의 경계가 바다에 닿아 있는지로 셌고, 강어귀나 막은 호수에만 닿아 갈리는 곳은 뺐습니다.", "읽은 뜻": "바다에 닿은 시·군·구", "메모": ["출처: 통계청 통계지리정보서비스의 시군구 경계로 계산한 값"],
+            "줄": _table(["시도", "바다에 닿은 시·군·구"], [(k, ", ".join(v)) for k, v in show.items()]), "그래프": [], "예시": ["바닷가 집값 싼 도시 어디야?", "부산 해수욕장 어디 있어?", "강릉 가볼 만한 곳 알려줘"]}
+
+
+def homes(q, nation):
+    """「바닷가 집값 싼 도시」 「바다 보이는 아파트 얼마야 부산」. 바다에 닿은 시군구만 골라 아파트값으로 줄 세운다. 바다와의 거리나 전망은 자료에 없다."""
+    from .money import DEAL, SIDO, WIDE, eok, rank, sidos_in, so_far
+    if not nation or not re.search(BEACH, q) or not re.search(r"집|아파트|전세|매매", q) or re.search(r"날씨|기온|바람|추[워운울]|월세|원룸|펜션|숙소|맛집|카페|축제|펜션|횟집|거래|청약|분양|대출|빌라|오피스텔|사람|인구|때문|이유|까닭|(?<![가-힣])왜|송도|\d\s*(?:억|천|만)", q):
+        return None
+    bare = re.sub(BEACH, " ", q)
+    said = sidos_in(q)
+    coast = next((k for k in COASTS if k in q), None) if not said else None
+    said = said or [k for k in COASTS.get(coast, ()) if k in nation]
+    have = [nation[k] for k in (said or SIDO) if k in nation]
+    full = {re.sub(r"시(?= )", "", k): k for k in SEA}  # 집값 표의 「포항 남구」와 바다 표의 「포항시 남구」
+    rows = [g | {"구": g["구"] if len(said) == 1 else f"{x['지역']} {g['구']}", "크기": 84} for x in have for g in x["구"] if re.sub(r"시(?= )", "", f"{'전남광주' if x['지역'] in ('광주', '전남') else x['지역']} {g['구']}") in full and g.get(DEAL)]
+    here = {g["구"].split()[-1] for x in nation.values() for g in x["구"]} | {g["구"].split()[0] for x in nation.values() for g in x["구"] if " " in g["구"]}
+    if len(rows) < 2 or any(re.search(rf"(?<![가-힣]){n if len(n) < 3 else n[:-1]}(?![가-힣]*도시)", bare) for n in here if n not in ("중구", "남구", "북구", "동구", "서구")):
+        return None  # 「속초 바닷가 아파트 얼마」는 한 곳의 값을 물은 말이다
+    where = (f"{coast}({'·'.join(said)})" if coast else "·".join(said) if said else "전국") + "의 바다에 닿은 시·군·구"
+    ask = bare if re.search(r"싼|싸|저렴|낮은|비싼|비싸|높은|오른|올랐|내린|내렸|떨어", bare) else bare + " 싼"
+    a = rank({"지역": where, "구": [dict.fromkeys(("3달(%)", "1년(%)", "3년(%)", "5년(%)", "10년(%)", "전세 1년(%)", "㎡당(만원)", "전세가율(%)")) | {"1년 거래": 0} | g for g in rows]}, ask, rows, where, "구")
+    if not a["됨"]:
+        return None
+    gone = [k for k in SIDO if k not in nation] if not said else []
+    text = a["답"].replace(f"{where}에서 ", f"{where} {len(rows)}곳 가운데 ", 1)
+    text = re.sub(r"(가장 \S+(?: \S+)?) (?:구는|시·군·구는)", r"\1 곳은", text)
+    if "얼마" in q:
+        mid = sorted(g[DEAL] for g in rows)[len(rows) // 2]
+        text = f"{where} {len(rows)}곳에서 84㎡ 안팎 아파트값은 {eok(min(g[DEAL] for g in rows))}에서 {eok(max(g[DEAL] for g in rows))}까지이고, 한가운데는 {eok(mid)}입니다. " + text.replace(f"{where} {len(rows)}곳 가운데 84㎡ 안팎 아파트의 중간값이 ", "", 1)
+    front = so_far([x["지역"] for x in have], gone) if gone and len(have) > WIDE else ""
+    return a | {"답": front + text + (" 최근 1년 동안 팔린 값의 중간값입니다." if "중간값이" in a["답"] else "") + " 집에서 바다까지의 거리와 바다가 보이는지는 자료에 없어, 그 시·군·구가 바다에 닿아 있는지로만 골랐습니다."}
+
+
 def core(name):
     """「임진각관광지」 → 「임진각」, 「춘천호반(하중도)」 → 「춘천호반하중도」."""
     return re.sub(r"[^가-힣A-Za-z\d]", "", re.sub(r"(?:국민)?(?:관광지|관광단지|관광특구)$", "", name))

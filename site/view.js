@@ -420,7 +420,7 @@ const MODES = {
     if (f) {
       const real = f.시간.map(r => r[2]), last = real.findLastIndex(v => v != null), today = f.날짜 === kst(new Date()), fix = new Map((today && d["고친 예측"] || []).map(r => [r[0], r.slice(1)]));
       const of = h => fix.get(h) || [f.시간[h][1], f.시간[h][4] ?? null, f.시간[h][5] ?? null], tail = i => f.시간.map((_, h) => h < last || last > 22 ? null : h === last ? real[h] : of(h)[i]);
-      const old = s && s.수요 && s.수요.날.indexOf(ymd(f.날짜, -7)), week = old >= 0 && s.수요 ? s.수요.값[old].map(v => v == null ? null : v * 10) : null;
+      const old = s && s.수요 && s.수요.날.indexOf(ymd(f.날짜, -7)), week = s && s.수요 && old >= 0 ? s.수요.값[old].map(v => v == null ? null : v * 10) : null;
       out.push(line(today ? "오늘" : md(dayOf(f.날짜)), "MW", [week && [`지난주 ${WD[dayOf(f.날짜).getUTCDay()]}요일`, week, "g"], last >= 0 && [today ? "오늘" : "실제", real], last < 23 && ["예상", tail(0), "d"]].filter(Boolean), { x: "hour", band: last < 23 ? [tail(1), tail(2)] : null, now: today && last >= 0 && last < 23 ? last : null, nowt: Date.now() - Date.parse(d.갱신) > 54e5 ? `${last}시까지` : "" }));  // 받은 지 오래된 자료의 끝을 「지금」이라고 하지 않는다
     }
     return [...out, fortnight && line("지난 2주", "MW", [["사용량", fortnight.v.map(v => v == null ? null : v * 10)]], { x: "hours", start: fortnight.start })];
@@ -451,7 +451,7 @@ const MODES = {
   },
   "경제/일과 물가": (d, s) => {
     const of = (n, u, card) => { const b = s && s.통계 && s.통계[n]; return b && line(n, u, Array.isArray(b.값[0]) ? b.값 : [[n, b.값]], { x: "month", lab: months(b.때), zero: 1, card }); };
-    return [of("물가", "%", /^물가, /), of("실업률", "%", /^실업률/), of("월급", "만 원", /^월급/)];
+    return [of("물가", "%", /^물가, /), of("실업률", "%", /^실업률/), of("월급", "만 원", /^월급/), d.실수령 && bars("실수령액", "만 원", d.실수령.표.map(r => [r[0] < 10000 ? `${r[0].toLocaleString()}만 원` : "1억 원", r[2]]), { unit: "연봉마다 세금과 보험료를 떼고 한 달에 받는 돈", dd: 0, card: /의 실수령액/ })];
   },
   "집값/매매": (d, s) => [s && s.집값 && { n: "84㎡ 아파트 중간값", k: "map", u: "억 원", years: 1, cuts: [2, 3, 4, 6, 9, 14], gray: thin(s.집값), f: s.집값.해.map((y, j) => [y, Array.from({ length: s.시군구.length }, (_, i) => { const v = s.집값.값[i] && s.집값.값[i][j]; return v == null ? null : v / 1e4; })]) }, s && s.미분양 && map("미분양", "호", s.미분양.값, { unit: `${s.미분양.때} 미분양 주택, 주민 1,000명에`, dd: 1, cuts: [.1, .5, 1, 3, 6], card: /^미분양이 가장 많은/ }), s && s.땅값 && map("땅값", "%", s.땅값.값, { unit: `${s.땅값.때}까지 한 해 동안 바뀐 땅값`, kind: "both", dd: 1, cuts: [-.6, -.3, -.1, .1, 1, 2.5], card: /^땅값이 가장 많이 오른/ }), ...lives(s, "빈집", "빈집", "%", "전체 집 가운데 사람이 살지 않는 집", { cuts: [4, 7, 10, 14, 18], head: "빈집의 비율이 가장 높은 곳", low: "낮은" })],
   "집값/전월세": (d, s) => [...(s && s.월세 ? [...Object.entries(s.월세.값).map(([k, v]) => map(`${k} 월세`, "만 원", v, k === "오피스텔" ? { card: /^원룸 크기 오피스텔/ } : { head: `${k} 월세 중간값이 가장 비싼 곳`, low: "싼" })), s.월세.변화 && map("원룸 월세 1년 변화", "%", s.월세.변화.값, { unit: `${s.월세.변화.때}까지 1년과 그 앞 1년의 원룸 크기 월세`, kind: "both", dd: 1, cuts: [-3, -1.5, -.5, .5, 2, 3.5], card: /^원룸 크기 월세가 가장 많이 오른/ })] : []), s && s["아파트 월세"] && map("아파트 월세 1년 변화", "%", s["아파트 월세"].값, { unit: `${s["아파트 월세"].때}까지 1년과 그 앞 1년의 아파트 월세`, kind: "both", dd: 1, gray: thin(s.집값 || {}), cuts: [-3, -1.5, -.5, .5, 4, 8], head: "1년 사이 아파트 월세가 가장 많이 오른 곳", low: "적게 오르거나 많이 내린" })],

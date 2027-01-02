@@ -964,7 +964,7 @@ def across(q, nation, said):
 
 DEAL, LEASE, LEASE_YEAR = "84㎡(만원)", "전세 84㎡(만원)", "전세 1년(%)"
 RENT = "작은 월세(만원)"
-FEWER = r"(?<!실)거래(?!가격)[^?]*?(?:줄|준(?=\s)|감소|급감|늘|증가|급증)"  # 거래가 줄거나 늘어난 곳
+FEWER = r"(?<!실)거래(?!가격)[^?]*?(?:줄|준(?=\s)|감소|급감|늘|증가|급증|(?<=많이\s)는(?=\s))"  # 거래가 줄거나 늘어난 곳
 SMALL = "전용 40㎡ 이하 아파트에 최근 1년 동안 새로 맺은 월세 계약 가운데 보증금이 5,000만 원 이하인 것만 계산했습니다. 월세가 아주 싼 공공임대로 보이는 단지는 뺐습니다."
 TOGETHER = "여러 조건을 함께 물으시면 월세는 작은 아파트의 값으로 답합니다. "
 NO_ROOM = "그곳의 원룸, 오피스텔, 빌라 월세는 아직 받지 못해 작은 아파트의 월세로 답합니다. "
@@ -1358,7 +1358,7 @@ def _home(q, nation, left):
     if re.search(FEWER, q) and not any(re.search(p, q) for p in SIDO.values()) and not any(place(q, r)[0] for r in nation.values()):
         wide = len(nation) > WIDE
         a = fewer(joined(nation), q, joined(nation)["구"], "전국" if wide else "·".join(nation), "구")
-        return a | {"답": so_far(list(nation), [k for k in SIDO if k not in nation]) + a["답"]} if wide and a["됨"] else a
+        return a | {"답": so_far(list(nation), [k for k in SIDO if k not in nation]) + re.sub(r"(늘어난|줄어든) 구는", r"\1 시·군·구는", a["답"])} if wide and a["됨"] else a
     q, old = renamed(q, nation)
     said = sidos_in(q)
     if a := side_by_side(q, nation):
