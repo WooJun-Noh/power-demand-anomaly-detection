@@ -164,6 +164,9 @@ class Learn(unittest.TestCase):
         self.assertEqual(learn_ways.possible(full, learn_ways.WIDE_LAST), learn_ways.WIDE_LAST)
         self.assertEqual(learn_ways.possible(full, learn_ways.ALIKE), learn_ways.ALIKE)
         self.assertEqual(learn_ways.possible(sunny, learn_ways.HOURLY), learn_ways.SUN_LAST)
+        self.assertEqual(learn_ways.possible(sunny, learn_ways.AI_SUN), learn_ways.SUN_LAST)
+        self.assertEqual(learn_ways.possible(full, learn_ways.AI_SUN), learn_ways.HOURLY)
+        self.assertEqual(learn_ways.possible(full.join(pd.DataFrame(1.0, t.index, sun_hints.SMART)), learn_ways.AI_SUN), learn_ways.AI_SUN)
 
     def test_share_by_hour(self):
         """새벽에는 닮은 날 모델이, 낮에는 신경망이 맞으면 몫이 그쪽으로 반만 옮겨 간다. 그날의 실제 값은 보지 않는다."""
@@ -212,14 +215,14 @@ class Learn(unittest.TestCase):
     def test_each_net_sees_only_its_own_hints(self):
         import neural
         import sun_hints
-        t = pd.DataFrame(1.0, pd.date_range("2027-01-05", periods=24, freq="h"), ["수요", *sun_hints.HINTS, *sun_hints.WIDE])
+        t = pd.DataFrame(1.0, pd.date_range("2027-01-05", periods=24, freq="h"), ["수요", *sun_hints.HINTS, *sun_hints.WIDE]).join(pd.DataFrame(2.0, pd.date_range("2027-01-05", periods=24, freq="h"), sun_hints.SMART))
         seen = {}
-        with mock.patch.object(neural, "fit_predict", lambda past, today, degrees, turn: seen.update({(degrees, turn): (set(past), set(today))})):
-            for turn, kind in enumerate(("신경망", learn_ways.SUN_NETS[0], learn_ways.WIDE_NETS[0])):
+        with mock.patch.object(neural, "fit_predict", lambda past, today, degrees, turn: seen.update({(degrees, turn): (set(past), set(today), today["많은 곳 시각"].iloc[0] if "많은 곳 시각" in today else None)})):
+            for turn, kind in enumerate(("신경망", learn_ways.SUN_NETS[0], learn_ways.WIDE_NETS[0], learn_ways.AI_NETS[0])):
                 learn_ways._demand_part((f"{kind}#{turn}", t, t))
-        want = [{"수요"}, {"수요", *sun_hints.HINTS}, set(t)]
-        for turn, w in enumerate(want):
-            self.assertEqual(seen[False, turn], (w, w))
+        every = {"수요", *sun_hints.HINTS, *sun_hints.WIDE}
+        for turn, (w, sun) in enumerate((({"수요"}, None), ({"수요", *sun_hints.HINTS}, None), (every, 1), (every, 2))):  # 마지막은 같은 칸에 AI 예보까지 섞은 햇빛을 본다
+            self.assertEqual(seen[False, turn], (w, w, sun))
 
     def test_new_way_is_added_to_days_already_made(self):
         """되짚은 예측을 넣을 때, 그날 미리 내 둔 값은 그대로 두고 없던 방법의 칸만 더한다."""
@@ -231,7 +234,9 @@ class Learn(unittest.TestCase):
             learn_ways.begin_demand(folder)
             got = pd.read_csv(folder / f"{day:%Y-%m-%d}.csv", index_col=0)
             self.assertTrue((got[learn_ways.NET] == 1).all())
-            self.assertTrue((got[learn_ways.ALIKE] > 30000).all())
+            self.assertTrue((got[learn_ways.AI_SUN] > 30000).all())
+            self.assertNotIn(learn_ways.ALIKE, got)  # 그날은 새 방법만 되짚었다
+            self.assertTrue((pd.read_csv(folder / "2026-12-20.csv", index_col=0)[learn_ways.ALIKE] > 30000).all())
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
 
     def test_sun_hints(self):
@@ -310,9 +315,9 @@ class Learn(unittest.TestCase):
             mine = folder / "2026-12-26.csv"
             mine.write_text("시각,두 모델 평균\n2026-12-26 00:00:00,1\n", encoding="utf-8")
             learn_ways.begin_demand(folder)
-            self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW)
+            self.assertEqual(len(list(folder.glob("20*.csv"))), learn.WINDOW + 2)  # 끝의 이틀은 가장 나중에 더한 방법만
             self.assertIn(",1,", mine.read_text(encoding="utf-8"))  # 미리 내 둔 예측은 덮지 않음
-            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2026-12-30")
+            self.assertEqual(learn.load_state(folder, "")["되짚음"], "2027-01-01")
             self.assertEqual(learn.load_state(folder, "")["지금"], learn_ways.DEMAND_FIRST)
             for f in folder.glob("20*.csv"):
                 f.unlink()

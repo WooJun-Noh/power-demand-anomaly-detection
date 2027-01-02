@@ -409,7 +409,7 @@ jobs:
       - name: 다른 방법으로도 예측해 두기
         if: always() && steps.collect.outcome != 'skipped'
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           try() {  # 분야, 날짜, 먼저 올라가 있어야 할 예측
             if [ -f "store/learn/$1/$2.csv" ] || ! git -C store ls-files --error-unmatch "$3" >/dev/null 2>&1; then echo "$1: 할 것 없음"; return; fi
