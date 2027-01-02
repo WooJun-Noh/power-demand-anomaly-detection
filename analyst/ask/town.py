@@ -132,6 +132,7 @@ class Town:
         self.at.pop("동안", None)  # 안양시 동안구. 「1년 동안」과 헷갈린다
         named = t[t["동"] != ""]
         known = re.compile(rf"(?:{NOUN}|{VERB}|{PART}|{MORE})+")
+        names = set(named["동"])
         for _, g in named.groupby("곳"):
             keys = {}
             for i, name in g["동"].items():
@@ -140,6 +141,8 @@ class Town:
                     keys.setdefault(n, []).append(i)
             if "오포1동" in keys:  # 경기 광주시 오포읍은 2022년 9월에 네 동이 됐다. 지금도 이 이름으로 부른다
                 keys["오포읍"] = [i for n in ("오포1동", "오포2동", "신현동", "능평동") for i in keys.get(n, [])]
+            for n in [n for n in keys if n.endswith("읍") and f"{n[:-1]}면" not in names]:  # 「구지면」은 읍이 됐지만 아직 면이라 부른다
+                keys[f"{n[:-1]}면"] = keys[n]
             for n, rows in keys.items():
                 add(n, "동", rows)
 
@@ -168,6 +171,7 @@ class Town:
         out, rest, scope, joined = [], [], None, True
         for n in self.dotted if "·" in q else ():
             q = q.replace(n, n.replace("·", ""))
+        q = re.sub(r"[가-힣]+(?:·[가-힣]+)+동", lambda m: n if (n := m[0].replace("·", "")) in self.at else m[0], q)  # 「성화·개신·죽림동」. 자료에는 점 없이 적혀 있다
         q = re.sub(r"(?<![가-힣])([가-힣]+)제1동", lambda m: m[0] if f"{m[1]}제1동" in self.at else f"{m[1]}1동", q)  # 「봉천제1동」. 홍제1동과 거제1동은 본디 이름이다
         for word in re.findall(r"[^\s,·/?!]+[,·/]?", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", q).replace("·", ".")):
             word = word.replace(".", "·") if re.search(r"\d\.\d", word) else word.strip(".")
@@ -606,15 +610,21 @@ def named(r, q):
 EXACT = re.compile(rf"(?:에|에는|의|은|는)?\s*(?:(?:인구|주민|사람)(?:\s*수)?(?:가|는|은|이)?|(?:{'|'.join(k[0] for k in KINDS)}|{SHOP})(?:이|가|은|는)?)\s*(?:(?:지금|총|모두|전부|사는)\s*)*(?:몇\s*(?:명|개|곳|군데)\S*|얼마나?\S*|알려\S*|있\S*|되\S*|살\S*|\s)*[?.!]*")
 
 
-def exact(question, town):
-    """「삼성1동 인구」 「한산면 카페 몇 개야」 「금사면 인구」. 동 이름을 다 적고 사람이나 가게의 수만 물었으면 다른 규칙보다 먼저 답한다. 이름의 글자를 회사(삼성), 붐비는 정도(한산), 금값(금 사면)으로 읽던 것."""
+def spelled(question, town):
+    """동 이름을 다 적은 질문이면 이름 뒤에 남은 말. 그런 동이 없거나, 앞말이 지역이 아니거나, 그 동이 거기 없으면 None."""
     if town is None or not (m := re.match(r"\s*((?:[가-힣]+\s+){0,3})([가-힣\d·]+[동읍면])(?=\s|에|의|은|는)", question)):
         return None
     name = m[2].replace("·", "")
-    if not any(c[0] == "동" and name in {d.replace("·", "") for d in town.t.loc[sorted(c[1]), "동"]} for c in town.at.get(name, [])) or not EXACT.fullmatch(question[m.end():]):
+    if not any(c[0] == "동" and name in {d.replace("·", "") for d in town.t.loc[sorted(c[1]), "동"]} for c in town.at.get(name, [])):
         return None
     got, rest = town.find(m[0])
-    if isinstance(got, str) or len(got) != 1 or got[0][0][0] != "동" or rest.strip():  # 앞말이 지역이 아니거나 그 동이 거기 없다
+    return None if isinstance(got, str) or len(got) != 1 or got[0][0][0] != "동" or rest.strip() else question[m.end():]
+
+
+def exact(question, town):
+    """「삼성1동 인구」 「한산면 카페 몇 개야」 「금사면 인구」. 동 이름을 다 적고 사람이나 가게의 수만 물었으면 다른 규칙보다 먼저 답한다. 이름의 글자를 회사(삼성), 붐비는 정도(한산), 금값(금 사면)으로 읽던 것."""
+    left = spelled(question, town)
+    if left is None or re.search(r"약국|소아과", left) or not EXACT.fullmatch(left):  # 약국과 소아과는 따로 센 자료가 있다(around.exact)
         return None
     r = reply(question, town)
     return r if r and r["됨"] else None

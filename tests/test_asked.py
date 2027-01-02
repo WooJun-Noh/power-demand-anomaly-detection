@@ -3505,6 +3505,14 @@ class HourAndHabitTest(unittest.TestCase):
         self.assertIn("부산 남구 용호1동에는 300명", town.reply("남구 용호동 인구", t)["답"])
         self.assertIn("이름이 같은 곳이 2곳", town.reply("남구 인구", t)["답"])
 
+    def test_names_written_another_way(self):
+        """「성화·개신·죽림동」처럼 점을 찍은 것과, 읍이 된 뒤에도 「구지면」이라 부르는 것."""
+        raw = {"달": {"인구": "2026-11", "앞인구": "", "가게": "2026-09", "일자리": "2026-11"}, "칸": PLACE_COLS, "시군구": [["충청북도", "청주시 서원구"], ["대구광역시", "달성군"], ["경기도", "남양주시"], ["인천광역시", "강화군"]],
+               "동": [[i, d, *(n if c == "인구" else 1 for c in PLACE_COLS)] for i, d, n in ((0, "성화개신죽림동", 70), (1, "구지읍", 80), (2, "화도읍", 90), (3, "화도면", 10), *((i, "다른동", 1) for i in range(4)))], "못견줌": []}
+        t = town.Town(raw)
+        for q, want in (("성화·개신·죽림동 인구", "70명"), ("구지면 인구", "구지읍에는 80명"), ("화도면 인구", "화도면에는 10명")):
+            self.assertIn(want, town.reply(q, t)["답"], q)
+
     def test_company_names_with_other_words(self):
         """「영원무역 매출」을 무역 통계로, 「경보제약 영업이익」을 기상특보로 읽어 답하지 못하던 것."""
         from analyst.ask import company

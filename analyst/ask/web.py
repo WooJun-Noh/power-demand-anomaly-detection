@@ -31,6 +31,7 @@ from .talk import reply as talk_reply
 from .topic import reply as topic_reply
 from .town import GWANGJU, Town, exact, named, reply as town_reply
 from .by_day import reply as by_day_reply
+from .around import exact as around_exact
 from .company import exact as firm_exact
 from .versus import reply as versus_reply
 from .hours import reply as hours_reply
@@ -243,7 +244,7 @@ NOT_YET = r"작년|지난해|재작년|\d{4}|보다|까지|남|앞으로|예측|
 
 
 def _told(question, data, today, now, ask_):
-    if r := exact(question, data.town) or firm_exact(question, data, today):  # 동이나 회사의 이름을 그대로 적은 질문
+    if r := exact(question, data.town) or around_exact(question, data) or firm_exact(question, data, today):  # 동이나 회사의 이름을 그대로 적은 질문
         return firm_news.attach(question, data, _said_once(finish(r | {"답": human(r["답"], today, True), "읽은 뜻": human(r.get("읽은 뜻", ""), today)}, question)))
     return firm_news.attach(question, data, _said_once(landmark.reply(question, data, ask_) or aside.answer(question, data, ask_, lambda q: _topic(q, data, today, now), today)))
 
