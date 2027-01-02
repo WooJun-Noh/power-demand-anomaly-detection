@@ -52,6 +52,36 @@ def hints(index, rows, over=None):
     return pd.DataFrame(out, index=index, columns=["조정", "조정 막 걸림", "조정 막 풀림", "15억 금지"])
 
 
+NEWS = ("규제 지역과 거래 허가", "대출 규제", "부동산 세금", "집 공급 대책")
+
+
+def news(folder, index):
+    """기사 제목에서 뽑은 흐름(비공개 저장소의 towns_ko · days_ko)을 집값 예측의 단서로. index는 (시군구 코드, 달)이고, 그달까지의 기사만 쓴다.
+
+    같은 일을 여럿이 다룬 것은 한 번으로 센다. 동네마다, 그리고 전국에서 석 달 동안 그 흐름이 세졌다는 기사가 얼마나 우세했고(기운) 평소보다 얼마나 많았는지(수)를 본다.
+    """
+    load = lambda name: pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob(name))], ignore_index=True)  # noqa: E731
+    towns, whole, out = load("towns_ko_*.parquet"), load("days_ko_*.parquet"), {}
+    towns["셈"] = 1 / (1 + towns["겹침"])
+    towns["기운"] = towns["부호"] * towns["셈"]
+    whole = whole.assign(셈=whole["일수"], 기운=whole["일강"] - whole["일약"])
+    for d in (towns, whole):
+        d["달"] = pd.PeriodIndex(pd.to_datetime(d["날"]), freq="M")
+    first = towns["달"].min()
+    months = pd.period_range(first, index.get_level_values(1).max(), freq="M")
+    codes, at = sorted(set(index.get_level_values(0))), pd.MultiIndex.from_arrays([index.get_level_values(1), index.get_level_values(0)])
+    for k in NEWS:
+        for name, d in (("동네", towns), ("전국", whole)):
+            g = d[d["흐름"] == k]
+            by = (lambda c: g.assign(시군구=g["시군구"].astype(int)).pivot_table(index="달", columns="시군구", values=c, aggfunc="sum").reindex(index=months, columns=codes).fillna(0)) if name == "동네" else (lambda c: g.groupby("달")[c].sum().reindex(months).fillna(0).to_frame("전국"))  # noqa: B023
+            n, s = by("셈"), by("기운")
+            tone = s.rolling(3).sum() / (n.rolling(3).sum() + 3)
+            more = np.log1p(n.rolling(3).sum()) - np.log1p(n.rolling(24, min_periods=6).sum() / n.rolling(24, min_periods=6).count() * 3)
+            for what, v in (("기운", tone), ("수", more)):
+                out[f"{name} {k} {what}"] = v.stack(future_stack=True).reindex(at).to_numpy() if name == "동네" else v[v.columns[0]].reindex(at.get_level_values(0)).to_numpy()
+    return pd.DataFrame(out, index=index)
+
+
 def ols(y, x, group=None):
     """첫 칸(t)의 계수와 표준오차(흩어짐이 고르지 않아도 맞는 것, group을 주면 묶음마다)."""
     x, y = np.column_stack([x, np.ones(len(x))]).astype(float), np.asarray(y, float)
