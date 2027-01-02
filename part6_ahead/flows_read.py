@@ -6,7 +6,7 @@
     python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # taught.parquet. 돈이 든다
     python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # links.parquet: 회사 × 흐름. 돈이 든다
     python -m part6_ahead.flows_read learn --out 폴더                                        # sorter.joblib
-    python -m part6_ahead.flows_read sort --titles 폴더 --out 폴더                            # flow_말_연월.parquet(제목마다), days_말_연월.parquet(날 × 흐름)
+    python -m part6_ahead.flows_read sort --titles 폴더 --out 폴더                            # flow_말_연월.parquet(제목마다), days_말_연월.parquet(날 × 흐름), towns_ko_연월.parquet(날 × 시군구 × 흐름)
 
 주가나 집값이 어떻게 될지는 묻지 않는다. 지난 기사라면 모델이 그 뒤를 이미 알 수 있어 시험이 거짓으로 좋아진다. 제목과 글에 적힌 것만 나누게 한다.
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .flows import NAMES, F, near
+from .flows import HOME, NAMES, F, near
 
 MODEL, PRICE = "claude-haiku-5-5", (.05, .25)  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것). news_read.py와 같다
 SIZE, MOST = 50, 3
@@ -293,6 +293,17 @@ def daily(d, x):
     return pd.concat([out, whole.assign(흐름="전체", 강=0., 약=0.)], ignore_index=True)[["날", "흐름", "수", "번", "강", "약", "말투"]]
 
 
+def towns(d, x):
+    """집에 관한 흐름의 기사를 시군구와 이은 표: 날, 시군구 코드, 흐름, 부호, 번. 제목에 동네가 나온 것만."""
+    from .flows_place import where
+    x = x[x["흐름"].isin([NAMES.index(k) for k in HOME])]
+    at = pd.Series({n: where(d["제목"].iat[n]) for n in x["줄"].unique()}, dtype=object)
+    day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
+    x = x.assign(시군구=x["줄"].map(at), 날=day.to_numpy()[x["줄"]], 번=d["번"].to_numpy()[x["줄"]])
+    x = x[x["시군구"].str.len().between(1, 12)].explode("시군구")
+    return x.assign(흐름=[NAMES[k] for k in x["흐름"]])[["날", "시군구", "흐름", "부호", "번"]].reset_index(drop=True)
+
+
 def sort(titles, out, again=False):
     import joblib
     sorter = joblib.load(Path(out) / "sorter.joblib")
@@ -303,6 +314,8 @@ def sort(titles, out, again=False):
         d = pd.read_parquet(f).reset_index(drop=True)
         x = split(d["제목"].tolist(), f.name[:2], sorter)
         x.join(d[["때", "제목"]], on="줄").drop(columns="줄").to_parquet(g, compression="zstd", compression_level=12, index=False)
+        if f.name[:2] == "ko":
+            towns(d, x).to_parquet(Path(out) / f"towns_{f.name}", compression="zstd", index=False)
         daily(d, x).to_parquet(Path(out) / f"days_{f.name}", compression="zstd", index=False)
         print(f"{f.stem}: 제목 {len(d):,}개 가운데 흐름이 있는 것 {x['줄'].nunique():,}개", flush=True)
 
