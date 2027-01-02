@@ -25,8 +25,9 @@ from analyst.sources.base import now_kst
 HOST = "https://dportal.kdca.go.kr"
 FIRST = 2014  # 표가 시작하는 절기
 AGES = {"0세", "1-6세", "7-12세", "13-18세", "19-49세", "50-64세", "65세 이상"}
-COLD = {"ND0701": "아데노바이러스", "ND0702": "사람 보카바이러스", "ND0703": "파라인플루엔자바이러스", "ND0704": "호흡기세포융합바이러스(RSV)", "ND0705": "리노바이러스", "ND0706": "사람 메타뉴모바이러스", "ND0707": "사람 코로나바이러스"}
-BACK = 2  # 입원한 사람은 이만큼의 해 전부터
+SICK = {"인플루엔자 바이러스": "독감", "코로나19 바이러스": "코로나19", "호흡기세포융합바이러스": "RSV", "마이코플라즈마균": "마이코플라즈마"}  # 표의 이름: 파일의 이름
+COLD = {"아데노바이러스", "사람 보카바이러스", "파라인플루엔자바이러스", "호흡기세포융합바이러스", "리노바이러스", "사람 메타뉴모바이러스", "사람 코로나바이러스"}  # 감기를 일으키는 바이러스. 질병관리청이 「바이러스」로 묶은 일곱이고, 더해서 「감기」로 둔다
+BACK = 2  # 입원한 사람은 이만큼의 해 전 1월부터
 
 
 def opener():
@@ -86,6 +87,25 @@ def rates(o, today):
     return {"주": dict(sorted(weeks.items())), "나이": ages}
 
 
+def beds(o, today):
+    """병원급 표본감시 기관에 입원한 사람의 수. {이름: {일요일: 수}}."""
+    d = ask(o, "ari", startYear=today.year - BACK, startWeek="01", endYear=today.year, endWeek="53", yearGap=BACK, dayCheck=1, infectiousGubun="", subInfectious="", age="", disNameArr="")
+    head = [h["SUBTITLE"] for h in d["headerList"]]
+    if missing := (set(SICK) | COLD) - set(head):
+        raise ValueError(f"입원 표에 없는 칸 {sorted(missing)}")
+    out = {k: {} for k in [*SICK.values(), "감기"]}
+    for r in d["data"]:
+        if not (re.fullmatch(r"\d{4}", str(r["TITLE"])) and re.fullmatch(r"\d{1,2}", str(r["SUBTITLE"]))):
+            continue  # 합계 줄
+        day, v = sunday(int(r["TITLE"]), int(r["SUBTITLE"])), {h: num(r.get(f"COLUMN{n + 1}")) for n, h in enumerate(head)}
+        if day + timedelta(days=6) >= today or not v["계"] or None in v.values():  # 아직 모으는 주
+            continue
+        for k, name in SICK.items():
+            out[name][day.isoformat()] = int(v[k])
+        out["감기"][day.isoformat()] = int(sum(v[k] for k in COLD))
+    return {k: dict(sorted(x.items())) for k, x in out.items()}
+
+
 def check(d, old):
     """말이 안 되면 멈춘다. 지난번 것보다 줄었거나 이어지지 않으면 화면에 틀린 값이 나간다."""
     w = list(d["주"])
@@ -94,28 +114,20 @@ def check(d, old):
         raise ValueError(f"독감 표가 이상함: {len(w)}주, 이어지지 않는 곳 {gaps[:5]}, 나이 {sorted(d['나이'])}")
     if old and w[-1] < list(old["주"])[-1]:
         raise ValueError("독감의 마지막 주가 지난번보다 앞섬")
+    if any(len(x) < 50 for x in d["입원"].values()):
+        raise ValueError(f"입원 표가 짧음: {[(k, len(x)) for k, x in d['입원'].items()]}")
 
 
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--old", type=Path, default=Path("old"))
     p.add_argument("--out", type=Path, default=Path("out"))
-    p.add_argument("--look", action="store_true")
     a = p.parse_args(argv)
     now, o = now_kst(), opener()
     o.open(f"{HOST}/pot/is/st/influ.do", timeout=40).read()
-    if a.look:
-        y = now.year
-        for g, arr in (("2", ",".join(COLD)), ("3", "ND0001"), ("4", "ND0022"), ("", "")):
-            for extra in ({}, {"disNameArr": arr}):
-                try:
-                    d = ask(o, "ari", tries=1, startYear=y - 1, startWeek="40", endYear=y, endWeek="01", yearGap=1, dayCheck=1, infectiousGubun=g, subInfectious="", age="", **extra)
-                    print(g, extra, json.dumps(d, ensure_ascii=False)[:1500])
-                except Exception as e:  # noqa: BLE001
-                    print(g, extra, type(e).__name__, e)
     path = a.old / "flu.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    d = rates(o, now.date())
+    d = rates(o, now.date()) | {"입원": beds(o, now.date())}
     check(d, old)
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "flu.json").write_text(json.dumps({"본 날": now.date().isoformat()} | d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
