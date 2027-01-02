@@ -179,7 +179,7 @@ def beds(d, kind, front, worry=""):
     s = d["입원"][kind]
     t = list(s)[-1]
     v = s[t]
-    name = {"RSV": "RSV(호흡기세포융합바이러스)"}.get(kind, kind) + "로"
+    name = {"RSV": "RSV(호흡기세포융합바이러스)"}.get(kind, kind) + ("으로" if kind == "독감" else "로")
     week, month = back(s, t, 1), back(s, t, 4)
     text = f"{name} 입원한 사람은 한 달 전{'보다 늘었' if v > month * 1.15 else '보다 줄었' if v < month * .85 else '과 비슷'}{'습' if abs(v / month - 1) > .15 else '합'}니다. " if month else ""
     text += f"{span(t)}에 {v:,}명이 입원했습니다. "
@@ -214,8 +214,8 @@ def reply(q, data, today):
     elif data.town is not None and (got := asked(data.town, re.sub(rf"{FLU}|코로나|감기", " ", q))) and any(g[1] != "나라" for g in got):
         front = f"{got[0][0]}만의 값은 지역을 비교하라고 낸 것이 아니어서 쓰지 않고 전국으로 답합니다. "
     worry = DOCTOR if re.search(r"괜찮|보내도|가야|조심|위험|열\s*(?:이\s*)?나|아파|아픈|걸렸", q) else ""
-    if kind:
-        return beds(d, kind, front, worry)
+    if kind or re.search(r"입원", q) and not re.search(r"20\d\d|언제|역대", q):
+        return beds(d, kind or "독감", front, worry)
     last = autumn(list(d["주"])[-1])
     if re.search(r"언제(?:쯤|까지)?\s*(?:쯤\s*)?(?:끝|잠잠|가라앉|수그러|줄|사라|지나)|끝나|끝날|언제까지", q):
         return ending(d, front)

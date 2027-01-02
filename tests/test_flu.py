@@ -54,6 +54,7 @@ class Answers(unittest.TestCase):
         self.assertIn("7~12세", say("독감은 몇 살이 가장 많이 걸려?")["답"])
         self.assertIn("110명", say("초등학생 독감 많아?")["답"])
         self.assertIn("900명", say("요즘 감기 환자 늘었어?")["답"])
+        self.assertTrue(say("독감으로 입원한 사람 몇 명")["답"].startswith("독감으로 입원한 사람은 한 달 전보다 늘었습니다."))
         self.assertIn("60명", say("코로나 다시 유행해?")["답"])
 
     def test_never_says_when_it_ends(self):
