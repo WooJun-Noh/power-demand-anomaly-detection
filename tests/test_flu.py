@@ -1,8 +1,11 @@
 """독감과 감기(facts/flu.py, analyst/ask/flu.py)."""
 
+import http.client
+import io
 import unittest
 from datetime import date, timedelta
 from types import SimpleNamespace
+from unittest import mock
 
 from analyst.ask import flu
 from facts import flu as pull
@@ -35,6 +38,21 @@ class Pull(unittest.TestCase):
         self.assertEqual(pull.sunday(2026, 52), date(2026, 12, 20))
         self.assertEqual(pull.sunday(2026, 1), date(2025, 12, 28))
 
+    def test_opens_again_when_the_portal_hangs_up(self):
+        class Shy:
+            left = 2
+
+            def open(self, url, timeout):
+                if self.left:
+                    self.left -= 1
+                    raise http.client.RemoteDisconnected("끊김")
+                return io.BytesIO(b"ok")
+        with mock.patch.object(pull.time, "sleep"):
+            self.assertEqual(pull.enter(Shy()), b"ok")
+            gone = Shy()
+            gone.left = 9
+            self.assertRaises(OSError, pull.enter, gone)
+
     def test_odd_tables_stop(self):
         d = {"주": dict.fromkeys(weeks(640), 10.0), "나이": dict.fromkeys(pull.AGES, {}), "입원": {"독감": dict.fromkeys(weeks(60), 1)}}
         pull.check(d, None)
@@ -53,7 +71,10 @@ class Answers(unittest.TestCase):
     def test_age_and_others(self):
         self.assertIn("7~12세", say("독감은 몇 살이 가장 많이 걸려?")["답"])
         self.assertIn("110명", say("초등학생 독감 많아?")["답"])
-        self.assertIn("900명", say("요즘 감기 환자 늘었어?")["답"])
+        cold = say("요즘 감기 환자 늘었어?")["답"]
+        self.assertIn("900명", cold)
+        self.assertIn("독감은 여기에 들어 있지 않습니다.", cold)
+        self.assertNotIn("널리", cold)  # 입원한 수와 의원 환자의 비율은 견줄 수 없다
         self.assertTrue(say("독감으로 입원한 사람 몇 명")["답"].startswith("독감으로 입원한 사람은 한 달 전보다 늘었습니다."))
         self.assertIn("60명", say("코로나 다시 유행해?")["답"])
 

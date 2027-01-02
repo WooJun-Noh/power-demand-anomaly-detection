@@ -36,6 +36,18 @@ def opener():
     return o
 
 
+def enter(o, tries=4):
+    """통계 화면을 한 번 열어 쿠키를 받는다. 포털이 대답 없이 연결을 끊는 일이 잦아 잠깐 쉬었다 다시 연다."""
+    for n in range(tries):
+        try:
+            with o.open(f"{HOST}/pot/is/st/influ.do", timeout=20) as r:
+                return r.read()
+        except OSError:
+            if n == tries - 1:
+                raise
+            time.sleep(4 * n + 4)
+
+
 def ask(o, kind, tries=3, **q):
     """통계표 하나. {"headerList": [...], "data": [...]}."""
     for n in range(tries):
@@ -124,7 +136,7 @@ def main(argv=None):
     p.add_argument("--out", type=Path, default=Path("out"))
     a = p.parse_args(argv)
     now, o = now_kst(), opener()
-    o.open(f"{HOST}/pot/is/st/influ.do", timeout=40).read()
+    enter(o)
     path = a.old / "flu.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     d = rates(o, now.date()) | {"입원": beds(o, now.date())}

@@ -188,7 +188,7 @@ def beds(d, kind, front, worry=""):
     text += f"한 해 전 같은 때{against(v, b)}. " if (b := back(s, t)) else ""
     text += "RSV와 리노바이러스 등 일곱 가지를 더한 수입니다. " if kind == "감기" else ""
     w = list(d["주"])[-1]
-    text += f"독감은 그보다 {'널리' if CUT.get(autumn(w)) and d['주'][w] >= CUT[autumn(w)] else '덜'} 돌아, 의원을 찾은 환자 1,000명 가운데 {d['주'][w]:g}명은 독감이 의심됩니다. " if kind == "감기" else ""
+    text += f"독감은 여기에 들어 있지 않습니다. 동네 의원을 찾은 환자 1,000명 가운데 {d['주'][w]:g}명은 독감이 의심됐습니다. " if kind == "감기" else ""
     rows = [(k, x[t]) for k, x in d["입원"].items() if t in x]
     return out(front + text + BEDS + worry, f"{name} 입원한 사람, {span(t, True)}", _table(["까닭", "입원한 사람"], [(k, f"{x:,}명") for k, x in sorted(rows, key=lambda r: -r[1])]), [curve(f"{name} 입원한 사람", "명", s)])
 
