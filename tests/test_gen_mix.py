@@ -54,6 +54,17 @@ class Predict(unittest.TestCase):
         sun = sun[sun.index < self.day]
         self.assertTrue(gen_mix.sun_guess(self.g["태양광"][:"2026-06-08"], sun, 1, self.day)[f"{self.day:%Y-%m-%d}"].isna().all())
 
+    def test_sun_hint_uses_ai_forecast_when_there_is_one(self):
+        solar = gen_mix.solar
+        real, sun, day = self.g["태양광"], solar.load_weather(), f"{self.day:%Y-%m-%d}"
+        ai, none, same = sun.copy(), sun.copy(), sun.copy()
+        ai.loc[self.day, solar.SMART] = ai.loc[self.day, solar.SMART] * 2
+        none.loc[self.day, solar.SMART] = np.nan
+        same.loc[self.day, solar.SMART] = sun.loc[self.day, solar.COLUMNS[:len(solar.SMART)]].to_numpy()
+        old, more, a, b = (gen_mix.sun_guess(real, w, 1, self.day)[day].sum() for w in (sun, ai, none, same))
+        self.assertGreater(more, old * 1.2)
+        self.assertEqual(a, b)  # 못 받은 날은 세 예보로 낸 것
+
     def test_big_model_frame_and_mix(self):
         import pretrained
         days = [self.day, self.day + pd.Timedelta(days=1)]
