@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["teach --each 30 --dollars 0.2", "hunt --plain 8000 --dollars 0.2", "links --few 150 --dollars 0.3"]
+        what: ["links --few 150 --dollars 0.3"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +33,7 @@ jobs:
           [ "$(gh api "repos/$STORE" --jq .private)" = true ] || { echo "::error::비공개가 아님"; exit 1; }
           mkdir -p in out
           set -- ${{ matrix.what }}
-          case "$1" in links) f=links;; teach) f=answers;; *) f=missing;; esac
+          case "$1" in links) f=ties;; teach) f=answers;; *) f=missing;; esac
           for p in $([ "$1" = links ] && echo "about_*.parquet" || echo "ko_*.parquet en_*.parquet"); do gh release download news-titles -R "$STORE" -p "$p" -D in || true; done
           gh release download news-titles -R "$STORE" -p "$f.parquet" -D out || true
           python -m part6_ahead.flows_read "$@" --titles in --about in --out out

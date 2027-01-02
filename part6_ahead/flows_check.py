@@ -59,7 +59,7 @@ def strength(folder, lang, days):
 
 def reported(folder, codes):
     """{해: 회사 × 흐름}. 그해 보고서를 낸 이듬해 4월부터 쓴다. 더 앞의 것은 가장 이른 보고서로 대신한다."""
-    d = pd.read_parquet(Path(folder) / "links.parquet")
+    d = pd.read_parquet(Path(folder) / "ties.parquet")
     return {y: unit(g.pivot_table(index="코드", columns="흐름", values="세기").reindex(index=codes, columns=NAMES).fillna(0)) for y, g in d.groupby("해")}
 
 

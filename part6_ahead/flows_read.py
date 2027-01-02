@@ -7,7 +7,7 @@
     python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # answers.parquet. 돈이 든다
     python -m part6_ahead.flows_read hunt --titles 폴더 --out 폴더 --plain 20000 --dollars .3   # missing.parquet: 목록에 없는 흐름의 이름. 돈이 든다
     python -m part6_ahead.flows_read grow --titles 폴더 --out 폴더 --more more.json --dollars .5   # hunt가 찾은 이름에서 새 흐름을 정해 목록에 더한다. 돈이 든다
-    python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # links.parquet: 회사 × 흐름. 돈이 든다
+    python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # ties.parquet: 회사 × 흐름. 돈이 든다
     python -m part6_ahead.flows_read learn --out 폴더                                        # sorter.joblib
     python -m part6_ahead.flows_read sort --titles 폴더 --out 폴더                            # flow_말_연월.parquet(제목마다), days_말_연월.parquet(날 × 흐름), towns_ko_연월.parquet(날 × 시군구 × 흐름)
 
@@ -64,19 +64,23 @@ LINK = f"""상장회사가 사업보고서에 적은 사업 내용을 읽고, �
 
 {TABLE}
 
-흐름의 이름과 세기로 답하십시오.
+답마다 근거 · 흐름 · 세기를 적으십시오.
+- 근거: 그렇게 본 까닭이 되는 낱말이나 구절을 글에서 그대로 옮깁니다(5~30자). 글에 없는 말을 지어내지 않습니다. 근거를 먼저 찾고, 그것에 맞는 흐름을 고릅니다.
+- 흐름: 위 목록의 이름.
 - 세기: 그 흐름이 강해질 때 이 회사의 벌이가 좋아지면 양수, 나빠지면 음수. 회사의 매출 대부분이 달렸으면 3, 꽤 달렸으면 2, 조금이면 1.
-- 센 것부터 여덟 개까지. 모든 회사에 해당하는 말(경기, 증시)은 유난히 크게 달린 회사에만 적습니다.
-- 파는 것, 손님의 업종, 쓰는 원료와 전기, 수출하는 나라, 빚, 정부 규제를 차례로 따져 보고, 글에 근거가 있는 것만 적습니다.
+- 센 것부터, 많아야 여덟 개. 근거가 뚜렷한 것이 두셋뿐이면 두셋만 적습니다. 그 흐름의 이야기와 상관없는 회사라는 뜻으로 적지 마십시오.
+- 모든 회사에 해당하는 말(경기, 증시)은 유난히 크게 달린 회사에만 적습니다.
+- 파는 것, 손님의 업종, 쓰는 원료와 전기, 수출하는 나라, 빚, 정부 규제를 차례로 따져 봅니다.
 - 글이 적힌 뒤에 그 회사에 생긴 일은 쓰지 마십시오.
 
-보기: 메모리 반도체 검사 장비를 만드는 회사라면 메모리 값 3, 반도체 공장 짓기 3, AI · 데이터센터 투자 2, 반도체 수출 통제 -1"""
+보기: 글에 「반도체 메모리 검사장비를 제조」라고 있으면 근거 「메모리 검사장비」, 흐름 「메모리 값」, 세기 3"""
 SHAPE = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "string"}}}, "required": ["답"], "additionalProperties": False}}
 
-LINKED = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "object", "properties": {"흐름": {"type": "string", "enum": list(F)}, "세기": {"type": "integer", "enum": [-3, -2, -1, 1, 2, 3]}}, "required": ["흐름", "세기"], "additionalProperties": False}}}, "required": ["답"], "additionalProperties": False}}
+LINKED = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "object", "properties": {"근거": {"type": "string"}, "흐름": {"type": "string", "enum": list(F)}, "세기": {"type": "integer", "enum": [-3, -2, -1, 1, 2, 3]}}, "required": ["근거", "흐름", "세기"], "additionalProperties": False}}}, "required": ["답"], "additionalProperties": False}}
 
 
 def params(system, text, room, shape=SHAPE):
+    system = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral", "ttl": "1h"}}]  # 묶음마다 같은 말이라 한 번만 제값을 낸다
     return {"model": MODEL, "max_tokens": room, "system": system, "thinking": {"type": "disabled"}, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": shape}}
 
 
@@ -105,7 +109,8 @@ def ask(todo, dollars, out_tokens, wait=150):
             lost += 1
             continue
         m = r.result.message
-        paid += (m.usage.input_tokens * PRICE[0] + m.usage.output_tokens * PRICE[1]) / 1e6
+        u = m.usage
+        paid += ((u.input_tokens + 2 * (u.cache_creation_input_tokens or 0) + .1 * (u.cache_read_input_tokens or 0)) * PRICE[0] + u.output_tokens * PRICE[1]) / 1e6
         try:
             got[r.custom_id] = json.loads(next(b.text for b in m.content if b.type == "text"))["답"] if m.stop_reason == "end_turn" else None
         except (ValueError, KeyError, StopIteration):
@@ -235,25 +240,33 @@ def fits(found, titles):
     return keep
 
 
-def links(about, out, dollars, few=0, room=3500):
-    """사업보고서의 글마다 → (코드, 해, 흐름, 세기에 부호를 붙인 값). few를 주면 그만큼만 고르게 뽑아 시험한다."""
+def tied(answers, text):
+    """답 가운데 근거가 정말 그 글에 있는 것만 [(흐름, 세기)]. 글에 없는 말을 댄 것은 지어낸 것으로 보고 버린다."""
+    flat, got = re.sub(r"\W", "", text), {}
+    for a in (answers or [])[:8]:
+        why = re.sub(r"\W", "", a["근거"])
+        if len(why) >= 2 and why in flat:
+            got.setdefault(a["흐름"], a["세기"])
+    return list(got.items())
+
+
+def links(about, out, dollars, few=0, room=5000):
+    """사업보고서의 글마다 → ties.parquet: (코드, 해, 흐름, 세기에 부호를 붙인 값). few를 주면 그만큼만 고르게 뽑아 시험한다. 이은 것이 없는 회사는 흐름을 비워 두어 다시 읽히지 않는다."""
     d = pd.concat([pd.read_parquet(f).assign(해=int(f.stem.split("_")[1])) for f in sorted(Path(about).glob("about_*.parquet"))], ignore_index=True)
     d = d[d["글"].str.len() > 300].reset_index(drop=True)
-    f = Path(out) / "links.parquet"
-    old = pd.read_parquet(f) if f.exists() else None
-    if old is not None:
-        d = d[~(d["코드"] + d["해"].astype(str)).isin(set(old["코드"] + old["해"].astype(str)))]
-    d = d.sample(few, random_state=0) if few else d
-    got = ask({f"c{r.코드}-{r.해}": params(LINK, r.글[:room], 700, LINKED) for r in d.itertuples()}, dollars, 130)
-    rows = []
-    for k, v in got.items():
-        code, year = k[1:].split("-")
-        for a in (v or [])[:8]:
-            rows.append((code, int(year), a["흐름"], a["세기"]))
-    new = pd.DataFrame(rows, columns=["코드", "해", "흐름", "세기"]).drop_duplicates(["코드", "해", "흐름"])
-    new = new if old is None else pd.concat([old, new], ignore_index=True)
+    f = Path(out) / "ties.parquet"
+    old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["코드", "해", "흐름", "세기"])
+    d = d[~(d["코드"] + d["해"].astype(str)).isin(set(old["코드"] + old["해"].astype(str)))]
+    d = d.sample(min(few, len(d)), random_state=0) if few else d
+    got, rows, said_ = ask({f"c{r.코드}-{r.해}": params(LINK, r.글[:room], 1200, LINKED) for r in d.itertuples()}, dollars, 220), [], 0
+    for r in d.itertuples():
+        v = got.get(f"c{r.코드}-{r.해}")
+        if v is not None:
+            said_ += len(v)
+            rows += [(r.코드, r.해, k, n) for k, n in tied(v, r.글[:room]) or [("", 0)]]
+    new = pd.concat([old, pd.DataFrame(rows, columns=old.columns)], ignore_index=True).astype({"해": "int16", "세기": "int8"})
     new.to_parquet(f, compression="zstd", index=False)
-    print("회사와 해", new.groupby(["코드", "해"]).ngroups, "이은 것", len(new))
+    print("회사와 해", new.groupby(["코드", "해"]).ngroups, "이은 것", int((new["흐름"] != "").sum()), f"이번 답 {said_}개 가운데 근거가 글에 있는 것 {sum(r[2] != '' for r in rows)}개")
 
 
 # ── 배운 분류기 ─────────────────────────────

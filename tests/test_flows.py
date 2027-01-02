@@ -95,3 +95,9 @@ def test_more(tmp_path):
     code = "from part6_ahead.flows import *; print(NAMES[-1] == '결혼과 예식 비용', HOME[-1] == NAMES[-1], near('예식 비용 급등') == NAMES[-1:])"
     got = subprocess.run([sys.executable, "-c", code], env=os.environ | {"FLOWS_MORE": str(f)}, capture_output=True, text=True, check=True)
     assert got.stdout.split() == ["True"] * 3
+
+
+def test_tied():
+    """글에 없는 말을 근거로 댄 것은 버린다."""
+    a = [{"근거": "메모리 검사장비", "흐름": "메모리 값", "세기": 3}, {"근거": "온라인 게임", "흐름": "게임 규제와 새 게임", "세기": 3}]
+    assert flows_read.tied(a, "당사는 메모리  검사장비를 만든다") == [("메모리 값", 3)]
