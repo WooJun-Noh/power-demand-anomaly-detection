@@ -160,23 +160,27 @@ def firms(stocks, flows, rest, end=END):
 HOMES_END = "2024-02"  # 집값의 고르는 기간 끝(homes.py)
 
 
-def town_signals(flows, index):
-    """(달, 시군구) × 신호. 그 동네가 나온 기사의 수가 평소보다 늘었나(more)와 좋은 쪽으로 기울었나(tone), 이사와 미분양의 변화."""
+def town_signals(flows, index, part=""):
+    """(달, 시군구) × 신호. part가 사실이면 일어난 일을 전하는 기사만, 일이면 여럿이 다룬 일을 한 번으로 센다. 그 동네가 나온 기사의 수가 평소보다 늘었나(more)와 좋은 쪽으로 기울었나(tone), 이사와 미분양의 변화."""
     from .flows import HOME
     d = pd.concat([pd.read_parquet(f) for f in sorted(Path(flows).glob("towns_ko_*.parquet"))], ignore_index=True)
     d["달"], d["구"] = pd.PeriodIndex(d["날"], freq="M"), d["시군구"].astype(int)
     months, towns = index.get_level_values("달").unique(), index.get_level_values("구").unique()
+    if part == "사실":
+        d = d[d["사실"]]
+    d["셈"] = 1 / (1 + d["겹침"]) if part == "일" else 1.
+    d["기운"] = d["부호"] * d["셈"]
     flat = lambda q, c, f: q.pivot_table(index="달", columns="구", values=c, aggfunc=f).reindex(index=months, columns=towns).fillna(0)
     out = {}
     for k in ["모두", *HOME]:
         q = d if k == "모두" else d[d["흐름"] == k]
         if len(q) < 1000:
             continue
-        n, s = flat(q, "부호", "size"), flat(q, "부호", "sum")
+        n, s = flat(q, "셈", "sum"), flat(q, "기운", "sum")
         for w in (3, 12):
             on = lambda v, w=w: v.rolling(w).sum()
-            out[f"{k} tone{w}"] = on(s) / (on(n) + 3)
-            out[f"{k} more{w}"] = np.log1p(on(n)) - np.log1p(n.rolling(24, min_periods=12).sum() * w / 24)
+            out[f"{part}{k} tone{w}"] = on(s) / (on(n) + 3)
+            out[f"{part}{k} more{w}"] = np.log1p(on(n)) - np.log1p(n.rolling(24, min_periods=12).sum() * w / 24)
     return pd.DataFrame({k: v.stack() for k, v in out.items()}).reindex(index)
 
 
@@ -224,7 +228,7 @@ def homes(panel, past, flows, end=HOMES_END):
     left = (y.reindex(got.index) - got).dropna()
     left = left[left.index.get_level_values("달") >= pd.Period("2020-12", "M")]
     every = pd.MultiIndex.from_product([pd.period_range("2020-01", end, freq="M"), sorted(p.index.get_level_values("구").unique())], names=["달", "구"])
-    x = pd.concat([make(flows, every) for make, name in ((town_signals, "towns_ko_*"), (town_numbers, "home_*")) if any(Path(flows).glob(name + ".parquet"))], axis=1).reindex(left.index)
+    x = pd.concat([make(flows, every) for make, name in ((town_signals, "towns_ko_*"), (lambda *a: town_signals(*a, "사실"), "towns_ko_*"), (lambda *a: town_signals(*a, "일"), "towns_ko_*"), (town_numbers, "home_*")) if any(Path(flows).glob(name + ".parquet"))], axis=1).reindex(left.index)
     month, rows = left.index.get_level_values("달"), []
     flat = left - left.groupby(month).transform("median")
     for c in x:

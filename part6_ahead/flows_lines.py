@@ -71,12 +71,56 @@ def match(news, left, turn=0):
     return pd.DataFrame(rows, columns=["지표", "h", "기사", "상관"])
 
 
+OWN, ALL = 24, 60  # 지표마다의 무게는 모든 지표가 함께 배운 무게 쪽으로(달 수만큼), 함께 배운 무게는 0 쪽으로 줄인다
+
+
+def signal(v, k):
+    return sum(sign * v[f].clip(-3, 3).fillna(0) for f, sign in SIDES[k].items()) / np.sqrt(len(SIDES[k]))
+
+
+def mend(v, left, begin, end, late=2):
+    """기사로 지금 모델의 값을 고쳐 본 것: (지표, h, 달, 나머지, 고친 뒤의 나머지). 무게는 그달까지 답이 나온 것(발표가 late달 늦음)으로만 배운다."""
+    rows = {h: [] for h in (1, 3)}
+    for k, by in left.items():
+        for h, e in by.items():
+            t = pd.DataFrame({"s": signal(v, k), "e": e}).dropna()
+            t["sd"] = t["e"].abs().expanding(12).mean().shift(h + late)  # 그때까지 보통 빗나간 크기
+            rows[h].append(t.dropna().assign(지표=k, h=h).rename_axis("달").reset_index())
+    out = []
+    for h, g in rows.items():
+        g = pd.concat(g, ignore_index=True)
+        g["z"] = (g["e"] / g["sd"]).clip(-4, 4)
+        for m in pd.period_range(begin, end, freq="M"):
+            old, new = g[g["달"] <= m - h - late], g[g["달"] == m]
+            if len(old) < 100 or new.empty:
+                continue
+            n = old["지표"].nunique()
+            b = max((old["s"] * old["z"]).sum() / ((old["s"] ** 2).sum() + ALL * n), 0)
+            sums = old.assign(a=old["s"] * old["z"], c=old["s"] ** 2).groupby("지표")[["a", "c"]].sum().reindex(new["지표"]).fillna(0)
+            w = ((sums["a"] + OWN * b) / (sums["c"] + OWN)).clip(lower=0).to_numpy()
+            out.append(new.assign(고친=new["e"] - w * new["s"] * new["sd"], 무게=w))
+    return pd.concat(out, ignore_index=True)
+
+
+def better(t):
+    """지표와 h마다 오차가 몇 배가 됐나, 그리고 모든 지표의 가운데."""
+    r = t.assign(a=t["e"].abs(), b=t["고친"].abs()).groupby(["지표", "h"])[["a", "b"]].mean()
+    return (r["b"] / r["a"]).unstack("h")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     for k in ("store", "flows", "brent", "gold"):
         p.add_argument(f"--{k}", type=Path, required=k in ("store", "flows"))
+    p.add_argument("--mend", nargs=2, help="기사로 고쳐 볼 기간(처음과 끝 달)")
+    p.add_argument("--lang", default="ko")
     a = p.parse_args(argv)
-    news, left = monthly(a.flows), rest(a.store, a.brent, a.gold)
+    news, left = monthly(a.flows, a.lang), rest(a.store, a.brent, a.gold)
+    if a.mend:
+        t = {k: better(mend(v, left, *a.mend)) for k, v in news.items()}
+        print("오차의 비(1보다 작으면 나아짐), 지표들의 평균\n", pd.DataFrame({k: v.mean() for k, v in t.items()}).round(4).to_string(), "\n나아진 지표의 수\n", pd.DataFrame({k: (v < 1).sum() for k, v in t.items()}).to_string())
+        print(pd.concat(t, axis=1).round(3).to_string())
+        return
     got, luck = match(news, left), pd.concat([match(news, left, k).assign(돌림=k) for k in range(6, 49, 3)])
     mean = got.groupby(["h", "기사"])["상관"].mean().unstack("h")
     by = luck.groupby(["h", "기사", "돌림"])["상관"].mean().groupby(["h", "기사"]).agg(["mean", "std"]).unstack("h")

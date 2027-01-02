@@ -483,14 +483,14 @@ def daily(d, x):
 
 
 def towns(d, x):
-    """집에 관한 흐름의 기사를 시군구와 이은 표: 날, 시군구 코드, 흐름, 부호, 번. 제목에 동네가 나온 것만."""
+    """집에 관한 흐름의 기사를 시군구와 이은 표: 날, 시군구 코드, 흐름, 부호, 번, 사실, 겹침. 제목에 동네가 나온 것만."""
     from .flows_place import where
     x = x[x["흐름"].isin([NAMES.index(k) for k in HOME])]
     at = pd.Series({n: where(d["제목"].iat[n]) for n in x["줄"].unique()}, dtype=object)
     day = (pd.to_datetime(d["때"]) + pd.Timedelta(hours=8, minutes=30)).dt.normalize()
     x = x.assign(시군구=x["줄"].map(at), 날=day.to_numpy()[x["줄"]], 번=d["번"].to_numpy()[x["줄"]])
     x = x[x["시군구"].str.len().between(1, 12)].explode("시군구")
-    return x.assign(흐름=[NAMES[k] for k in x["흐름"]])[["날", "시군구", "흐름", "부호", "번"]].reset_index(drop=True)
+    return x.assign(흐름=[NAMES[k] for k in x["흐름"]])[["날", "시군구", "흐름", "부호", "번", "사실", "겹침"]].reset_index(drop=True)
 
 
 SAME = {"pr": "ko", "cb": "en"}  # 본문을 문장으로 가른 것(texts.py lines)은 그 말의 기사로 배운 분류기로 나눈다
