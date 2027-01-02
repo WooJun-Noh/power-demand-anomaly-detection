@@ -12,10 +12,8 @@ jobs:
     steps:
       - run: |
           B=https://dportal.kdca.go.kr
-          for p in /robots.txt /pot/is/st/influ.do /pot/is/st/ari.do /pot/is/st/sari.do; do
-            f=$(echo $p | tr '/' '_'); echo "== $p $(curl -sS -L -m 40 -c jar -o $f -w '%{http_code} %{size_download} %{url_effective}' $B$p)"
-          done
-          cat _robots.txt | head -40
-          grep -noE "(url|action|src|href) *[:=] *['\"][^'\"]+['\"]" _pot_is_st_influ.do | grep -vE "\.css|\.png" | sort -u -t: -k2 | tail -80
-          echo ==== ; grep -n -iE "ajax|fn_|function|select|iframe|option" _pot_is_st_influ.do | cut -c1-240 | head -200
-          echo ==== ; sed -e 's/<[^>]*>/ /g' _pot_is_st_influ.do | grep -vE '^\s*$' | tail -150 | cut -c1-200
+          curl -sS -m 40 -c jar -o p.html $B/pot/is/st/influ.do
+          sed -n '80,345p' p.html | grep -vE '^\s*$'
+          echo ==== VIEW; curl -sS -m 40 -b jar -e $B/pot/is/st/influ.do -H 'X-Requested-With: XMLHttpRequest' --data 'selectId=0' $B/pot/is/st/searchView.do | grep -vE '^\s*$' | cut -c1-300 | head -400
+          for s in ari sari; do curl -sS -m 40 -o $s.html $B/pot/is/st/$s.do; echo "== $s"; sed -n '80,215p' $s.html | grep -E "url|selectId|Url"; done
+          echo ==== COPY; grep -n "저작권정책" p.html | head; u=$(grep -B3 "저작권정책" p.html | grep -oE 'href="[^"]+"' | tail -1 | cut -d'"' -f2); echo "$u"; curl -sS -L -m 40 "$B$u" | sed -e 's/<[^>]*>/ /g' | grep -E "공공누리|저작권|이용|출처" | grep -vE '^\s*$' | cut -c1-400 | head -40
