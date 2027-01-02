@@ -13,7 +13,27 @@ jobs:
       - run: |
           B=https://dportal.kdca.go.kr
           curl -sS -m 40 -c jar -o p.html $B/pot/is/st/influ.do
-          sed -n '80,345p' p.html | grep -vE '^\s*$'
-          echo ==== VIEW; curl -sS -m 40 -b jar -e $B/pot/is/st/influ.do -H 'X-Requested-With: XMLHttpRequest' --data 'selectId=0' $B/pot/is/st/searchView.do | grep -vE '^\s*$' | cut -c1-300 | head -400
-          for s in ari sari; do curl -sS -m 40 -o $s.html $B/pot/is/st/$s.do; echo "== $s"; sed -n '80,215p' $s.html | grep -E "url|selectId|Url"; done
-          echo ==== COPY; grep -n "저작권정책" p.html | head; u=$(grep -B3 "저작권정책" p.html | grep -oE 'href="[^"]+"' | tail -1 | cut -d'"' -f2); echo "$u"; curl -sS -L -m 40 "$B$u" | sed -e 's/<[^>]*>/ /g' | grep -E "공공누리|저작권|이용|출처" | grep -vE '^\s*$' | cut -c1-400 | head -40
+          J="curl -sS -m 40 -b jar -e $B/pot/is/st/influ.do -H X-Requested-With:XMLHttpRequest"
+          $J --data 'selectId=0' $B/pot/is/st/searchView.do > v.html
+          cat > f.py <<'P'
+          import re
+          t=open('v.html').read()
+          t=re.sub(r'<script.*?</script>','',t,flags=re.S)
+          for c in ('influ','ari','sari','hfmd','gstrnftn'):
+              i=t.find('class="'+c+'"')
+              if i<0: print('no',c, [m.group(0) for m in re.finditer('class="[^"]*'+c+'[^"]*"',t)][:3]); continue
+              s=t[i:i+20000]
+              j=s.find('class="statistic', 50); 
+              print('=====',c)
+              for m in re.finditer(r'<(select|input|option|label)([^>]*)>([^<]*)',s):
+                  a=' '.join(re.findall(r'(?:name|value|id|selected)="[^"]*"',m.group(2)))
+                  if m.group(1)=='option' and re.fullmatch(r'\\s*\\d+\\s*',m.group(3)): continue
+                  print(m.group(1),a,m.group(3).strip()[:60])
+                  
+          i=t.find('searchForm'); print(re.sub(r'\\s+',' ',t[i:i+1500]))
+          P
+          python3 f.py | head -230
+          echo ==== LIST
+          $J --data 'icdNm=influ&yearGap=1&startYear=2025&endYear=2026&age=&ageText=' $B/pot/is/st/influListAjax.do | head -c 6000
+          echo; echo ==== DASH; grep -n "인플루엔자대시보드" -B4 p.html | grep href | head -2
+          grep -n "저작권정책" -B3 p.html | grep href | head
