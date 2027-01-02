@@ -2,44 +2,17 @@ name: flu
 on:
   push:
     branches: [claude/project-thread-nrd9ao]
-    paths: [.github/workflows/flu.yml]
+    paths: [.github/workflows/flu.yml, facts/flu.py]
 permissions:
   contents: read
 jobs:
   look:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    timeout-minutes: 4
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5] } }
     steps:
+      - uses: actions/checkout@v4
       - run: |
-          set +e; curl -sS -m 10 -o /dev/null https://dportal.kdca.go.kr/robots.txt || { echo NOREACH; exit 0; }
-          B=https://dportal.kdca.go.kr
-          curl -sS -m 40 -c jar -o p.html $B/pot/is/st/influ.do
-          grep -n -i "kogl\|공공누리" p.html | cut -c1-300
-          J="curl -sS -m 40 -b jar -e $B/pot/is/st/influ.do -H X-Requested-With:XMLHttpRequest"
-          cat > s.py <<'P'
-          import json,sys
-          r=json.load(sys.stdin); v=r.get('value') or {}
-          print(v.get('captionList')); 
-          for d in v.get('data') or []: print({k:x for k,x in d.items() if not k.startswith('COLUMN')})
-          P
-          echo ==== NOW
-          $J --data 'icdNm=influ&yearGap=1&startYear=2026&endYear=2027&age=&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
-          $J --data 'icdNm=influ&yearGap=1&startYear=2026&endYear=2027&age=&intoDivi=1&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
-          echo ==== ALL
-          $J --data 'icdNm=influ&yearGap=13&startYear=2014&endYear=2027&age=&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
-          $J --data 'icdNm=influ&yearGap=1&startYear=2026&endYear=2027&age=&sido=01&ageText=' $B/pot/is/st/influListAjax.do | python3 s.py
-          for k in 7 8 2 6; do $J --data "selectId=$k" $B/pot/is/st/searchView.do > v$k.html; done
-          cat > f.py <<'P'
-          import re
-          for k,c in ((7,'ari'),(8,'sari'),(2,'hfmd'),(6,'gstrnftn')):
-              t=open(f'v{k}.html').read(); t=re.sub(r'<script.*?</script>','',t,flags=re.S)
-              i=t.find('searchForm'); s=t[i:]
-              print('=====',c,len(s))
-              for m in re.finditer(r'<(select|input|option|label)([^>]*)>([^<]*)',s):
-                  a=' '.join(re.findall(r'(?:name|value|id|selected|checked)="[^"]*"',m.group(2)))
-                  x=m.group(3).strip()[:60]
-                  if m.group(1)=='option' and re.fullmatch(r'[0-9]+.?',x): continue
-                  print(m.group(1),a,x)
-          P
-          python3 f.py
+          curl -sS -m 10 -o /dev/null https://dportal.kdca.go.kr/robots.txt || { echo NOREACH; exit 0; }
+          python3 -c "import pandas" 2>/dev/null || pip install -q pandas holidays --break-system-packages
+          python3 -m facts.flu --look --out out && echo FILE && cat out/flu.json
