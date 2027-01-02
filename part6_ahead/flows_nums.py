@@ -2,7 +2,7 @@
 
     python -m part6_ahead.flows_nums index --out 폴더            # index_days.parquet: 국내 ETF가 따라가는 지수들의 날마다의 값(2020년부터)
     python -m part6_ahead.flows_nums bank --out 폴더             # bank_months.parquet: 한국은행의 품목별 수출 물가 · 수출액, 통화량
-    python -m part6_ahead.flows_nums home --out 폴더             # home_months.parquet: 시군구마다 이사한 사람과 미분양(KOSIS)
+    python -m part6_ahead.flows_nums home --out 폴더             # home_months.parquet: 시군구마다의 이사, 미분양, 착공과 준공, 집을 산 사람의 사는 곳(KOSIS). --words 착공처럼 하나만 받을 수도 있다
     python -m part6_ahead.flows_nums about --stocks 폴더 --out 폴더 --year 2025 --part 0/4   # about_2025_0.parquet: 사업보고서의 「사업의 내용」 앞부분
 
 자료와 이용 조건
@@ -97,18 +97,39 @@ def bank(key):
     return pd.DataFrame(out, columns=["표", "항목", "기준", "달", "값"])
 
 
-TOWN = {  # KOSIS 통계표: 이름 → (기관, 표, 고르는 것, 한 번에 받을 달 수, 첫 달)
+TOWN = {  # KOSIS 통계표: 이름 → (기관, 표, 고르는 것(None이면 나눈 갈래의 수를 스스로 찾는다), 한 번에 받을 달 수, 첫 달)
     "이동": ("101", "DT_1B26001_A01", {"objL1": "ALL", "itmId": "T10+T31+T32+T40+T50"}, 12, "201301"),
     "미분양": ("116", "DT_MLTM_2082", {"objL1": "ALL", "objL2": "ALL", "itmId": "ALL"}, 6, "201301"),
     "준공 뒤 미분양": ("116", "DT_MLTM_5328", {"objL1": "ALL", "objL2": "ALL", "objL3": "13102871088C.0001", "objL4": "13102871088D.0001", "itmId": "ALL"}, 6, "201301"),
+    "착공": ("116", "DT_MLTM_5386", None, 6, "201101"),
+    "준공": ("116", "DT_MLTM_5372", None, 6, "201101"),
+    "매입자 거주지": ("408", "DT_408_2006_S0065", None, 6, "201301"),
+    "거래 주체": ("408", "DT_408_2006_S0066", None, 6, "201301"),
+    "매입자 나이": ("408", "DT_408_2006_S0077", None, 6, "201901"),
 }
 
 
-def home(key):
+def shape(key, org, code):
+    """그 표를 모두 달라고 할 때의 물음. 갈래가 몇 개인지 하나씩 늘려 가며 찾는다."""
+    from facts.stats import table
+    for n in range(1, 5):
+        q = {f"objL{k}": "ALL" for k in range(1, n + 1)} | {"itmId": "ALL"}
+        try:
+            table(key, code, org=org, prdSe="M", newEstPrdCnt=1, **q)
+            return q
+        except ValueError as e:
+            said = str(e)[:120]
+    print(code, said, flush=True)
+    return None
+
+
+def home(key, only=None):
     """집값에 쓸 시군구마다의 달 자료: (표, 지역 번호, 지역, 둘째 이름, 항목, 달, 값)."""
     from facts.stats import num, shift, table
     now, out = f"{now_kst():%Y%m}", []
     for name, (org, code, q, step, first) in TOWN.items():
+        if only and name not in only or not (q := q or shape(key, org, code)):
+            continue
         t, got = first, 0
         while t <= now:
             try:
@@ -117,7 +138,7 @@ def home(key):
                 if "30" not in str(e)[:80]:  # 30은 그때의 자료가 없다는 뜻
                     print(name, t, str(e)[:120], flush=True)
                 rows = []
-            out += [(name, r["C1"], r["C1_NM"].strip(), r.get("C2_NM", "").strip(), r.get("ITM_NM", "").strip(), r["PRD_DE"], float(v)) for r in rows if (v := num(r["DT"])) is not None]
+            out += [(name, r["C1"], r["C1_NM"].strip(), " / ".join(r[c].strip() for c in ("C2_NM", "C3_NM", "C4_NM") if r.get(c)), r.get("ITM_NM", "").strip(), r["PRD_DE"], float(v)) for r in rows if (v := num(r["DT"])) is not None]
             got += len(rows)
             t = shift(t, step)
             time.sleep(.5)
@@ -198,7 +219,7 @@ def main(argv=None):
     elif a.what == "bank":
         bank(os.environ["ECOS_KEY"].strip()).to_parquet(a.out / "bank_months.parquet", compression="zstd", index=False)
     elif a.what == "home":
-        home(os.environ["KOSIS_KEY"].strip()).to_parquet(a.out / "home_months.parquet", compression="zstd", index=False)
+        home(os.environ["KOSIS_KEY"].strip(), a.words).to_parquet(a.out / (f"home_{a.words[0]}.parquet" if a.words else "home_months.parquet"), compression="zstd", index=False)
     elif a.what == "look":
         look(os.environ["KOSIS_KEY"].strip(), a.words)
     else:

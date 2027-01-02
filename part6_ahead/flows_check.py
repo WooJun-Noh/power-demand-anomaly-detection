@@ -155,10 +155,56 @@ def firms(stocks, flows, rest, end=END):
     return pd.DataFrame(out)
 
 
+# ── 집값 ──────────────────────────────────
+
+HOMES_END = "2024-02"  # 집값의 고르는 기간 끝(homes.py)
+
+
+def town_signals(flows, index):
+    """(달, 시군구) × 신호. 그 동네가 나온 기사의 수가 평소보다 늘었나(more)와 좋은 쪽으로 기울었나(tone), 이사와 미분양의 변화."""
+    from .flows import HOME
+    d = pd.concat([pd.read_parquet(f) for f in sorted(Path(flows).glob("towns_ko_*.parquet"))], ignore_index=True)
+    d["달"], d["구"] = pd.PeriodIndex(d["날"], freq="M"), d["시군구"].astype(int)
+    months, towns = index.get_level_values("달").unique(), index.get_level_values("구").unique()
+    flat = lambda q, c, f: q.pivot_table(index="달", columns="구", values=c, aggfunc=f).reindex(index=months, columns=towns).fillna(0)
+    out = {}
+    for k in ["모두", *HOME]:
+        q = d if k == "모두" else d[d["흐름"] == k]
+        if len(q) < 1000:
+            continue
+        n, s = flat(q, "부호", "size"), flat(q, "부호", "sum")
+        for w in (3, 12):
+            on = lambda v, w=w: v.rolling(w).sum()
+            out[f"{k} tone{w}"] = on(s) / (on(n) + 3)
+            out[f"{k} more{w}"] = np.log1p(on(n)) - np.log1p(n.rolling(24, min_periods=12).sum() * w / 24)
+    return pd.DataFrame({k: v.stack() for k, v in out.items()}).reindex(index)
+
+
+def homes(panel, past, flows, end=HOMES_END):
+    """집값 모델이 못 맞힌 나머지를 동네 기사가 설명하는가. 달마다 시군구끼리의 차례로 잰다."""
+    from .homes import MIX, answers, percent
+    p = pd.read_pickle(panel)
+    y = percent(answers(p)[0]).swaplevel().sort_index()
+    got = pd.concat({pd.Period(f.stem[:7], "M"): pd.read_csv(f, index_col="구")[MIX] for f in sorted(Path(past).glob("????-??-01.csv")) if f.stem[:7] <= end}, names=["달", "구"])
+    left = (y.reindex(got.index) - got).dropna()
+    left = left[left.index.get_level_values("달") >= pd.Period("2020-12", "M")]
+    x = town_signals(flows, pd.MultiIndex.from_product([pd.period_range("2020-01", end, freq="M"), sorted(p.index.get_level_values("구").unique())], names=["달", "구"])).reindex(left.index)
+    month, rows = left.index.get_level_values("달"), []
+    flat = left - left.groupby(month).transform("median")
+    for c in x:
+        v = x[c].to_numpy()
+        ic = pd.DataFrame({"s": v, "y": flat.to_numpy(), "d": month.astype(str)}).groupby("d")[["s", "y"]].apply(lambda g: g["s"].corr(g["y"], method="spearman") if (g["s"] != 0).sum() > 12 else np.nan).dropna()
+        m, t = sure(ic, 3)
+        rows.append({"신호": c, "상관": m, "t": t, "달": len(ic)})
+    return pd.DataFrame(rows), x, left
+
+
 def main(argv=None):
     a = argparse.ArgumentParser()
-    a.add_argument("what", choices=["left", "firms"])
-    a.add_argument("--stocks", type=Path, required=True)
+    a.add_argument("what", choices=["left", "firms", "homes"])
+    a.add_argument("--stocks", type=Path)
+    a.add_argument("--panel", type=Path, help="homes.py --keep로 둔 표")
+    a.add_argument("--past", type=Path, help="data 브랜치의 learn/집값")
     a.add_argument("--flows", type=Path)
     a.add_argument("--left", type=Path)
     a.add_argument("--out", type=Path)
@@ -166,6 +212,10 @@ def main(argv=None):
     a = a.parse_args(argv)
     if a.what == "left":
         left(a.stocks, a.end).to_parquet(a.out, index=False)
+    elif a.what == "homes":
+        t = homes(a.panel, a.past, a.flows)[0].dropna()
+        print(f"신호 {len(t)}가지. 아무 힘이 없어도 |t|가 2를 넘는 것이 {len(t) * .046:.0f}개쯤 나온다. 넘은 것 {(t['t'].abs() > 2).sum()}개")
+        print(t.reindex(t["t"].abs().sort_values(ascending=False).index).head(20).round(3).to_string(index=False))
     else:
         t = firms(a.stocks, a.flows, a.left, a.end)
         t = t.reindex(t["t"].abs().sort_values(ascending=False).index)
