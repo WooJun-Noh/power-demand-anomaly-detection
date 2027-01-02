@@ -153,6 +153,26 @@ class Flows(unittest.TestCase):
         self.swap(flows_nums.time, "sleep", lambda s: None)
         assert flows_nums.bank("k", {"덜": ("BAD", "M"), "다": ("OK", "M")})["표"].tolist() == ["다"]
 
+    def test_early_narrows_big_tables_and_skips_what_is_there(self):
+        """줄이 많은 표는 업종마다의 것을 빼고 전체만 묻고, 이미 받은 표는 다시 묻지 않는다."""
+        from facts import stats
+        asked = []
+
+        def fetch(url, **k):
+            asked.append(url)
+            if "StatisticItemList" in url:
+                return {"StatisticItemList": {"row": [{"GRP_CODE": g, "ITEM_CODE": c, "ITEM_NAME": n} for g, c, n in (("Group1", "AA", "업황"), ("Group2", "C1", "식료품"), ("Group2", "99", "전산업"))]}}
+            big = "/BIG/" in url and not url.endswith("/%3F/99")
+            return {"StatisticSearch": {"list_total_count": 50000 if big else 1, "row": [{"ITEM_NAME1": "업황", "ITEM_NAME2": None, "TIME": "202401", "DATA_VALUE": "1"}]}}
+        self.swap(stats, "fetch", fetch)
+        self.swap(flows_nums.time, "sleep", lambda s: None)
+        self.swap(flows_nums, "EARLY", {"큰": "BIG", "작은": "OK"})
+        flows_nums.early("k", self.tmp)
+        assert len(pd.read_parquet(self.tmp / "early_BIG.parquet")) == 1 and (self.tmp / "early_OK.parquet").exists()
+        n = len(asked)
+        flows_nums.early("k", self.tmp)
+        assert len(asked) == n == 6
+
     def test_spread(self):
         t = ["포스코퓨처엠, 광양에 연산 4만5000톤 전구체 공장 준공", "포스코퓨처엠 연산 4.5만t 광양 전구체 공장 준공", "국제 유가 사흘째 하락", "포스코퓨처엠 광양 전구체 공장 준공"]
         assert flows_read.spread(t, ["2026-01-01 09:00", "2026-01-01 15:00", "2026-01-01 09:00", "2026-01-02 09:00"]).tolist() == [[1, 0], [1, 0], [0, 0], [0, 0]]
