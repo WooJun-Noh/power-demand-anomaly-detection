@@ -138,6 +138,8 @@ class Town:
                 stem = re.sub(r"(?:\d[\d·]*가?)*(?:\d[\d·]*)?[동읍면]$", "", name)
                 for n in {name, name.replace("·", ""), stem + name[-1]} | ({stem} if len(stem) > 1 and stem not in WORDS and (stem in ("주안", "만수", "작전") or not known.fullmatch(stem)) else set()):
                     keys.setdefault(n, []).append(i)
+            if "오포1동" in keys:  # 경기 광주시 오포읍은 2022년 9월에 네 동이 됐다. 지금도 이 이름으로 부른다
+                keys["오포읍"] = [i for n in ("오포1동", "오포2동", "신현동", "능평동") for i in keys.get(n, [])]
             for n, rows in keys.items():
                 add(n, "동", rows)
 

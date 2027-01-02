@@ -3520,6 +3520,8 @@ class HourAndHabitTest(unittest.TestCase):
     def test_rent_raise_limit(self):
         for q in ("전세 사는데 집주인이 5% 올려달래", "전월세 상한제 몇 퍼센트", "전세 갱신할 때 얼마까지 올릴 수 있어"):
             self.assertIn("5%까지만", aside.lease(q)["한줄"], q)
+        self.assertIn("한 번 쓸 수 있고", aside.lease("계약갱신청구권 몇 번 쓸 수 있어")["한줄"])
+        self.assertEqual(words.typo("월급날인데 삼겹살값 얼마"), "삼겹살값 얼마")
         self.assertIn("10%는 법의 한도를 넘습니다", aside.lease("집주인이 월세 10% 올려달래")["한줄"])
         for q in ("서울 전세 1년 사이 5% 올랐어?", "전세 오를까", "상가 월세 올려달래", "집주인이 월세 올려달래 부평 시세 얼마야", "월세 많이 오른 동네"):
             self.assertIsNone(aside.lease(q), q)
