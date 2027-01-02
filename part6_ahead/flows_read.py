@@ -26,7 +26,7 @@ import pandas as pd
 
 from .flows import HOME, NAMES, F, near
 
-MODELS = {"haiku": ("claude-haiku-5-5", (.05, .25)), "sonnet": ("claude-sonnet-5-6", (1., 5.))}  # 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것)
+MODELS = {"haiku": ("claude-haiku-5-5", (.05, .25)), "think": ("claude-haiku-5-5", (.05, .25)), "sonnet": ("claude-sonnet-5-6", (1., 5.))}  # think는 Haiku가 생각하고 답하게 한 것. 묶음으로 보낼 때 백만 토큰에 몇 달러(넣는 것, 나오는 것)
 SIZE, MOST = 50, 4
 TABLE = "\n".join(f"- {k}: {v[1]} (영향받는 곳: {v[2]})" for k, v in F.items())
 SIGNS = {"+": 1, "-": -1, "=": 0, "x": 9}  # 9는 그 흐름의 이야기가 아니라는 뜻
@@ -82,7 +82,7 @@ LINKED = {"type": "json_schema", "schema": {"type": "object", "properties": {"�
 def params(system, text, room, shape=SHAPE, who="haiku"):
     system = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral", "ttl": "1h"}}]  # 묶음마다 같은 말이라 한 번만 제값을 낸다
     calm = {"thinking": {"type": "disabled"}} if who == "haiku" else {}  # Sonnet 5.6은 생각하기를 끌 수 없다
-    return {"model": MODELS[who][0], "max_tokens": room if calm else room + 4000, "system": system, **calm, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "low", "format": shape}}
+    return {"model": MODELS[who][0], "max_tokens": room if calm else room + 6000, "system": system, **calm, "messages": [{"role": "user", "content": text}], "output_config": {"effort": "medium" if who == "think" else "low", "format": shape}}
 
 
 def ask(todo, dollars, out_tokens, wait=150):
@@ -156,13 +156,13 @@ def listed(titles):
 
 
 def again(out, dollars, who, flows=()):
-    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. Haiku는 「금리가 내린다」를 「강해진다」로 적는 일이 잦아(287개 가운데 부호까지 같은 것 60%, 다른 것을 읽어 보면 거의 Sonnet이 맞음) 본보기는 Sonnet에게 읽힌다. 어느 쪽이 맞는지는 again.parquet를 눈으로 읽고 정한다."""
+    """이미 읽힌 제목을 다른 모델에게 다시 읽혀 얼마나 같은지 본다. Haiku는 「금리가 내린다」를 「강해진다」로 적는 일이 잦아(287개 가운데 부호까지 같은 것 60%, 다른 것을 읽어 보면 거의 Sonnet이 맞음) 본보기는 Sonnet에게 읽힌다. 어느 쪽이 맞는지는 again_모델.parquet를 눈으로 읽고 정한다."""
     d = pd.read_parquet(Path(out) / "lessons.parquet")
     d = d[d["흐름"].isin(flows)] if flows else d
     parts = {f"a{NAMES.index(k)}-{n}": g.iloc[n:n + SIZE] for k, g in d.groupby("흐름") for n in range(0, len(g), SIZE)}
     got = ask({c: params(about(g["흐름"].iat[0]), listed(g["제목"]), 900, who=who) for c, g in parts.items()}, dollars, SIZE * 8)
     new = pd.concat([g.assign(다시=parse(got.get(c), len(g))) for c, g in parts.items()], ignore_index=True).dropna(subset=["다시"]).astype({"다시": "int8"})
-    new.to_parquet(Path(out) / "again.parquet", compression="zstd", index=False)
+    new.to_parquet(Path(out) / f"again_{who}.parquet", compression="zstd", index=False)
     a, b = new["부호"], new["다시"]
     print("다시 읽은 제목", len(new), "흐름이 맞는지가 같은 비율", round(float(((a == 9) == (b == 9)).mean()), 3), "부호까지 같은 비율", round(float((a == b).mean()), 3))
 
@@ -258,12 +258,13 @@ def tied(answers, text):
     flat, got = re.sub(r"\W", "", text), {}
     for a in (answers or [])[:8]:
         why = re.sub(r"\W", "", a["근거"])
-        if len(why) >= 2 and why in flat:
+        bits = {why[n:n + 3] for n in range(max(len(why) - 2, 1))}
+        if len(why) >= 2 and sum(b in flat for b in bits) >= .7 * len(bits):  # 옮기며 조사나 낱말 하나쯤 달라진 것은 봐준다
             got.setdefault(a["흐름"], a["세기"])
     return list(got.items())
 
 
-def links(about, out, dollars, few=0, room=5000):
+def links(about, out, dollars, few=0, room=5000, who="think"):
     """사업보고서의 글마다 → ties.parquet: (코드, 해, 흐름, 세기에 부호를 붙인 값). few를 주면 그만큼만 고르게 뽑아 시험한다. 이은 것이 없는 회사는 흐름을 비워 두어 다시 읽히지 않는다."""
     d = pd.concat([pd.read_parquet(f).assign(해=int(f.stem.split("_")[1])) for f in sorted(Path(about).glob("about_*.parquet"))], ignore_index=True)
     d = d[d["글"].str.len() > 300].reset_index(drop=True)
@@ -271,7 +272,7 @@ def links(about, out, dollars, few=0, room=5000):
     old = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["코드", "해", "흐름", "세기"])
     d = d[~(d["코드"] + d["해"].astype(str)).isin(set(old["코드"] + old["해"].astype(str)))]
     d = d.sample(min(few, len(d)), random_state=0) if few else d
-    got, rows, said_ = ask({f"c{r.코드}-{r.해}": params(LINK, r.글[:room], 1200, LINKED) for r in d.itertuples()}, dollars, 220), [], 0
+    got, rows, said_ = ask({f"c{r.코드}-{r.해}": params(LINK, r.글[:room], 1200, LINKED, who) for r in d.itertuples()}, dollars, 220), [], 0
     for r in d.itertuples():
         v = got.get(f"c{r.코드}-{r.해}")
         if v is not None:
@@ -467,7 +468,7 @@ def main(argv=None):
     elif a.what == "grow":
         grow(a.titles, a.out, a.more, a.dollars)
     elif a.what == "links":
-        links(a.about, a.out, a.dollars, a.few)
+        links(a.about, a.out, a.dollars, a.few, who=a.who)
     elif a.what == "learn":
         learn(a.out)
     elif a.what == "firms":

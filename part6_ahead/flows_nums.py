@@ -29,6 +29,12 @@ from analyst.sources.base import fetch_all_pages, find_key, now_kst, service_key
 KEEP = 7000  # 사업의 내용에서 남길 글자 수
 TABLES = {"수출물가": ("402Y014", "M"), "수출금액": ("403Y001", "M"), "수입물가": ("401Y015", "M"), "통화량": ("161Y005", "M"), "생산자물가": ("404Y014", "M")}
 
+EARLY = {  # 무엇이 먼저 움직이는지 볼 때(early.py) 쓰는 나라 전체의 달 자료. 2000년부터
+    "경기지수": "901Y067", "소비자동향": "511Y002", "기업경기": "512Y013", "기업경기 전망": "512Y014", "경제심리": "513Y001", "연체율": "901Y054", "새 연체율": "901Y124", "주식시장": "901Y014", "증시 둘레 돈": "901Y056", "주식 산 사람": "901Y055", "카드": "601Y002",
+    "소매판매": "901Y100", "가게 종류별 판매": "901Y098", "서비스업": "901Y038", "전산업": "901Y033", "가동률": "901Y025", "재고율": "901Y026", "설비투자": "901Y066", "기계수주": "901Y018", "건설수주": "901Y020", "건설기성": "901Y104", "건축착공": "901Y103", "건축허가": "901Y037", "주택인허가": "901Y105", "미분양": "901Y074",
+    "집값": "901Y062", "전세값": "901Y063", "실거래가": "901Y089", "경제활동": "901Y027", "고용보험": "901Y083", "실업급여": "901Y084", "자동차": "901Y099", "전력": "901Y019", "원자재": "902Y003", "다른 나라 주가": "902Y002", "다른 나라 금리": "902Y023", "교역조건": "403Y005", "업권별 가계대출": "151Y002", "쓰임별 가계대출": "151Y005", "지역 연체율": "141Y005", "새 회사": "901Y126", "비은행 대출금리": "121Y007",
+}
+
 # 흐름을 날마다 재는 지수: 흐름 → (지수 이름이나 그 지수를 따라가는 국내 ETF의 코드, 오르면 그 흐름이 강해지는가). 지수에 몇 해씩 빈 곳이 있으면 ETF의 값을 쓴다. 미국 · 유럽 지수는 쓸 때 하루 늦춘다(HERE가 아닌 것)
 GAUGE = {
     "AI · 데이터센터 투자": ("NASDAQ 100 Technology Sector Index", 1), "엔비디아와 AI 칩": ("381180", 1), "파운드리 경쟁": ("381180", 1), "로봇과 자동화": ("ROBO Global Robotics & Automation UCITS Price Return Index", 1), "소프트웨어와 클라우드": ("381170", 1),
@@ -78,19 +84,19 @@ def index(key, begin):
     return d.assign(날=pd.to_datetime(d["날"])).groupby(["날", "지수"])["값"].median().reset_index()
 
 
-def bank(key):
+def bank(key, tables=None, begin="201501"):
     """(표, 항목, 기준, 달, 값). 항목마다 물으면 한국은행이 잠시 막으므로 표를 통째로 받는다."""
     from facts.stats import ECOS, fetch
     out = []
-    for name, (table, cycle) in TABLES.items():
+    for name, (table, cycle) in (tables or TABLES).items():
         start, total = 1, 1
         while start <= total:
-            d = fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/201501/{now_kst():%Y%m}")
+            d = fetch(f"{ECOS}/{key}/json/kr/{start}/{start + 9999}/{table}/{cycle}/{begin}/{now_kst():%Y%m}")
             if "StatisticSearch" not in d:
                 print(name, "못 받음", d.get("RESULT"), flush=True)
                 break
             rows, total = d["StatisticSearch"]["row"], int(d["StatisticSearch"]["list_total_count"])
-            out += [(name, (r["ITEM_NAME1"] or "").strip(), (r.get("ITEM_NAME2") or "").strip(), r["TIME"], float(r["DATA_VALUE"])) for r in rows if r["DATA_VALUE"] not in (None, "", "-")]
+            out += [(name, (r["ITEM_NAME1"] or "").strip(), " / ".join((r.get(f"ITEM_NAME{n}") or "").strip() for n in (2, 3) if r.get(f"ITEM_NAME{n}")), r["TIME"], float(r["DATA_VALUE"])) for r in rows if r["DATA_VALUE"] not in (None, "", "-")]
             start += len(rows)
             time.sleep(3)
         print(name, "줄", total, flush=True)
@@ -209,7 +215,7 @@ def about(key, stocks, year, part):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["index", "bank", "about", "home", "look", "shelf"])
+    p.add_argument("what", choices=["index", "bank", "about", "home", "look", "shelf", "early"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--stocks", type=Path)
     p.add_argument("--year", type=int)
@@ -227,6 +233,8 @@ def main(argv=None):
         print("지수", d["지수"].nunique(), "날", d["날"].nunique())
     elif a.what == "bank":
         bank(os.environ["ECOS_KEY"].strip()).to_parquet(a.out / "bank_months.parquet", compression="zstd", index=False)
+    elif a.what == "early":
+        bank(os.environ["ECOS_KEY"].strip(), {k: (v, "M") for k, v in EARLY.items()}, "200001").to_parquet(a.out / "early_months.parquet", compression="zstd", index=False)
     elif a.what == "home":
         home(os.environ["KOSIS_KEY"].strip(), a.words).to_parquet(a.out / (f"home_{list(TOWN).index(a.words[0])}.parquet" if a.words else "home_months.parquet"), compression="zstd", index=False)
     elif a.what == "shelf":
