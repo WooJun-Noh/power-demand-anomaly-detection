@@ -6,6 +6,7 @@
 
     python -m part6_ahead.flows_read teach --titles 폴더 --out 폴더 --each 300 --dollars 2     # answers.parquet. 돈이 든다
     python -m part6_ahead.flows_read hunt --titles 폴더 --out 폴더 --plain 20000 --dollars .3   # missing.parquet: 목록에 없는 흐름의 이름. 돈이 든다
+    python -m part6_ahead.flows_read grow --titles 폴더 --out 폴더 --more more.json --dollars .5   # hunt가 찾은 이름에서 새 흐름을 정해 목록에 더한다. 돈이 든다
     python -m part6_ahead.flows_read links --about 폴더 --out 폴더 --dollars 3                # links.parquet: 회사 × 흐름. 돈이 든다
     python -m part6_ahead.flows_read learn --out 폴더                                        # sorter.joblib
     python -m part6_ahead.flows_read sort --titles 폴더 --out 폴더                            # flow_말_연월.parquet(제목마다), days_말_연월.parquet(날 × 흐름), towns_ko_연월.parquet(날 × 시군구 × 흐름)
@@ -179,6 +180,61 @@ def hunt(titles, out, plain, dollars, size=80):
     print("읽은 제목", len(d), "목록에 없다는 것", len(rows), "이름", len({r[2] for r in rows}))
 
 
+NEW = {"이름": "string", "갈래": "string", "뜻": "string", "누가": "string", "우리말": "string", "영어": "string", "집값": "boolean"}
+GROW = """세상의 흐름이 주가와 집값에 미치는 영향을 기사로 재고 있습니다. 지금 목록에 없는 흐름을 찾으려고, 어느 흐름에도 안 걸린 기사에서 다른 모델이 지은 이름들을 모았습니다. 이것을 읽고 목록에 새로 더할 흐름을 정하십시오.
+
+더하는 기준
+- 여러 회사의 주가나 여러 동네의 집값을 실제로 움직일 만하고, 몇 해 동안 기사가 되풀이해 나올 것.
+- 지금 있는 흐름과 겹치지 않을 것. 겹치면 더하지 않습니다.
+- 한 회사, 한 사건, 사람, 연예, 운동 경기는 더하지 않습니다.
+- 더할 것이 없으면 빈 목록으로 답합니다. 많아도 여덟 가지까지.
+
+흐름마다 적을 것
+- 이름: 짧은 우리말. 갈래: 지금 있는 갈래 가운데 하나.
+- 뜻: 그 흐름이 「강해진다」는 것이 무슨 뜻인지 한 줄. 누가: 영향받는 회사나 동네를 한 줄. 회사 이름은 적지 않습니다.
+- 우리말 · 영어: 그 흐름의 기사 제목을 넓게 잡는 파이썬 정규식. 다른 뜻으로 흔히 쓰이는 낱말은 앞뒤 말과 함께 적습니다.
+- 집값: 집값에도 영향을 주면 true."""
+
+
+def grow(titles, out, more, dollars, model="claude-opus-5-6", price=(4, 20)):
+    """hunt가 모은 이름을 읽고 새 흐름을 정해 more(FLOWS_MORE의 파일)에 더한다. 낱말이 너무 넓거나 좁거나 있는 흐름과 겹치는 것은 버린다."""
+    import anthropic
+    d = pd.read_parquet(Path(out) / "missing.parquet")
+    text = "지금 목록\n" + "\n".join(f"- [{v[0]}] {k}: {v[1]}" for k, v in F.items()) + "\n\n안 걸린 기사에서 나온 이름과 제목\n" + "\n".join(f"- {r.이름} | {' '.join(r.제목.split())[:90]}" for r in d.tail(1500).itertuples())
+    shape = {"type": "json_schema", "schema": {"type": "object", "properties": {"답": {"type": "array", "items": {"type": "object", "properties": {k: {"type": v} for k, v in NEW.items()}, "required": list(NEW), "additionalProperties": False}}}, "required": ["답"], "additionalProperties": False}}
+    client = anthropic.Anthropic()
+    ask_ = {"model": model, "system": GROW, "messages": [{"role": "user", "content": text}]}
+    guess = (client.messages.count_tokens(**ask_).input_tokens * price[0] + 8000 * price[1]) / 1e6
+    print(f"들 돈 {guess:.2f}달러쯤", flush=True)
+    if guess > dollars:
+        raise SystemExit("정한 금액을 넘어 보내지 않음")
+    m = client.messages.create(**ask_, max_tokens=16000, output_config={"format": shape, "effort": "medium"})
+    print(f"쓴 돈 {(m.usage.input_tokens * price[0] + m.usage.output_tokens * price[1]) / 1e6:.2f}달러", flush=True)
+    if m.stop_reason != "end_turn":
+        raise SystemExit(f"답이 온전하지 않음({m.stop_reason}). 다음에 다시")
+    found = json.loads(next(b.text for b in m.content if b.type == "text"))["답"]
+    some = pd.concat([pd.read_parquet(f, columns=["제목"]).sample(frac=.1, random_state=0) for f in sorted(Path(titles).glob("ko_*.parquet"))[-12:]])["제목"]
+    old = json.loads(Path(more).read_text(encoding="utf-8")) if Path(more).exists() else []
+    keep = fits(found, some.tolist())
+    Path(more).write_text(json.dumps(old + keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("더한 흐름", [x["이름"] for x in keep], "버린 것", [x["이름"] for x in found if x not in keep])
+
+
+def fits(found, titles):
+    """새 흐름 가운데 쓸 수 있는 것: 정규식이 되고, 제목 만 개에 두 개는 걸리고 2%는 넘지 않고, 걸린 것의 절반 넘게가 이미 있는 흐름에 걸리지 않는 것."""
+    keep = []
+    for x in found:
+        try:
+            r, _ = re.compile(x["우리말"], re.IGNORECASE), re.compile(x["영어"], re.IGNORECASE)
+        except re.error:
+            continue
+        hit = [t for t in titles if r.search(t)]
+        known = sum(bool(near(t)) for t in hit[:300]) / max(len(hit[:300]), 1)
+        if x["이름"] not in F and x["갈래"] in {v[0] for v in F.values()} and len(titles) * 2e-4 <= len(hit) <= len(titles) * .02 and known < .5 and x["영어"].strip():
+            keep.append(x | {"수치": "기사"})
+    return keep
+
+
 def links(about, out, dollars, few=0, room=3500):
     """사업보고서의 글마다 → (코드, 해, 흐름, 세기에 부호를 붙인 값). few를 주면 그만큼만 고르게 뽑아 시험한다."""
     d = pd.concat([pd.read_parquet(f).assign(해=int(f.stem.split("_")[1])) for f in sorted(Path(about).glob("about_*.parquet"))], ignore_index=True)
@@ -343,12 +399,13 @@ def sort(titles, out, again=False):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["teach", "hunt", "links", "learn", "sort"])
+    p.add_argument("what", choices=["teach", "hunt", "grow", "links", "learn", "sort"])
     p.add_argument("--titles", type=Path)
     p.add_argument("--about", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--each", type=int, default=300)
     p.add_argument("--plain", type=int, default=12000)
+    p.add_argument("--more", type=Path, help="grow가 더한 흐름을 쌓는 파일(FLOWS_MORE)")
     p.add_argument("--few", type=int, default=0)
     p.add_argument("--dollars", type=float, default=0)
     p.add_argument("--again", action="store_true", help="이미 나눈 달도 새 분류기로 다시 나눈다")
@@ -358,6 +415,8 @@ def main(argv=None):
         teach(a.titles, a.out, a.each, a.dollars)
     elif a.what == "hunt":
         hunt(a.titles, a.out, a.plain, a.dollars)
+    elif a.what == "grow":
+        grow(a.titles, a.out, a.more, a.dollars)
     elif a.what == "links":
         links(a.about, a.out, a.dollars, a.few)
     elif a.what == "learn":

@@ -69,3 +69,24 @@ def test_learn_and_sort(tmp_path):
     got = pd.read_parquet(tmp_path / "flow_ko_202602.parquet").set_index("제목")
     assert set(got.index) == {"데이터센터 투자 급증", "D램 가격 급감"}
     assert got.loc["데이터센터 투자 급증", "부호"] > 0 > got.loc["D램 가격 급감", "부호"]
+
+
+def test_fits():
+    """새로 찾은 흐름은 낱말이 너무 넓거나, 있는 흐름과 겹치면 버린다."""
+    x = {"갈래": "소비 · 문화", "뜻": "가", "누가": "나", "영어": "wedding", "집값": False}
+    titles = ["예식장 부족에 예식 비용 급등"] * 5 + ["D램 가격 상승"] * 5 + ["동네 소식"] * 990
+    found = [x | {"이름": "결혼과 예식 비용", "우리말": "예식"}, x | {"이름": "겹침", "우리말": "D램"}, x | {"이름": "넓음", "우리말": "소식"}, x | {"이름": "안 됨", "우리말": "("}]
+    assert [k["이름"] for k in flows_read.fits(found, titles)] == ["결혼과 예식 비용"]
+
+
+def test_more(tmp_path):
+    """스스로 찾아 더한 흐름은 목록 끝에 붙는다."""
+    import json
+    import os
+    import subprocess
+    import sys
+    f = tmp_path / "more.json"
+    f.write_text(json.dumps([{"이름": "결혼과 예식 비용", "갈래": "소비 · 문화", "뜻": "가", "누가": "나", "수치": "기사", "우리말": "예식", "영어": "wedding", "집값": True}], ensure_ascii=False), encoding="utf-8")
+    code = "from part6_ahead.flows import *; print(NAMES[-1] == '결혼과 예식 비용', HOME[-1] == NAMES[-1], near('예식 비용 급등') == NAMES[-1:])"
+    got = subprocess.run([sys.executable, "-c", code], env=os.environ | {"FLOWS_MORE": str(f)}, capture_output=True, text=True, check=True)
+    assert got.stdout.split() == ["True"] * 3

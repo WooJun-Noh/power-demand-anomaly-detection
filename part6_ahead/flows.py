@@ -5,9 +5,13 @@
 - 고르는 말은 후보를 넓게 잡는 데만 쓴다. 정말 그 흐름의 기사인지와 강해지는지 약해지는지는 flows_read.py가 나눈다.
 - 차례를 바꾸지 않는다. 쌓아 둔 자료가 이름으로 잇는다. 새 흐름은 끝에 더한다.
 HOME에 든 것은 집값에도 쓴다.
+스스로 찾아 더한 흐름(flows_read.py의 grow)은 환경변수 FLOWS_MORE가 가리키는 파일에 있고, 여기 적은 것 뒤에 붙는다.
 """
 
+import json
+import os
 import re
+from pathlib import Path
 
 F = {
     # 반도체와 AI
@@ -160,6 +164,11 @@ F |= {
 }
 
 HOME = [k for k, v in F.items() if v[0] == "집"] + ["한국 금리", "미국 금리", "부동산 PF와 건설 위기", "경기와 성장", "물가", "일자리와 임금", "은행과 빚의 위험", "증시로 드는 돈", "투자 세금과 연금", "출산과 육아 정책", "교육 정책", "고령화와 돌봄", "선거와 정국", "나라 예산과 지원", "환율", "메모리 값", "시중에 풀린 돈", "새 정부의 산업 육성", "외국인 노동자와 이민", "재난과 재해", "시멘트와 건자재 값"]
+if (_more := os.environ.get("FLOWS_MORE")) and Path(_more).exists():
+    for _x in json.loads(Path(_more).read_text(encoding="utf-8")):
+        if _x["이름"] not in F:
+            F[_x["이름"]] = tuple(_x[c] for c in ("갈래", "뜻", "누가", "수치", "우리말", "영어"))
+            HOME += [_x["이름"]] if _x.get("집값") else []
 NAMES = list(F)
 KO = {k: re.compile(v[4], re.IGNORECASE) for k, v in F.items()}
 EN = {k: re.compile(v[5], re.IGNORECASE) for k, v in F.items()}
