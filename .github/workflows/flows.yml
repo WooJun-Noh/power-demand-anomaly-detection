@@ -40,7 +40,13 @@ jobs:
       - name: 지난 것 내려받기
         run: |
           U="https://x-access-token:${GH_TOKEN}@github.com/${STORE}.git"
-          git clone -q --depth 1 --branch flows "$U" flows
+          if git ls-remote --exit-code "$U" refs/heads/flows > /dev/null; then
+            git clone -q --depth 1 --branch flows "$U" flows
+          else  # 처음 한 번: 릴리스에 둔 본보기와 분류기로 채우고 지난 달을 모두 나눈다
+            git init -q flows && git -C flows remote add origin "$U"
+            for p in lessons.parquet sorter.joblib kinds.parquet kinds.joblib ties.parquet index_days.parquet; do gh release download news-titles -R "$STORE" -p "$p" -D flows; done
+            echo first=true >> "$GITHUB_ENV"
+          fi
           git clone -q --depth 1 --branch stocks "$U" stocks
           mkdir -p titles
           for m in $(TZ=Asia/Seoul date -d '3 days ago' +%Y%m) $(TZ=Asia/Seoul date +%Y%m); do for l in ko en; do [ -f "titles/${l}_$m.parquet" ] || gh release download news-titles -R "$STORE" -p "${l}_$m.parquet" -D titles || echo "$l $m 은 새로 만듦"; done; done
@@ -80,9 +86,9 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           AGAIN: ${{ inputs.again }}
         run: |
-          if [ "$AGAIN" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -p 'en_*.parquet' -D titles --skip-existing; fi
+          if [ "$AGAIN" = true ] || [ "$first" = true ]; then gh release download news-titles -R "$STORE" -p 'ko_*.parquet' -p 'en_*.parquet' -D titles --skip-existing; fi
           python -m part6_ahead.flows_read sort --titles titles --out flows --again
-          mkdir -p each && mv flows/flow_*.parquet each/ && gh release upload news-titles each/*.parquet -R "$STORE" --clobber
+          mkdir -p each && mv flows/flow_*.parquet flows/kind_*.parquet each/ && gh release upload news-titles each/*.parquet -R "$STORE" --clobber
           for f in titles/ko_*.parquet; do m=$(basename "$f" .parquet); rm -f "flows/firm_${m#ko_}.parquet" "flows/words_${m#ko_}.parquet"; done
           python -m part6_ahead.flows_read firms --stocks stocks --out flows
           python -m part6_ahead.words count --titles titles --out flows
@@ -93,9 +99,10 @@ jobs:
         run: |
           cd flows
           [ "$(ls days_*.parquet | wc -l)" -ge 100 ] || { echo "::error::파일이 줄어 올리지 않음"; exit 1; }
-          at=$(git rev-parse HEAD)
+          at=$(git rev-parse -q --verify HEAD || true)
           git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "새 자료 없음"; exit 0; fi
-          git checkout -q --orphan new && git commit -qm "flows: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"  # 모든 달이 이 한 판에 있어 지난 판을 쌓지 않는다
+          git checkout -q --orphan new 2>/dev/null || git checkout -q -b new
+          git commit -qm "flows: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')"  # 모든 달이 이 한 판에 있어 지난 판을 쌓지 않는다
           git push -q --force-with-lease="flows:$at" origin new:flows

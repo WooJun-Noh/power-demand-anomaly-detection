@@ -63,7 +63,7 @@ def match(news, left, turn=0):
         if turn:
             v = pd.DataFrame(np.roll(v.to_numpy(), turn, 0), v.index, v.columns)
         for k, by in left.items():
-            s = sum(sign * v[f].clip(-3, 3) for f, sign in SIDES[k].items())
+            s = sum(sign * v[f].clip(-3, 3).fillna(0) for f, sign in SIDES[k].items())
             for h, e in by.items():
                 t = pd.DataFrame({"s": s, "e": e.reindex(span)}).dropna()
                 if len(t) >= 30:
