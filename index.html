@@ -77,6 +77,7 @@ try {
 <script src="site/where.js"></script>
 <script src="site/bell.js"></script>
 <script src="site/trend.js"></script>
+<script src="site/glance.js"></script>
 <script src="site/view.js"></script>
 <script src="site/mine.js"></script>
 <script>
@@ -1004,6 +1005,13 @@ function spareCard(s) {
 
 /* 「예상」: 앞날의 값을 한자리에 모으고, 저마다 지난 예상이 얼마나 빗나갔는지를 함께 적는다. 자세한 것은 그 분야의 갈래에 있다 */
 const avg = (rows, i) => mean(rows.map(r => r[i]));
+/* 「한눈에」의 맞힌 비율을 어떻게 셌는지. 늘 한쪽이라고만 해도 맞는 비율과 나란히 적는다 */
+function glanceCard(g) {
+  const all = [...g.내일, ...g.뒤].filter(r => r.기록), side = k => Math.max(k["오른 몫"], 100 - k["오른 몫"]), when = k => k.달 ? `${num(k.달)}달` : `${num(k.날)}일`;
+  card({ title: "오를지 내릴지를 맞혀 온 비율", big: `${all.filter(r => r.믿음 === "또렷").length}가지만 믿을 만함`, line: "늘 오른다거나 늘 내린다고만 할 때보다 10%p 넘게 더 맞혀 온 것만 오름과 내림의 색으로 칠합니다.",
+    notes: ["내일의 값은 거의 그대로라고 본 날을 빼고 셌습니다.", ...new Set(g.내일.map(r => `${r.이름}: ${r.셈}`)), "석 달 뒤의 값은 지난 달들을 석 달 앞서 되짚어 셌습니다. 환율은 지금 값을 거의 그대로 내놓는 것이 가장 덜 빗나가서, 오를지 내릴지를 말하지 않습니다."],
+    body: table(["지표", "맞힘", "늘 한쪽이라면", "센 동안"], all.map(r => [r.이름, `${r.기록.맞힘}%`, `${side(r.기록)}%`, when(r.기록)])) });
+}
 function soonCards(d) {
   const next = (d.앞으로 || []).filter(r => dayGap(r[0]) > 0), r = next[0], round = v => num(Math.round(v / 100) * 100), { 전력 = [], 가격 = [] } = d.기록 || {}, f = d.가격 && d.가격.예측;
   if (r) card({ ai: true, to: "전기/사용량", title: `${dayName(r[0])} 전력 사용`, big: `최대 약 ${round(r[1])}MW`, line: `${r[2]}시쯤입니다. 열에 아홉은 ${round(r[3])}~${round(r[4])}MW 안에 듭니다.`,
@@ -1168,6 +1176,7 @@ const NOW = {
   "지금/차와 자전거": right(["충전기", "주차장", "자전거"], "지금 남은 자리는 이렇습니다", v => `동네는 「${v.주차장 ? "수원에 빈 주차장" : "송도에 빈 충전기"} 있어?」처럼 물어보세요.`, d => rideCards(d)),
   "지금/공항": right(["출국장"], "인천공항은 지금 이렇습니다", v => v.주차장 ? "주차장은 「인천공항 주차장 자리 있어?」처럼 물어보세요." : "공항 주차장의 빈자리는 지금 들어오지 않고 있습니다.", d => gateCards(d)),
   "지금/도서관과 민원실": right(["도서관", "민원실"], "도서관과 민원실은 지금 이렇습니다", "다른 곳은 「성남 도서관에 자리 있어?」처럼 물어보세요.", d => deskCards(d)),
+  "예상/한눈에": d => d.한눈 && d.한눈.내일.length ? ["내일 오를지 내릴지 한눈에 봅니다", "", () => glanceCard(d.한눈)] : NOW["예상/내일과 이번 주"](d),  // 한눈에 볼 자료가 없는 옛 요약이면 내일의 카드라도 보인다
   "예상/모든 지표": d => d.앞날 && ["모든 지표의 앞날입니다", "이름을 누르면 그 지표가 있는 곳으로 갑니다. 틀릴 수 있고, 매매 권유가 아닙니다.", () => everyCards(d.앞날)],
   "예상/내일과 이번 주": d => [`${dayName(kst(Date.now() + 864e5))}은 이럴 것으로 봅니다`, "직접 만든 모델과 기상 예보로 낸 예상입니다. 틀릴 수 있습니다.", () => soonCards(d)],
   "예상/몇 달 뒤": d => (d["집값 예상"] || d["회사 예상"] || d.생활 && d.생활["출생 예상"]) && ["몇 달 뒤는 이럴 것으로 봅니다", "직접 만든 모델의 예상입니다. 오르내리는 방향도 틀릴 수 있습니다.", () => farCards(d["집값 예상"], d.생활 && d.생활["출생 예상"], d["회사 예상"])],
@@ -1196,7 +1205,7 @@ function alone(path) {
 }
 /* 큰 값과 그 아래의 그림. again: 폭이나 색이 바뀌어 다시 그릴 때는 움직이지 않는다 */
 function show(again) {
-  const path = where(), wait = path.startsWith("지금/") ? false : bulk === undefined || View.lands(path) && land === undefined || Trend.waits(path);
+  const path = where(), wait = path.startsWith("지금/") || path === "예상/한눈에" && got && got.한눈 ? false : bulk === undefined || View.lands(path) && land === undefined || Trend.waits(path);
   modes = wait || !got ? [] : View.modes(path, { ...got, 지금: live }, bulk, land);
   mode = Math.min(mode, Math.max(0, modes.length - 1));
   own(path);
@@ -1206,6 +1215,7 @@ function show(again) {
     $("modes").innerHTML = modes.length > 1 ? modes.map(m => `<button type="button">${esc(m.n)}</button>`).join("") : "";
   }
   $("modes").hidden = !wait && modes.length < 2;
+  $("view").classList.toggle("glanced", !!modes.length && modes[mode].k === "glance");
   $("view").classList.toggle("hasmap", !!modes.length && modes[mode].k === "map");  // 큰 값의 폭이 달라지므로 먼저 정한다
   level();
   face(again);
@@ -1314,6 +1324,7 @@ const BRIEF = {
   "경제/환율": d => d.생활 && d.생활.환율 && `${num(d.생활.환율.돈[0][2], 1)}원`,
   "경제/기름값": d => d.생활 && d.생활.기름값 && `${num(d.생활.기름값.전국[0])}원`,
   "동네/인구": d => d.동네 && `${num(Math.round(d.동네.인구 / 1e4))}만 명`,
+  "예상/한눈에": d => { const r = d.한눈 && d.한눈.내일[0]; return r && `${r.이름} ${Glance.word(Glance.here(r, Prefs.home))}`; },
   "예상/내일과 이번 주": d => { const r = (d.앞으로 || []).find(x => dayGap(x[0]) > 0); return r && `${num(Math.round(r[1] / 100) * 100)}MW`; }
 };
 function menu(d) {
@@ -1363,7 +1374,13 @@ $("q").addEventListener("focus", () => { hinting++; $("q").placeholder = "궁금
 
 const here = () => { let a = []; try { a = decodeURIComponent(location.hash.slice(1)).split("/"); } catch { } return TREE[a[0]] ? [a[0], TREE[a[0]][a[1]] ? a[1] : undefined] : null; };
 const first = () => { const [a, b] = Prefs.get("open").split("/"); return TREE[a] && TREE[a][b] && [a, b]; };  // 설정에서 고른, 처음 보일 갈래
-addEventListener("hashchange", () => { const a = here(); if (a) pickTopic(...a); });
+const START = ["예상", "한눈에"];
+addEventListener("hashchange", () => {  // 「한눈에」에서 지표를 누르면 주소가 쌓인다. 뒤로 가면 처음 화면으로 돌아온다
+  const a = here() || !location.hash && (first() || START);
+  if (!a || a[0] === big && (!a[1] || a[1] === small)) return;
+  pickTopic(...a);
+  if ($("view").getBoundingClientRect().top < 0) (View.wide.matches ? $("view") : $("tabs")).scrollIntoView({ block: "start" });
+});
 const get = (url, how) => fetch(url, how).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 const flows = () => Trend.load().then(() => { if (got && Trend.has(where())) show(); });
 Trend.on(to => {  // 순위에서 고르면 그 회사의 그래프로, 거기서 순위로 오간다
@@ -1376,7 +1393,7 @@ Trend.on(to => {  // 순위에서 고르면 그 회사의 그래프로, 거기�
   if (b) b.focus({ preventScroll: true });
 }, x => { const n = $("head").querySelector(".next"); if (n && x) n.outerHTML = next(x, true); });
 const ground = () => { land = undefined; get("site/map.json").then(g => { land = { ...g, 시군구: called(g.시군구) }; }, () => { land = null; }).then(() => { if (!got) return; if (View.lands(where())) show(); if (View.wide.matches && Prefs.home) menu({ ...got, 지금: live }); }); };  // 메뉴의 짧은 값도 지도가 있어야 내 동네 것이 된다
-go(...(here() || first() || ["전기"]));
+go(...(here() || first() || START));
 if ((performance.getEntriesByType("navigation")[0] || {}).type === "back_forward") for (const q of (history.state || {}).asked || []) mine(q, true);
 requestAnimationFrame(() => document.body.classList.add("set"));
 document.fonts.ready.then(() => { dots(); if (got) level(); });  // 글꼴이 바뀌면 글자의 너비도 달라진다

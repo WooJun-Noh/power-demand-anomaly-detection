@@ -15,13 +15,13 @@ const PICKS = {
 };
 // 첫 화면의 갈래. analyst/ask/ready.py의 QUESTIONS와 같아야 한다(tests/test_settings.py)
 const TREE = {
-  "전기": ["사용량", "도매가격", "발전원", "요금", "전기차"],
-  "집값": ["매매", "전월세", "대출", "청약", "앞으로"],
-  "경제": ["주가지수", "회사 주가", "ETF", "미국 증시", "환율", "금", "금리", "기름값", "장바구니", "일과 물가"],
-  "날씨": ["예보", "지난 날씨", "미세먼지", "해 뜨는 때", "특보와 자외선"],
-  "동네": ["인구", "출생", "가게와 일자리", "역과 학교", "병원과 안전", "밤과 휴일", "축제와 장날", "예산"],
+  "예상": ["한눈에", "내일과 이번 주", "몇 달 뒤", "모든 지표", "맞힌 기록"],
   "지금": ["붐비는 곳", "차와 자전거", "공항", "도서관과 민원실"],
-  "예상": ["모든 지표", "내일과 이번 주", "몇 달 뒤", "맞힌 기록"]
+  "날씨": ["예보", "특보와 자외선", "미세먼지", "해 뜨는 때", "지난 날씨"],
+  "전기": ["사용량", "도매가격", "발전원", "요금", "전기차"],
+  "경제": ["주가지수", "미국 증시", "회사 주가", "ETF", "환율", "금", "기름값", "장바구니", "금리", "일과 물가"],
+  "집값": ["매매", "전월세", "앞으로", "대출", "청약"],
+  "동네": ["축제와 장날", "밤과 휴일", "인구", "출생", "가게와 일자리", "역과 학교", "병원과 안전", "예산"]
 };
 const rows = [...document.querySelectorAll("[data-pick]")];
 for (const row of rows) choices(row, row.dataset.pick, PICKS[row.dataset.pick], v => save(row.dataset.pick, v));
@@ -35,7 +35,7 @@ function choices(row, k, all, f) {
   box.addEventListener("change", e => f(all[+e.target.value][0]));
   row.append(box);
 }
-$("open").innerHTML = '<option value="">전기, 사용량</option>' + Object.entries(TREE).map(([a, subs]) => `<optgroup label="${a}">${subs.map(b => `${a}/${b}`).filter(p => p !== "전기/사용량").map(p => `<option value="${p}">${p.replace("/", ", ")}</option>`).join("")}</optgroup>`).join("");
+$("open").innerHTML = '<option value="">예상, 한눈에</option>' + Object.entries(TREE).map(([a, subs]) => `<optgroup label="${a}">${subs.map(b => `${a}/${b}`).filter(p => p !== "예상/한눈에").map(p => `<option value="${p}">${p.replace("/", ", ")}</option>`).join("")}</optgroup>`).join("");
 $("open").addEventListener("change", () => save("open", $("open").value));
 $("clear").addEventListener("click", () => { asking++; how = ""; found(""); Prefs.reset(); fill(); });
 const save = (k, v) => Prefs.set(k, v);

@@ -1,0 +1,87 @@
+"""첫 화면의 「한눈에」(analyst/glance.py): 오를지 내릴지를 언제 말하고 언제 말하지 않는지"""
+
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from analyst import ahead, glance
+
+ROOT = Path(__file__).parent.parent
+DAY = pd.Timestamp("2027-01-02")
+
+
+class TestGlance(unittest.TestCase):
+    def test_colour_only_when_it_beats_always_one_way(self):
+        """환율(48 대 58)과 S&P 500(67 대 75)처럼 늘 오른다고 하는 것보다 못하면 방향을 말하지 않는다"""
+        self.assertEqual(glance.trust(69, 53), "또렷")
+        self.assertEqual(glance.trust(65, 60), "조금")
+        self.assertEqual([glance.trust(*x) for x in ((48, 58), (67, 75), (72, 72))], ["모름"] * 3)
+        self.assertEqual(glance.trust(70, 35), "조금")  # 늘 내린다고만 해도 65%인 때
+
+    def test_tally_counts_only_told_days(self):
+        i = pd.date_range("2026-01-01", periods=100)
+        old = pd.Series(100., i)
+        real = old + np.where(np.arange(100) % 2, 10., -10.)
+        new = old + np.where(np.arange(100) % 2, 8., -8.)
+        new.iloc[:20] = 100.1  # 거의 그대로라고 본 날은 세지 않는다
+        got = glance.tally(new, old, real)
+        self.assertEqual((got["맞힘"], got["말한 몫"], got["오른 몫"]), (100, 80, 50))
+        self.assertIsNone(glance.tally(new[:10], old[:10], real[:10]))
+
+    def test_small_move_is_the_same(self):
+        row = lambda then: glance.one(DAY, {}, 100, then, 5, 8, 1)["말"]  # noqa: E731
+        self.assertEqual([row(v) for v in (101.9, 98.1, 103, 97)], [0, 0, 1, -1])
+
+    def test_oil_looks_only_back(self):
+        """그날의 값을 보고 그날을 맞히지 않는다"""
+        i = pd.date_range("2026-12-01", periods=20)
+        s = pd.Series(1800. - np.arange(20), i)
+        self.assertAlmostEqual(glance.tomorrow_oil(s).iloc[-1], 1780)
+        late = s.copy()
+        late.iloc[-1] += 50
+        self.assertEqual(glance.tomorrow_oil(s)[i[-1]], glance.tomorrow_oil(late)[i[-1]])
+
+    def test_oil_before_nine(self):
+        """오늘 값이 아직 안 들어온 이른 아침에도 내일을 낸다"""
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "ask").mkdir()
+            for last in ("2027-01-01", "2027-01-02"):
+                days = pd.date_range(end=last, periods=80)
+                rows = {f"{k:%Y-%m-%d}": [1900 - j + 3 * np.sin(j), 1800 - j + 3 * np.cos(j)] for j, k in enumerate(days)}
+                (Path(t) / "ask/oil.json").write_text(json.dumps({"나라": rows}), encoding="utf-8")
+                self.assertEqual([r["이름"] for r in glance.oil(t, DAY)], ["휘발유값", "경유값"])
+            self.assertEqual(glance.oil(t, DAY + pd.Timedelta(days=3)), [])  # 며칠 멈춘 자료로는 말하지 않는다
+
+    def test_missing_parts_do_not_stop_the_rest(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(glance.build(t, DAY.tz_localize("Asia/Seoul"), {}), {"오늘": "2027-01-02", "내일": [], "뒤": []})
+
+    def test_line_that_only_repeats_the_past(self):
+        """석 달 앞서 낸 예상이 그때 값을 옮긴 것이면 그렇다고 적는다(우준 1/2, 환율)"""
+        old = [1000, 1100, 1050, 1200, 1300, 1250, 1400]
+        x = {"지난": ["2026-06", old], "되짚음": [None] * 3 + [v + 2 for v in old[:4]], "잰": {"달": 3}}
+        self.assertTrue(ahead.moved(x))
+        self.assertFalse(ahead.moved(x | {"되짚음": [None] * 3 + [v + 60 for v in old[:4]]}))
+
+    def test_paths_are_real(self):
+        tabs = json.loads(re.search(r"const ASKS = (\{.*?\n\});", (ROOT / "site/answer.js").read_text(encoding="utf-8"), re.S)[1])
+        for path, _ in glance.LATER:
+            a, b = path.split("/")
+            self.assertIn(b, tabs[a])
+
+    def test_first_screen(self):
+        """처음 열면 맨 앞 갈래의 「한눈에」가 뜬다(우준 1/2)"""
+        page, settings, js = ((ROOT / f).read_text(encoding="utf-8") for f in ("index.html", "site/settings.js", "site/answer.js"))
+        self.assertIn('const START = ["예상", "한눈에"]', page)
+        self.assertIn("go(...(here() || first() || START))", page)
+        self.assertIn('<option value="">예상, 한눈에</option>', settings)
+        self.assertEqual(re.search(r'const ASKS = \{\n  "([^"]+)": \{\n    "([^"]+)"', js).groups(), ("예상", "한눈에"))
+
+
+if __name__ == "__main__":
+    unittest.main()
